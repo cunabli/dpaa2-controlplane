@@ -44,33 +44,34 @@ module connect {
     if (e.obj.fam == Dpsw) e.port < params.get(Dpsw).endpointPorts else true
 
   // Teardown-ordering law, typed on the edge KIND (ADR-0019 edge facet):
-  // only a dpni↔dpmac edge demands that the edge be severed (the dpmac
+  // a dpni↔dpmac edge demands that the edge be severed (the dpmac
   // handed back from KernelOwned to Offered, producing a severed witness)
   // before the dpni's kernel-face unbinds. Unbinding first strands the port
   // driverless — the standalone MAC driver's re-attach defers while the edge
   // still faces a dpni and nothing re-runs it (ADR-0008 §8; dpmac.md
-  // "Kernel-side behavior"). Every other edge kind is vacuous: dpni↔dpni has
-  // no driver-handback mechanism, dpdmux is un-disconnectable on the pinned
-  // firmware (ADR-0009); dpsw's change is here — both dpsw edge kinds get
+  // "Kernel-side behavior"). The dpdmux uplink dpdmux↔dpmac joins the class
+  // on its clean disconnect verdict (V-DPDMUX-3 rev 1; the upgrade
+  // condition of design D3 (dpdmux-typestate)). Every other edge kind is vacuous:
+  // dpni↔dpni has no driver-handback mechanism, the dpdmux downlink is
+  // un-disconnectable on the pinned firmware (ADR-0009); dpsw's change is here — both dpsw edge kinds get
   // connect and disconnect faces with no severed-witness demand, the baseline
   // records no teardown hazard for them (dpsw-typestate design D5) — while
   // dpci still waits for its own change. The dpmac family action consumes this guard
   // (families/dpmac.qnt dpmac_lifecycle); dpmac-typestate task 2.2 mirrors
   // it as the Rust typestate witness (ADR-0002).
   pure def edgeDemandsSeveredWitness(a: Family, b: Family): bool =
-    (a == Dpni and b == Dpmac) or (a == Dpmac and b == Dpni)
+    (a == Dpni and b == Dpmac) or (a == Dpmac and b == Dpni) or
+    (a == Dpdmux and b == Dpmac) or (a == Dpmac and b == Dpdmux)
 
-  // Teardown-class law for the two dpdmux edge kinds
-  // (dpdmux-typestate design D3): no disconnect exists, the only teardown
-  // is destroying an endpoint (destroyT drops its edges). The downlink dpni↔dpdmux is
-  // destroy-only by type — a dpni accepted on any interface is
-  // un-disconnectable from every end (V-DPDMUX-2, ADR-0009). The uplink
-  // dpdmux↔dpmac is destroy-only as the conservative start; it moves to
-  // the edgeDemandsSeveredWitness class only if a discovery sitting
-  // returns a clean dpmac-uplink disconnect verdict.
+  // Teardown-class law for the dpdmux downlink (dpdmux-typestate design D3):
+  // no disconnect exists, the only teardown is destroying an endpoint
+  // (destroyT drops its edges). The downlink dpni↔dpdmux is destroy-only by
+  // type — a dpni accepted on any interface is un-disconnectable from every
+  // end (V-DPDMUX-2, ADR-0009). The uplink dpdmux↔dpmac left this class on
+  // its clean disconnect verdict (V-DPDMUX-3 rev 1,
+  // design D3 (dpdmux-typestate)): it is in the edgeDemandsSeveredWitness class instead.
   pure def edgeDestroyOnly(a: Family, b: Family): bool =
-    (a == Dpdmux and (b == Dpni or b == Dpmac)) or
-    (b == Dpdmux and (a == Dpni or a == Dpmac))
+    (a == Dpdmux and b == Dpni) or (b == Dpdmux and a == Dpni)
 
   // The pair of the edge holding e, judged by edgeDestroyOnly.
   pure def edgeOfDestroyOnly(s: CoreState, e: Endpoint): bool =

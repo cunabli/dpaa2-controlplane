@@ -61,7 +61,7 @@ No link semantics; any dpmac named is from the unwired set.
 | V-DPSECI-2 | Options read-back via raw GET_ATTR (kernel dpseci HAS_CG; restool blindness) | DPSECI-I3; unknowns 2, 3 | none |
 | V-DPDMUX-1 | V4-create acceptance on 10.39 (restool's V5 struct layout), method S_VLAN / manip probes | dpdmux.md unknowns 1, 3 | none |
 | V-DPDMUX-2 | Uplink-restriction probe: connect dpdmux.N.0 to a dpni, expect the 10.37 refusal; then to an unwired dpmac | DPDMUX-I8; dpdmux.md [read, MC changelog] | dpmac.4–6/8/10 (connect only) |
-| V-DPDMUX-3 | Cross-regime reset interference: DPDK `set_resetable` skip flags vs evb probe reset | DPDMUX-I3; unknown 2 | none |
+| dpdmux unknown 2 (no suite id) | Cross-regime reset interference: DPDK `set_resetable` skip flags vs evb probe reset — unwitnessable on the restool transport, no available owner can write the resetable mask or pre-bind rules; deferred to the ioctl-portal trigger (design D8 of dpdmux-typestate) | DPDMUX-I3; dpdmux.md unknown 2 | none |
 | V-DPSW-1 | ls-addsw-shaped create (PER_VLAN/PER_OBJECT): MC acceptance, then loud kernel probe refusal | DPSW-I1, I2; dpsw.md unknown 1 | none |
 | V-DPSW-2 | `dpsw_reset` coverage (no set_resetable analogue: total?) | dpsw.md unknown 2 | none |
 | V-DPSW-3 | Port connects dpsw.N.M ↔ unwired dpmac; per-port FDB budget observation | dpsw.md unknown 6 | dpmac.4–6/8/10 (connect only) |

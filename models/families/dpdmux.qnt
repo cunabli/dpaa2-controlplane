@@ -25,9 +25,11 @@
 //   DPDMUX-I7 dpdmux_lifecycle BeliefFromReadBackOnly + judgeCensus;
 //   DPDMUX-I8 core/connect.qnt legalPorts + main.qnt DPDMUX_I8Test/DPDMUX_I8NonZeroUplinkTest
 //     /DPDMUX_I8DpniUplinkRefusedTest;
-//   V-DPDMUX-2 edge teardown core/connect.qnt edgeDestroyOnly (machine.qnt
+//   V-DPDMUX-2 downlink teardown core/connect.qnt edgeDestroyOnly (machine.qnt
 //     disconnectEdgeAt) + main.qnt DPDMUX_V2DownlinkDisconnectRefusedTest
-//     /DPDMUX_V2DownlinkDestroyTeardownTest/DPDMUX_V2UplinkDisconnectRefusedTest.
+//     /DPDMUX_V2DownlinkDestroyTeardownTest;
+//   V-DPDMUX-3 rev 1 uplink teardown core/connect.qnt edgeDemandsSeveredWitness
+//     + main.qnt DPDMUX_V3UplinkDisconnectCleanTest.
 // Apalache-marked subset (dpdmux-typestate task 2.4): DPDMUX-I8 edge legality
 //   via core/invariants.qnt DPNI_I9 (legalPorts on every connection, main);
 //   and the dpdmux_lifecycle stateInvariants conjunction (its own header).
@@ -181,9 +183,11 @@ module dpdmux_lifecycle {
   // The uplink judgment on a read-back: interface 0 observed facing a peer
   // other than the intended dpmac refuses, naming the observed peer. An
   // absent demux or a free uplink reads as None and plans a connect instead.
-  // Refused, not repaired: the uplink edge has no disconnect (dpdmux-typestate design D3),
-  // and a dpmac is board-fixed, never destroyed to free the port (DPMAC-I1);
-  // only destroying and recreating the demux moves the uplink.
+  // Refused, not repaired: one peer per endpoint, and the plan never
+  // disconnects a foreign peer off the uplink — the uplink edge is
+  // severed-witness (V-DPDMUX-3 rev 1, dpdmux-typestate design D3), not a
+  // plan step here — and a dpmac is board-fixed, never destroyed to free the
+  // port (DPMAC-I1).
   pure def judgeUplinkHeld(intended: ObjId, observedUplink: Option[ObjId]): Option[MuxRefusal] =
     match observedUplink {
       | Some(have) => if (have != intended) Some(UplinkHeld(have)) else None

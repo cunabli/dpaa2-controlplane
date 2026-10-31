@@ -4,8 +4,9 @@
 //! Structurally isomorphic to `models/core/connect.qnt`, sum-for-sum: [`legal_pair`]
 //! mirrors `legalPair` (seven unordered pairs), [`legal_ports`] mirrors `legalPorts`
 //! (dpdmux↔dpmac demands port 0, dpni↔dpdmux refuses port 0), [`edge_demands_severed_witness`]
-//! mirrors `edgeDemandsSeveredWitness` (dpni↔dpmac only), and [`edge_destroy_only`] mirrors
-//! `edgeDestroyOnly` (both dpdmux kinds). Identifiers use the quint spelling.
+//! mirrors `edgeDemandsSeveredWitness` (dpni↔dpmac and the dpdmux uplink dpdmux↔dpmac), and
+//! [`edge_destroy_only`] mirrors `edgeDestroyOnly` (the dpdmux downlink). Identifiers use the
+//! quint spelling.
 //!
 //! The teardown machinery for the one delivered kind is **claimed, not retyped**: the
 //! dpni↔dpmac severed-witness law stays on
@@ -83,29 +84,32 @@ pub fn dpsw_port_bound(fam: Family, port: u32, num_ifs: u32) -> bool {
 /// Whether tearing this edge down demands a severed witness (`core/connect.qnt`
 /// `edgeDemandsSeveredWitness`).
 ///
-/// True for dpni↔dpmac only: unbinding the dpni's kernel face while the edge stands
-/// strands the port driverless (ADR-0008 §8). The delivered carrier of this law is
+/// True for dpni↔dpmac: unbinding the dpni's kernel face while the edge stands strands the
+/// port driverless (ADR-0008 §8). True for the dpdmux uplink dpdmux↔dpmac too: it
+/// disconnects cleanly on the pinned firmware, both ends reading back free (V-DPDMUX-3 rev 1),
+/// which is dpdmux-typestate design D3's upgrade condition. The delivered carrier of this law is
 /// [`SeveredProof`](crate::plan::SeveredProof) /
 /// [`Transition::Unbind`](crate::plan::Transition) — this predicate is the shared
 /// decision the parity test (`the_policy_teardown_agrees_with_the_severed_predicate`) pins the
 /// teardown law against, claimed by the table rather than restated (ADR-0022 decision 2).
-/// Every other kind is vacuous: dpni↔dpni has no driver handback, the dpdmux uplink is
+/// Every other kind is vacuous: dpni↔dpni has no driver handback, the dpdmux downlink is
 /// un-disconnectable on the pinned firmware (ADR-0009), and the rest carry no recorded
 /// hazard.
 #[must_use]
 pub fn edge_demands_severed_witness(a: Family, b: Family) -> bool {
-    (a == Family::Dpni && b == Family::Dpmac) || (a == Family::Dpmac && b == Family::Dpni)
+    (b == Family::Dpmac && matches!(a, Family::Dpni | Family::Dpdmux))
+        || (a == Family::Dpmac && matches!(b, Family::Dpni | Family::Dpdmux))
 }
 
 /// Whether an edge kind has no disconnect, so its only teardown destroys an endpoint
 /// (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3).
 ///
-/// True for both dpdmux kinds: the downlink dpni↔dpdmux is destroy-only by type
-/// (V-DPDMUX-2, ADR-0009), the uplink dpdmux↔dpmac is destroy-only as the conservative start.
+/// True for the downlink dpni↔dpdmux only, destroy-only by type (V-DPDMUX-2, ADR-0009). The
+/// uplink dpdmux↔dpmac disconnects cleanly (V-DPDMUX-3 rev 1), so it is
+/// [`edge_demands_severed_witness`] instead.
 #[must_use]
 pub fn edge_destroy_only(a: Family, b: Family) -> bool {
-    (a == Family::Dpdmux && matches!(b, Family::Dpni | Family::Dpmac))
-        || (b == Family::Dpdmux && matches!(a, Family::Dpni | Family::Dpmac))
+    (a == Family::Dpdmux && b == Family::Dpni) || (b == Family::Dpdmux && a == Family::Dpni)
 }
 
 /// Where a kind's `dprc connect` is issued (ADR-0022 edge-kind table).
@@ -123,7 +127,8 @@ pub enum ConnectAuthority {
 pub enum TeardownLaw {
     /// The edge is severed — the dpmac handed back `KernelOwned`→`Offered`, minting
     /// `SeveredProof` — before the dpni's kernel face unbinds
-    /// ([`edge_demands_severed_witness`]; ADR-0008 §8).
+    /// ([`edge_demands_severed_witness`]; ADR-0008 §8). The dpdmux uplink carries this row on
+    /// its clean disconnect verdict (V-DPDMUX-3 rev 1); no dpdmux plan step disconnects it.
     SeveredWitness,
     /// Disconnect only: no driver handback exists by construction.
     DisconnectOnly,
@@ -158,8 +163,9 @@ pub enum ReificationPolicy {
 /// Order-insensitive. The delivered kinds carry a defined policy — dpni↔dpmac (connect +
 /// kernel bind, severed-witness teardown), the two switch edges dpni↔dpsw and dpsw↔dpmac
 /// (ancestor connect, disconnect-only; no teardown hazard recorded — dpsw-typestate D5),
-/// dpni↔dpni (ancestor connect, disconnect-only), and the two dpdmux kinds (ancestor connect,
-/// destroy-only, dpdmux-typestate design D3). The remaining legal kind, dpci↔dpci, is
+/// dpni↔dpni (ancestor connect, disconnect-only), the dpdmux uplink (ancestor connect,
+/// severed-witness, V-DPDMUX-3 rev 1) and the dpdmux downlink (ancestor connect, destroy-only,
+/// V-DPDMUX-2; dpdmux-typestate design D3). The remaining legal kind, dpci↔dpci, is
 /// [`ReificationPolicy::AwaitsOwnChange`].
 #[must_use]
 pub fn reification_policy(a: Family, b: Family) -> Option<ReificationPolicy> {
@@ -182,8 +188,13 @@ pub fn reification_policy(a: Family, b: Family) -> Option<ReificationPolicy> {
             connect: ConnectAuthority::AncestorConnect,
             teardown: TeardownLaw::DisconnectOnly,
         })
-    } else if unordered(Family::Dpdmux, Family::Dpmac) || unordered(Family::Dpni, Family::Dpdmux) {
-        // Uplink destroy-only until a clean disconnect verdict upgrades it (dpdmux-typestate design D3).
+    } else if unordered(Family::Dpdmux, Family::Dpmac) {
+        // The clean uplink disconnect verdict upgrades it (V-DPDMUX-3 rev 1; dpdmux-typestate design D3).
+        Some(ReificationPolicy::Defined {
+            connect: ConnectAuthority::AncestorConnect,
+            teardown: TeardownLaw::SeveredWitness,
+        })
+    } else if unordered(Family::Dpni, Family::Dpdmux) {
         Some(ReificationPolicy::Defined {
             connect: ConnectAuthority::AncestorConnect,
             teardown: TeardownLaw::DestroyOnly,
@@ -1021,11 +1032,13 @@ mod tests {
     }
 
     #[test]
-    fn severed_witness_is_demanded_only_by_dpni_dpmac() {
+    fn severed_witness_is_demanded_only_by_the_dpmac_facing_dpni_and_dpdmux() {
         assert!(edge_demands_severed_witness(Family::Dpni, Family::Dpmac));
         assert!(edge_demands_severed_witness(Family::Dpmac, Family::Dpni));
         assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpni));
-        assert!(!edge_demands_severed_witness(Family::Dpdmux, Family::Dpmac));
+        assert!(edge_demands_severed_witness(Family::Dpdmux, Family::Dpmac));
+        assert!(edge_demands_severed_witness(Family::Dpmac, Family::Dpdmux));
+        assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpdmux));
         assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpsw));
         assert!(!edge_demands_severed_witness(Family::Dpsw, Family::Dpmac));
     }
@@ -1060,16 +1073,15 @@ mod tests {
                 teardown: TeardownLaw::DisconnectOnly,
             })
         );
-        // Both dpdmux kinds: destroy-only (dpdmux-typestate design D3).
-        for (a, b) in [
-            (Family::Dpdmux, Family::Dpmac),
-            (Family::Dpni, Family::Dpdmux),
+        for (a, b, teardown) in [
+            (Family::Dpdmux, Family::Dpmac, TeardownLaw::SeveredWitness),
+            (Family::Dpni, Family::Dpdmux, TeardownLaw::DestroyOnly),
         ] {
             assert_eq!(
                 reification_policy(a, b),
                 Some(ReificationPolicy::Defined {
                     connect: ConnectAuthority::AncestorConnect,
-                    teardown: TeardownLaw::DestroyOnly,
+                    teardown,
                 }),
                 "{a:?}-{b:?}"
             );

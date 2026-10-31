@@ -77,8 +77,10 @@ pub fn observed_face_of(detail: &DpdmuxDetail) -> DemuxFace {
     })
 }
 
-/// One MC-granularity step of the shared-uplink recipe. There is no disconnect variant: both
-/// dpdmux edge kinds are destroy-only (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3).
+/// One MC-granularity step of the shared-uplink recipe. There is no disconnect variant: the
+/// downlink is destroy-only (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3),
+/// and a held uplink refuses `UplinkHeld` rather than being disconnected, though the uplink
+/// edge itself disconnects cleanly (V-DPDMUX-3 rev 1).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum MuxStep {
     /// Create the companion dpmcp in the demux's own container (DPDMUX-I6).

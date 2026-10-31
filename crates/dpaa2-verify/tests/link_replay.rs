@@ -405,18 +405,26 @@ fn destroy_only_row(a: Family, b: Family) -> bool {
         && reification_policy(b, a) == row
 }
 
-/// The dpdmux uplink (dpdmux↔dpmac) is destroy-only: no disconnect exists on the pinned
-/// firmware, the conservative start until a board verdict (dpdmux-typestate design D3; ADR-0009).
+/// The dpdmux uplink (dpdmux↔dpmac) demands a severed witness: it disconnects cleanly on the
+/// pinned firmware, both ends reading back free (V-DPDMUX-3 rev 1; dpdmux-typestate design D3).
 #[test]
-fn dpdmux_uplink_dpdmux_dpmac_is_destroy_only() {
-    assert!(destroy_only_row(Family::Dpdmux, Family::Dpmac));
+fn dpdmux_uplink_dpdmux_dpmac_demands_a_severed_witness() {
+    let row = Some(ReificationPolicy::Defined {
+        connect: ConnectAuthority::AncestorConnect,
+        teardown: TeardownLaw::SeveredWitness,
+    });
+    assert!(edge_demands_severed_witness(Family::Dpdmux, Family::Dpmac));
+    assert!(edge_demands_severed_witness(Family::Dpmac, Family::Dpdmux));
+    assert_eq!(reification_policy(Family::Dpdmux, Family::Dpmac), row);
+    assert_eq!(reification_policy(Family::Dpmac, Family::Dpdmux), row);
 }
 
-/// The negative, stated: the dpdmux uplink demands NO severed witness (dpsw-review M15 class).
+/// The negative, stated: the dpdmux uplink is NOT destroy-only (V-DPDMUX-3 rev 1;
+/// dpsw-review M15 class).
 #[test]
-fn dpdmux_uplink_dpdmux_dpmac_demands_no_severed_witness() {
-    assert!(!edge_demands_severed_witness(Family::Dpdmux, Family::Dpmac));
-    assert!(!edge_demands_severed_witness(Family::Dpmac, Family::Dpdmux));
+fn dpdmux_uplink_dpdmux_dpmac_is_not_destroy_only() {
+    assert!(!edge_destroy_only(Family::Dpdmux, Family::Dpmac));
+    assert!(!edge_destroy_only(Family::Dpmac, Family::Dpdmux));
 }
 
 /// The dpdmux downlink (dpni↔dpdmux) is destroy-only by type: a dpni accepted on any interface

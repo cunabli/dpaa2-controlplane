@@ -377,7 +377,7 @@ module machine {
 
   action disconnectEdgeAt(e: Endpoint): bool = all {
     connected(s, e),
-    not(edgeOfDestroyOnly(s, e)),  // dpdmux edges: destroy is the only teardown
+    not(edgeOfDestroyOnly(s, e)),  // dpdmux downlink: destroy is the only teardown
     s' = disconnectT(s, e),
     lastVerbs' = Set("dprc disconnect"),
   }

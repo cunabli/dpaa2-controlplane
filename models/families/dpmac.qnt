@@ -646,15 +646,16 @@ module dpmac_lifecycle {
 
   // Non-dpmac edges carry no witness demand — the law is typed on the edge
   // kind and stays vacuous for every other edge (ADR-0019 edge facet): dpni↔
-  // dpni (no driver handback), dpni↔dpdmux and dpdmux↔dpmac (un-disconnectable,
-  // ADR-0009), dpsw↔dpmac, dpci↔dpci — each waits for its own change.
+  // dpni (no driver handback), dpni↔dpdmux (un-disconnectable, ADR-0009),
+  // dpsw↔dpmac, dpci↔dpci — each waits for its own change. The dpdmux uplink
+  // dpdmux↔dpmac demands it too (V-DPDMUX-3 rev 1, dpdmux-typestate design D3).
   run nonDpmacEdgesNoWitnessTest =
     init.then(check(and {
       edgeDemandsSeveredWitness(Dpni, Dpmac),
       edgeDemandsSeveredWitness(Dpmac, Dpni),
       not(edgeDemandsSeveredWitness(Dpni, Dpni)),
       not(edgeDemandsSeveredWitness(Dpni, Dpdmux)),
-      not(edgeDemandsSeveredWitness(Dpdmux, Dpmac)),
+      edgeDemandsSeveredWitness(Dpdmux, Dpmac),
       not(edgeDemandsSeveredWitness(Dpsw, Dpmac)),
       not(edgeDemandsSeveredWitness(Dpci, Dpci)),
     }))

@@ -749,9 +749,10 @@ pub trait McControl {
     /// ancestor `ancestor`: `dprc connect <ancestor> --endpoint1=dpdmux.N.M --endpoint2=<peer>`
     /// (the ADR-0022 sub-indexed endpoint discipline, `*.N.M`). This is the dpdmux sibling of
     /// [`connect_switch_port`](Self::connect_switch_port): the uplink is interface 0 facing the
-    /// dpmac, and the downlinks `1..=num_ifs` face consumer dpnis. Both demux edge kinds are
-    /// destroy-only (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3), so this
-    /// verb only ever connects and has no disconnect sibling. It plugs nothing.
+    /// dpmac, and the downlinks `1..=num_ifs` face consumer dpnis. The downlink is destroy-only
+    /// (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3) and no dpdmux plan step
+    /// disconnects the severed-witness uplink (V-DPDMUX-3 rev 1), so this verb only ever connects
+    /// and has no disconnect sibling. It plugs nothing.
     ///
     /// # Errors
     /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]

@@ -842,13 +842,15 @@ module main {
       .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
       .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac9)).fail())
 
-  // dpdmux-typestate design D3: the dpmac uplink starts destroy-only — the
-  // connect at port 0 holds, its disconnect is refused (connect.edgeDestroyOnly).
-  run DPDMUX_V2UplinkDisconnectRefusedTest =
+  // V-DPDMUX-3 rev 1: the dpmac uplink disconnects cleanly, so it is a
+  // severed-witness edge, not destroy-only (dpdmux-typestate design D3;
+  // connect.edgeDemandsSeveredWitness) — the edge is gone after.
+  run DPDMUX_V3UplinkDisconnectCleanTest =
     init
       .then(createObjectAt(Dpdmux, dprc1))
       .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
-      .then(disconnectEdgeAt({ obj: dpdmux0, port: 0 }).fail())
+      .then(disconnectEdgeAt({ obj: dpdmux0, port: 0 }))
+      .then(check(not(s.conns.exists(c => c._1.obj == dpdmux0 or c._2.obj == dpdmux0))))
 
   // DPCI-I1: pair symmetry — dpci↔dpci is the only legal edge for the
   // family (the one same-family-only edge of §2)…

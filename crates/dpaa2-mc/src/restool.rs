@@ -2216,7 +2216,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     }
 
     // The dpdmux sibling of `connect_switch_port`: endpoint1 is `dpdmux.N.ifx` (ADR-0022), issued
-    // at the common ancestor. No plug and no disconnect sibling: demux edges are destroy-only
+    // at the common ancestor. No plug and no disconnect sibling: no dpdmux plan step disconnects
     // (dpdmux-typestate design D3).
     fn connect_demux_port(
         &self,

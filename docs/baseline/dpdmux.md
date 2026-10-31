@@ -193,6 +193,19 @@ link machinery of ROADMAP phase 9, hence the phase ordering (9 → 12)
 binding (`in_use`), so child-container or VFIO-bound dpdmuxes pass the
 precondition; no endpoint/connection check exists [read].
 
+The firmware's own charge, read from `dprc show mc.global --resources`
+[verified 2026-10-31, V-DPDMUX-3 rev 1]: one dpdmux create changes 14
+listed rows (28 changed lines in the delta) — the MC-global **bp** row
+63 → 62, returned on destroy, plus QBMan and classifier internals
+(1 cqch.ctm0.ins0, 1 dct.ctm0.ins0, 2 fq, 2 ifp.wr0, 3 kp.wr0.ctlui,
+1 lfqmt.ctm0.ins0, 1 prp.wr0.ctlue, 1 prp.wr0.ctlui, 1 plcy.wr0.ctlui,
+10 plcye.wr0.ctlui, 27 qpr, 4 qd, 249 rplr). The uplink `dprc connect`
+to a dpmac draws **1 cqch.ctm0.ins1 and 64 lfqmt.ctm0.ins1**. A dpdmux
+draws no mcp; the one mcp the sitting consumed (203 → 202) went to the
+scratch child dprc's create and is the post-suite census's only delta —
+the per-boot portal burn of ADR-0011 decision 3, not teardown residue
+(the object census reads clean).
+
 ## Intent mapping
 
 The target construct is **shared-uplink**: one dpmac, N consumers. The
@@ -251,9 +264,13 @@ upstream kernel driver while dpdmux has a staging prototype [read].
 
 ## Unknown / unverified register
 
-1. Whether the board's DPC/DPL contains any dpdmux at all, and whether
+1. Whether the board's DPC/DPL contains any dpdmux at all, and ~~whether
    MC 10.39 accepts a V4 CREATE whose (restool-V5-layout) pad bytes it
-   reads as pad — the advertised-compatible pairing is untested.
+   reads as pad — the advertised-compatible pairing is untested.~~ The
+   pad half is **answered, final** — board suite V-DPDMUX-3 rev 1,
+   2026-10-31: MC 10.39 accepts the V4 CREATE restool v2.4 marshals in
+   the 10.40 layout. The create exits 0, `dpdmux info` decodes clean, and
+   the capture tap's transcript holds the create's command bytes.
 2. Whether evb's probe-time `dpdmux_reset` honors skip-reset flags set
    earlier by another owner (cross-regime interference for the sharing
    topology — decides how DPDMUX-I3 composes with DPDK's
@@ -282,9 +299,16 @@ upstream kernel driver while dpdmux has a staging prototype [read].
    survives a reboot or a destroy-and-recreate (rev 5). The model keeps
    its own `legalPorts` guard ahead of the firmware for exactly this
    reason (ADR-0009), and treats any dpdmux↔dpni edge as destroy-only.
-   Two controls stay unissued and deferred to `dpdmux-typestate` (#12):
-   whether a dpmac uplink peer disconnects cleanly, and whether the
-   downlink accepts once the uplink is already populated.
+   The two deferred controls are **answered, final** — board suite
+   V-DPDMUX-3 rev 1, 2026-10-31, reproduced across two clean runs. A
+   dpmac uplink peer disconnects cleanly from the bare-name demux end:
+   exit 0, no MC status, and interface 0 and the dpmac endpoint both read
+   back free — the opposite of the dpni edges, which no end can
+   disconnect. So the model types the uplink dpdmux↔dpmac edge as
+   severed-witness (dpdmux-typestate design D3). A downlink accepts a
+   dpni with the uplink already populated, cross-container too: the
+   child-container dpni connects onto interface 1 when issued at the
+   root ancestor, and both ends read the pairing back.
 7. Real rule capacity: `max_dmat_entries` default 64/if vs the DPDK
    8-entry `rule[]` (declared, unused) vs TCAM depth for CUSTOM
    entries — no corpus source states the CUSTOM-entry limit.
