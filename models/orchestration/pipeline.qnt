@@ -165,13 +165,13 @@ module orchestration {
   // The family carries no consuming pass (the Unimplemented disposition).
   pure def isUnimplemented(f: Family): bool = execKind(f) == None
 
-  // The families with a proven MC-global pool row (ADR-0011; plan-rollback design D2): bp (dpbp)
-  // — V-CEIL-1, V-DPRC-7 rev 2. The Rust face also carries the proven dpcon `swpch.2wq` row
-  // (V-DPCON-2), but the single `globalPoolFree` scalar cannot carry two independent rows, so
-  // this set stays bp-only until a dpcon-drain transition is worth freezing (after the
-  // per-family replay pricing, bead dpaa2-controlplane-97v). dpmcp stays out. A create of
-  // such a family draws the global ledger of its family.
-  pure val GLOBAL_ROWS: Set[Family] = Set(Dpbp)
+  // The families whose create draws the MC-global bp row (ADR-0011; plan-rollback design D2):
+  // dpbp draws its own row (V-CEIL-1, V-DPRC-7 rev 2) and dpdmux draws the same bp row, 1 per
+  // create and returned on destroy (V-DPDMUX-3 rev 1). The Rust face also carries the proven dpcon
+  // `swpch.2wq` row (V-DPCON-2), but the single `globalPoolFree` scalar carries the bp row alone,
+  // so dpcon stays out until a dpcon-drain transition is worth freezing (after the per-family
+  // replay pricing, bead dpaa2-controlplane-97v). dpmcp stays out.
+  pure val GLOBAL_ROWS: Set[Family] = Set(Dpbp, Dpdmux)
   pure def drawsGlobal(f: Family): bool = GLOBAL_ROWS.contains(f)
 
   // The firmware enforces the real budget at dispatch, so this guard is
@@ -217,9 +217,9 @@ module orchestration {
     TABLE_FAMS.filter(f => execKind(f) == Some(PoolDraw) and f != Dpio).fold(0, (a, f) => a + pend.get(f))
   pure def grossFdbDraw(pend: Family -> int): int =
     TABLE_FAMS.filter(f => execKind(f) == Some(FdbDraw)).fold(0, (a, f) => a + pend.get(f))
-  // The MC-global pool draw: the pending creates of the families with a proven global
-  // row (bp now; plan-rollback design D2/D9). Admission judges it against `globalPoolFree`,
-  // so a pending bp create refuses at planning time when the global row cannot cover it even
+  // The MC-global pool draw: the pending creates of the families drawing the bp row (dpbp and
+  // dpdmux; plan-rollback design D2/D9). Admission judges it against `globalPoolFree`,
+  // so a pending bp-row create refuses at planning time when the global row cannot cover it even
   // with census headroom — closing the rev-3 blindness (ADR-0011; the census-blind admission).
   pure def grossGlobalDraw(pend: Family -> int): int =
     TABLE_FAMS.filter(f => drawsGlobal(f)).fold(0, (a, f) => a + pend.get(f))

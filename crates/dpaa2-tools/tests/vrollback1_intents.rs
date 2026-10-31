@@ -349,6 +349,7 @@ fn the_suite_grep_strings_re_derive_from_the_shipped_renderers() {
         draw: GrossDraw {
             pool: BTreeMap::from([(Family::Dpbp, 2)]),
             fdb: 0,
+            global: BTreeMap::from([(Family::Dpbp, 2)]),
         },
         verdict: Err(vec![AdmissionRefusal::GlobalPool {
             family: Family::Dpbp,

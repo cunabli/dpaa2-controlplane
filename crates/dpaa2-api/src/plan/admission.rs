@@ -30,7 +30,19 @@ pub struct GrossDraw {
     /// The model's port-wire `+1` (`pipeline.qnt` `grossFdbDraw` `WANT_PORT`) is an edge, not
     /// a dispatch-classified create, so it stays a dispatch-time re-observation (ADR-0023 design D7/D9).
     pub fdb: i64,
+    /// Per-row MC-global draw — the planned creates keyed by the global row they draw through
+    /// `GLOBAL_ROW_OF`, so a dpdmux create lands on the bp row (V-DPDMUX-3 rev 1; ADR-0011).
+    pub global: BTreeMap<Family, i64>,
 }
+
+/// The MC-global row each drawing family's create draws (ADR-0011; plan-rollback design D2):
+/// dpbp and dpcon draw their own rows (V-CEIL-1, V-DPCON-2); dpdmux draws the bp row, one per
+/// create and returned on destroy (V-DPDMUX-3 rev 1). The twin of `pipeline.qnt` `GLOBAL_ROWS`.
+const GLOBAL_ROW_OF: [(Family, Family); 3] = [
+    (Family::Dpbp, Family::Dpbp),
+    (Family::Dpcon, Family::Dpcon),
+    (Family::Dpdmux, Family::Dpbp),
+];
 
 /// A typed admission refusal — data only, operator terms, no law IDs (ADR-0023 design D5;
 /// ADR-0013 vocabulary). A sibling of [`crate::intent::refuse::Refusal`], kept apart so
@@ -46,13 +58,14 @@ pub enum AdmissionRefusal {
         /// The observed free headroom it exceeded.
         headroom: i64,
     },
-    /// A pool family's draw exceeds the observed MC-global free row — the second ledger a
+    /// A global row's draw exceeds the observed MC-global free row — the second ledger a
     /// hardware-side drain empties though the census shows headroom (plan-rollback design D2;
-    /// V-ROLLBACK-1 rev 3; bp only now).
+    /// V-ROLLBACK-1 rev 3). Keyed by ROW family: a dpdmux-caused overdraw names the bp row it
+    /// shares with dpbp (V-DPDMUX-3 rev 1).
     GlobalPool {
-        /// The pool family whose MC-global row the draw overran.
+        /// The row family whose MC-global row the draw overran.
         family: Family,
-        /// The gross draw on that family.
+        /// The gross draw on that row, summed over every family drawing it.
         draw: i64,
         /// The observed MC-global free headroom it exceeded.
         headroom: i64,
@@ -89,6 +102,9 @@ impl GrossDraw {
                     DrawKind::FdbDraw => draw.fdb += count,
                     DrawKind::PlainCreate | DrawKind::NoCreate => {}
                 }
+            }
+            if let Some(&(_, row)) = GLOBAL_ROW_OF.iter().find(|(f, _)| *f == family) {
+                *draw.global.entry(row).or_insert(0) += count;
             }
         }
         draw
@@ -132,7 +148,7 @@ pub fn admit(face: &CapacityFace, draw: &GrossDraw) -> Result<(), Vec<AdmissionR
             });
         }
     }
-    for (&family, &d) in &draw.pool {
+    for (&family, &d) in &draw.global {
         if d <= 0 {
             continue;
         }
@@ -401,6 +417,59 @@ mod tests {
         // refusal-free path (a budget row joins only with its proving observation).
         let draw = GrossDraw::from_pending(&BTreeMap::from([(Family::Dpio, 1)]));
         assert!(admit(&face(0, Ceiling::Unknown, 0), &draw).is_ok());
+    }
+
+    fn demux_draw(dpbp: i64, dpdmux: i64) -> GrossDraw {
+        GrossDraw::from_pending(&BTreeMap::from([
+            (Family::Dpbp, dpbp),
+            (Family::Dpdmux, dpdmux),
+        ]))
+    }
+
+    #[test]
+    fn a_demux_only_plan_refuses_on_an_exhausted_bp_row_naming_the_bp_row() {
+        // A dpdmux create draws the MC-global bp row (V-DPDMUX-3 rev 1), not the census pool.
+        let draw = demux_draw(0, 1);
+        assert!(draw.pool.is_empty());
+        assert_eq!(
+            admit(&face_g(4, 0), &draw).unwrap_err(),
+            vec![AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 1,
+                headroom: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_mixed_plan_sums_dpbp_and_dpdmux_on_the_bp_row() {
+        let draw = demux_draw(1, 1);
+        assert_eq!(draw.global.get(&Family::Dpbp), Some(&2));
+        assert!(admit(&face_g(4, 2), &draw).is_ok());
+        assert_eq!(
+            admit(&face_g(4, 1), &draw).unwrap_err(),
+            vec![AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 2,
+                headroom: 1,
+            }]
+        );
+    }
+
+    #[test]
+    fn an_aged_board_prices_the_bp_global_live_free_alone() {
+        // Aged board (bd aged-board-fixture-rule; ADR-0011 rev-3 law): foreign-container draws
+        // drained the board-wide bp row to 1, so live free != ceiling − home population. The
+        // row prices the live free alone: one demux create admits, a second refuses at 1.
+        assert!(admit(&face_g(4, 1), &demux_draw(0, 1)).is_ok());
+        assert_eq!(
+            admit(&face_g(4, 1), &demux_draw(0, 2)).unwrap_err(),
+            vec![AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 2,
+                headroom: 1,
+            }]
+        );
     }
 
     #[test]

@@ -98,8 +98,8 @@ fn row_for(f: Family) -> Option<&'static Disposition> {
 /// row — its draw never refuses (ADR-0003 §7), the exemption this group proves — and the FDB
 /// bracket is `Observed(fdbFree)` against a zero observed draw. The `poolFree` fold rides the
 /// dpmcp key, which has no global row, while the MC-global bp row (`globalPoolFree`) is judged
-/// on bp's own pending only (`GLOBAL_ROWS = Set(Dpbp)`), so a global-drained verdict is
-/// derivable without over-counting (plan-rollback design D9; plan-rollback review M5; bead
+/// on the shipped per-row global draw — dpbp plus dpdmux pending (`GLOBAL_ROWS = Set(Dpbp, Dpdmux)`,
+/// V-DPDMUX-3 rev 1), so a global-drained verdict is derivable without over-counting (plan-rollback design D9; plan-rollback review M5; bead
 /// dpaa2-controlplane-97v). Returns true iff the plan admits.
 fn rust_admits(prev: &OrchState) -> bool {
     let base = GrossDraw::from_pending(&prev.pending);
@@ -120,6 +120,7 @@ fn rust_admits(prev: &OrchState) -> bool {
             (Family::Dpio, dpio),
         ]),
         fdb: base.fdb,
+        global: base.global,
     };
     let face = CapacityFace {
         pools: vec![

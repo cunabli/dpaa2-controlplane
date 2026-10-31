@@ -1552,6 +1552,41 @@ fn plan_pools_with_inventory<M: McControl>(
     })
 }
 
+/// The pending demux creates admission prices on the MC-global bp row (V-DPDMUX-3 rev 1): a
+/// read-only estimate, never the verdict — [`plan_demuxes`] stays the one verdict authority with
+/// peers. Check-without-reservation tolerates it (ADR-0023 design D9): a stale guard costs one
+/// refused verb, the firmware re-validates at dispatch. A planned demux counts as pending when its
+/// container is unobserved, or its container's census holds no row wearing its construct label.
+fn pending_demux_creates<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<i64, Error> {
+    let demuxes: Vec<&PlannedObject> = plan
+        .objects
+        .iter()
+        .filter(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
+        .collect();
+    if demuxes.is_empty() {
+        return Ok(0);
+    }
+    let children: BTreeMap<ConstructName, DprcId> = mc
+        .observe_containers()?
+        .iter()
+        .map(|(&id, c)| (c.label.clone(), id))
+        .collect();
+    let mut pending = 0;
+    for obj in demuxes {
+        let present = match link_container_id(obj.container(), &children) {
+            None => false,
+            Some(id) => {
+                let rows = mc.observe_pool(link_observe_scope(id), Family::Dpdmux)?;
+                census_of(&rows, &BTreeSet::from([obj.label().clone()])).managed() > 0
+            }
+        };
+        if !present {
+            pending += 1;
+        }
+    }
+    Ok(pending)
+}
+
 /// The pre-dispatch admission judgment `dry-run` renders and `ensure` gates on (ADR-0023 design D5):
 /// the derived [`CapacityFace`], the plan's [`GrossDraw`], and the [`admit`] verdict over them,
 /// carried together so one read serves both the table and the refusal.
@@ -1571,7 +1606,7 @@ pub struct Admission {
 /// the creates this run's passes would dispatch, read from the convergence judgments already in
 /// hand — never a second judgment: the trio grow/create count ([`PoolDeltas::create`] from
 /// [`plan_pools`]), the dpio seat deficit, and each create/recreate switch verdict
-/// ([`plan_switches`]). An already-converged object contributes nothing, so admission admits
+/// ([`plan_switches`]), and the demux creates `pending_demux_creates` estimates. An already-converged object contributes nothing, so admission admits
 /// the fixpoint its own convergence produced. The FDB bracket is the inventory's lone
 /// dpsw-ceiling source, so admission sees the same unknown `compile`'s `Warning::UnknownCeiling`
 /// names (ADR-0011 admit-and-warn). Reads only and holds no reservation: a refused verdict
@@ -1655,6 +1690,10 @@ pub fn plan_admission<'a, M: McControl>(
         .count();
     if fdb_pending > 0 {
         pending.insert(Family::Dpsw, i64::try_from(fdb_pending).unwrap_or(i64::MAX));
+    }
+    let demux_pending = pending_demux_creates(plan, mc)?;
+    if demux_pending > 0 {
+        pending.insert(Family::Dpdmux, demux_pending);
     }
     let draw = GrossDraw::from_pending(&pending);
     let verdict = admit(&face, &draw);
@@ -4395,6 +4434,64 @@ mod tests {
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
+        // A shared-uplink intent on a board whose bp row reads `free`; nothing is grown or created yet.
+        fn fresh_board_with_bp_free(free: i64) -> FakeBackend {
+            let mut inv = ref_inventory(16);
+            inv.ceilings.insert(Family::Dpbp, Ceiling::Counted(free));
+            FakeBackend::new().with_inventory(inv)
+        }
+
+        // Fresh board, consumers unobserved: plan_demuxes cannot judge yet, admission still prices the demux on the bp row (V-DPDMUX-3 rev 1).
+        #[test]
+        fn a_fresh_board_prices_the_pending_demux_on_the_bp_row() {
+            let c = compiled_shared();
+            let mc = fresh_board_with_bp_free(63);
+            assert!(
+                plan_demuxes(&c.plan, &mc).is_err(),
+                "the verdict authority waits on consumers"
+            );
+            let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
+            let dpbp = admission.draw.pool.get(&Family::Dpbp).copied().unwrap_or(0);
+            assert_eq!(admission.draw.global.get(&Family::Dpbp), Some(&(dpbp + 1)));
+            assert!(mc.audit().is_empty(), "no verb reached the board");
+        }
+
+        // The bp row at 1 cannot cover the dpbp grow plus the demux: refused naming the bp row with the summed draw.
+        #[test]
+        fn an_exhausted_bp_row_refuses_the_fresh_board_demux_with_the_summed_draw() {
+            let c = compiled_shared();
+            let mc = fresh_board_with_bp_free(1);
+            let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
+            assert_eq!(admission.draw.pool.get(&Family::Dpbp), Some(&1));
+            let refused = AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 2,
+                headroom: 1,
+            };
+            assert!(admission.verdict.as_ref().unwrap_err().contains(&refused));
+            let text = crate::render::render_admission(&admission);
+            assert!(
+                text.contains("  mc-global dpbp draw=2 headroom=1 [refused]"),
+                "{text}"
+            );
+            assert!(mc.audit().is_empty(), "no verb reached the board");
+        }
+
+        // A drained bp row leaves no dpbp grow, so the demux alone draws it: the global row still renders, refused.
+        #[test]
+        fn a_demux_only_bp_draw_renders_its_global_row_refused() {
+            let c = compiled_shared();
+            let mc = fresh_board_with_bp_free(0);
+            let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
+            assert!(!admission.draw.pool.contains_key(&Family::Dpbp));
+            let text = crate::render::render_admission(&admission);
+            assert!(
+                text.contains("  mc-global dpbp draw=1 headroom=0 [refused]"),
+                "{text}"
+            );
+            assert!(!text.contains("  dpbp draw="), "{text}");
+        }
+
         // Scenario: a fresh board plans companion → create → uplink → downlinks, dispatched in that order.
         #[test]
         fn fresh_board_dispatches_companion_create_uplink_then_downlinks() {
@@ -4617,6 +4714,11 @@ mod tests {
                 &work[0].verdict,
                 DemuxVerdict::Judged { present: Some(DEMUX), plan } if plan.is_converged()
             ));
+            assert_eq!(
+                pending_demux_creates(&c.plan, &mc).unwrap(),
+                0,
+                "admission fixpoint"
+            );
             assert_eq!(
                 converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
                 DemuxOutcome::Converged

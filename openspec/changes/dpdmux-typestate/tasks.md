@@ -146,7 +146,7 @@
 
 ## 9. Board program (two sittings, design D9)
 
-- [ ] 9.1 Pass the pre-sitting gates (R1 offline pre-check: suite
+- [x] 9.1 Pass the pre-sitting gates (R1 offline pre-check: suite
       intents converged end to end against the fake backend, a typed
       refusal kills the sitting; board-facts pin green), land the
       pre-run record commit, then run the discovery sitting via the

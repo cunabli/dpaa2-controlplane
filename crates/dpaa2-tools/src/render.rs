@@ -404,17 +404,28 @@ fn describe_mux_step(step: &MuxStep, demux: &str) -> String {
 /// `unknown` (ADR-0011 admit-and-warn). One line per row, operator terms, no law IDs (ADR-0023 design D5).
 /// A family with a proven MC-global budget renders that row in the `mc-global` voice beside its
 /// census row (plan-rollback design D7), so a hardware-side drain the census cannot see still shows a refused budget.
+/// The global row carries the row's summed draw across every family drawing it (V-DPDMUX-3 rev 1).
 #[must_use]
 pub fn render_admission(adm: &Admission) -> String {
     let empty = Vec::new();
     let refusals = adm.verdict.as_ref().err().unwrap_or(&empty);
+    // The global row prints the summed row draw, so a dpdmux create shows on the bp row (V-DPDMUX-3 rev 1).
+    let global_row = |family: Family| {
+        let draw = adm.draw.global.get(&family).copied().filter(|d| *d > 0)?;
+        let g = adm.face.globals.iter().find(|g| g.family == family)?;
+        Some(admission_global_row(g, draw, refusals))
+    };
     let mut rows = Vec::new();
     for (&family, &draw) in &adm.draw.pool {
         if draw > 0 {
             rows.push(admission_pool_row(adm, family, draw, refusals));
-            if let Some(g) = adm.face.globals.iter().find(|g| g.family == family) {
-                rows.push(admission_global_row(g, draw, refusals));
-            }
+            rows.extend(global_row(family));
+        }
+    }
+    // A row drawn with no census draw beside it (a demux-only plan) still renders its global row.
+    for &family in adm.draw.global.keys() {
+        if adm.draw.pool.get(&family).is_none_or(|d| *d <= 0) {
+            rows.extend(global_row(family));
         }
     }
     if adm.draw.fdb > 0 {
@@ -1717,6 +1728,7 @@ mod tests {
         GrossDraw {
             pool: BTreeMap::from([(Family::Dpbp, dpbp)]),
             fdb,
+            global: BTreeMap::from([(Family::Dpbp, dpbp)]),
         }
     }
 
