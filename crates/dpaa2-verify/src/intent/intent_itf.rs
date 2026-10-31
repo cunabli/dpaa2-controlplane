@@ -933,7 +933,7 @@ fn refusal(v: &Value) -> Result<Refusal, String> {
             from: cname(field(p, "from")?)?,
         },
         "KernelDeclared" => Refusal::KernelDeclared,
-        // The shared-uplink name-resolution refusals (design D5 (dpdmux-typestate)).
+        // The shared-uplink refusals (design D5 (dpdmux-typestate)).
         "SteeringTenantUnresolved" => Refusal::SteeringTenantUnresolved {
             shared_uplink: cname(field(p, "sharedUplink")?)?,
             tenant: tname(field(p, "tenant")?)?,
@@ -952,6 +952,17 @@ fn refusal(v: &Value) -> Result<Refusal, String> {
         "DuplicateConsumer" => Refusal::DuplicateConsumer {
             shared_uplink: cname(field(p, "sharedUplink")?)?,
             tenant: tname(field(p, "tenant")?)?,
+        },
+        "ConsumerOverflow" => Refusal::ConsumerOverflow {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            num_ifs: num(field(p, "numIfs")?)?,
+            bound: num(field(p, "bound")?)?,
+        },
+        "UplinkTenantMismatch" => Refusal::UplinkTenantMismatch {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            port: cname(field(p, "port")?)?,
+            tenant: tname(field(p, "tenant")?)?,
+            steered_by: tname(field(p, "steeredBy")?)?,
         },
         t => return Err(format!("unknown refusal `{t}`")),
     })

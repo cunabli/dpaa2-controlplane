@@ -370,6 +370,12 @@ CryptoFlowsOverDevice fires (task 2.6e).
   structure witnesses `wSharedUplinkPresent` and `wDpdmuxAccepted`; directed
   coverage lives in `intent/main.qnt` `sharedUplinkRefusalsTest`, with the seeded
   trace census to be refreshed on its next run.
+- **Shared-uplink tenancy and envelope** (`dpdmux-typestate` task 3.2, design D5): the
+  `addSharedUplink` draws reach `UplinkTenantMismatch`; `ConsumerOverflow` is reached
+  through the alphabet's bounded instantiation (`ALPHABET_NUM_IFS_ENVELOPE` = 2, the
+  three-consumer draw) since no draw lists 65536 consumers; directed coverage lives in
+  `intent/main.qnt` `sharedUplinkRulesRefusalsTest` and the Rust
+  `refuse_shared_uplink_consumer_overflow` at the real 65535.
 
 ## Raw surface laws (task 3.3e)
 

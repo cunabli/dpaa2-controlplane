@@ -294,6 +294,40 @@ fn refusal_shared_uplink_structure() {
     insta::assert_snapshot!(render_refusals(&refusals));
 }
 
+/// The shared-uplink tenancy and `num_ifs` envelope refusals render in operator terms:
+/// the owners and the remedy, the count and the 16-bit envelope, no process identifiers
+/// (design D5 (dpdmux-typestate)).
+#[test]
+fn refusal_shared_uplink_rules() {
+    let mismatch = Intent {
+        tenants: vec![kernel_tenant(16), poll("vpp")],
+        ports: vec![port("p7", 7, 10_000, "kernel")],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: "vpp".into(),
+            uplink: "p7".into(),
+            consumers: vec!["kernel".into(), "vpp".into()],
+            renamed: None,
+        }],
+        ..Intent::empty()
+    };
+    let text = render_refusals(&compile(&mismatch, &inventory()).expect_err("refused"));
+    assert!(text.contains(
+        "shared uplink 'up0': uplink port 'p7' belongs to 'kernel' but the demux is steered by 'vpp': declare the port under the steering tenant or change the steering owner"
+    ), "{text}");
+
+    let mut overflow = mismatch;
+    overflow.shared_uplinks[0].steered_by = "kernel".into();
+    overflow.shared_uplinks[0].consumers = (0..65_536).map(|i| format!("c{i}").into()).collect();
+    let text = render_refusals(&compile(&overflow, &inventory()).expect_err("refused"));
+    assert!(
+        text.contains(
+            "shared uplink 'up0': 65536 consumers exceeds num_ifs (16-bit field, max 65535)"
+        ),
+        "the envelope line"
+    );
+}
+
 /// A switched domain whose `mac_table_size` × port count overruns the 16-bit
 /// `max_fdb_entries` field: the refusal text states the hardware limit and the
 /// operator's own numbers, no process identifiers (dpsw-typestate task 2.1).

@@ -5,19 +5,24 @@
 //! reference-board intent is the oracle for the poll-mode draws (ADR-0013 §7,
 //! `models/intent/scenarios/reference.qnt`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Compiled, Referrer, Refusal, Warning, compile};
 use crate::core::family::Family;
 use crate::core::inventory::{Availability, Ceiling, Inventory};
-use crate::core::model::DpmacId;
+use crate::core::model::{
+    DpmacId, DpniId, LinkType, MacAddr, ObservedDpmac, ObservedDpni, ObservedTopology,
+};
 use crate::core::types::TenantName;
+use crate::families::dpdmux::{SteeringOwner, operable};
+use crate::families::dpmac::{MacRelation, judge_mac_relation_observed};
 use crate::families::dpseci::{DpseciCfg, DpseciOpt, OptionMask};
 use crate::intent::compiled::{AttachPoint, Attributes, Container, ProvenanceKey, ProvenanceNode};
 use crate::intent::{
     Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Link, Member, Port, SharedUplink,
     Switching, Tenant, TenantRef, kernel_tenant,
 };
+use crate::plan::reconcile::reconcile;
 // The reference-board inventory is single-sourced in the testkit seam
 // (`crate::testkit`); both this unit-test suite and the `compile_props`
 // integration suite build it from there (ADR-0013 §7).
@@ -845,13 +850,23 @@ fn shared_uplink_intent(steered_by: impl Into<TenantName>, consumers: Vec<Tenant
 /// it), and an uplink port also claimed by a fabric — each the complete set.
 #[test]
 fn refuse_shared_uplink_structure() {
+    // The kernel-owned uplink also mismatches the ghost steering tenant, as a fabric
+    // member port co-fires `PortTenantMismatch` with an absent forwarder.
     let ghost_steer = shared_uplink_intent("ghost", vec!["vpp".into()]);
     assert_eq!(
         err(&ghost_steer, &ref_inv()),
-        BTreeSet::from([Refusal::SteeringTenantUnresolved {
-            shared_uplink: "up0".into(),
-            tenant: "ghost".into(),
-        }])
+        BTreeSet::from([
+            Refusal::SteeringTenantUnresolved {
+                shared_uplink: "up0".into(),
+                tenant: "ghost".into(),
+            },
+            Refusal::UplinkTenantMismatch {
+                shared_uplink: "up0".into(),
+                port: "p7".into(),
+                tenant: "kernel".into(),
+                steered_by: "ghost".into(),
+            },
+        ])
     );
     let ghost_consumer = shared_uplink_intent("kernel", vec!["vpp".into(), "ghost".into()]);
     assert_eq!(
@@ -909,10 +924,106 @@ fn refuse_shared_uplink_steered_by_undeclared_kernel() {
     intent.ports = vec![port("p7", 7, 10_000, "vpp")];
     assert_eq!(
         err(&intent, &ref_inv()),
-        BTreeSet::from([Refusal::SteeringTenantUnresolved {
+        BTreeSet::from([
+            Refusal::SteeringTenantUnresolved {
+                shared_uplink: "up0".into(),
+                tenant: "kernel".into(),
+            },
+            Refusal::UplinkTenantMismatch {
+                shared_uplink: "up0".into(),
+                port: "p7".into(),
+                tenant: "vpp".into(),
+                steered_by: "kernel".into(),
+            },
+        ])
+    );
+}
+
+/// An uplink port owned by another tenant than the steering one refuses, the fabric
+/// `PortTenantMismatch` law (design D5 (dpdmux-typestate); `main.qnt`
+/// `sharedUplinkRulesRefusalsTest`).
+#[test]
+fn refuse_shared_uplink_tenant_mismatch() {
+    let intent = shared_uplink_intent("vpp", vec!["kernel".into(), "vpp".into()]);
+    assert_eq!(
+        err(&intent, &ref_inv()),
+        BTreeSet::from([Refusal::UplinkTenantMismatch {
             shared_uplink: "up0".into(),
+            port: "p7".into(),
             tenant: "kernel".into(),
+            steered_by: "vpp".into(),
         }])
+    );
+}
+
+/// 65536 consumers drive `num_ifs` past its 16-bit field envelope: compile refuses
+/// naming the count and the bound, never reaching dispatch (design D5 (dpdmux-typestate)).
+/// The synthetic consumers are undeclared, so `ConsumerUnresolved` co-fires per name.
+#[test]
+fn refuse_shared_uplink_consumer_overflow() {
+    let consumers: Vec<TenantName> = (0..65_536).map(|i| format!("c{i}").into()).collect();
+    let refusals = err(&shared_uplink_intent("kernel", consumers), &ref_inv());
+    assert!(refusals.contains(&Refusal::ConsumerOverflow {
+        shared_uplink: "up0".into(),
+        num_ifs: 65_536,
+        bound: 65_535,
+    }));
+}
+
+/// A DPDK-steered shared uplink compiles: the matrix is full, so no owner the
+/// vocabulary can spell is refused, and the derived method is one the owner operates
+/// (DPDMUX-I1). Its convergence face stays typed unwitnessed (dpdmux-typestate design D2).
+#[test]
+fn dpdk_steered_shared_uplink_compiles() {
+    let mut intent = shared_uplink_intent("vpp", vec!["kernel".into(), "vpp".into()]);
+    intent.ports = vec![port("p7", 7, 10_000, "vpp")];
+    let c = ok(&intent, &ref_inv());
+    let Attributes::Dpdmux { cfg } = attributes_of(&c, "vpp", Family::Dpdmux, 1) else {
+        panic!("a dpdmux");
+    };
+    assert!(operable(SteeringOwner::DpdkFlow, cfg.method));
+}
+
+/// A downlink dpni never routes through the inherit-from-dpmac default (DPMAC-I2 scope, ADR-0001 C2):
+/// the compiled topology carries no port for the uplink or the downlinks, so a
+/// converged board whose downlinks show MC-assigned MACs plans no set-mac, asserts no
+/// mismatch, and the uplink dpmac has no dpni peer to judge.
+#[test]
+fn downlink_mac_absent_plans_no_mutation() {
+    let intent = shared_uplink_intent("kernel", vec!["kernel".into(), "vpp".into()]);
+    let c = ok(&intent, &ref_inv());
+    let desired = c.desired_topology_root(&intent);
+    assert_eq!(desired.ports(), []);
+    assert_eq!(c.desired_topology(&intent).ports(), []);
+
+    let burned_in = MacAddr::new([0x00, 0x04, 0x9f, 0x00, 0x00, 0x07]);
+    let downlink = |id: u32, last: u8| ObservedDpni {
+        id: DpniId::new(id),
+        label: Some("up0".into()),
+        connected_to: None,
+        mac: Some(MacAddr::new([0x00, 0x00, 0x00, 0x00, 0x01, last])),
+        netdev: None,
+        attributes: BTreeMap::new(),
+        cfg_observation: None,
+    };
+    let observed = ObservedTopology {
+        dpnis: vec![downlink(1, 1), downlink(2, 2)],
+        dpmacs: vec![ObservedDpmac {
+            id: DpmacId::new(7),
+            link_type: LinkType::Phy,
+            mac: Some(burned_in),
+        }],
+    };
+    let plan = reconcile(&desired, &observed);
+    assert_eq!(plan.transitions, []);
+    assert_eq!(plan.assertions, []);
+    assert_eq!(plan.drift, []);
+    let peer_mac = observed
+        .dpni_connected_to(DpmacId::new(7))
+        .and_then(|d| d.mac);
+    assert_eq!(
+        judge_mac_relation_observed(peer_mac, burned_in, None),
+        MacRelation::Pending
     );
 }
 

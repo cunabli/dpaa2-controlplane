@@ -857,6 +857,7 @@ fn render_fields(fields: &BTreeSet<FingerprintField>) -> String {
 /// leads with the exact token [`Refusal::name`] returns, so the rule name leads and
 /// its fields — the construct/tenant/family and needed-vs-available amounts — follow.
 #[must_use]
+#[allow(clippy::too_many_lines)] // one arm per operator-worded refusal, by design
 pub fn render_refusals(refusals: &BTreeSet<Refusal>) -> String {
     let mut out = String::new();
     let _ = writeln!(
@@ -942,6 +943,27 @@ pub fn render_refusals(refusals: &BTreeSet<Refusal>) -> String {
                 let _ = writeln!(
                     out,
                     "  shared uplink '{shared_uplink}' lists consumer '{tenant}' more than once: each consumer gets exactly one downlink"
+                );
+            }
+            Refusal::ConsumerOverflow {
+                shared_uplink,
+                num_ifs,
+                bound,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}': {num_ifs} consumers exceeds num_ifs (16-bit field, max {bound})"
+                );
+            }
+            Refusal::UplinkTenantMismatch {
+                shared_uplink,
+                port,
+                tenant,
+                steered_by,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}': uplink port '{port}' belongs to '{tenant}' but the demux is steered by '{steered_by}': declare the port under the steering tenant or change the steering owner"
                 );
             }
             _ => {

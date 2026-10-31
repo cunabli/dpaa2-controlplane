@@ -882,7 +882,8 @@ module intent_main {
     { tenants: tenants, ports: [port], links: [], fabrics: [], crypto: [], extras: Set(),
       sharedUplinks: [{ name: "up0", steeredBy: steeredBy, uplink: port.name, consumers: consumers, from: NotRenamed }] }
   pure val kernelSteeredIntent: Intent = sharedUplinkIntent([kernel16, vpp], upPort, "kernel", ["kernel", "vpp"])
-  pure val dpdkSteeredIntent: Intent = sharedUplinkIntent([kernel16, vpp], upPort, "vpp", ["kernel", "vpp"])
+  pure val dpdkSteeredIntent: Intent =
+    sharedUplinkIntent([kernel16, vpp], upPort.with("tenant", Named("vpp")), "vpp", ["kernel", "vpp"])
   // A kernel-netlink namespace steering from its own child container.
   pure val childSteeredIntent: Intent =
     sharedUplinkIntent([ns1, vpp], upPort.with("tenant", Named("ns1")), "ns1", ["ns1", "vpp"])
@@ -1003,11 +1004,37 @@ module intent_main {
     val doubled = kernelSteeredIntent.with("fabrics",
       [{ name: "lan", switching: Hardware, forwardedBy: "kernel", members: [MPort("p7")], macTableSize: None, from: NotRenamed }])
     all {
-      refusalSet(compile(ghostSteer, REF_INVENTORY)) == Set(SteeringTenantUnresolved({ sharedUplink: "up0", tenant: "ghost" })),
+      // the kernel-owned uplink also mismatches the ghost steering tenant, as a fabric
+      // member port co-fires PortTenantMismatch with an absent forwarder
+      refusalSet(compile(ghostSteer, REF_INVENTORY)) == Set(SteeringTenantUnresolved({ sharedUplink: "up0", tenant: "ghost" }),
+        UplinkTenantMismatch({ sharedUplink: "up0", port: "p7", tenant: "kernel", steeredBy: "ghost" })),
       refusalSet(compile(ghostConsumer, REF_INVENTORY)) == Set(ConsumerUnresolved({ sharedUplink: "up0", tenant: "ghost" })),
       refusalSet(compile(ghostUplink, REF_INVENTORY)) == Set(UplinkUnresolved({ sharedUplink: "up0", port: "p7" })),
       refusalSet(compile(empty, REF_INVENTORY)) == Set(EmptySharedUplink({ sharedUplink: "up0" })),
       refusalSet(compile(dup, REF_INVENTORY)) == Set(DuplicateConsumer({ sharedUplink: "up0", tenant: "vpp" })),
       refusedWith(compile(doubled, REF_INVENTORY), r => r == DoubleClaimed({ dpmac: 7, constructs: Set("lan", "up0") })),
     }
+
+  // The uplink port belongs to the steering tenant, the fabric PortTenantMismatch
+  // law (design D5 (dpdmux-typestate)); the consumer count is bounded by the num_ifs
+  // envelope, shown at a lowered bound since 65535 consumers are beyond a test.
+  run sharedUplinkRulesRefusalsTest =
+    val foreignUplink = sharedUplinkIntent([kernel16, vpp], upPort, "vpp", ["kernel", "vpp"])
+    all {
+      refusalSet(compile(foreignUplink, REF_INVENTORY)) ==
+        Set(UplinkTenantMismatch({ sharedUplink: "up0", port: "p7", tenant: "kernel", steeredBy: "vpp" })),
+      MUX_NUM_IFS_ENVELOPE == 65535,
+      sharedUplinkRulesRefusals(kernelSteeredIntent, MUX_NUM_IFS_ENVELOPE) == Set(),
+      refusalSet(compileWithin(kernelSteeredIntent, REF_INVENTORY, 1)) ==
+        Set(ConsumerOverflow({ sharedUplink: "up0", numIfs: 2, bound: 1 })),
+      match compileWithin(kernelSteeredIntent, REF_INVENTORY, 2) { | Ok(_) => true | Refused(_) => false },
+    }
+
+  // Every steering owner the vocabulary can derive operates the method it derives
+  // (DPDMUX-I1), and none is restool (DPDMUX-I2): there is no matrix refusal to write.
+  run derivedMethodOperableTest =
+    DATAPLANES.forall(dp => and {
+      dmx::operable(steeringOwnerOf(dp), muxMethodOf(steeringOwnerOf(dp))),
+      steeringOwnerOf(dp) != dmx::Restool,
+    })
 }

@@ -412,6 +412,13 @@ materialises for such a reference stays owned by the split materialisation trigg
   1–65535) → list at least one consumer.
 - `DuplicateConsumer` — a shared uplink lists one consumer twice, so two downlinks
   would wire one dpni → list each consumer once.
+- `UplinkTenantMismatch` — a shared uplink's uplink port belongs to another tenant
+  than the steering owner, the `PortTenantMismatch` law → declare the port under the
+  steering tenant or change the steering owner.
+- `ConsumerOverflow` — a shared uplink's consumer count drives `num_ifs` past its
+  16-bit field (1–65535) → list at most 65535 consumers. No matrix
+  refusal exists: the steering owner fixes the method, so a restool-only owner has no
+  spelling (DPDMUX-I2).
 
 *Sizing (design D3; ADR-0002)*
 - `UnknownRateClass` — a userspace-poll tenant terminates a rate class with no

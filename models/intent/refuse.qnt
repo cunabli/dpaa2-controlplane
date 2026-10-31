@@ -93,6 +93,8 @@ module intent_refuse {
     | ConsumerUnresolved({ sharedUplink: str, tenant: str })  // a shared uplink's consumer names no declared tenant (design D5 (dpdmux-typestate))
     | EmptySharedUplink({ sharedUplink: str })                // a shared uplink with no consumers: MC num_ifs accepts 1..65535 (baseline dpdmux.md Option inventory)
     | DuplicateConsumer({ sharedUplink: str, tenant: str })   // a shared uplink listing one consumer twice: both downlinks would wire one dpni (design D5 (dpdmux-typestate))
+    | ConsumerOverflow({ sharedUplink: str, numIfs: int, bound: int }) // a shared uplink whose consumer count drives num_ifs past its 16-bit field envelope 1..65535 (design D5 (dpdmux-typestate))
+    | UplinkTenantMismatch({ sharedUplink: str, port: str, tenant: str, steeredBy: str }) // an uplink port whose tenant != the steering tenant, the PortTenantMismatch law (design D5 (dpdmux-typestate))
 
   // A non-fatal note attached to an accepted compile (the review's
   // escape-hatch-warns rule). UnknownCeiling: the ceiling is Unknown, so
@@ -528,8 +530,8 @@ module intent_refuse {
   // tenant, every consumer, and the uplink port must be declared, and at least
   // one consumer must exist, each listed once. Unlike a fabric forwarder, steeredBy does not exempt
   // the reserved kernel: an undeclared kernel derives no dpdmux to wire (the
-  // MemberUnresolved rule for MTenant). The matrix and num_ifs envelope
-  // refusals are not structural and live elsewhere.
+  // MemberUnresolved rule for MTenant). The tenancy and num_ifs envelope
+  // refusals are not structural and live in rule 16b.
   pure def sharedUplinkRefusals(intent: Intent, inv: Inventory): Set[Refusal] =
     val names = tenantNames(intent)
     intent.sharedUplinks.foldl(Set(), (acc, u) =>
@@ -544,8 +546,30 @@ module intent_refuse {
         if (u.consumers.select(x => x == c).length() > 1) a2.union(Set(DuplicateConsumer({ sharedUplink: u.name, tenant: c }))) else a2)
       acc.union(steer).union(uplink).union(consumers).union(empty).union(dups))
 
+  // ---- rule 16b: shared-uplink tenancy and the num_ifs envelope (design D5 (dpdmux-typestate)) ----
+  // The uplink port belongs to the steering tenant, as a fabric member port belongs to
+  // the forwarder (rule 6). num_ifs is the consumer count, a 16-bit MC field, so a count
+  // past the envelope refuses at compile, never at dispatch (the FabricMemberOverflow
+  // shape). No matrix refusal exists: steeredBy fixes the method through the steering
+  // tenant's dataplane, so a restool-only owner has no spelling (DPDMUX-I2).
+  pure val MUX_NUM_IFS_ENVELOPE: int = 65535
+  pure def sharedUplinkRulesRefusals(intent: Intent, numIfsEnvelope: int): Set[Refusal] =
+    intent.sharedUplinks.foldl(Set(), (acc, u) =>
+      val mismatch = match portByName(intent, u.uplink) {
+        | Some(port) => if (tenantRefName(port.tenant) != u.steeredBy)
+                          Set(UplinkTenantMismatch({ sharedUplink: u.name, port: u.uplink,
+                                                     tenant: tenantRefName(port.tenant), steeredBy: u.steeredBy }))
+                        else Set()
+        | None => Set()
+      }
+      val n = u.consumers.length()
+      val overflow = if (n > numIfsEnvelope)
+                       Set(ConsumerOverflow({ sharedUplink: u.name, numIfs: n, bound: numIfsEnvelope }))
+                     else Set()
+      acc.union(mismatch).union(overflow))
+
   // Every rule runs unconditionally; the refusal set is their union.
-  pure def refusals(intent: Intent, inv: Inventory): Set[Refusal] =
+  pure def refusals(intent: Intent, inv: Inventory, numIfsEnvelope: int): Set[Refusal] =
     tenantAbsentRefusals(intent, inv)
       .union(memberUnresolvedRefusals(intent, inv))
       .union(selfMemberRefusals(intent, inv))
@@ -565,6 +589,7 @@ module intent_refuse {
       .union(kernelDeclaredRefusals(intent, inv))
       .union(renameDoubleClaimRefusals(intent, inv))
       .union(sharedUplinkRefusals(intent, inv))
+      .union(sharedUplinkRulesRefusals(intent, numIfsEnvelope))
 
   // A warning per derived family whose ceiling is Unknown and whose count is
   // non-zero (ADR-0011: the cap ended, or the family was never measured).
@@ -588,7 +613,12 @@ module intent_refuse {
   // The total function: an empty refusal set yields the plan and its warnings,
   // else the complete refusal set.
   pure def compile(intent: Intent, inv: Inventory): Compiled =
-    val rs = refusals(intent, inv)
+    compileWithin(intent, inv, MUX_NUM_IFS_ENVELOPE)
+
+  // compile with the num_ifs envelope as a parameter: production is always
+  // MUX_NUM_IFS_ENVELOPE; the alphabet lowers it to reach ConsumerOverflow.
+  pure def compileWithin(intent: Intent, inv: Inventory, numIfsEnvelope: int): Compiled =
+    val rs = refusals(intent, inv, numIfsEnvelope)
     if (rs == Set()) Ok({ plan: derive(intent, inv), warnings: warnings(intent, inv) })
     else Refused(rs)
 
@@ -634,7 +664,9 @@ module intent_refuse {
     UplinkUnresolved({ sharedUplink: "u", port: "p" }),
     ConsumerUnresolved({ sharedUplink: "u", tenant: "x" }),
     EmptySharedUplink({ sharedUplink: "u" }),
-    DuplicateConsumer({ sharedUplink: "u", tenant: "x" }))
+    DuplicateConsumer({ sharedUplink: "u", tenant: "x" }),
+    ConsumerOverflow({ sharedUplink: "u", numIfs: 0, bound: 0 }),
+    UplinkTenantMismatch({ sharedUplink: "u", port: "p", tenant: "o", steeredBy: "s" }))
   pure val WARNINGS_USE: Set[Warning] = Set(
     UnknownCeiling({ family: Dpio, needed: 0 }),
     UnmeasuredCombination({ tenant: "c", rates: Set() }))

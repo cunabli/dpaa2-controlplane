@@ -1770,7 +1770,7 @@ mod shared_uplink_tests {
     fn dpdk_steered() -> Intent {
         shared_uplink_intent(
             vec![kernel_tenant(16), vpp()],
-            port("p7", 7, KERNEL),
+            port("p7", 7, "vpp"),
             "vpp",
             vec![KERNEL.into(), "vpp".into()],
         )
@@ -1955,6 +1955,7 @@ mod shared_uplink_tests {
         let p = plan_of(&child_steered());
         let mut moved = child_steered();
         moved.shared_uplinks[0].steered_by = "vpp".into();
+        moved.ports = vec![port("p7", 7, "vpp")];
         let unsteered = plan_of(&moved);
         let ns1 = Container::Child("ns1".into());
         assert_eq!(mux_objs(&p)[0].container(), &ns1);

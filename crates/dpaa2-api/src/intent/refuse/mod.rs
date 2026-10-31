@@ -400,6 +400,30 @@ pub enum Refusal {
         /// The repeated consumer.
         tenant: TenantName,
     },
+    /// A shared uplink whose consumer count drives `num_ifs` past its 16-bit field
+    /// envelope (1..=65535), refused at compile rather than dying at dispatch
+    /// (design D5 (dpdmux-typestate); `refuse.qnt` `sharedUplinkRulesRefusals`). The
+    /// `FabricMemberOverflow` shape; lands in the `shared_uplink` submodule (ADR-0018).
+    ConsumerOverflow {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The consumer count (its derived `num_ifs`).
+        num_ifs: u32,
+        /// The 16-bit field envelope the count overran (65535).
+        bound: u32,
+    },
+    /// A shared uplink whose uplink port belongs to another tenant than `steered_by`, the
+    /// [`Refusal::PortTenantMismatch`] law for a fabric member port (design D5 (dpdmux-typestate)).
+    UplinkTenantMismatch {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The uplink port.
+        port: ConstructName,
+        /// The port's (mismatched) tenant.
+        tenant: TenantName,
+        /// The steering tenant.
+        steered_by: TenantName,
+    },
 }
 
 /// The `Refusal` variant names, in declaration order — the Rust copy of the
@@ -409,7 +433,7 @@ pub enum Refusal {
 /// §5 spelling, aliased to the model's anchor names in the lint). `Refusal` is
 /// payload-carrying, so it cannot be iterated like [`crate::core::family::ALL_FAMILIES`]; this
 /// list stands in, kept honest by the exhaustive `match` in [`Refusal::name`].
-pub const REFUSAL_VARIANTS: [&str; 35] = [
+pub const REFUSAL_VARIANTS: [&str; 37] = [
     "TenantAbsent",
     "MemberUnresolved",
     "SelfMember",
@@ -445,6 +469,8 @@ pub const REFUSAL_VARIANTS: [&str; 35] = [
     "ConsumerUnresolved",
     "EmptySharedUplink",
     "DuplicateConsumer",
+    "ConsumerOverflow",
+    "UplinkTenantMismatch",
 ];
 
 impl Refusal {
@@ -491,6 +517,8 @@ impl Refusal {
             Self::ConsumerUnresolved { .. } => "ConsumerUnresolved",
             Self::EmptySharedUplink { .. } => "EmptySharedUplink",
             Self::DuplicateConsumer { .. } => "DuplicateConsumer",
+            Self::ConsumerOverflow { .. } => "ConsumerOverflow",
+            Self::UplinkTenantMismatch { .. } => "UplinkTenantMismatch",
         }
     }
 }
@@ -784,6 +812,7 @@ fn refusals(intent: &Intent, inv: &Inventory, counts: &BTreeMap<Family, i64>) ->
     tenant::kernel_declared_refusals(intent, &mut out);
     rename_double_claim_refusals(intent, &mut out);
     shared_uplink::shared_uplink_refusals(intent, &mut out);
+    shared_uplink::shared_uplink_rules_refusals(intent, &mut out);
     out
 }
 

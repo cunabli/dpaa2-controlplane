@@ -52,7 +52,7 @@
       provenance: two knobs, VEB pinned, `custom_key_size` never sent,
       companion dpmcp in the demux's own container (design D5). Verify:
       unit tests per derivation rule; dry-run names each rule.
-- [ ] 3.2 Add the typed matrix refusal (an owner that cannot operate
+- [x] 3.2 Add the typed matrix refusal (an owner that cannot operate
       the method refuses at compile; the restool-only owner
       unrepresentable), the consumer-count bound at the `num_ifs` field
       envelope, and the downlink MAC rule scoped away from inherit.
