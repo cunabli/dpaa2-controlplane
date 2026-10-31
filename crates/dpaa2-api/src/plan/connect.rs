@@ -21,7 +21,9 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpni::DpniCfg;
 use crate::families::dprc::Refusal;
+use crate::families::pool_lifecycle::ObservedPoolObject;
 use crate::plan::Class;
 
 /// The seven legal edge kinds (`core/connect.qnt` `legalPair`; object-model.md §2).
@@ -548,6 +550,92 @@ pub fn plan_wire(
         }),
         (None, Some(_)) => WirePlan::Nothing,
         (None, None) => WirePlan::Connect(WireTransition::connect_wire(a, b)),
+    }
+}
+
+/// One resolved dpni↔dpni link end for the root link pass (cross-dprc-links design D2): already
+/// on the board, or a root-resident end absent that this pass creates with the planned block.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkSlot<'a> {
+    /// The end's dpni is already observed in its container.
+    Have(WireEnd),
+    /// A root-resident end absent from the board — created this pass with the planned block; a
+    /// child deficit is never here (that stays population's job, level-triggered).
+    CreateRoot {
+        /// The construct (link-name) label the create stamps.
+        label: &'a ConstructName,
+        /// The planned create block.
+        cfg: &'a DpniCfg,
+    },
+}
+
+/// What the root pass resolved for one dpni↔dpni edge (cross-dprc-links design D2): its two
+/// end slots, or a skip when an end is pending this pass (a child dpni not yet created, or a
+/// child container not yet observed — a later level-triggered pass resolves it).
+#[derive(Debug, PartialEq, Eq)]
+pub enum LinkEdgePlan<'a> {
+    /// An end is pending; the edge plans nothing this pass.
+    Skip,
+    /// Both ends are resolvable (present or a root create).
+    Wire {
+        /// One end (unordered — a wire has no direction).
+        a: LinkSlot<'a>,
+        /// The other end.
+        b: LinkSlot<'a>,
+    },
+}
+
+/// The end census of one dpni↔dpni edge (cross-dprc-links design D2; dpdmux-typestate task 1.2,
+/// bead dpaa2-controlplane-ckx). Each end is its container id, planned block, and that container's
+/// observed dpni pool rows. Pure and sans-io: the shell reads the rows once per container.
+///
+/// Ends sharing one container are a multiset of rows bearing the link-name `label` — position is
+/// not a hardware identity (ADR-0015 decision 5) — so the link wants two such rows: the ROOT
+/// deficit is created, the two distinct rows connect in either order, and a child deficit skips
+/// (population's job, level-triggered; a self-loop sharing a child is refused at intent). Ends in distinct containers each resolve by the per-end
+/// label match: the observed row, else a root create, else pending.
+#[must_use]
+pub fn link_edge_plan<'a>(
+    label: &'a ConstructName,
+    a: (DprcId, &'a DpniCfg, &[ObservedPoolObject]),
+    b: (DprcId, &'a DpniCfg, &[ObservedPoolObject]),
+) -> LinkEdgePlan<'a> {
+    let labeled = |rows: &[ObservedPoolObject], id: DprcId| -> Vec<LinkSlot<'a>> {
+        rows.iter()
+            .filter(|r| r.label.as_str() == label.as_str())
+            .map(|r| {
+                LinkSlot::Have(WireEnd {
+                    dpni: DpniId::new(r.object.ordinal()),
+                    container: id,
+                })
+            })
+            .collect()
+    };
+    let ((a_id, a_cfg, a_rows), (b_id, b_cfg, b_rows)) = (a, b);
+    if a_id == b_id {
+        let mut have = labeled(a_rows, a_id).into_iter();
+        return match (have.next(), have.next(), a_id == DprcId::ROOT) {
+            (Some(a), Some(b), _) => LinkEdgePlan::Wire { a, b },
+            (None, None, true) => LinkEdgePlan::Wire {
+                a: LinkSlot::CreateRoot { label, cfg: a_cfg },
+                b: LinkSlot::CreateRoot { label, cfg: b_cfg },
+            },
+            (Some(a), None, true) => LinkEdgePlan::Wire {
+                a,
+                b: LinkSlot::CreateRoot { label, cfg: b_cfg },
+            },
+            _ => LinkEdgePlan::Skip,
+        };
+    }
+    let end = |id: DprcId, cfg: &'a DpniCfg, rows: &[ObservedPoolObject]| {
+        labeled(rows, id)
+            .into_iter()
+            .next()
+            .or_else(|| (id == DprcId::ROOT).then_some(LinkSlot::CreateRoot { label, cfg }))
+    };
+    match (end(a_id, a_cfg, a_rows), end(b_id, b_cfg, b_rows)) {
+        (Some(a), Some(b)) => LinkEdgePlan::Wire { a, b },
+        _ => LinkEdgePlan::Skip,
     }
 }
 
@@ -1189,6 +1277,111 @@ mod tests {
         assert_eq!(
             plan_wire(LinkEndState::Pending, LinkEndState::Pending, None, None),
             WirePlan::Nothing
+        );
+    }
+
+    // ---- the link end census (dpdmux-typestate task 1.2) ----
+
+    fn row(
+        ordinal: u32,
+        label: impl Into<crate::families::pool_lifecycle::RawLabel>,
+    ) -> ObservedPoolObject {
+        ObservedPoolObject {
+            object: ObjectRef::new(Family::Dpni, ordinal),
+            label: label.into(),
+            plugged: true,
+            drawn: false,
+        }
+    }
+
+    fn have(dpni: u32, container: DprcId) -> LinkSlot<'static> {
+        LinkSlot::Have(end(dpni, container))
+    }
+
+    #[test]
+    fn same_container_root_deficit_creates_and_two_rows_connect() {
+        let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
+        let census = |rows: &[ObservedPoolObject]| {
+            link_edge_plan(
+                &label,
+                (DprcId::ROOT, &cfg, rows),
+                (DprcId::ROOT, &cfg, rows),
+            )
+        };
+        let create = || LinkSlot::CreateRoot {
+            label: &label,
+            cfg: &cfg,
+        };
+        // A foreign-labeled row never counts toward the multiset.
+        assert_eq!(
+            census(&[row(9, "other")]),
+            LinkEdgePlan::Wire {
+                a: create(),
+                b: create()
+            }
+        );
+        assert_eq!(
+            census(&[row(9, "other"), row(4, "wire")]),
+            LinkEdgePlan::Wire {
+                a: have(4, DprcId::ROOT),
+                b: create()
+            }
+        );
+        assert_eq!(
+            census(&[row(4, "wire"), row(7, "wire")]),
+            LinkEdgePlan::Wire {
+                a: have(4, DprcId::ROOT),
+                b: have(7, DprcId::ROOT)
+            }
+        );
+    }
+
+    #[test]
+    fn same_child_container_connects_two_rows_and_skips_a_deficit() {
+        let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
+        let child = DprcId::new(3);
+        let census = |rows: &[ObservedPoolObject]| {
+            link_edge_plan(&label, (child, &cfg, rows), (child, &cfg, rows))
+        };
+        assert_eq!(census(&[]), LinkEdgePlan::Skip);
+        assert_eq!(census(&[row(4, "wire")]), LinkEdgePlan::Skip);
+        assert_eq!(
+            census(&[row(4, "wire"), row(7, "wire")]),
+            LinkEdgePlan::Wire {
+                a: have(4, child),
+                b: have(7, child)
+            }
+        );
+    }
+
+    #[test]
+    fn distinct_containers_resolve_per_end() {
+        let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
+        let child = DprcId::new(3);
+        let child_rows = [row(5, "wire")];
+        // Observed child row → Have; absent root end → CreateRoot.
+        assert_eq!(
+            link_edge_plan(
+                &label,
+                (child, &cfg, &child_rows),
+                (DprcId::ROOT, &cfg, &[row(9, "other")]),
+            ),
+            LinkEdgePlan::Wire {
+                a: have(5, child),
+                b: LinkSlot::CreateRoot {
+                    label: &label,
+                    cfg: &cfg
+                },
+            }
+        );
+        // An absent child end is pending, whatever the root end resolves to.
+        assert_eq!(
+            link_edge_plan(
+                &label,
+                (DprcId::ROOT, &cfg, &[row(4, "wire")]),
+                (child, &cfg, &[]),
+            ),
+            LinkEdgePlan::Skip
         );
     }
 

@@ -8,7 +8,7 @@
       class (no hardcoded `Class` per render arm). Verify: existing link
       dry-run snapshots unchanged; a grep shows no `Class::` literal in
       the wire render arms.
-- [ ] 1.2 Lift the link end-census judgment (two-rows multiset law,
+- [x] 1.2 Lift the link end-census judgment (two-rows multiset law,
       root-deficit-creates policy) out of `engine.rs` into `dpaa2-api`
       beside `plan_wire`, consumed by both engine and render paths.
       Verify: existing link/engine tests green; the judgment has exactly

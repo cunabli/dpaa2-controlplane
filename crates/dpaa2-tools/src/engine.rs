@@ -33,8 +33,9 @@ use dpaa2_api::intent::compiled::{
 use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, capacity_face};
 use dpaa2_api::plan::connect::{
-    CONNECT_ANCESTOR, ChildDeferredVisibility, LinkDryRunAction, LinkEndState, WireEnd,
-    WireHeldRefusal, WirePlan, WireTransition, discharge_child, plan_wire,
+    CONNECT_ANCESTOR, ChildDeferredVisibility, LinkDryRunAction, LinkEdgePlan, LinkEndState,
+    LinkSlot, WireEnd, WireHeldRefusal, WirePlan, WireTransition, discharge_child, link_edge_plan,
+    plan_wire,
 };
 use dpaa2_api::plan::dispatch::{Disposition, disposition};
 use dpaa2_api::plan::dprc::{
@@ -1811,36 +1812,6 @@ pub fn converge_population<M: McControl, K: KernelControl>(
     Ok(PopulationOutcome::Converged)
 }
 
-/// One resolved dpni↔dpni link end for the root link pass (cross-dprc-links design D2): already
-/// on the board, or a root-resident end absent that this pass creates with the planned block.
-enum LinkSlot<'a> {
-    /// The end's dpni is already observed in its container.
-    Have(WireEnd),
-    /// A root-resident end absent from the board — created this pass with the planned block; a
-    /// child deficit is never here (that stays population's job, level-triggered).
-    CreateRoot {
-        /// The construct (link-name) label the create stamps.
-        label: &'a ConstructName,
-        /// The planned create block.
-        cfg: &'a dpaa2_api::families::dpni::DpniCfg,
-    },
-}
-
-/// What the root pass resolved for one dpni↔dpni edge (cross-dprc-links design D2): its two
-/// end slots, or a skip when an end is pending this pass (a child dpni not yet created, or a
-/// child container not yet observed — a later level-triggered pass resolves it).
-enum LinkEdgePlan<'a> {
-    /// An end is pending; the edge plans nothing this pass.
-    Skip,
-    /// Both ends are resolvable (present or a root create).
-    Wire {
-        /// One end (unordered — a wire has no direction).
-        a: LinkSlot<'a>,
-        /// The other end.
-        b: LinkSlot<'a>,
-    },
-}
-
 /// The MC container id a planned [`Container`] resolves to, or `None` when a child container is
 /// not yet observed (cross-dprc-links design D2): the root is [`DprcId::ROOT`]; a child is read
 /// from the observed label→id map `plan_population` also builds.
@@ -1898,11 +1869,8 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
 }
 
 /// Resolves one dpni↔dpni edge's two ends from the compiled plan and the board
-/// (cross-dprc-links design D2). Two ends sharing one container are a multiset of rows bearing
-/// the link-name label — position is not a hardware identity (ADR-0015 decision 5), so the link
-/// wants exactly two such rows, the ROOT deficit is created, and the two distinct rows connect in
-/// either order (a self-loop that would share a child container is refused at intent). Ends in
-/// distinct containers each resolve by the per-end label match.
+/// (cross-dprc-links design D2): looks up both planned ends, reads each container's dpni rows
+/// once, and hands the census to [`link_edge_plan`], the single home of the end judgment.
 fn resolve_link_edge<'a, M: McControl>(
     cache: &LinkPoolCache<'_, M>,
     plan: &'a CompiledPlan,
@@ -1930,66 +1898,19 @@ fn resolve_link_edge<'a, M: McControl>(
         return Ok(LinkEdgePlan::Skip);
     };
 
-    if a_id == b_id {
-        let rows: Vec<_> = cache
-            .dpni_rows(link_observe_scope(a_id))?
-            .into_iter()
-            .filter(|r| r.label.as_str() == label.as_str())
-            .collect();
-        let have = |r: &dpaa2_api::families::pool_lifecycle::ObservedPoolObject| {
-            LinkSlot::Have(WireEnd {
-                dpni: DpniId::new(r.object.ordinal()),
-                container: a_id,
-            })
-        };
-        return Ok(match (rows.len(), a_id == DprcId::ROOT) {
-            (0, true) => LinkEdgePlan::Wire {
-                a: LinkSlot::CreateRoot { label, cfg: a_cfg },
-                b: LinkSlot::CreateRoot { label, cfg: b_cfg },
-            },
-            (1, true) => LinkEdgePlan::Wire {
-                a: have(&rows[0]),
-                b: LinkSlot::CreateRoot { label, cfg: b_cfg },
-            },
-            (n, _) if n >= 2 => LinkEdgePlan::Wire {
-                a: have(&rows[0]),
-                b: have(&rows[1]),
-            },
-            // A child same-container deficit is population's job (level-triggered).
-            _ => LinkEdgePlan::Skip,
-        });
-    }
-
-    let (Some(a), Some(b)) = (
-        resolve_link_end(cache, a_obj.container(), a_id, label, a_cfg)?,
-        resolve_link_end(cache, b_obj.container(), b_id, label, b_cfg)?,
-    ) else {
-        return Ok(LinkEdgePlan::Skip);
+    let a_rows = cache.dpni_rows(link_observe_scope(a_id))?;
+    let b_rows_read;
+    let b_rows = if a_id == b_id {
+        &a_rows
+    } else {
+        b_rows_read = cache.dpni_rows(link_observe_scope(b_id))?;
+        &b_rows_read
     };
-    Ok(LinkEdgePlan::Wire { a, b })
-}
-
-/// Resolves one end of a distinct-container edge: the observed dpni row, else a root create, else
-/// `None` when a child end is absent this pass (population's job; cross-dprc-links design D2).
-fn resolve_link_end<'a, M: McControl>(
-    cache: &LinkPoolCache<'_, M>,
-    container: &Container,
-    id: DprcId,
-    label: &'a ConstructName,
-    cfg: &'a dpaa2_api::families::dpni::DpniCfg,
-) -> Result<Option<LinkSlot<'a>>, Error> {
-    let row = cache
-        .dpni_rows(link_observe_scope(id))?
-        .into_iter()
-        .find(|r| r.label.as_str() == label.as_str());
-    Ok(match (row, container) {
-        (Some(r), _) => Some(LinkSlot::Have(WireEnd {
-            dpni: DpniId::new(r.object.ordinal()),
-            container: id,
-        })),
-        (None, Container::Root) => Some(LinkSlot::CreateRoot { label, cfg }),
-        (None, Container::Child(_)) => None,
-    })
+    Ok(link_edge_plan(
+        label,
+        (a_id, a_cfg, &a_rows),
+        (b_id, b_cfg, b_rows),
+    ))
 }
 
 /// Creates a root-resident end absent from the board, else returns the already-resolved end
