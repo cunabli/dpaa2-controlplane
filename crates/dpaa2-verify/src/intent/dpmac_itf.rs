@@ -80,6 +80,7 @@ fn peer(v: &Value) -> Result<PeerObservation, String> {
         "NoPeer" => Ok(PeerObservation::NoPeer),
         "SameContainerKernelPeer" => Ok(PeerObservation::SameContainerKernelPeer),
         "CrossContainerPeer" => Ok(PeerObservation::CrossContainerPeer),
+        "MuxFedPeer" => Ok(PeerObservation::MuxFedPeer),
         other => Err(format!("unknown PeerObservation tag `{other}`")),
     }
 }

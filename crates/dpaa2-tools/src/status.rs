@@ -14,8 +14,8 @@ use dpaa2_api::core::model::{
 };
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{
-    Arbitration, CarrierReading, CounterReadout, MacRelation, carrier_source, judge_arbitration,
-    judge_mac_relation_observed, peer_observation_from_root,
+    Arbitration, CarrierReading, CounterReadout, MacRelation, RootPeer, carrier_source,
+    judge_arbitration, judge_mac_relation_observed, peer_observation_from_root,
 };
 use dpaa2_api::plan::Plan;
 use dpaa2_api::plan::reconcile::reconcile;
@@ -127,11 +127,14 @@ pub fn port_details<M: McControl, K: KernelControl>(
         .iter()
         .map(|p| {
             let obs = mc.observe_dpmac(p.dpmac)?;
-            let peer = observed.dpni_connected_to(p.dpmac);
+            let peer = observed.dpni_connected_to(p.dpmac).map(RootPeer::Dpni);
             let arbitration = judge_arbitration(peer_observation_from_root(peer));
-            let mac_relation =
-                judge_mac_relation_observed(peer.and_then(|d| d.mac), obs.mac, p.mac);
-            let source = carrier_source(arbitration, p.dpmac, peer.map(|d| d.id));
+            let mac_relation = judge_mac_relation_observed(
+                peer.and_then(RootPeer::dpni).and_then(|d| d.mac),
+                obs.mac,
+                p.mac,
+            );
+            let source = carrier_source(arbitration, p.dpmac, peer);
             let carrier = CarrierReading::from(kernel.carrier(source)?);
             Ok(PortDetail {
                 dpmac: p.dpmac,

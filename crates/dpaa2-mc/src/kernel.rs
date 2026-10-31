@@ -110,13 +110,15 @@ impl KernelControl for SysfsKernel {
     /// Reads the carrier of the bus device the core's arbitration mapping picked, via the one
     /// `FslMcSysfs::carrier_of` sysfs route — no restool spawn (mc-backend spec "Carrier
     /// resolves per owner"). The id→bus-device naming follows the module's convention:
-    /// `dpni.N` for a `KernelOwned` port's peer, `dpmac.N` for an `Offered`/`RemoteOwned` port, each
+    /// `dpni.N` for a `KernelOwned` port's peer, `dpmac.N` for an `Offered`/`RemoteOwned` port,
+    /// `dpdmux.N` (its `evb%d` netdev) for a mux-fed port, each
     /// the bare `Display` the sysfs layout resolves by (`dpmac.N`'s netdev is `macN` under
     /// `CONFIG_FSL_DPAA2_MAC_NETDEVS`; `docs/baseline/dpmac.md` DPMAC-I6).
     fn carrier(&self, source: CarrierSource) -> Result<Option<bool>, Error> {
         let device = match source {
             CarrierSource::PeerDpni(dpni) => dpni.to_string(),
             CarrierSource::Dpmac(dpmac) => dpmac.to_string(),
+            CarrierSource::EvbUplink(mux) => mux.to_string(),
         };
         self.bus.carrier_of(&device).map_err(Error::Io)
     }

@@ -78,7 +78,7 @@
       (dpsw-review M1 class). Verify: plan unit tests including the
       illegal-connect refusal and the lying-exit-0 read-back case; a
       grep proves the engine is the plan's production consumer.
-- [ ] 4.3 Amend `families/dpmac.rs` isomorphic to 2.3: the mux-fed peer
+- [x] 4.3 Amend `families/dpmac.rs` isomorphic to 2.3: the mux-fed peer
       variant, the evb-uplink-netdev `CarrierSource` route, the scoped
       `MacRelation`. Verify: new unit tests for the mux-fed judgments;
       the standing dpmac test suite green unchanged.

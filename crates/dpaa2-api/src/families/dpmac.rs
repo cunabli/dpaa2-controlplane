@@ -41,7 +41,9 @@
 //! ADR-0008 §8). This tile mints no sever/unbind verb and no connect-surface change.
 
 use crate::core::inventory::DpmacLinkType;
-use crate::core::model::{DpmacId, DpniId, LinkType as TopoLinkType, MacAddr, ObservedDpni};
+use crate::core::model::{
+    DpmacId, DpniId, LinkType as TopoLinkType, MacAddr, ObjectRef, ObservedDpni,
+};
 
 // ---- the port MAC (DPMAC-I2) ----
 
@@ -388,15 +390,18 @@ pub enum PeerObservation {
     SameContainerKernelPeer,
     /// A cross-container peer (`fsl_mc_get_endpoint` → `-EPERM`): treated as unconnected.
     CrossContainerPeer,
+    /// The endpoint is `dpdmux.N.0`, the demux uplink — never a dpni (dpdmux-typestate design D4).
+    MuxFedPeer,
 }
 
 impl PeerObservation {
     /// The whole observation alphabet — the Rust copy of the `dpmac.qnt`
-    /// `PEER_OBSERVATIONS` set (all three draws, no more).
-    pub const PEER_OBSERVATIONS: [Self; 3] = [
+    /// `PEER_OBSERVATIONS` set (all four draws, no more).
+    pub const PEER_OBSERVATIONS: [Self; 4] = [
         Self::NoPeer,
         Self::SameContainerKernelPeer,
         Self::CrossContainerPeer,
+        Self::MuxFedPeer,
     ];
 }
 
@@ -408,7 +413,11 @@ impl PeerObservation {
 #[must_use]
 pub const fn standalone_bound_for(peer: PeerObservation) -> bool {
     match peer {
-        PeerObservation::NoPeer | PeerObservation::CrossContainerPeer => true,
+        // dpaa2-evb registers its own evb%d netdev without taking the MAC, so a mux-fed
+        // port keeps the standalone driver (`dpmac.qnt` `standaloneBoundFor`).
+        PeerObservation::NoPeer
+        | PeerObservation::CrossContainerPeer
+        | PeerObservation::MuxFedPeer => true,
         PeerObservation::SameContainerKernelPeer => false,
     }
 }
@@ -420,21 +429,49 @@ pub const fn standalone_bound_for(peer: PeerObservation) -> bool {
 pub const fn judge_arbitration(peer: PeerObservation) -> Arbitration {
     match peer {
         PeerObservation::NoPeer => Arbitration::Offered,
-        PeerObservation::CrossContainerPeer => Arbitration::RemoteOwned,
+        // Mux-fed: the standalone driver keeps the PHY, the demux owns the datapath (dpdmux-typestate design D4).
+        PeerObservation::CrossContainerPeer | PeerObservation::MuxFedPeer => {
+            Arbitration::RemoteOwned
+        }
         PeerObservation::SameContainerKernelPeer => Arbitration::KernelOwned,
+    }
+}
+
+/// What a root-scoped read finds on the far side of a dpmac: a dpni wired straight to it,
+/// or interface 0 of a demux (`dpdmux.N.0`, read back as the demux's uplink peer). Only
+/// the dpni face carries a dpni, so only it can feed the MAC relation (dpdmux-typestate design D4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootPeer<'a> {
+    /// A same-container dpni connected to the dpmac.
+    Dpni(&'a ObservedDpni),
+    /// The demux whose uplink interface faces the dpmac.
+    MuxUplink(ObjectRef),
+}
+
+impl<'a> RootPeer<'a> {
+    /// The directly connected dpni, if this face has one — the only input the MAC
+    /// relation judges ([`judge_mac_relation_observed`]); a mux-fed port has none.
+    #[must_use]
+    pub const fn dpni(self) -> Option<&'a ObservedDpni> {
+        match self {
+            Self::Dpni(d) => Some(d),
+            Self::MuxUplink(_) => None,
+        }
     }
 }
 
 /// Draws the peer-observation alphabet from a root-topology lookup — the display path's
 /// judgment, hoisted out of the imperative shell (MERGED-5; dpmac-hardening design D3). A
 /// same-container kernel peer present in the root reads
-/// [`PeerObservation::SameContainerKernelPeer`]; no root peer reads
-/// [`PeerObservation::NoPeer`]. `CrossContainerPeer` is not derivable from a root-scoped
-/// read, so it never arises here (`docs/baseline/dpmac.md` "Kernel-side behavior"; DPMAC-I6).
+/// [`PeerObservation::SameContainerKernelPeer`]; a demux uplink reads
+/// [`PeerObservation::MuxFedPeer`]; no root peer reads [`PeerObservation::NoPeer`].
+/// `CrossContainerPeer` is not derivable from a root-scoped read, so it never arises here
+/// (`docs/baseline/dpmac.md` "Kernel-side behavior"; DPMAC-I6).
 #[must_use]
-pub const fn peer_observation_from_root(peer: Option<&ObservedDpni>) -> PeerObservation {
+pub const fn peer_observation_from_root(peer: Option<RootPeer<'_>>) -> PeerObservation {
     match peer {
-        Some(_) => PeerObservation::SameContainerKernelPeer,
+        Some(RootPeer::Dpni(_)) => PeerObservation::SameContainerKernelPeer,
+        Some(RootPeer::MuxUplink(_)) => PeerObservation::MuxFedPeer,
         None => PeerObservation::NoPeer,
     }
 }
@@ -453,22 +490,26 @@ pub enum CarrierSource {
     PeerDpni(DpniId),
     /// An `Offered`/`RemoteOwned` port — read the dpmac's own `macN` netdev carrier (DPMAC-I6).
     Dpmac(DpmacId),
+    /// A mux-fed port — read the demux's `evb%d` uplink netdev carrier (dpdmux-typestate design D8).
+    EvbUplink(ObjectRef),
 }
 
 /// Names the bus device a port's carrier is read from, given its arbitration phase, the
-/// dpmac id, and the peer dpni id (present only for a `KernelOwned` port) — the pure
-/// arbitration→source mapping the mc-backend spec's "`KernelControl` observes link carrier"
-/// resolves per owner. A `KernelOwned` port with a known peer reads the peer dpni; every
-/// other phase (and the defensive `KernelOwned`-without-peer gap) reads the dpmac itself.
-/// Pure and sans-io: the caller supplies the observed peer.
+/// dpmac id, and the root peer — the pure arbitration→source mapping the mc-backend spec's
+/// "`KernelControl` observes link carrier" resolves per owner. A `KernelOwned` port with a
+/// dpni peer reads the peer dpni; a mux-fed port reads the demux's `evb%d` uplink netdev,
+/// never a dpni's (dpdmux-typestate design D8); every other case (and the defensive
+/// `KernelOwned`-without-peer gap) reads the dpmac itself. Pure and sans-io: the caller
+/// supplies the observed peer.
 #[must_use]
 pub const fn carrier_source(
     arbitration: Arbitration,
     dpmac: DpmacId,
-    peer_dpni: Option<DpniId>,
+    peer: Option<RootPeer<'_>>,
 ) -> CarrierSource {
-    match (arbitration, peer_dpni) {
-        (Arbitration::KernelOwned, Some(dpni)) => CarrierSource::PeerDpni(dpni),
+    match (arbitration, peer) {
+        (_, Some(RootPeer::MuxUplink(mux))) => CarrierSource::EvbUplink(mux),
+        (Arbitration::KernelOwned, Some(RootPeer::Dpni(dpni))) => CarrierSource::PeerDpni(dpni.id),
         _ => CarrierSource::Dpmac(dpmac),
     }
 }
@@ -539,6 +580,10 @@ pub enum SeveredWitness {
 /// `docs/baseline/dpmac.md` "Attribute mutability", ADR-0001 C2). A judgment result, not a
 /// model-vocabulary sum — so it carries no linted-copy apparatus, the dpni
 /// [`DpniDisposition`](crate::families::dpni::DpniDisposition) precedent.
+///
+/// Scoped to the direct dpni↔dpmac edge (dpdmux-typestate design D4): a mux-fed dpmac has no
+/// connected dpni ([`RootPeer::dpni`] is `None`), and a downlink dpni's `dpdmux.N.M` endpoint
+/// cannot be spelled in [`ObservedDpni::connected_to`], so neither face reaches the judgment.
 ///
 /// [`Pending`](Self::Pending) is checked **first** and is explicitly not drift: a judgment
 /// that reads a bind-timing all-zeros transient as drift builds a churn loop (the V-MVP-1
@@ -635,7 +680,7 @@ mod tests {
 
     #[test]
     fn arbitration_follows_the_peer_observation_table() {
-        // dpmac.qnt judgeArbitration / standaloneBoundFor tables, over all three draws.
+        // dpmac.qnt judgeArbitration / standaloneBoundFor tables, over all four draws.
         for peer in PeerObservation::PEER_OBSERVATIONS {
             let phase = judge_arbitration(peer);
             let bound = standalone_bound_for(peer);
@@ -644,7 +689,7 @@ mod tests {
                     assert_eq!(phase, Arbitration::Offered);
                     assert!(bound);
                 }
-                PeerObservation::CrossContainerPeer => {
+                PeerObservation::CrossContainerPeer | PeerObservation::MuxFedPeer => {
                     assert_eq!(phase, Arbitration::RemoteOwned);
                     assert!(bound);
                 }
@@ -664,9 +709,14 @@ mod tests {
     fn carrier_source_follows_the_arbitration_owner() {
         let dpmac = DpmacId::new(7);
         let peer = DpniId::new(1);
+        let peer_dpni = observed_dpni(None);
         // KernelOwned with a known peer reads the peer dpni's netdev (DPNI-I4).
         assert_eq!(
-            carrier_source(Arbitration::KernelOwned, dpmac, Some(peer)),
+            carrier_source(
+                Arbitration::KernelOwned,
+                dpmac,
+                Some(RootPeer::Dpni(&peer_dpni))
+            ),
             CarrierSource::PeerDpni(peer)
         );
         // Offered/RemoteOwned read the dpmac's own macN netdev (DPMAC-I6); peer is absent.
@@ -683,6 +733,23 @@ mod tests {
             carrier_source(Arbitration::KernelOwned, dpmac, None),
             CarrierSource::Dpmac(dpmac)
         );
+    }
+
+    #[test]
+    fn carrier_source_routes_mux_fed_to_the_evb_uplink() {
+        // dpdmux-typestate design D8: a mux-fed port reads the evb%d uplink netdev under
+        // every phase, never a peer dpni's and never the dpmac's own.
+        let dpmac = DpmacId::new(7);
+        for phase in [
+            Arbitration::Offered,
+            Arbitration::KernelOwned,
+            Arbitration::RemoteOwned,
+        ] {
+            assert_eq!(
+                carrier_source(phase, dpmac, Some(RootPeer::MuxUplink(MUX))),
+                CarrierSource::EvbUplink(MUX)
+            );
+        }
     }
 
     #[test]
@@ -781,10 +848,85 @@ mod tests {
         // A root peer reads SameContainerKernelPeer; its absence reads NoPeer (DPMAC-I6).
         let peer = observed_dpni(Some(PORT_MAC));
         assert_eq!(
-            peer_observation_from_root(Some(&peer)),
+            peer_observation_from_root(Some(RootPeer::Dpni(&peer))),
             PeerObservation::SameContainerKernelPeer
         );
         assert_eq!(peer_observation_from_root(None), PeerObservation::NoPeer);
+    }
+
+    // ---- dpdmux-typestate design D4: the mux-fed port (dpmac.qnt muxFed* tests) ----
+
+    const MUX: ObjectRef = ObjectRef::new(crate::core::family::Family::Dpdmux, 0);
+
+    #[test]
+    fn mux_fed_judged_as_own_peer() {
+        // dpmac.qnt muxFedJudgedAsOwnPeerTest: its own peer, RemoteOwned, standalone bound.
+        let peer = peer_observation_from_root(Some(RootPeer::MuxUplink(MUX)));
+        assert_eq!(peer, PeerObservation::MuxFedPeer);
+        assert_eq!(judge_arbitration(peer), Arbitration::RemoteOwned);
+        assert!(standalone_bound_for(peer));
+        assert_ne!(
+            judge_arbitration(peer),
+            judge_arbitration(PeerObservation::SameContainerKernelPeer)
+        );
+        assert_ne!(
+            judge_arbitration(peer),
+            judge_arbitration(PeerObservation::NoPeer)
+        );
+    }
+
+    #[test]
+    fn mux_fed_refuses_dpni_path() {
+        // dpmac.qnt muxFedRefusesDpniPathTest: the kernel-dpni takeover needs an Offered
+        // port, and no dpni-peer route (MAC input, carrier) opens for a mux-fed face.
+        let face = RootPeer::MuxUplink(MUX);
+        assert_ne!(
+            judge_arbitration(peer_observation_from_root(Some(face))),
+            Arbitration::Offered
+        );
+        assert_eq!(face.dpni(), None);
+        for phase in [
+            Arbitration::Offered,
+            Arbitration::KernelOwned,
+            Arbitration::RemoteOwned,
+        ] {
+            assert!(!matches!(
+                carrier_source(phase, DpmacId::new(7), Some(face)),
+                CarrierSource::PeerDpni(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn mux_fed_dpmac_renders_no_mac_relation() {
+        // spec "The port MAC relation is a typed judgment": a mux-fed dpmac has no connected
+        // dpni, so the relation has no input; a direct dpni peer still feeds it.
+        assert_eq!(RootPeer::MuxUplink(MUX).dpni(), None);
+        let direct = observed_dpni(Some(PORT_MAC));
+        assert_eq!(RootPeer::Dpni(&direct).dpni(), Some(&direct));
+    }
+
+    #[test]
+    fn downlink_dpni_is_outside_the_inheritance_scope() {
+        // spec "A downlink dpni is outside the inheritance scope": a dpdmux.N.M endpoint reads
+        // back with no dpmac peer, so no dpmac finds it, nothing is judged, nothing is planned.
+        let downlink = ObservedDpni {
+            connected_to: None,
+            mac: Some(OTHER_MAC),
+            ..observed_dpni(None)
+        };
+        let observed = crate::core::model::ObservedTopology {
+            dpnis: vec![downlink],
+            dpmacs: vec![],
+        };
+        assert_eq!(observed.dpni_connected_to(DpmacId::new(7)), None);
+        let plan = crate::plan::reconcile::reconcile(
+            &crate::core::model::DesiredTopology::default(),
+            &observed,
+        );
+        assert_eq!(plan.transitions, []);
+        assert_eq!(plan.assertions, []);
+        assert_eq!(plan.drift, []);
     }
 
     #[test]

@@ -13,7 +13,7 @@
 //! owner or consumer — without being declared, and declaring it as a `[tenant.kernel]`
 //! table is refused.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use dpaa2_api::contract::ConfigSource;
@@ -269,7 +269,7 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
             if !constructs.insert(name.clone()) {
                 return Err(cfg(format!("duplicate construct name `{name}`")));
             }
-            convert_shared_uplink(name, u, &tenant_names, &port_names)
+            convert_shared_uplink(name, u, &tenant_names, &raw.port)
         })
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -686,11 +686,15 @@ fn classify_member(
 /// these (`SteeringTenantUnresolved`, `UplinkUnresolved`, `ConsumerUnresolved`); the
 /// config duplicates them deliberately, as for the fabric references. The consumer list
 /// shape (empty, repeated) is `compile`'s alone.
+///
+/// A `mac` or `mac_mode = "actuate"` on the uplink port is refused here too: the port is
+/// dropped from the desired topology, so the value would never actuate. Parse-only, with
+/// no model twin: the `mac` slot sits on `intent_raw.qnt`'s DELIBERATELY NOT MODELLED list.
 fn convert_shared_uplink(
     name: &ConstructName,
     u: &RawSharedUplink,
     tenants: &HashSet<TenantName>,
-    ports: &HashSet<ConstructName>,
+    ports: &BTreeMap<ConstructName, RawPort>,
 ) -> Result<SharedUplink, Error> {
     let name = name.clone();
     reject_counts(&format!("shared uplink `{name}`"), counts_of!(u))?;
@@ -708,14 +712,21 @@ fn convert_shared_uplink(
             accepted_tenants()
         )));
     }
-    if !ports.contains(&u.uplink) {
-        let mut accepted: Vec<&str> = ports.iter().map(ConstructName::as_str).collect();
-        accepted.sort_unstable();
+    let Some(port) = ports.get(&u.uplink) else {
+        let accepted: Vec<&str> = ports.keys().map(ConstructName::as_str).collect();
         return Err(cfg(format!(
             "shared uplink `{name}` sets `uplink` to `{}`, which is not a declared port; \
              accepted values: {}",
             u.uplink,
             accepted.join(", ")
+        )));
+    };
+    if port.mac.is_some() || port.mac_mode == RawMacMode::Actuate {
+        return Err(cfg(format!(
+            "port `{}` is the uplink of shared uplink `{name}` and declares a MAC; the uplink \
+             port's MAC has no actuation (the demux feeds it, no dpni inherits it): remove \
+             `mac`/`mac_mode` from the port",
+            u.uplink
         )));
     }
     if let Some(c) = u.consumers.iter().find(|c| !resolves(c, tenants)) {
@@ -1847,6 +1858,50 @@ mod tests {
             consumer.contains("accepted values: app, kernel, vpp"),
             "enumerates the accepted values: {consumer}"
         );
+    }
+
+    #[test]
+    fn shared_uplink_port_mac_is_refused_at_parse() {
+        let mac = format!("mac = \"{}\"", MacAddr::new([2, 0, 0, 0, 0, 7]));
+        for slot in [mac.as_str(), r#"mac_mode = "actuate""#] {
+            let toml = SHARED_UPLINK.replace(
+                r#"tenant = "vpp"
+
+        [shared_uplink"#,
+                &format!("tenant = \"vpp\"\n        {slot}\n\n        [shared_uplink"),
+            );
+            let err = parse_err(&toml);
+            assert!(err.contains("port `wan0`"), "names the port: {err}");
+            assert!(
+                err.contains("shared uplink `up0`"),
+                "names the construct: {err}"
+            );
+            assert!(err.contains("has no actuation"), "says why: {err}");
+        }
+    }
+
+    #[test]
+    fn shared_uplink_mac_free_port_and_other_port_mac_parse() {
+        // A mac-free uplink port parses (round_trips covers it); a MAC on a port that is no
+        // shared uplink's uplink still parses as before.
+        let lan0_mac = MacAddr::new([2, 0, 0, 0, 0, 8]);
+        let toml = format!(
+            "{SHARED_UPLINK}\n[port.lan0]\ndpmac = \"dpmac.8\"\nrate = 10000\nmac = \"{lan0_mac}\"\nmac_mode = \"actuate\"\n"
+        );
+        let intent = parse(&toml);
+        let lan0 = intent
+            .ports
+            .iter()
+            .find(|p| p.name.as_str() == "lan0")
+            .expect("lan0");
+        assert_eq!(lan0.mac, Some(MacAddr::new([2, 0, 0, 0, 0, 8])));
+        assert_eq!(lan0.mac_mode, MacMode::Actuate);
+        let wan0 = intent
+            .ports
+            .iter()
+            .find(|p| p.name.as_str() == "wan0")
+            .expect("wan0");
+        assert_eq!(wan0.mac, None);
     }
 
     #[test]
