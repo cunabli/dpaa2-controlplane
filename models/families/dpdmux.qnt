@@ -84,6 +84,9 @@ module dpdmux {
 //   BindNeverKnownClean          under the conservative skip-mask scope a
 //                                bound demux's rule state is honest-unknown
 //                                (DPDMUX-I3 facet).
+// Plan-level refusal twin: MuxRefusal mirrors the Rust plan refusal sum
+//   (crates/dpaa2-api plan/dpdmux.rs) here, not in core/connect.qnt, because
+//   its Drift face wraps this module's Refusal; judgeUplinkHeld + uplinkHeldTest.
 // Apalache-marked subset (dpdmux-typestate task 2.4, checked via
 //   stateInvariants at --max-steps=1): the six named state invariants above
 //   plus the constant pure laws MatrixLaw (DPDMUX-I1/I2), ClassifyRefusalMapping
@@ -98,6 +101,7 @@ module dpdmux {
 // model:freeze-dpdmux); the pure check(...) census runs are not frozen.
 module dpdmux_lifecycle {
   import dpdmux.*
+  import types.* from "../core/types"
 
   // ---- DPDMUX-I1: the steering-owner/method matrix (baseline "Intent
   //      mapping"; dpdmux-typestate design D2) ----
@@ -165,6 +169,26 @@ module dpdmux_lifecycle {
     | ImmutableDrift      // DPDMUX-I4: an immutable field differs — refused, never repaired
 
   type Outcome = Accepted | Refused(Refusal)
+
+  // The shared-uplink plan refusal, sum-for-sum with the Rust MuxRefusal
+  // (ADR-0002): an edge the connect table forbids (core/connect.qnt
+  // legalPair/legalPorts), an uplink held by another peer, or create drift.
+  type MuxRefusal =
+    | IllegalEdge({ ifx: int, peer: ObjId })
+    | UplinkHeld(ObjId)
+    | Drift(Refusal)
+
+  // The uplink judgment on a read-back: interface 0 observed facing a peer
+  // other than the intended dpmac refuses, naming the observed peer. An
+  // absent demux or a free uplink reads as None and plans a connect instead.
+  // Refused, not repaired: the uplink edge has no disconnect (dpdmux-typestate design D3),
+  // and a dpmac is board-fixed, never destroyed to free the port (DPMAC-I1);
+  // only destroying and recreating the demux moves the uplink.
+  pure def judgeUplinkHeld(intended: ObjId, observedUplink: Option[ObjId]): Option[MuxRefusal] =
+    match observedUplink {
+      | Some(have) => if (have != intended) Some(UplinkHeld(have)) else None
+      | None => None
+    }
 
   // The create verdict, in the order the request fails on the board: the V5
   // gate refuses before any MC create, then the companion placement, then
@@ -751,4 +775,15 @@ module dpdmux_lifecycle {
   // DPDMUX-I7: a poisoned census judges nothing; the unpoisoned control
   // judges one create of the missing signature.
   run censusUnobservableMemberJudgesNothingTest = init.then(check(CensusJudgePoisons))
+
+  // The uplink-held refusal: another dpmac on interface 0 refuses by name;
+  // the intended dpmac and an absent uplink do not.
+  run uplinkHeldTest =
+    val mac7 = { fam: Dpmac, num: 7 }
+    val mac3 = { fam: Dpmac, num: 3 }
+    init.then(check(and {
+      judgeUplinkHeld(mac7, Some(mac3)) == Some(UplinkHeld(mac3)),
+      judgeUplinkHeld(mac7, Some(mac7)) == None,
+      judgeUplinkHeld(mac7, None) == None,
+    }))
 }
