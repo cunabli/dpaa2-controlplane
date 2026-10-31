@@ -19,6 +19,7 @@ use dpaa2_api::core::model::{
     DesiredTopology, DpmacId, DpniId, DprcId, ObjectRef, ObservedTopology,
 };
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpdmux::DpdmuxCfg;
 use dpaa2_api::families::dpio::derived_seats;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::pool_lifecycle::{
@@ -38,6 +39,10 @@ use dpaa2_api::plan::connect::{
     plan_wire,
 };
 use dpaa2_api::plan::dispatch::{Disposition, disposition};
+use dpaa2_api::plan::dpdmux::{
+    DemuxFace, MuxPlan, MuxRefusal, MuxStep, UPLINK_IF, observed_face_of as demux_face_of,
+    plan_shared_uplink,
+};
 use dpaa2_api::plan::dprc::{
     Attribution, ConsumerConvergence, ContainerPlan, ContainerStep, ContainerVerdict, PruneBucket,
     PruneItem, Verb, attribute_refusal, derive_consumer_containers, plan_consumer_convergence,
@@ -749,17 +754,17 @@ fn resolve_switch_peer<M: McControl>(
     };
     if key.family != Family::Dpni {
         return Err(Error::Backend(format!(
-            "switch edge endpoint {key} is neither a dpmac nor a dpni"
+            "planned peer {key} is neither a dpmac nor a dpni"
         )));
     }
     let member = plan
         .objects
         .iter()
         .find(|o| o.key() == key)
-        .ok_or_else(|| Error::Backend(format!("switch member {key} is not in the plan")))?;
+        .ok_or_else(|| Error::Backend(format!("planned peer {key} is not in the plan")))?;
     let id = link_container_id(member.container(), children).ok_or_else(|| {
         Error::Backend(format!(
-            "switch member {key}'s container is not observed yet"
+            "planned peer {key}'s container is not observed yet"
         ))
     })?;
     let row = mc
@@ -768,7 +773,7 @@ fn resolve_switch_peer<M: McControl>(
         .find(|r| r.label.as_str() == member.label().as_str())
         .ok_or_else(|| {
             Error::Backend(format!(
-                "switch member `{}` ({key}) is not yet created in its container",
+                "planned peer `{}` ({key}) is not yet created in its container",
                 member.label()
             ))
         })?;
@@ -999,6 +1004,283 @@ pub fn converge_switches<M: McControl, K: KernelControl>(
         }
     }
     Ok(SwitchOutcome::Converged)
+}
+
+// ---- the shared-uplink pass (dpdmux-typestate task 4.2) ----
+
+/// The outcome of the shared-uplink pass (dpdmux-typestate task 4.2), the [`SwitchOutcome`]
+/// sibling: converged, gate-refused, refused typed by the plan, or judged nothing for a demux
+/// whose read-back is unobservable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DemuxOutcome {
+    /// Every planned demux matches its read-back, or its steps were dispatched.
+    Converged,
+    /// A step would actuate above the run's `--allow` gate; nothing was dispatched (ADR-0015 decision 12).
+    DisruptionRefused {
+        /// The headline the steps would actuate.
+        headline: Class,
+        /// The maximum class the run allowed.
+        allowed: Class,
+    },
+    /// The plan refused a demux before any step; nothing was dispatched. Drift refuses, never
+    /// repairs (DPDMUX-I4).
+    Refused {
+        /// The shared uplink's construct name.
+        label: ConstructName,
+        /// The plan's typed refusal.
+        refusal: MuxRefusal,
+    },
+    /// These demuxes read back unobservable, so this run judged them nothing: no step, no
+    /// refusal (dpseci-typestate design D9). Every judgeable demux was still dispatched.
+    Unobservable {
+        /// The unjudged shared uplinks' construct names.
+        labels: Vec<ConstructName>,
+    },
+}
+
+/// What the shared-uplink pass resolved for one planned demux (reads only).
+pub enum DemuxVerdict {
+    /// The read-back was judged: the typed plan, beside the present demux the connects address.
+    Judged {
+        /// The observed demux, `None` when absent (a `CreateDemux` step then mints it).
+        present: Option<ObjectRef>,
+        /// The plan's verdict.
+        plan: MuxPlan,
+    },
+    /// Present but unobservable — judges nothing this run, never read as absent.
+    Unobservable,
+}
+
+/// One planned demux beside its verdict and the max class of its steps — the headline carrier
+/// the demux gate maxes over (dpsw-hardening design D1 fold).
+pub struct DemuxWork<'a> {
+    /// The planned demux (borrowed from the compiled plan).
+    pub obj: &'a PlannedObject,
+    /// The read-only verdict the pass resolved for `obj`.
+    pub verdict: DemuxVerdict,
+    /// The max [`MuxStep::class`] over the verdict's steps; hitless when there are none.
+    pub class: Class,
+}
+
+/// The root-resident consumer dpnis of every planned demux: each dpni a dpdmux downlink edge
+/// faces ([`switch_edges`], the edge set [`plan_demuxes`] resolves) that the plan places in
+/// [`Container::Root`] — a kernel consumer's downlink, which no port edge or link end carries,
+/// so [`converge_links`] creates it before the demux pass connects it (dpdmux-typestate design D9).
+fn root_demux_consumers(plan: &CompiledPlan) -> Vec<&PlannedObject> {
+    let mut consumers = Vec::new();
+    for mux in plan
+        .objects
+        .iter()
+        .filter(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
+    {
+        for (_, far) in switch_edges(plan, mux.key()) {
+            if let AttachPoint::Object { key, .. } = far
+                && let Some(obj) = plan.objects.iter().find(|o| o.key() == &key)
+                && matches!(obj.attributes(), Attributes::Dpni { .. })
+                && obj.container() == &Container::Root
+            {
+                consumers.push(obj);
+            }
+        }
+    }
+    consumers
+}
+
+/// Plans every planned demux read-only — the one verdict authority [`converge_demuxes`] judges
+/// and a dry-run reuses. Each demux sits in its steering tenant's container; presence is the
+/// pool row bearing its construct label, the face is [`observed_face_of`](dpaa2_api::plan::dpdmux::observed_face_of),
+/// and [`plan_shared_uplink`] carries the whole verdict — this shell restates no recipe order.
+///
+/// # Errors
+/// Propagates a backend read failure; a demux container or consumer dpni not yet present is an
+/// [`Error::Backend`].
+pub fn plan_demuxes<'a, M: McControl>(
+    plan: &'a CompiledPlan,
+    mc: &M,
+) -> Result<Vec<DemuxWork<'a>>, Error> {
+    let demuxes: Vec<(&PlannedObject, &DpdmuxCfg)> = plan
+        .objects
+        .iter()
+        .filter_map(|o| match o.attributes() {
+            Attributes::Dpdmux { cfg } => Some((o, cfg)),
+            _ => None,
+        })
+        .collect();
+    if demuxes.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let children: BTreeMap<ConstructName, DprcId> = mc
+        .observe_containers()?
+        .iter()
+        .map(|(&id, c)| (c.label.clone(), id))
+        .collect();
+    let declared = root_declared(plan);
+    let mut work = Vec::new();
+    for (obj, cfg) in demuxes {
+        let container = link_container_id(obj.container(), &children).ok_or_else(|| {
+            Error::Backend(format!(
+                "shared uplink `{}`'s container is not observed yet",
+                obj.label()
+            ))
+        })?;
+        let scope = link_observe_scope(container);
+        // Uplink is interface 0, downlinks 1 and above (DPDMUX-I8); the plan judges legality.
+        let mut edges = Vec::new();
+        for (ifx, endpoint) in switch_edges(plan, obj.key()) {
+            edges.push((ifx, resolve_switch_peer(plan, mc, &children, &endpoint)?));
+        }
+        // The companion dpmcp rides the container's census; its derived draw already counts the demux's (DPDMUX-I6).
+        let companion_present = census_of(&mc.observe_pool(scope, Family::Dpmcp)?, &declared)
+            .managed()
+            >= derived_requirement(plan, obj.container(), PoolFamily::Dpmcp);
+        let row = mc
+            .observe_pool(scope, Family::Dpdmux)?
+            .into_iter()
+            .find(|r| r.label.as_str() == obj.label().as_str());
+        let verdict = match row {
+            None => DemuxVerdict::Judged {
+                present: None,
+                plan: plan_shared_uplink(
+                    obj.label(),
+                    container,
+                    cfg,
+                    &edges,
+                    companion_present,
+                    None,
+                ),
+            },
+            Some(row) => match demux_face_of(&mc.observe_dpdmux(container, row.object)?) {
+                DemuxFace::Observed(observed) => DemuxVerdict::Judged {
+                    present: Some(row.object),
+                    plan: plan_shared_uplink(
+                        obj.label(),
+                        container,
+                        cfg,
+                        &edges,
+                        companion_present,
+                        Some(&observed),
+                    ),
+                },
+                // Unobservable is never absent: judging it as `None` would plan a second create (dpseci-typestate design D9).
+                DemuxFace::Unobservable => DemuxVerdict::Unobservable,
+            },
+        };
+        let class = match &verdict {
+            DemuxVerdict::Judged {
+                plan: MuxPlan::Steps(steps),
+                ..
+            } => steps.iter().map(MuxStep::class).max().unwrap_or_default(),
+            _ => Class::default(),
+        };
+        work.push(DemuxWork {
+            obj,
+            verdict,
+            class,
+        });
+    }
+    Ok(work)
+}
+
+/// Dispatches one demux's planned steps in the plan's order: the companion through the dpmcp
+/// pool verb, the create into the steering tenant's container, each connect at the common
+/// ancestor, and an endpoint teardown through the dpni unbind → destroy path (ADR-0008 §8). The
+/// plan has no plug step and none is invented here (bead dpaa2-controlplane-17y.17).
+fn dispatch_demux_steps<M: McControl, K: KernelControl>(
+    mc: &M,
+    kernel: &K,
+    obj: &PlannedObject,
+    present: Option<ObjectRef>,
+    steps: Vec<MuxStep>,
+) -> Result<(), Error> {
+    let mut demux = present;
+    for step in steps {
+        match step {
+            MuxStep::CreateCompanion { container } => {
+                mc.dpmcp_create(link_observe_scope(container), obj.label())?;
+            }
+            MuxStep::CreateDemux {
+                container,
+                label,
+                cfg,
+            } => {
+                demux = Some(mc.create_dpdmux_in(Some(container), &cfg, &label)?);
+            }
+            MuxStep::ConnectUplink { dpmac } => {
+                let mux = demux.expect("a connect follows CreateDemux or a present demux");
+                mc.connect_demux_port(CONNECT_ANCESTOR, mux, UPLINK_IF, dpmac)?;
+            }
+            MuxStep::ConnectDownlink { ifx, dpni } => {
+                let mux = demux.expect("a connect follows CreateDemux or a present demux");
+                mc.connect_demux_port(CONNECT_ANCESTOR, mux, ifx, dpni)?;
+            }
+            MuxStep::DestroyEndpoint { object } => {
+                // The downlink's only teardown is the endpoint's destroy (dpdmux-typestate design D3).
+                let dpni = DpniId::new(object.ordinal());
+                kernel.unbind(dpni)?;
+                mc.destroy(dpni)?;
+            }
+        }
+    }
+    if let Some(mux) = demux {
+        tracing::info!(label = %obj.label(), %mux, "converged shared uplink");
+    }
+    Ok(())
+}
+
+/// Converges every planned demux after the switched domains (dpdmux-typestate task 4.2): judge
+/// every verdict through [`plan_demuxes`] first, refuse typed before any dispatch, gate the
+/// headline (the max step class, never a literal; dpsw-hardening design D1 fold) against
+/// `cfg.allow`, then dispatch each demux's steps. An unobservable demux is skipped and named.
+///
+/// # Errors
+/// Propagates a backend/kernel read or dispatch error.
+pub fn converge_demuxes<M: McControl, K: KernelControl>(
+    plan: &CompiledPlan,
+    mc: &M,
+    kernel: &K,
+    cfg: ConvergeConfig,
+) -> Result<DemuxOutcome, Error> {
+    let work = plan_demuxes(plan, mc)?;
+    for w in &work {
+        if let DemuxVerdict::Judged {
+            plan: MuxPlan::Refused(refusal),
+            ..
+        } = &w.verdict
+        {
+            return Ok(DemuxOutcome::Refused {
+                label: w.obj.label().clone(),
+                refusal: *refusal,
+            });
+        }
+    }
+    let headline = work.iter().map(|w| w.class).max().unwrap_or_default();
+    if headline > cfg.allow {
+        tracing::error!(allowed = %cfg.allow, "shared-uplink convergence exceeds allowed disruption class");
+        return Ok(DemuxOutcome::DisruptionRefused {
+            headline,
+            allowed: cfg.allow,
+        });
+    }
+
+    let mut unobservable = Vec::new();
+    for w in work {
+        match w.verdict {
+            DemuxVerdict::Judged {
+                present,
+                plan: MuxPlan::Steps(steps),
+            } => dispatch_demux_steps(mc, kernel, w.obj, present, steps)?,
+            DemuxVerdict::Judged { .. } => {}
+            DemuxVerdict::Unobservable => unobservable.push(w.obj.label().clone()),
+        }
+    }
+    if unobservable.is_empty() {
+        Ok(DemuxOutcome::Converged)
+    } else {
+        Ok(DemuxOutcome::Unobservable {
+            labels: unobservable,
+        })
+    }
 }
 
 /// The outcome of the undeclared root-dpsw prune pass (dpsw-typestate task 6.4), the dpsw analog
@@ -1966,6 +2248,57 @@ fn plug_root_link_end<M: McControl>(
     Ok(())
 }
 
+/// Whether any root demux consumer reads back absent or unplugged — the pre-pass twin of
+/// [`materialize_demux_consumers`], judged from the cached root rows.
+fn demux_consumers_pending<M: McControl>(
+    cache: &LinkPoolCache<'_, M>,
+    consumers: &[&PlannedObject],
+) -> Result<bool, Error> {
+    let root_rows = cache.dpni_rows(None)?;
+    Ok(consumers.iter().any(|o| {
+        !root_rows
+            .iter()
+            .any(|r| r.label.as_str() == o.label().as_str() && r.plugged)
+    }))
+}
+
+/// Creates and plugs each absent root demux consumer through the root link-end create and plug
+/// ([`materialize_link_end`], [`plug_root_link_end`]); a present one is plugged only when its
+/// cached row reads unplugged (dpdmux-typestate design D9).
+///
+/// # Errors
+/// Propagates a backend create/assign error.
+fn materialize_demux_consumers<M: McControl>(
+    mc: &M,
+    cache: &LinkPoolCache<'_, M>,
+    consumers: Vec<&PlannedObject>,
+) -> Result<(), Error> {
+    for obj in consumers {
+        let Attributes::Dpni { cfg: dpni_cfg } = obj.attributes() else {
+            continue;
+        };
+        let present = cache
+            .dpni_rows(None)?
+            .iter()
+            .find(|r| r.label.as_str() == obj.label().as_str())
+            .map(|r| {
+                LinkSlot::Have(WireEnd {
+                    dpni: DpniId::new(r.object.ordinal()),
+                    container: DprcId::ROOT,
+                })
+            });
+        let fresh = present.is_none();
+        let slot = present.unwrap_or(LinkSlot::CreateRoot {
+            label: obj.label(),
+            cfg: dpni_cfg,
+        });
+        // The ls-addni shape, create then plug: the downlink connect follows in the demux pass, bind-before-connect (link_lifecycle.qnt bindBeforeConnectTest).
+        let end = materialize_link_end(mc, slot, cache)?;
+        plug_root_link_end(mc, end, cache, fresh)?;
+    }
+    Ok(())
+}
+
 /// The pre-pass verdict for one link edge (link-hardening task 5.1): a both-present edge is judged
 /// in the pre-pass (its two connection reads feed dispatch unchanged), a create/pending edge is
 /// deferred so its absent root ends materialize before it is judged.
@@ -2053,6 +2386,9 @@ fn dispatch_link_edge<M: McControl>(
 ///   by construction, and the plug-check judges from the cached row — so the dispatch arm re-reads
 ///   neither the connection nor the plug state of an end the pass already knows (S27). An
 ///   already-wired edge connects nothing (idempotence in [`plan_wire`]).
+/// - Creates and plugs each absent root demux consumer (`root_demux_consumers`) through the
+///   same root-end create and plug, so the demux pass finds its downlink dpni
+///   (dpdmux-typestate design D9); a present one is only plugged when it reads back unplugged.
 /// - Judges convergence by re-reading each actuated edge's connection; a miss is an
 ///   [`Error::Backend`] (the [`converge_population`] read-back precedent).
 ///
@@ -2075,7 +2411,8 @@ pub fn converge_links<M: McControl>(
         .iter()
         .filter_map(dpaa2_api::intent::compiled::Edge::link_edge_dpnis)
         .collect();
-    if edges.is_empty() {
+    let consumers = root_demux_consumers(plan);
+    if edges.is_empty() && consumers.is_empty() {
         return Ok(LinkOutcome::Converged);
     }
     let observed = mc.observe_containers()?;
@@ -2143,6 +2480,10 @@ pub fn converge_links<M: McControl>(
             LinkEdgePlan::Skip => verdicts.push(EdgeVerdict::Deferred),
         }
     }
+    if demux_consumers_pending(&cache, &consumers)? {
+        // A consumer to create or plug means a fresh downlink connect follows it (dpdmux-typestate design D9).
+        headline = headline.max(LinkDryRunAction::Connect.class());
+    }
     if !held.is_empty() {
         for r in &held {
             tracing::error!(refusal = %r, "link end held by a different peer; disconnect before reconnect (DPRC-I5)");
@@ -2163,6 +2504,7 @@ pub fn converge_links<M: McControl>(
             actuated.push(edge);
         }
     }
+    materialize_demux_consumers(mc, &cache, consumers)?;
     for (dpni, peer) in actuated {
         if mc.dprc_get_connection(dpni)? != Some(peer) {
             return Err(Error::Backend(format!(
@@ -3824,6 +4166,494 @@ mod tests {
 
             // The switched plan names only reifiable constructs (dpni/dprc/dpsw/companions).
             assert!(reify_guard(&compiled_switched().plan).is_ok());
+        }
+    }
+
+    /// The shared-uplink pass driven through the in-memory fake (dpdmux-typestate task 4.2): the
+    /// fresh-board order, the converged fixpoint, typed drift and unobservable outcomes, the allow
+    /// gate, and the endpoint teardown through the dpni destroy path.
+    mod demuxed {
+        use std::collections::BTreeMap;
+
+        use dpaa2_api::contract::fake::FakeBackend;
+        use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace};
+        use dpaa2_api::core::model::{DpmacId, MacMode, ObjectRef};
+        use dpaa2_api::families::dpdmux::{Method, Refusal};
+        use dpaa2_api::families::dpsw::CounterReadout;
+        use dpaa2_api::intent::refuse::{Compiled, compile};
+        use dpaa2_api::intent::{
+            Dataplane, Intent, Isolation, Port, SharedUplink, Tenant, TenantRef, kernel_tenant,
+        };
+        use dpaa2_api::testkit::ref_inventory;
+
+        use super::*;
+
+        const DEMUX: ObjectRef = ObjectRef::new(Family::Dpdmux, 950);
+
+        fn disruptive() -> ConvergeConfig {
+            ConvergeConfig {
+                allow: Class::Disruptive,
+                ..ConvergeConfig::default()
+            }
+        }
+
+        /// The `derive.rs` kernel-steered fixture: the kernel steers `up0` over dpmac.7 for
+        /// itself and the `vpp` poll-mode tenant, so the demux lives in root.
+        fn compiled_shared() -> Compiled {
+            let vpp = Tenant {
+                name: "vpp".into(),
+                dataplane: Dataplane::UserspacePoll,
+                max_cores: 8,
+                isolation: Isolation::Isolated,
+                renamed: None,
+                priority: None,
+            };
+            let p7 = Port {
+                name: "p7".into(),
+                dpmac: DpmacId::new(7),
+                rate: 10_000,
+                tenant: TenantRef::Kernel,
+                mac: None,
+                mac_mode: MacMode::default(),
+                renamed: None,
+            };
+            let up0 = SharedUplink {
+                name: "up0".into(),
+                steered_by: KERNEL.into(),
+                uplink: "p7".into(),
+                consumers: vec![KERNEL.into(), "vpp".into()],
+                renamed: None,
+            };
+            let intent = Intent {
+                tenants: vec![kernel_tenant(16), vpp],
+                ports: vec![p7],
+                shared_uplinks: vec![up0],
+                ..Intent::empty()
+            };
+            compile(&intent, &ref_inventory(16)).expect("the shared-uplink intent compiles")
+        }
+
+        /// The board a demux create reads: the vpp child populated and the kernel's root
+        /// downlink dpni created by the link pass, the root pools NOT grown (so the companion is missing).
+        fn with_consumers(c: &Compiled) -> FakeBackend {
+            let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            converge_containers(&c.plan, &mc, disruptive()).expect("containers");
+            converge_population(&c.plan, &mc, &mc, disruptive()).expect("population");
+            converge_links(&c.plan, &mc, disruptive()).expect("links");
+            mc
+        }
+
+        fn demux_obj(c: &Compiled) -> &PlannedObject {
+            c.plan
+                .objects
+                .iter()
+                .find(|o| o.key().family == Family::Dpdmux)
+                .expect("the up0 demux is planned")
+        }
+
+        fn demux_cfg(c: &Compiled) -> DpdmuxCfg {
+            match demux_obj(c).attributes() {
+                Attributes::Dpdmux { cfg } => *cfg,
+                other => panic!("not a dpdmux: {other:?}"),
+            }
+        }
+
+        /// The planned `(ifx, peer)` pairs resolved against the board, through the pass's own resolver.
+        fn peers(c: &Compiled, mc: &FakeBackend) -> Vec<(u32, ObjectRef)> {
+            let children: BTreeMap<ConstructName, DprcId> = mc
+                .observe_containers()
+                .unwrap()
+                .iter()
+                .map(|(&id, cont)| (cont.label.clone(), id))
+                .collect();
+            switch_edges(&c.plan, demux_obj(c).key())
+                .iter()
+                .map(|(ifx, far)| {
+                    (
+                        *ifx,
+                        resolve_switch_peer(&c.plan, mc, &children, far).unwrap(),
+                    )
+                })
+                .collect()
+        }
+
+        /// A pinned-board read-back of `cfg` with interfaces `0..=num_ifs` faced per `peers`.
+        fn detail_of(cfg: &DpdmuxCfg, peers: &[(u32, ObjectRef)]) -> DpdmuxDetail {
+            let peers: BTreeMap<u32, ObjectRef> = peers.iter().copied().collect();
+            DpdmuxDetail {
+                id: Some(DEMUX.ordinal()),
+                plugged: Some(false),
+                options: None,
+                method: Some(cfg.method),
+                manip: None,
+                num_ifs: Some(cfg.num_ifs),
+                default_if: Some(cfg.default_if),
+                mem_size: None,
+                max_dmat_entries: None,
+                max_mc_groups: None,
+                max_vlan_ids: None,
+                custom_key_size: None,
+                ifaces: (0..=cfg.num_ifs)
+                    .map(|ifx| {
+                        let face = peers
+                            .get(&ifx)
+                            .map_or(DpswIfFace::Disconnected, |&p| DpswIfFace::Connected(p));
+                        let read = DpdmuxIfDetail {
+                            face,
+                            link: None,
+                            max_frame_length: None,
+                            counters: CounterReadout::new(vec![]),
+                        };
+                        (ifx, read)
+                    })
+                    .collect(),
+            }
+        }
+
+        /// Seeds a present `up0` demux in root reading back `detail`.
+        fn with_demux(mc: FakeBackend, detail: DpdmuxDetail) -> FakeBackend {
+            mc.with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: DEMUX,
+                    label: RawLabel::from("up0"),
+                    plugged: false,
+                    drawn: false,
+                },
+            )
+            .with_dpdmux_detail(DEMUX, detail)
+        }
+
+        fn root_dpmcps(mc: &FakeBackend) -> Vec<ObservedPoolObject> {
+            mc.observe_pool(None, Family::Dpmcp).unwrap()
+        }
+
+        fn mutations(mc: &FakeBackend) -> Vec<String> {
+            mc.audit()
+                .into_iter()
+                .filter(|e| {
+                    [
+                        "create_dpdmux:",
+                        "connect_demux_port:",
+                        "destroy:",
+                        "unbind:",
+                    ]
+                    .iter()
+                    .any(|verb| e.starts_with(verb))
+                })
+                .collect()
+        }
+
+        // Scenario: a fresh board plans companion → create → uplink → downlinks, dispatched in that order.
+        #[test]
+        fn fresh_board_dispatches_companion_create_uplink_then_downlinks() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            let peers = peers(&c, &mc);
+            assert!(root_dpmcps(&mc).is_empty(), "the root pools are not grown");
+
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Converged
+            );
+
+            let companions = root_dpmcps(&mc);
+            assert_eq!(companions.len(), 1, "one companion dpmcp: {companions:?}");
+            assert_eq!(companions[0].label.as_str(), "up0");
+            let created = mc
+                .observe_pool(None, Family::Dpdmux)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.label.as_str() == "up0")
+                .expect("the up0 demux is created")
+                .object;
+            assert!(
+                companions[0].object.ordinal() < created.ordinal(),
+                "the companion is minted before the demux"
+            );
+            let mut want = vec![format!("create_dpdmux:{created}")];
+            want.extend(
+                peers
+                    .iter()
+                    .map(|(ifx, peer)| format!("connect_demux_port:{created}.{ifx}->{peer}")),
+            );
+            assert_eq!(
+                mutations(&mc),
+                want,
+                "create, uplink (0), then downlinks in order"
+            );
+            assert_eq!(peers[0], (0, ObjectRef::new(Family::Dpmac, 7)));
+        }
+
+        /// The 8.3 witness intent's shape: an untenanted `p7` on dpmac.7 shared as `wan`, steered
+        /// by the kernel for itself and the `remote` poll-mode tenant.
+        fn r1_intent() -> Intent {
+            let remote = Tenant {
+                name: "remote".into(),
+                dataplane: Dataplane::UserspacePoll,
+                max_cores: 8,
+                isolation: Isolation::Isolated,
+                renamed: None,
+                priority: None,
+            };
+            let p7 = Port {
+                name: "p7".into(),
+                dpmac: DpmacId::new(7),
+                rate: 10_000,
+                tenant: TenantRef::Kernel,
+                mac: None,
+                mac_mode: MacMode::default(),
+                renamed: None,
+            };
+            let wan = SharedUplink {
+                name: "wan".into(),
+                steered_by: KERNEL.into(),
+                uplink: "p7".into(),
+                consumers: vec![KERNEL.into(), "remote".into()],
+                renamed: None,
+            };
+            Intent {
+                tenants: vec![kernel_tenant(16), remote],
+                ports: vec![p7],
+                shared_uplinks: vec![wan],
+                ..Intent::empty()
+            }
+        }
+
+        /// Runs the ensure phases in `main.rs` order up to the demux pass, asserting each converges.
+        fn r1_phases_to_demuxes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
+            let (admission, _drift, _switches) = plan_admission(&c.plan, mc).unwrap();
+            assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
+            let grown = converge_pools(&c.plan, mc, disruptive(), PoolPass::Grow).unwrap();
+            assert!(matches!(grown, PoolOutcome::Converged), "{grown:?}");
+            let desired = c.desired_topology_root(intent);
+            assert_eq!(
+                ensure(&desired, mc, mc, disruptive()).unwrap(),
+                Outcome::Converged
+            );
+            assert_eq!(
+                converge_containers(&c.plan, mc, disruptive()).unwrap(),
+                ContainerOutcome::Converged
+            );
+            assert_eq!(
+                converge_population(&c.plan, mc, mc, disruptive()).unwrap(),
+                PopulationOutcome::Converged
+            );
+            assert_eq!(
+                converge_links(&c.plan, mc, disruptive()).unwrap(),
+                LinkOutcome::Converged
+            );
+            assert_eq!(
+                converge_switches(&c.plan, mc, mc, disruptive()).unwrap(),
+                SwitchOutcome::Converged
+            );
+        }
+
+        // R1 offline pre-check (dpdmux-typestate design D9): the full shared-uplink intent converges
+        // end to end on a fresh fake, the engine creating the kernel downlink dpni, and re-plans nothing.
+        #[test]
+        fn r1_shared_uplink_intent_converges_end_to_end_on_a_fresh_board() {
+            let intent = r1_intent();
+            let c = compile(&intent, &ref_inventory(16)).expect("the R1 intent compiles");
+            let snapshot = FakeBackend::new().with_inventory(ref_inventory(16));
+            let (refused, _drift, _switches) = plan_admission(&c.plan, &snapshot).unwrap();
+            // Headroom only, the V-ROLLBACK-1 operator staging: draw + 1 free DPL-born rows per pool family.
+            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let mut ordinal = 1000;
+            for (&family, &draw) in &refused.draw.pool {
+                for _ in 0..=draw {
+                    mc = mc.with_pool_object(
+                        DprcId::ROOT,
+                        ObservedPoolObject {
+                            object: ObjectRef::new(family, ordinal),
+                            label: RawLabel::from(""),
+                            plugged: true,
+                            drawn: false,
+                        },
+                    );
+                    ordinal += 1;
+                }
+            }
+            r1_phases_to_demuxes(&intent, &c, &mc);
+            let wan = mc.observe_pool(None, Family::Dpni).unwrap();
+            assert!(
+                wan.iter().any(|r| r.label.as_str() == "wan" && r.plugged),
+                "the link pass created and plugged the kernel downlink dpni: {wan:?}"
+            );
+
+            let work = plan_demuxes(&c.plan, &mc).expect("every consumer dpni exists");
+            let DemuxVerdict::Judged {
+                present: None,
+                plan: MuxPlan::Steps(steps),
+            } = &work[0].verdict
+            else {
+                panic!("a fresh create is planned");
+            };
+            let kinds: Vec<&str> = steps
+                .iter()
+                .map(|s| match s {
+                    MuxStep::CreateCompanion { .. } => "companion",
+                    MuxStep::CreateDemux { .. } => "create",
+                    MuxStep::ConnectUplink { .. } => "uplink",
+                    MuxStep::ConnectDownlink { .. } => "downlink",
+                    MuxStep::DestroyEndpoint { .. } => "destroy",
+                    MuxStep::PlugDemux { .. } => "plug",
+                })
+                .collect();
+            // The pool grow already minted the companion: the root dpmcp census counts the demux's draw (DPDMUX-I6).
+            assert_eq!(kinds, ["create", "uplink", "downlink", "downlink", "plug"]);
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Converged
+            );
+            let verbs: Vec<String> = mutations(&mc)
+                .iter()
+                .map(|e| e.split(':').next().unwrap_or_default().to_owned())
+                .collect();
+            assert_eq!(
+                verbs,
+                [
+                    "create_dpdmux",
+                    "connect_demux_port",
+                    "connect_demux_port",
+                    "connect_demux_port",
+                    "plug_dpdmux"
+                ]
+            );
+
+            let created = mc
+                .observe_pool(None, Family::Dpdmux)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.label.as_str() == "wan")
+                .expect("the wan demux is created")
+                .object;
+            // The fake synthesizes no demux or VFIO read-back, so the re-run scripts what the dispatch did.
+            let read_back = detail_of(&demux_cfg(&c), &peers(&c, &mc));
+            let child = *mc.observe_containers().unwrap().keys().next().unwrap();
+            let mc = mc.with_dpdmux_detail(created, read_back).with_bound_dprc(
+                child,
+                dpaa2_api::families::pool_lifecycle::RawDriver::from("vfio-fsl-mc"),
+            );
+            let (audit, dpnis) = (mc.audit().len(), mc.created_cfgs().len());
+            r1_phases_to_demuxes(&intent, &c, &mc);
+            let again = plan_demuxes(&c.plan, &mc).unwrap();
+            assert!(matches!(
+                &again[0].verdict,
+                DemuxVerdict::Judged { plan, .. } if plan.is_converged()
+            ));
+            assert_eq!(
+                mc.audit().len(),
+                audit,
+                "the re-run dispatches nothing: {:?}",
+                mc.audit()
+            );
+            assert_eq!(mc.created_cfgs().len(), dpnis, "no dpni is re-created");
+        }
+
+        // Scenario: idempotent re-run — the converged read-back dispatches nothing (house rule 6 fixpoint).
+        #[test]
+        fn converged_read_back_dispatches_nothing() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
+            let peers = peers(&c, &mc);
+            let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers));
+            let dpmcps = root_dpmcps(&mc).len();
+
+            let work = plan_demuxes(&c.plan, &mc).unwrap();
+            assert!(matches!(
+                &work[0].verdict,
+                DemuxVerdict::Judged { present: Some(DEMUX), plan } if plan.is_converged()
+            ));
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Converged
+            );
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
+            assert_eq!(root_dpmcps(&mc).len(), dpmcps, "no companion minted");
+        }
+
+        // DPDMUX-I4: drift refuses typed, never repairs; nothing is dispatched, not even the companion.
+        #[test]
+        fn immutable_drift_refuses_typed_with_nothing_dispatched() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            let peers = peers(&c, &mc);
+            let drifted = DpdmuxCfg {
+                method: Method::CVlan,
+                ..demux_cfg(&c)
+            };
+            let mc = with_demux(mc, detail_of(&drifted, &peers));
+
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Refused {
+                    label: "up0".into(),
+                    refusal: MuxRefusal::Drift(Refusal::ImmutableDrift),
+                }
+            );
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
+            assert!(root_dpmcps(&mc).is_empty(), "no companion minted");
+        }
+
+        // An unobservable read-back judges nothing: never read as absent, never refused (dpseci-typestate design D9).
+        #[test]
+        fn unobservable_read_back_judges_nothing() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            let peers = peers(&c, &mc);
+            let mut blind = detail_of(&demux_cfg(&c), &peers);
+            blind.method = None;
+            let mc = with_demux(mc, blind);
+
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Unobservable {
+                    labels: vec!["up0".into()]
+                }
+            );
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
+            assert!(root_dpmcps(&mc).is_empty(), "no companion minted");
+        }
+
+        // ADR-0015 decision 12: the disruptive headline refuses below allow with nothing dispatched.
+        #[test]
+        fn allow_gate_refuses_below_disruptive_and_changes_nothing() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            let hitless = ConvergeConfig::default();
+
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, hitless).unwrap(),
+                DemuxOutcome::DisruptionRefused {
+                    headline: Class::Disruptive,
+                    allowed: Class::Hitless,
+                }
+            );
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
+            assert!(root_dpmcps(&mc).is_empty(), "no companion minted");
+        }
+
+        // Scenario: downlink teardown is the endpoint's destruction, through the dpni unbind → destroy path.
+        #[test]
+        fn a_held_downlink_destroys_its_dpni_through_the_destroy_path() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
+            let mut held = peers(&c, &mc);
+            held[2].1 = ObjectRef::new(Family::Dpni, 99);
+            let mc = with_demux(mc, detail_of(&demux_cfg(&c), &held));
+
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Converged
+            );
+            assert_eq!(
+                mutations(&mc),
+                vec!["unbind:dpni.99".to_owned(), "destroy:dpni.99".to_owned()],
+                "unbind precedes destroy (ADR-0008 §8), and no connect this pass"
+            );
         }
     }
 }

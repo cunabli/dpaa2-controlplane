@@ -24,8 +24,9 @@ use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
 use dpaa2_api::plan::rollback_exec::apply_failure_policy;
 use dpaa2_mc::{RestoolMc, SysfsKernel};
 use dpaa2_tools::engine::{
-    self, ContainerOutcome, ConvergeConfig, LinkOutcome, Outcome, PoolOutcome, PoolPass,
-    PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome, SwitchPruneOutcome,
+    self, ContainerOutcome, ConvergeConfig, DemuxOutcome, LinkOutcome, Outcome, PoolOutcome,
+    PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+    SwitchPruneOutcome,
 };
 use dpaa2_tools::{StatusReport, complete_kernel, link, render, status};
 
@@ -483,6 +484,13 @@ fn ensure<M: McControl, K: KernelControl>(
         return Ok(code);
     }
 
+    // Converge each shared uplink after the switched domains (dpdmux-typestate task 4.2): the
+    // consumer dpnis exist by now, so the typed plan's steps run in its own order. A drift or
+    // illegal-edge refusal, an over-allow headline, or an unobservable demux exits non-zero.
+    if let Some(code) = run_demuxes(mc, kernel, &compiled.plan, cfg)? {
+        return Ok(code);
+    }
+
     // Prune undeclared consumer containers under the double gate (dprc-encapsulation task 4.3).
     // A separate pass so an empty intent still prunes; the report is printed before the
     // outcome, and a below-disruptive refusal exits non-zero, changing nothing.
@@ -691,6 +699,39 @@ fn run_switches<M: McControl, K: KernelControl>(
             println!(
                 "{}",
                 gate_refusal_message("converging a switched domain is", headline, allowed, false)
+            );
+            Ok(Some(ExitCode::FAILURE))
+        }
+    }
+}
+
+/// Converges the shared uplinks, mapping each refusal or unjudged demux to its operator message
+/// and a non-zero exit (dpdmux-typestate task 4.2). Returns `None` when every demux converged.
+///
+/// # Errors
+/// Propagates a backend/kernel read/dispatch error.
+fn run_demuxes<M: McControl, K: KernelControl>(
+    mc: &M,
+    kernel: &K,
+    plan: &dpaa2_api::intent::compiled::CompiledPlan,
+    cfg: ConvergeConfig,
+) -> Result<Option<ExitCode>, Error> {
+    match engine::converge_demuxes(plan, mc, kernel, cfg)? {
+        DemuxOutcome::Converged => Ok(None),
+        DemuxOutcome::DisruptionRefused { headline, allowed } => {
+            println!(
+                "{}",
+                gate_refusal_message("converging a shared uplink is", headline, allowed, false)
+            );
+            Ok(Some(ExitCode::FAILURE))
+        }
+        DemuxOutcome::Refused { label, refusal } => {
+            println!("refused: shared uplink `{label}`: {refusal}");
+            Ok(Some(ExitCode::FAILURE))
+        }
+        DemuxOutcome::Unobservable { labels } => {
+            println!(
+                "unjudged: shared uplink(s) {labels:?} read back unobservable; nothing changed for them this run."
             );
             Ok(Some(ExitCode::FAILURE))
         }

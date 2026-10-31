@@ -70,7 +70,7 @@
       drift refusal, census judgment, no runtime-operation surface.
       Verify: unit tests mirror the model laws; the wrong pairing does
       not compile or is constructor-refused.
-- [ ] 4.2 Add the plan surface on the lifted seam: companion → create →
+- [x] 4.2 Add the plan surface on the lifted seam: companion → create →
       uplink wire → downlink wires, level-triggered and idempotent;
       destroy-only teardown classing for the downlink; edge-legality
       refusals ahead of the firmware; the engine's ensure pass consumes
