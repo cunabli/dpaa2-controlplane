@@ -15,6 +15,7 @@ pub mod admission;
 pub mod capacity;
 pub mod connect;
 pub mod dispatch;
+pub mod dpdmux;
 pub mod dprc;
 pub mod dpseci;
 pub mod dpsw;

@@ -90,11 +90,10 @@ const DPSECI: Disposition = Disposition::Unimplemented {
     trigger: "crypto-provisioning change (ADR-0023 D10)",
 };
 
-// dpdmux reaches a plan only from a shared uplink and has no consuming pass until the
-// reconciler lands (dpdmux-typestate task 4.1), which turns it into an Execute row. It
-// sits outside DERIVED_FAMILIES and the model's TABLE, so it has no TABLE row yet.
+// dpdmux stays Unimplemented until the dispatch flip (dpdmux-typestate task 7.1).
+// It sits outside DERIVED_FAMILIES and the model's TABLE, so it has no TABLE row yet.
 const DPDMUX: Disposition = Disposition::Unimplemented {
-    trigger: "dpdmux reconciler (dpdmux-typestate task 4.1)",
+    trigger: "dpdmux dispatch flip (dpdmux-typestate task 7.1)",
 };
 
 /// The plan-entry family's disposition (ADR-0023 design D10): the pass that consumes it and its

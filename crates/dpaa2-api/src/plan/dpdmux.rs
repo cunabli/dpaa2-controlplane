@@ -1,0 +1,470 @@
+//! The shared-uplink plan surface — the one place the dpdmux recipe order is stated
+//! (dpdmux-typestate task 4.2; the dpsw-review M1 class).
+//!
+//! Filed under `plan/` as `plan/dpdmux.rs`, the family-planner pattern of
+//! [`crate::plan::dpsw`] (ADR-0018). The plan is a pure function of the read-back: no exit
+//! status enters it, so a destroy that exits 0 while the object survives re-plans on the next
+//! pass (DPDMUX-I7). Edge legality reads the [`crate::plan::connect`] table; the drift and
+//! census judgments are [`crate::families::dpdmux`]'s, consumed here, never restated.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use crate::core::family::Family;
+use crate::core::model::{DprcId, ObjectRef};
+use crate::core::types::ConstructName;
+use crate::families::dpdmux::{DpdmuxCfg, ObservableSig, Refusal, census_converged};
+use crate::plan::Class;
+use crate::plan::connect::{
+    EdgeCensus, LinkDryRunAction, ReificationPolicy, TeardownLaw, edge_census, legal_pair,
+    legal_ports, reification_policy,
+};
+
+/// The uplink interface, `dpdmux.N.0` (DPDMUX-I8; ADR-0009).
+pub const UPLINK_IF: u32 = 0;
+
+/// One demux as a read-back reports it (`dpdmux.qnt` `BelievedPresent`; DPDMUX-I7).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ObservedDemux {
+    /// The census face `info` prints.
+    pub sig: ObservableSig,
+    /// The peer each connected interface faces; an interface absent here reads unconnected.
+    pub interfaces: BTreeMap<u32, ObjectRef>,
+}
+
+/// One MC-granularity step of the shared-uplink recipe. There is no disconnect variant: both
+/// dpdmux edge kinds are destroy-only (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum MuxStep {
+    /// Create the companion dpmcp in the demux's own container (DPDMUX-I6).
+    CreateCompanion {
+        /// The demux's container.
+        container: DprcId,
+    },
+    /// Create the demux with the compiled block, verbatim.
+    CreateDemux {
+        /// The demux's container, the steering tenant's own.
+        container: DprcId,
+        /// The MC label, the shared uplink's construct name (ADR-0015 decision 13).
+        label: ConstructName,
+        /// The derived create block (design D5 (dpdmux-typestate)).
+        cfg: DpdmuxCfg,
+    },
+    /// Connect `dpdmux.N.0` to the uplink dpmac.
+    ConnectUplink {
+        /// The uplink dpmac.
+        dpmac: ObjectRef,
+    },
+    /// Connect `dpdmux.N.ifx` to a consumer dpni.
+    ConnectDownlink {
+        /// The demux interface, 1 or above.
+        ifx: u32,
+        /// The consumer dpni.
+        dpni: ObjectRef,
+    },
+    /// Tear a downlink down by destroying the consumer-facing dpni, the kind's only teardown.
+    DestroyEndpoint {
+        /// The dpni observed on the interface intent no longer wires to it.
+        object: ObjectRef,
+    },
+}
+
+impl MuxStep {
+    /// The step's disruption class (ADR-0015 decision 12). A companion create changes no
+    /// traffic path; the demux create, every connect, and every destroy do.
+    #[must_use]
+    pub fn class(&self) -> Class {
+        match self {
+            Self::CreateCompanion { .. } => Class::Hitless,
+            // A connect reads the one wire class the connect seam carries (bead dpaa2-controlplane-ckx).
+            Self::ConnectUplink { .. } | Self::ConnectDownlink { .. } => {
+                LinkDryRunAction::Connect.class()
+            }
+            Self::CreateDemux { .. } | Self::DestroyEndpoint { .. } => Class::Disruptive,
+        }
+    }
+}
+
+/// Why a shared-uplink plan is refused before any step is rendered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MuxRefusal {
+    /// A planned edge breaks the connect table: a non-dpmac on interface 0, a dpmac off it, or
+    /// a family the demux cannot face (`legalPair`/`legalPorts`; ADR-0009).
+    IllegalEdge {
+        /// The demux interface.
+        ifx: u32,
+        /// The peer offered to it.
+        peer: ObjectRef,
+    },
+    /// The uplink faces another dpmac; with no disconnect, only a demux recreate moves it.
+    UplinkHeld {
+        /// The peer the uplink is observed connected to.
+        observed: ObjectRef,
+    },
+    /// The observed demux drifted on an immutable field (DPDMUX-I4).
+    Drift(Refusal),
+}
+
+impl fmt::Display for MuxRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::IllegalEdge { ifx, peer } => write!(
+                f,
+                "a demux cannot face {peer} on interface {ifx}: interface 0 takes a dpmac only, \
+                 the others a dpni only (ADR-0009)"
+            ),
+            Self::UplinkHeld { observed } => write!(
+                f,
+                "the demux uplink faces {observed}, not the planned dpmac; the uplink has no \
+                 disconnect, so destroy and recreate the demux to move it"
+            ),
+            Self::Drift(r) => r.fmt(f),
+        }
+    }
+}
+
+/// The outcome of planning one shared uplink.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum MuxPlan {
+    /// The ordered steps; empty when the read-back already matches intent.
+    Steps(Vec<MuxStep>),
+    /// Refused before any step.
+    Refused(MuxRefusal),
+}
+
+impl MuxPlan {
+    /// Whether the read-back matches intent: nothing to do and nothing refused.
+    #[must_use]
+    pub fn is_converged(&self) -> bool {
+        matches!(self, Self::Steps(steps) if steps.is_empty())
+    }
+}
+
+/// Plans one shared uplink from its compiled block, its planned `(ifx, peer)` edges, and the
+/// read-back (`observed` is `None` when the read-back says the demux is absent).
+///
+/// Edge legality is judged first, so an illegal pairing is never issued. A fresh board plans
+/// companion (if missing) → create → uplink → each downlink in interface order. A present
+/// demux is judged by its census signature: drift refuses (DPDMUX-I4); otherwise each
+/// interface plans only what the read-back lacks. A downlink facing the wrong dpni plans that
+/// dpni's destroy and no connect this pass — the next read-back decides (DPDMUX-I7).
+#[must_use]
+pub fn plan_shared_uplink(
+    label: &ConstructName,
+    container: DprcId,
+    cfg: &DpdmuxCfg,
+    edges: &[(u32, ObjectRef)],
+    companion_present: bool,
+    observed: Option<&ObservedDemux>,
+) -> MuxPlan {
+    if let Some(&(ifx, peer)) = edges.iter().find(|&&(ifx, peer)| {
+        !legal_pair(Family::Dpdmux, peer.family())
+            || !legal_ports(Family::Dpdmux, ifx, peer.family(), 0)
+    }) {
+        return MuxPlan::Refused(MuxRefusal::IllegalEdge { ifx, peer });
+    }
+    let planned: BTreeMap<u32, ObjectRef> = edges.iter().copied().collect();
+    let connect = |ifx: u32, peer: ObjectRef| {
+        if ifx == UPLINK_IF {
+            MuxStep::ConnectUplink { dpmac: peer }
+        } else {
+            MuxStep::ConnectDownlink { ifx, dpni: peer }
+        }
+    };
+
+    let mut steps = Vec::new();
+    let fresh = BTreeMap::new();
+    let interfaces = match observed {
+        // A fresh demux faces no peer, so every planned edge reads free below.
+        None => {
+            if !companion_present {
+                steps.push(MuxStep::CreateCompanion { container });
+            }
+            steps.push(MuxStep::CreateDemux {
+                container,
+                label: label.clone(),
+                cfg: *cfg,
+            });
+            &fresh
+        }
+        Some(observed) if !census_converged(cfg, &observed.sig) => {
+            return MuxPlan::Refused(MuxRefusal::Drift(Refusal::ImmutableDrift));
+        }
+        Some(observed) => &observed.interfaces,
+    };
+    let ifxs: BTreeSet<u32> = planned.keys().chain(interfaces.keys()).copied().collect();
+    for ifx in ifxs {
+        let have = interfaces.get(&ifx).copied();
+        let held = match planned.get(&ifx) {
+            // Each edge reads the lifted end-census seam (reconciler spec; bead dpaa2-controlplane-ckx).
+            Some(&want) => match edge_census(want, have, None) {
+                EdgeCensus::Free => {
+                    steps.push(connect(ifx, want));
+                    continue;
+                }
+                EdgeCensus::Wired => continue,
+                EdgeCensus::HeldA(peer) | EdgeCensus::HeldB(peer) => peer,
+            },
+            None => match have {
+                Some(peer) => peer,
+                None => continue,
+            },
+        };
+        if ifx == UPLINK_IF {
+            return MuxPlan::Refused(MuxRefusal::UplinkHeld { observed: held });
+        }
+        // The kind's teardown row is destroy-only, so a held downlink destroys its endpoint (dpdmux-typestate design D3).
+        debug_assert!(matches!(
+            reification_policy(Family::Dpdmux, held.family()),
+            Some(ReificationPolicy::Defined {
+                teardown: TeardownLaw::DestroyOnly,
+                ..
+            })
+        ));
+        steps.push(MuxStep::DestroyEndpoint { object: held });
+    }
+    MuxPlan::Steps(steps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::model::DpniId;
+    use crate::families::dpdmux::{KERNEL_CFG, observable_sig_of};
+    use crate::plan::connect::{LinkEndState, WireEnd, WirePlan, edge_destroy_only, plan_wire};
+
+    const CONTAINER: DprcId = DprcId::ROOT;
+
+    fn shared2() -> DpdmuxCfg {
+        DpdmuxCfg {
+            num_ifs: 2,
+            ..KERNEL_CFG
+        }
+    }
+
+    fn label() -> ConstructName {
+        ConstructName::from("shared")
+    }
+
+    fn dpmac(n: u32) -> ObjectRef {
+        ObjectRef::new(Family::Dpmac, n)
+    }
+
+    fn dpni(n: u32) -> ObjectRef {
+        ObjectRef::new(Family::Dpni, n)
+    }
+
+    /// The witness shape: dpmac.7 on the uplink, two consumer dpnis below it.
+    fn edges() -> Vec<(u32, ObjectRef)> {
+        vec![(0, dpmac(7)), (1, dpni(3)), (2, dpni(4))]
+    }
+
+    fn observed(cfg: &DpdmuxCfg, interfaces: &[(u32, ObjectRef)]) -> ObservedDemux {
+        ObservedDemux {
+            sig: observable_sig_of(cfg),
+            interfaces: interfaces.iter().copied().collect(),
+        }
+    }
+
+    fn plan(edges: &[(u32, ObjectRef)], observed: Option<&ObservedDemux>) -> MuxPlan {
+        plan_shared_uplink(&label(), CONTAINER, &shared2(), edges, false, observed)
+    }
+
+    // Scenario: the illegal connect is refused before the firmware sees it.
+    #[test]
+    fn a_dpni_offered_to_the_uplink_is_refused_with_no_step() {
+        let edges = [(0, dpni(3)), (1, dpni(4))];
+        assert_eq!(
+            plan(&edges, None),
+            MuxPlan::Refused(MuxRefusal::IllegalEdge {
+                ifx: 0,
+                peer: dpni(3)
+            })
+        );
+    }
+
+    #[test]
+    fn a_non_dpmac_at_interface_zero_or_a_dpmac_off_it_is_refused() {
+        let dpsw = ObjectRef::new(Family::Dpsw, 1);
+        for (ifx, peer) in [(0, dpsw), (1, dpmac(7)), (2, dpsw)] {
+            let edges = [(ifx, peer)];
+            assert_eq!(
+                plan(&edges, None),
+                MuxPlan::Refused(MuxRefusal::IllegalEdge { ifx, peer }),
+                "{peer} on {ifx}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fresh_board_plans_companion_create_uplink_then_downlinks() {
+        assert_eq!(
+            plan(&edges(), None),
+            MuxPlan::Steps(vec![
+                MuxStep::CreateCompanion {
+                    container: CONTAINER
+                },
+                MuxStep::CreateDemux {
+                    container: CONTAINER,
+                    label: label(),
+                    cfg: shared2(),
+                },
+                MuxStep::ConnectUplink { dpmac: dpmac(7) },
+                MuxStep::ConnectDownlink {
+                    ifx: 1,
+                    dpni: dpni(3)
+                },
+                MuxStep::ConnectDownlink {
+                    ifx: 2,
+                    dpni: dpni(4)
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_present_companion_is_not_recreated() {
+        let plan = plan_shared_uplink(&label(), CONTAINER, &shared2(), &edges(), true, None);
+        let MuxPlan::Steps(steps) = plan else {
+            panic!("a fresh board plans steps");
+        };
+        assert!(matches!(steps.first(), Some(MuxStep::CreateDemux { .. })));
+    }
+
+    // Scenario: idempotent re-run plans nothing.
+    #[test]
+    fn a_converged_shared_uplink_plans_nothing() {
+        let read_back = observed(&shared2(), &edges());
+        let plan = plan(&edges(), Some(&read_back));
+        assert!(plan.is_converged(), "{plan:?}");
+    }
+
+    #[test]
+    fn a_present_demux_plans_only_the_missing_edges() {
+        let read_back = observed(&shared2(), &[(0, dpmac(7)), (1, dpni(3))]);
+        assert_eq!(
+            plan(&edges(), Some(&read_back)),
+            MuxPlan::Steps(vec![MuxStep::ConnectDownlink {
+                ifx: 2,
+                dpni: dpni(4)
+            }])
+        );
+    }
+
+    #[test]
+    fn immutable_drift_is_the_family_refusal_with_no_repair_step() {
+        let drifted = observed(&KERNEL_CFG, &edges());
+        let plan = plan(&edges(), Some(&drifted));
+        let refusal = MuxRefusal::Drift(Refusal::ImmutableDrift);
+        assert_eq!(plan, MuxPlan::Refused(refusal));
+        assert!(refusal.to_string().contains("destroy and recreate"));
+    }
+
+    #[test]
+    fn an_uplink_held_by_another_dpmac_is_refused() {
+        let read_back = observed(&shared2(), &[(0, dpmac(3)), (1, dpni(3)), (2, dpni(4))]);
+        assert_eq!(
+            plan(&edges(), Some(&read_back)),
+            MuxPlan::Refused(MuxRefusal::UplinkHeld { observed: dpmac(3) })
+        );
+    }
+
+    // Scenario: downlink teardown is the endpoint's destruction. No disconnect step kind
+    // exists — `MuxStep` has no such variant, so a downlink disconnect cannot be spelled.
+    #[test]
+    fn a_removed_consumer_plans_its_dpni_destroy_classed_disruptive() {
+        let read_back = observed(&shared2(), &[(0, dpmac(7)), (1, dpni(3)), (2, dpni(9))]);
+        let MuxPlan::Steps(steps) = plan(&edges(), Some(&read_back)) else {
+            panic!("a swapped consumer plans steps");
+        };
+        assert_eq!(steps, vec![MuxStep::DestroyEndpoint { object: dpni(9) }]);
+        assert_eq!(steps[0].class(), Class::Disruptive);
+        assert!(edge_destroy_only(Family::Dpdmux, Family::Dpni));
+    }
+
+    // DPDMUX-I7: the destroy exits 0 but the read-back still shows the dpni — not converged,
+    // and the next pass re-plans the destroy. The plan takes no exit status at all.
+    #[test]
+    fn a_lying_exit_zero_destroy_is_re_planned_from_the_read_back() {
+        let before = observed(&shared2(), &[(0, dpmac(7)), (1, dpni(3)), (2, dpni(9))]);
+        let first = plan(&edges(), Some(&before));
+        // The destroy "succeeded" (exit 0) yet the object survives: the read-back is unchanged.
+        let after = before.clone();
+        let second = plan(&edges(), Some(&after));
+        assert!(!second.is_converged());
+        assert_eq!(second, first);
+        // Once the read-back shows the interface free, the planned consumer connects.
+        let gone = observed(&shared2(), &[(0, dpmac(7)), (1, dpni(3))]);
+        assert_eq!(
+            plan(&edges(), Some(&gone)),
+            MuxPlan::Steps(vec![MuxStep::ConnectDownlink {
+                ifx: 2,
+                dpni: dpni(4)
+            }])
+        );
+    }
+
+    // The downlink and the dpni link read one census (bead dpaa2-controlplane-ckx): for each
+    // read-back of end `a`, the seam's verdict, the dpni wire plan, and the downlink plan agree.
+    #[test]
+    fn the_downlink_and_the_dpni_link_read_one_census() {
+        let end = |n| {
+            LinkEndState::Resolved(WireEnd {
+                dpni: DpniId::new(n),
+                container: CONTAINER,
+            })
+        };
+        let base = [(0, dpmac(7)), (1, dpni(3))];
+        for (a_observed, census) in [
+            (None, EdgeCensus::Free),
+            (Some(dpni(4)), EdgeCensus::Wired),
+            (Some(dpni(9)), EdgeCensus::HeldA(dpni(9))),
+        ] {
+            assert_eq!(edge_census(dpni(4), a_observed, None), census);
+            let wire = plan_wire(end(1), end(4), a_observed, None);
+            let mut interfaces = base.to_vec();
+            interfaces.extend(a_observed.map(|peer| (2, peer)));
+            let downlink = plan(&edges(), Some(&observed(&shared2(), &interfaces)));
+            let (want_wire, want_steps) = match census {
+                EdgeCensus::Free => (
+                    matches!(wire, WirePlan::Connect(_)),
+                    vec![MuxStep::ConnectDownlink {
+                        ifx: 2,
+                        dpni: dpni(4),
+                    }],
+                ),
+                EdgeCensus::Wired => (wire == WirePlan::Nothing, vec![]),
+                EdgeCensus::HeldA(peer) | EdgeCensus::HeldB(peer) => (
+                    matches!(wire, WirePlan::HeldByOtherPeer(r) if r.observed_peer == peer),
+                    vec![MuxStep::DestroyEndpoint { object: peer }],
+                ),
+            };
+            assert!(want_wire, "{census:?} vs {wire:?}");
+            assert_eq!(downlink, MuxPlan::Steps(want_steps), "{census:?}");
+        }
+    }
+
+    #[test]
+    fn step_classes() {
+        assert_eq!(
+            MuxStep::CreateCompanion {
+                container: CONTAINER
+            }
+            .class(),
+            Class::Hitless
+        );
+        assert_eq!(
+            MuxStep::ConnectUplink { dpmac: dpmac(7) }.class(),
+            LinkDryRunAction::Connect.class()
+        );
+        assert_eq!(
+            MuxStep::CreateDemux {
+                container: CONTAINER,
+                label: label(),
+                cfg: shared2(),
+            }
+            .class(),
+            Class::Disruptive
+        );
+    }
+}

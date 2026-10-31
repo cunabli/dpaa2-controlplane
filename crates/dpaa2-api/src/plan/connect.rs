@@ -3,8 +3,9 @@
 //!
 //! Structurally isomorphic to `models/core/connect.qnt`, sum-for-sum: [`legal_pair`]
 //! mirrors `legalPair` (seven unordered pairs), [`legal_ports`] mirrors `legalPorts`
-//! (dpdmux↔dpmac demands port 0), and [`edge_demands_severed_witness`] mirrors
-//! `edgeDemandsSeveredWitness` (dpni↔dpmac only). Identifiers use the quint spelling.
+//! (dpdmux↔dpmac demands port 0, dpni↔dpdmux refuses port 0), [`edge_demands_severed_witness`]
+//! mirrors `edgeDemandsSeveredWitness` (dpni↔dpmac only), and [`edge_destroy_only`] mirrors
+//! `edgeDestroyOnly` (both dpdmux kinds). Identifiers use the quint spelling.
 //!
 //! The teardown machinery for the one delivered kind is **claimed, not retyped**: the
 //! dpni↔dpmac severed-witness law stays on
@@ -50,15 +51,19 @@ pub fn legal_pair(a: Family, b: Family) -> bool {
         .any(|&(x, y)| (x == a && y == b) || (x == b && y == a))
 }
 
-/// Whether the ports satisfy the uplink restriction (`core/connect.qnt` `legalPorts`).
+/// Whether the ports satisfy the dpdmux port-kind law (`core/connect.qnt` `legalPorts`).
 ///
 /// A dpdmux facing a dpmac demands port 0 — only `dpdmux.N.0` may be a dpmac uplink
-/// since MC 10.37 (ADR-0009; dpdmux.md). Every other pairing is unrestricted here; pair
-/// legality itself is [`legal_pair`].
+/// since MC 10.37 (ADR-0009; dpdmux.md) — and a dpdmux facing a dpni demands port 1 or
+/// above, the downlinks. Pinned 10.39 accepts a dpni on any interface and then cannot undo
+/// it (V-DPDMUX-2), so this guard stays ahead of the firmware. Every other pairing is
+/// unrestricted here; pair legality itself is [`legal_pair`].
 #[must_use]
 pub fn legal_ports(a: Family, a_port: u32, b: Family, b_port: u32) -> bool {
     (a != Family::Dpdmux || b != Family::Dpmac || a_port == 0)
         && (b != Family::Dpdmux || a != Family::Dpmac || b_port == 0)
+        && (a != Family::Dpdmux || b != Family::Dpni || a_port >= 1)
+        && (b != Family::Dpdmux || a != Family::Dpni || b_port >= 1)
 }
 
 /// Whether a switch-port endpoint is within the switch's created `num_ifs`
@@ -92,6 +97,17 @@ pub fn edge_demands_severed_witness(a: Family, b: Family) -> bool {
     (a == Family::Dpni && b == Family::Dpmac) || (a == Family::Dpmac && b == Family::Dpni)
 }
 
+/// Whether an edge kind has no disconnect, so its only teardown destroys an endpoint
+/// (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3).
+///
+/// True for both dpdmux kinds: the downlink dpni↔dpdmux is destroy-only by type
+/// (V-DPDMUX-2, ADR-0009), the uplink dpdmux↔dpmac is destroy-only as the conservative start.
+#[must_use]
+pub fn edge_destroy_only(a: Family, b: Family) -> bool {
+    (a == Family::Dpdmux && matches!(b, Family::Dpni | Family::Dpmac))
+        || (b == Family::Dpdmux && matches!(a, Family::Dpni | Family::Dpmac))
+}
+
 /// Where a kind's `dprc connect` is issued (ADR-0022 edge-kind table).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ConnectAuthority {
@@ -111,8 +127,9 @@ pub enum TeardownLaw {
     SeveredWitness,
     /// Disconnect only: no driver handback exists by construction.
     DisconnectOnly,
-    /// Un-disconnectable on the pinned firmware; the model refuses the teardown (ADR-0009).
-    Refused,
+    /// No disconnect exists for the kind; the only teardown destroys an endpoint
+    /// ([`edge_destroy_only`]; ADR-0009).
+    DestroyOnly,
 }
 
 /// A legal kind's reification policy — its connect authority and teardown law beyond the
@@ -141,9 +158,9 @@ pub enum ReificationPolicy {
 /// Order-insensitive. The delivered kinds carry a defined policy — dpni↔dpmac (connect +
 /// kernel bind, severed-witness teardown), the two switch edges dpni↔dpsw and dpsw↔dpmac
 /// (ancestor connect, disconnect-only; no teardown hazard recorded — dpsw-typestate D5),
-/// dpni↔dpni (ancestor connect, disconnect-only), and the dpdmux↔dpmac uplink (ancestor
-/// connect, teardown refused on the pinned firmware, ADR-0009). The remaining legal kinds
-/// are [`ReificationPolicy::AwaitsOwnChange`].
+/// dpni↔dpni (ancestor connect, disconnect-only), and the two dpdmux kinds (ancestor connect,
+/// destroy-only, dpdmux-typestate design D3). The remaining legal kind, dpci↔dpci, is
+/// [`ReificationPolicy::AwaitsOwnChange`].
 #[must_use]
 pub fn reification_policy(a: Family, b: Family) -> Option<ReificationPolicy> {
     let unordered = |x: Family, y: Family| (a == x && b == y) || (a == y && b == x);
@@ -165,10 +182,11 @@ pub fn reification_policy(a: Family, b: Family) -> Option<ReificationPolicy> {
             connect: ConnectAuthority::AncestorConnect,
             teardown: TeardownLaw::DisconnectOnly,
         })
-    } else if unordered(Family::Dpdmux, Family::Dpmac) {
+    } else if unordered(Family::Dpdmux, Family::Dpmac) || unordered(Family::Dpni, Family::Dpdmux) {
+        // Uplink destroy-only until a clean disconnect verdict upgrades it (dpdmux-typestate design D3).
         Some(ReificationPolicy::Defined {
             connect: ConnectAuthority::AncestorConnect,
-            teardown: TeardownLaw::Refused,
+            teardown: TeardownLaw::DestroyOnly,
         })
     } else if legal_pair(a, b) {
         Some(ReificationPolicy::AwaitsOwnChange)
@@ -536,20 +554,56 @@ pub fn plan_wire(
     };
     let planned_peer = ObjectRef::new(Family::Dpni, b.dpni.into_inner());
     let a_ref = ObjectRef::new(Family::Dpni, a.dpni.into_inner());
-    match (a_observed, b_observed) {
-        (Some(peer), _) if peer == planned_peer => WirePlan::Nothing,
-        (Some(peer), _) => WirePlan::HeldByOtherPeer(WireHeldRefusal {
+    match edge_census(
+        planned_peer,
+        a_observed,
+        b_observed.map(|peer| (peer, a_ref)),
+    ) {
+        EdgeCensus::Wired => WirePlan::Nothing,
+        EdgeCensus::HeldA(peer) => WirePlan::HeldByOtherPeer(WireHeldRefusal {
             end: a,
             observed_peer: peer,
             planned_peer: Some(planned_peer),
         }),
-        (None, Some(peer)) if peer != a_ref => WirePlan::HeldByOtherPeer(WireHeldRefusal {
+        EdgeCensus::HeldB(peer) => WirePlan::HeldByOtherPeer(WireHeldRefusal {
             end: b,
             observed_peer: peer,
             planned_peer: Some(a_ref),
         }),
-        (None, Some(_)) => WirePlan::Nothing,
-        (None, None) => WirePlan::Connect(WireTransition::connect_wire(a, b)),
+        EdgeCensus::Free => WirePlan::Connect(WireTransition::connect_wire(a, b)),
+    }
+}
+
+/// What one edge's peer read-backs say, judged by [`edge_census`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EdgeCensus {
+    /// Both ends free: a fresh connect.
+    Free,
+    /// Nothing to do: end `a` faces the planned peer, or end `b` already names end `a`.
+    Wired,
+    /// End `a` faces this peer, not the planned one.
+    HeldA(ObjectRef),
+    /// End `a` is free but end `b` faces this peer, not end `a`.
+    HeldB(ObjectRef),
+}
+
+/// The peer census of one edge, keyed on the identities the read-backs report — the one
+/// definition site [`plan_wire`] and the shared-uplink downlinks both read (dpdmux-typestate task 4.2;
+/// bead dpaa2-controlplane-ckx). `a_observed` is end `a`'s observed peer, judged against
+/// `planned_peer`; `b_check` is end `b`'s observed peer paired with the identity it should name
+/// (end `a`), or `None` when end `b` is free or not read.
+#[must_use]
+pub fn edge_census(
+    planned_peer: ObjectRef,
+    a_observed: Option<ObjectRef>,
+    b_check: Option<(ObjectRef, ObjectRef)>,
+) -> EdgeCensus {
+    match (a_observed, b_check) {
+        (Some(peer), _) if peer == planned_peer => EdgeCensus::Wired,
+        (Some(peer), _) => EdgeCensus::HeldA(peer),
+        (None, Some((peer, a_ref))) if peer != a_ref => EdgeCensus::HeldB(peer),
+        (None, Some(_)) => EdgeCensus::Wired,
+        (None, None) => EdgeCensus::Free,
     }
 }
 
@@ -958,6 +1012,15 @@ mod tests {
     }
 
     #[test]
+    fn dpdmux_facing_a_dpni_refuses_port_zero_in_both_orders() {
+        // The downlink half of `legalPorts` (dpdmux-typestate design D3).
+        assert!(legal_ports(Family::Dpdmux, 1, Family::Dpni, 0));
+        assert!(!legal_ports(Family::Dpdmux, 0, Family::Dpni, 0));
+        assert!(legal_ports(Family::Dpni, 0, Family::Dpdmux, 2));
+        assert!(!legal_ports(Family::Dpni, 0, Family::Dpdmux, 0));
+    }
+
+    #[test]
     fn severed_witness_is_demanded_only_by_dpni_dpmac() {
         assert!(edge_demands_severed_witness(Family::Dpni, Family::Dpmac));
         assert!(edge_demands_severed_witness(Family::Dpmac, Family::Dpni));
@@ -997,13 +1060,21 @@ mod tests {
                 teardown: TeardownLaw::DisconnectOnly,
             })
         );
-        assert_eq!(
-            reification_policy(Family::Dpdmux, Family::Dpmac),
-            Some(ReificationPolicy::Defined {
-                connect: ConnectAuthority::AncestorConnect,
-                teardown: TeardownLaw::Refused,
-            })
-        );
+        // Both dpdmux kinds: destroy-only (dpdmux-typestate design D3).
+        for (a, b) in [
+            (Family::Dpdmux, Family::Dpmac),
+            (Family::Dpni, Family::Dpdmux),
+        ] {
+            assert_eq!(
+                reification_policy(a, b),
+                Some(ReificationPolicy::Defined {
+                    connect: ConnectAuthority::AncestorConnect,
+                    teardown: TeardownLaw::DestroyOnly,
+                }),
+                "{a:?}-{b:?}"
+            );
+            assert_eq!(reification_policy(b, a), reification_policy(a, b));
+        }
         // Both dpsw edge kinds: ancestor connect, disconnect-only, no severed witness
         // (dpsw-typestate D5; ADR-0022).
         for (a, b) in [(Family::Dpni, Family::Dpsw), (Family::Dpsw, Family::Dpmac)] {
@@ -1036,6 +1107,20 @@ mod tests {
                 })
             );
             assert_eq!(severed, edge_demands_severed_witness(a, b), "{a:?}-{b:?}");
+        }
+    }
+
+    #[test]
+    fn the_policy_teardown_agrees_with_the_destroy_only_predicate() {
+        for &(a, b) in &LEGAL_PAIRS {
+            let destroy_only = matches!(
+                reification_policy(a, b),
+                Some(ReificationPolicy::Defined {
+                    teardown: TeardownLaw::DestroyOnly,
+                    ..
+                })
+            );
+            assert_eq!(destroy_only, edge_destroy_only(a, b), "{a:?}-{b:?}");
         }
     }
 
