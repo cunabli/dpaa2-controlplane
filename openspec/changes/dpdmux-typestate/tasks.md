@@ -16,7 +16,7 @@
 
 ## 2. Model gate (ADR-0002: Quint first)
 
-- [ ] 2.1 Add `models/families/dpdmux.qnt`: the steering-owner/method
+- [x] 2.1 Add `models/families/dpdmux.qnt`: the steering-owner/method
       matrix as type law (DPDMUX-I1), create ≠ manage (DPDMUX-I2),
       immutable cfg with `default_if` the sole exception (DPDMUX-I4),
       vendor-recipe refusal shape (DPDMUX-I6), census on the observable
