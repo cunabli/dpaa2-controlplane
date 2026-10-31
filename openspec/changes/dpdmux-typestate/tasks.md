@@ -157,7 +157,7 @@
       `docs/baseline/dpdmux.md` unknowns and the two deferred controls.
       Verify: PASS record committed; baseline register updated; the
       edge-row policy cites the verdict.
-- [ ] 9.2 Pass the same pre-sitting gates and pre-run record commit,
+- [x] 9.2 Pass the same pre-sitting gates and pre-run record commit,
       then run the witness sitting end to end via the operator; bank
       the structural PASS.
       Verify: converged read-back, re-run plans nothing, teardown

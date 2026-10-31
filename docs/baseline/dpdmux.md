@@ -193,6 +193,15 @@ link machinery of ROADMAP phase 9, hence the phase ordering (9 → 12)
 binding (`in_use`), so child-container or VFIO-bound dpdmuxes pass the
 precondition; no endpoint/connection check exists [read].
 
+The engine's recipe — create → connect uplink → connect downlinks →
+plug, with the consumer dpni already plugged before its downlink
+connect — is accepted by the MC end to end [verified 2026-11-01,
+V-DPDMUX-4 rev 1]: the root demux took dpmac.7 on if 0, the kernel
+dpni on if 1 and a VFIO child container's dpni on if 2. With autorescan
+on, the evb probe registered the uplink netdev and one netdev per
+downlink (`evb0`, `evb0p0`, `evb0p1`) without an explicit bus sync
+[verified 2026-11-01, V-DPDMUX-4 rev 1].
+
 The firmware's own charge, read from `dprc show mc.global --resources`
 [verified 2026-10-31, V-DPDMUX-3 rev 1]: one dpdmux create changes 14
 listed rows (28 changed lines in the delta) — the MC-global **bp** row
@@ -204,7 +213,18 @@ to a dpmac draws **1 cqch.ctm0.ins1 and 64 lfqmt.ctm0.ins1**. A dpdmux
 draws no mcp; the one mcp the sitting consumed (203 → 202) went to the
 scratch child dprc's create and is the post-suite census's only delta —
 the per-boot portal burn of ADR-0011 decision 3, not teardown residue
-(the object census reads clean).
+(the object census reads clean). The whole shared-uplink intent
+[verified 2026-11-01, V-DPDMUX-4 rev 1] reads **bp** 63 → 59 converged
+and 62 after the typed teardown: 4 drawn, 3 returned, the standing 1
+being the dpbp the converge grew into the root pool (ADR-0020
+grow-only root). The same root-pool growth holds 16 `swpch.2wq` (112 →
+95 → 96, one per dpcon, the 16 root dpcons) and 18 of the 20 `mcp`
+(203 → 183 → 183, the 18 root dpmcps); the other 2 `mcp` match no
+standing object, the ADR-0011 decision 3 portal-burn class. Every other
+changed row returns to baseline (cqch, cg, dct.ctm0.ins0, fq, ifp.wr0,
+kp.wr0.ctlui, lfqmt, opr, prp, plcy, plcye, qpr, qd, rplr, swp,
+`swpch.8wq`, tcame), and the container census reads byte-clean against
+the pre-suite baseline.
 
 ## Intent mapping
 

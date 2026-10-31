@@ -69,10 +69,12 @@ fn committed_captures_parse_with_at_least_one_step() {
     use dpaa2_verify::board::capture::Corpus;
     let captures = capture_files();
     // 1 hand-banked V-DPSW-2 fixture + the 11-file V-DPSW-2 discovery corpus
-    // + the 9-file V-DPSW-5 witness corpus (bead dpaa2-controlplane-dbf.19);
+    // + the 9-file V-DPSW-5 witness corpus (bead dpaa2-controlplane-dbf.19)
+    // + the 7-file V-DPDMUX-4 witness corpus (bead dpaa2-controlplane-17y.23;
+    // the truncated step-0 capture stays unbanked — verbatim-only);
     // a count below that is an accidentally-empty walk passing vacuously.
     assert!(
-        captures.len() >= 21,
+        captures.len() >= 28,
         "expected the committed captures under models/board, found {captures:?}"
     );
     for path in captures {

@@ -267,6 +267,19 @@
       "refusals": []
     }
   },
+  "V-DPDMUX-4": {
+    "V-DPDMUX-4-rev1": {
+      "pass": true,
+      "date": "2026-11-01",
+      "kind": "batch",
+      "revision": 1,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:4e4b4eaa628ef658",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-DPIO-1": {
     "V-DPIO-1-rev1": {
       "pass": true,
