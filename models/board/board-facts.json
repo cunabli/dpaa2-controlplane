@@ -1,6 +1,7 @@
 {
   "about": "Kernel-facing literals the board suites may use, each with the in-repo record that observed it on the board. Pinned offline by crates/dpaa2-verify/tests/board_facts_pins.rs (bead dpaa2-controlplane-28o).",
   "driver_basenames": {
+    "dpaa2_evb": "V-DPDMUX-1 rev 2: the staging evb driver bound the runtime dpdmux with a single created dpmcp as its only companion (docs/baseline/dpdmux.md DPDMUX-I5 row; models/board/README.md V-DPDMUX-1 suite ledger row)",
     "fsl_dpaa2_eth": "V-ROLLBACK-1 rev4e: dmesg 'fsl_dpaa2_eth dpni.1: Probed interface eth1' (quoted in models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh eth_count); bare-boot driver links in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_dpaa2_mac": "bare-boot driver links (8 dpmacs) in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_dpaa2_ptp": "bare-boot driver link (dprtc.0) in models/board/baselines/reference.json and docs/baseline/reference-environment.md; V-DPRTC-3 probes.json unbind step",
@@ -18,6 +19,10 @@
   "kernel_symbols": {
     "fsl_mc_bus_dpdbg_type": "docs/baseline/dpdbg.md Kernel-side: bus type registered, no driver; used by models/board/V-DPDBG-2/V-DPDBG-2.sh step (e)",
     "fsl_mc_get_endpoint": "docs/baseline/dpmac.md: returns -EPERM across the container boundary; used by models/board/V-DPMAC-3/V-DPMAC-3.sh step 5 (dpmac-typestate task 4.1)"
+  },
+  "netdev_basenames": {
+    "evb%d": "source-read only: the evb probe registers the demux's own netdev as the uplink face (index 0) among num_ifs + 1 netdevs (docs/baseline/dpdmux.md evb probe paragraph, marked [read]); first board observation is the witness sitting (dpdmux-typestate task 9.2)",
+    "evb%dp%d": "source-read only: one netdev per downlink port beside the evb%d uplink, num_ifs + 1 in all (docs/baseline/dpdmux.md evb probe paragraph, marked [read]); first board observation is the witness sitting (dpdmux-typestate task 9.2)"
   },
   "sysfs_prefixes": [
     "/sys/bus/fsl-mc/devices",
