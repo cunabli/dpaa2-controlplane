@@ -85,7 +85,7 @@
 
 ## 5. Southbound shim (restool verbs)
 
-- [ ] 5.1 Drive create/destroy/info through the shim, rendering the
+- [x] 5.1 Drive create/destroy/info through the shim, rendering the
       compiled block verbatim with no `--custom-key-size` and
       create-time labeling. Verify: render unit tests field-for-field;
       ioctl-policy resolution covers the new verbs.

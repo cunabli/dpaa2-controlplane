@@ -487,6 +487,34 @@ pub fn parse_dpsw_info(stdout: &str) -> RawDpswInfo {
     info
 }
 
+/// What `restool dpdmux info dpdmux.N` prints, kept raw (dpdmux-typestate task 5.1; bead
+/// dpaa2-controlplane-17y.13), the [`RawDpswInfo`] sibling. The typed assembly — decoded
+/// options, method, the per-interface endpoint block, and the version-gated fields as honest
+/// unknowns — is dpdmux-typestate task 5.2, which consumes [`lines`](Self::lines).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RawDpdmuxInfo {
+    /// The dpdmux object id, from the `dpdmux id:` line
+    /// (`restool/dpdmux_commands.c:437`).
+    pub id: Option<u32>,
+    /// The spawn's output lines, verbatim and in order, untrimmed for the 5.2 parse.
+    pub lines: Vec<String>,
+}
+
+/// Parses `restool dpdmux info dpdmux.N` into the raw carrier (dpdmux-typestate task 5.1).
+/// Only the `dpdmux id:` line is typed here; every line is kept verbatim for the
+/// dpdmux-typestate task 5.2 typed parse.
+#[must_use]
+pub fn parse_dpdmux_info(stdout: &str) -> RawDpdmuxInfo {
+    let mut info = RawDpdmuxInfo::default();
+    for line in stdout.lines() {
+        if let Some(rest) = line.trim().strip_prefix("dpdmux id:") {
+            info.id = rest.trim().parse::<u32>().ok();
+        }
+        info.lines.push(line.to_owned());
+    }
+    info
+}
+
 /// What `restool dpmac info dpmac.N` tells us about a DPMAC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawDpmacInfo {

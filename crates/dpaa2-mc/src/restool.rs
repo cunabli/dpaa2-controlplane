@@ -21,6 +21,7 @@ use dpaa2_api::core::model::{
     DpmacId, DpniId, DprcId, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method};
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, DpmacObservation, EthIf};
 use dpaa2_api::families::dpni::{
@@ -570,6 +571,44 @@ fn build_dpsw_create_args(cfg: &DpswCfg, container: &str) -> Vec<String> {
     ));
     args.push(format!("--container={container}"));
     args
+}
+
+// ---- dpdmux create render (dpdmux-typestate task 5.1; bead dpaa2-controlplane-17y.13) ----
+
+/// The restool `--method` value token for a [`Method`]. restool's `parse_dpdmux_method`
+/// `strcmp`s the full `DPDMUX_METHOD_*` name, so the short [`Method::name`] spelling would be
+/// refused (`restool/dpdmux_commands.c:570-600`). Adapter policy — the token spelling stays here.
+const fn dpdmux_method_arg(m: Method) -> &'static str {
+    match m {
+        Method::None => "DPDMUX_METHOD_NONE",
+        Method::Mac => "DPDMUX_METHOD_MAC",
+        Method::CVlan => "DPDMUX_METHOD_C_VLAN",
+        Method::CVlanMac => "DPDMUX_METHOD_C_VLAN_MAC",
+        Method::Custom => "DPDMUX_METHOD_CUSTOM",
+    }
+}
+
+/// Builds the `restool --script dpdmux create …` argument vector from the typed create block
+/// (dpdmux-typestate task 5.1; design D5). `--options=DPDMUX_OPT_BRIDGE_EN` is always sent:
+/// VEB is pinned adapter policy (design D5 (dpdmux-typestate); token in restool's
+/// `options_map`, `restool/dpdmux_commands.c:203-207`). `--manip` and `--mem-size` are never
+/// sent, so restool applies `DPDMUX_MANIP_NONE` and 0. `--custom-key-size` is DROPPED even
+/// when [`DpdmuxCfg::sends_custom_key_size`] is set: presence alone fires restool's V5 gate and
+/// kills the create on the pinned MC (DPDMUX-I6;
+/// `restool/dpdmux_commands.c:761-765`). The container arg rides last.
+fn build_dpdmux_create_args(cfg: &DpdmuxCfg, container: &str) -> Vec<String> {
+    vec![
+        "--script".to_owned(),
+        "dpdmux".to_owned(),
+        "create".to_owned(),
+        format!("--num-ifs={}", cfg.num_ifs),
+        "--options=DPDMUX_OPT_BRIDGE_EN".to_owned(),
+        format!("--method={}", dpdmux_method_arg(cfg.method)),
+        format!("--default-if={}", cfg.default_if),
+        format!("--max-dmat-entries={}", cfg.max_dmat_entries),
+        format!("--max-mc-groups={}", cfg.max_mc_groups),
+        format!("--container={container}"),
+    ]
 }
 
 // ---- dpsw info typed parse + assembly (dpsw-typestate task 4.2; bead dpaa2-controlplane-dbf.13) ----
@@ -1321,6 +1360,19 @@ impl<R: Runner> RestoolMc<R> {
         let out = self.run_verb(&["dpsw", "info", &dpsw.to_string()])?;
         Ok(parse::parse_dpsw_info(&out))
     }
+
+    /// `restool dpdmux info dpdmux.N` through the one `run_verb` funnel, returning the raw
+    /// parse carrier verbatim (dpdmux-typestate task 5.1; the `observe_dpsw_info` precedent).
+    /// The typed assembly is dpdmux-typestate task 5.2's job
+    /// ([`RawDpdmuxInfo`](parse::RawDpdmuxInfo) carries the raw lines that parse consumes).
+    ///
+    /// # Errors
+    /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
+    /// on a dead spawn — the one `run_verb` error path.
+    pub fn observe_dpdmux_info(&self, dpdmux: &ObjectRef) -> Result<parse::RawDpdmuxInfo, Error> {
+        let out = self.run_verb(&["dpdmux", "info", &dpdmux.to_string()])?;
+        Ok(parse::parse_dpdmux_info(&out))
+    }
 }
 
 impl<R: Runner> McControl for RestoolMc<R> {
@@ -1918,6 +1970,46 @@ impl<R: Runner> McControl for RestoolMc<R> {
         Ok(())
     }
 
+    // Renders the typed `DpdmuxCfg` via `build_dpdmux_create_args` and stamps the create-time
+    // label (ADR-0015 decision 13). Plugging is NOT this verb's job (design D5 (dpdmux-typestate)).
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        let args = build_dpdmux_create_args(cfg, &self.container_name(container));
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = self.run_verb(&arg_refs)?;
+        let obj = parse::parse_object_ref(&out)
+            .ok_or_else(|| Error::Parse(format!("no object id in `{}`", out.trim())))?
+            .to_owned();
+        self.stamp_label(&obj, label)?;
+        let ordinal = obj
+            .rsplit_once('.')
+            .and_then(|(_, n)| n.parse::<u32>().ok())
+            .ok_or_else(|| Error::Parse(format!("no ordinal in created `{obj}`")))?;
+        Ok(ObjectRef::new(Family::Dpdmux, ordinal))
+    }
+
+    // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
+    // exits 0 while the object survives (DPDMUX-I7; `docs/baseline/dpdmux.md` "Silent-failure notes").
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.run_verb(&[Family::Dpdmux.as_str(), "destroy", &dpdmux.to_string()])?;
+        self.sync()?;
+        let show = self.run_verb(&["dprc", "show", &self.container_name(container)])?;
+        let survived = parse::parse_dprc_rows(&show)
+            .into_iter()
+            .any(|r| r.family == Family::Dpdmux && r.num == dpdmux.ordinal());
+        if survived {
+            return Err(Error::Backend(format!(
+                "dpdmux destroy reported success but {dpdmux} is still present \
+                 (silent child-container destroy, DPDMUX-I7, docs/baseline/dpdmux.md)"
+            )));
+        }
+        Ok(())
+    }
+
     // Renders the ADR-0022 sub-indexed switch endpoint `dpsw.N.ifx` on endpoint1 and the peer on
     // endpoint2, issued at the common ancestor — the dpsw sibling of `dprc_connect`. No plug: the
     // reconciler plugs the dpsw last (`docs/baseline/dpsw.md` "Lifecycle ordering").
@@ -1969,6 +2061,7 @@ mod tests {
     use std::collections::{HashMap, VecDeque};
 
     use dpaa2_api::core::model::MacAddr;
+    use dpaa2_api::families::dpdmux;
     use dpaa2_api::families::dpni::Profile;
 
     use crate::runner::RunOutcome;
@@ -3752,6 +3845,114 @@ mod tests {
         assert_eq!(info.id, Some(7));
         assert_eq!(info.lines, body.lines().collect::<Vec<_>>());
         assert_eq!(mc.runner().calls()[0], vec!["dpsw", "info", "dpsw.7"]);
+    }
+
+    // ---- dpdmux create/destroy/info paths (dpdmux-typestate task 5.1; bead dpaa2-controlplane-17y.13) ----
+
+    #[test]
+    fn build_dpdmux_create_args_render_the_kernel_block_field_for_field() {
+        // VEB pinned, full DPDMUX_METHOD_* token, container last; nothing outside the
+        // baseline verb table (mc-backend "The create payload stays inside the pinned surface").
+        let args = build_dpdmux_create_args(&dpdmux::KERNEL_CFG, "dprc.5");
+        assert_eq!(
+            args,
+            vec![
+                "--script",
+                "dpdmux",
+                "create",
+                "--num-ifs=1",
+                "--options=DPDMUX_OPT_BRIDGE_EN",
+                "--method=DPDMUX_METHOD_MAC",
+                "--default-if=0",
+                "--max-dmat-entries=64",
+                "--max-mc-groups=32",
+                "--container=dprc.5",
+            ]
+        );
+        for banned in ["--custom-key-size", "--manip", "--mem-size"] {
+            assert!(
+                !args.iter().any(|a| a.contains(banned)),
+                "{banned} rendered"
+            );
+        }
+    }
+
+    #[test]
+    fn build_dpdmux_create_args_drop_custom_key_size_even_when_the_cfg_sends_it() {
+        // DPDMUX-I6: presence alone fires restool's V5 gate, so the adapter never sends it.
+        let cfg = dpdmux::DpdmuxCfg {
+            method: dpdmux::Method::Custom,
+            sends_custom_key_size: true,
+            ..dpdmux::KERNEL_CFG
+        };
+        let args = build_dpdmux_create_args(&cfg, "dprc.1");
+        assert!(!args.iter().any(|a| a.contains("--custom-key-size")));
+        assert!(args.contains(&"--method=DPDMUX_METHOD_CUSTOM".to_owned()));
+    }
+
+    #[test]
+    fn create_dpdmux_in_renders_create_then_stamp_without_plugging() {
+        let runner = ScriptedRunner::new(vec![
+            (
+                "--script dpdmux create --num-ifs=1 --options=DPDMUX_OPT_BRIDGE_EN \
+                 --method=DPDMUX_METHOD_MAC --default-if=0 --max-dmat-entries=64 \
+                 --max-mc-groups=32 --container=dprc.5",
+                ok("dpdmux.3\n"),
+            ),
+            ("dprc set-label dpdmux.3 --label=mux0", ok("")),
+        ]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let obj = mc
+            .create_dpdmux_in(
+                Some(DprcId::new(5)),
+                &dpdmux::KERNEL_CFG,
+                &ConstructName::from("mux0"),
+            )
+            .expect("create dpdmux");
+        assert_eq!(obj, ObjectRef::new(Family::Dpdmux, 3));
+        let calls = mc.runner().calls();
+        assert_eq!(calls.len(), 2, "create then stamp, no plug in between");
+        assert_eq!(
+            calls[1],
+            vec!["dprc", "set-label", "dpdmux.3", "--label=mux0"]
+        );
+        assert!(
+            !calls.iter().any(|c| c.contains(&"assign".to_owned())),
+            "the dpdmux verb must not plug"
+        );
+    }
+
+    #[test]
+    fn destroy_dpdmux_errors_when_the_object_survives_a_success_report() {
+        // DPDMUX-I7 (`docs/baseline/dpdmux.md` "Silent-failure notes"): exit 0 but the
+        // dpdmux is still listed — re-observation is the only verdict.
+        let still = dprc_show(&["dpdmux.3        mux0            plugged"]);
+        let runner = ScriptedRunner::new(vec![
+            ("dpdmux destroy dpdmux.3", ok("dpdmux.3 is destroyed\n")),
+            ("dprc sync", ok("")),
+            ("dprc show dprc.5", ok(&still)),
+        ]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let err = mc
+            .destroy_dpdmux(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpdmux, 3))
+            .expect_err("object survived the destroy");
+        assert!(matches!(err, Error::Backend(_)), "got {err:?}");
+    }
+
+    #[test]
+    fn observe_dpdmux_info_holds_the_spawn_lines_raw() {
+        // The 5.1 raw drive: id is typed (`dpdmux id:`, restool/dpdmux_commands.c:437), every
+        // line is kept verbatim (dpdmux-typestate task 5.2 consumes them).
+        let body = "dpdmux version: 6.11\ndpdmux id: 3\nplugged state: plugged\n\
+                    number of interfaces (excluding the uplink interface): 1\n";
+        let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.3", body)]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let info = mc
+            .observe_dpdmux_info(&ObjectRef::new(Family::Dpdmux, 3))
+            .expect("info parse");
+        assert_eq!(info.id, Some(3));
+        assert_eq!(info.lines, body.lines().collect::<Vec<_>>());
+        assert_eq!(mc.runner().calls()[0], vec!["dpdmux", "info", "dpdmux.3"]);
     }
 
     // ---- dpsw info typed parse + assembly (dpsw-typestate task 4.2; bead dpaa2-controlplane-dbf.13) ----

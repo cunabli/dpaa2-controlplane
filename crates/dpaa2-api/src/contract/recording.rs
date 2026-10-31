@@ -29,6 +29,7 @@ use crate::core::family::Family;
 use crate::core::inventory::Inventory;
 use crate::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpmac::{CarrierSource, DpmacObservation};
 use crate::families::dpni::{DpniCfg, LinkState};
@@ -278,6 +279,20 @@ impl<B: McControl> McControl for Recording<B> {
 
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
         self.backend.destroy_dpsw(container, dpsw)
+    }
+
+    // No journal row yet: `ActuationRecord` has no dpdmux create variant, so this delegates only.
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.backend.create_dpdmux_in(container, cfg, label)
+    }
+
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.backend.destroy_dpdmux(container, dpdmux)
     }
 
     fn connect_switch_port(

@@ -5,6 +5,7 @@ use crate::core::family::Family;
 use crate::core::inventory::Inventory;
 use crate::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpmac::DpmacObservation;
 use crate::families::dpni::{DpniCfg, LinkState};
@@ -620,6 +621,34 @@ pub trait McControl {
     /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
     /// when the object is still present after a success-reported destroy.
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error>;
+
+    // ---- dpdmux verbs (dpdmux-typestate task 5.1; design D5) ----
+
+    /// Creates one dpdmux in `container` (`None` ⇒ the shim root), stamped `label` at create
+    /// (ADR-0015 decision 13), rendering the typed [`DpdmuxCfg`] with VEB pinned (design D5
+    /// (dpdmux-typestate)). The render never sends `custom_key_size`, whatever the cfg says:
+    /// its presence alone fires the V5 create gate on the pinned MC (DPDMUX-I6). Plugging is
+    /// not this verb's job.
+    ///
+    /// # Errors
+    /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, [`Error::Backend`] on a
+    /// dead spawn, or [`Error::Parse`] when the created id cannot be read back.
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error>;
+
+    /// Destroys one dpdmux in `container`, confirming destruction by re-observing presence,
+    /// never the exit code: `dpdmux destroy` in a child container overwrites the destroy error
+    /// with `dprc_close`'s result and exits 0 while the object survives (DPDMUX-I7;
+    /// `docs/baseline/dpdmux.md` "Silent-failure").
+    ///
+    /// # Errors
+    /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
+    /// when the object is still present after a success-reported destroy.
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error>;
 
     /// Connects one switch interface `dpsw.N.ifx` to `peer`, issued from their common
     /// ancestor `ancestor`: `dprc connect <ancestor> --endpoint1=dpsw.N.M --endpoint2=<peer>`

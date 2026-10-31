@@ -21,6 +21,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Inventory;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::DpdmuxCfg;
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
@@ -252,6 +253,17 @@ impl McControl for SpawnCounter {
     }
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
         self.inner.destroy_dpsw(container, dpsw)
+    }
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.inner.create_dpdmux_in(container, cfg, label)
+    }
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.inner.destroy_dpdmux(container, dpdmux)
     }
     fn connect_switch_port(
         &self,

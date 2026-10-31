@@ -26,6 +26,7 @@ use crate::core::model::{
     ObservedTopology,
 };
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpmac::{
     self, CarrierSource, CounterRead, CounterReadout, DpmacObservation, EthIf,
@@ -1165,6 +1166,38 @@ impl McControl for FakeBackend {
         st.audit.push(format!("destroy:{dpsw}"));
         st.pool_objects.retain(|(_, o)| &o.object != dpsw);
         st.dpsw_details.remove(dpsw);
+        Ok(())
+    }
+
+    // A created dpdmux is an UNPLUGGED, stamped pool row, the dpsw create's bookkeeping
+    // (dpdmux-typestate task 5.1). No detail is synthesized: the typed dpdmux observation is task 5.2.
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        _cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        let mut st = self.state.borrow_mut();
+        let object = ObjectRef::new(Family::Dpdmux, st.next_pool);
+        st.next_pool += 1;
+        st.audit.push(format!("create_dpdmux:{object}"));
+        st.pool_objects.push((
+            container.unwrap_or(DprcId::ROOT),
+            ObservedPoolObject {
+                object,
+                label: RawLabel::from(label.as_str()),
+                plugged: false,
+                drawn: false,
+            },
+        ));
+        Ok(object)
+    }
+
+    // Removes the object from the pool rows, auditing like the dpsw destroy (dpdmux-typestate task 5.1).
+    fn destroy_dpdmux(&self, _container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        let mut st = self.state.borrow_mut();
+        st.audit.push(format!("destroy:{dpdmux}"));
+        st.pool_objects.retain(|(_, o)| &o.object != dpdmux);
         Ok(())
     }
 

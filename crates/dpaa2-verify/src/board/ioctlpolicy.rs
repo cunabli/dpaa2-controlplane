@@ -294,6 +294,10 @@ pub const ADAPTER_VERBS: &[&str] = &[
     // read, so like `dpseci info` it rides HARNESS_VERBS only.
     "dpsw create",
     "dpsw destroy",
+    // dpdmux create/destroy are driven by the shim (dpdmux-typestate task 5.1); `dpdmux info`
+    // is a read, so it rides HARNESS_VERBS only.
+    "dpdmux create",
+    "dpdmux destroy",
 ];
 
 /// The preamble, post-boot and read-back verbs the suite harness issues
