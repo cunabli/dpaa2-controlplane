@@ -41,8 +41,12 @@ use dpaa2_api::families::dpsw::{
     NumIfs, ObservedOpts, Taildrop,
 };
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, LinkDryRunAction};
+use dpaa2_api::plan::dpdmux::{MuxPlan, MuxStep};
 
-use crate::engine::{Admission, LinkConnection, LinkDryRun, LinkRow, SwitchVerdict, SwitchWork};
+use crate::engine::{
+    Admission, DemuxVerdict, DemuxWork, LinkConnection, LinkDryRun, LinkRow, SwitchVerdict,
+    SwitchWork,
+};
 use crate::status::{DemuxRow, DpseciRow, DpswRow, PortDetail, PortMacFace};
 
 /// Renders the whole dry-run text: the compiled objects with their provenance trees
@@ -308,6 +312,87 @@ pub fn render_switches(plan: &CompiledPlan, work: &[SwitchWork<'_>]) -> String {
         render_prov_tree(plan, &root, 2, &mut path, &mut out);
     }
     out
+}
+
+/// Renders the shared-uplink pass `dry-run` would execute (dpdmux-typestate task 6.2;
+/// provisioning-cli delta): a header naming the demux count and the gate headline, then one
+/// line per demux — converged, its ordered steps each in the `[class] verb` style, the typed
+/// refusal, or judged nothing when unobservable — each followed by the demux's provenance tree.
+/// The verdicts are the exact set `ensure` judges ([`crate::engine::plan_demuxes`]), so the
+/// preview never disagrees with the convergence (review finding M4). Display-only.
+#[must_use]
+pub fn render_demuxes(plan: &CompiledPlan, work: &[DemuxWork<'_>]) -> String {
+    let mut out = String::new();
+    let headline = work.iter().map(|w| w.class).max().unwrap_or_default();
+    let _ = writeln!(
+        out,
+        "shared-uplink transitions ({} dpdmux(s)) [headline: {headline}] [exact plan ensure would execute]:",
+        work.len()
+    );
+    if work.is_empty() {
+        let _ = writeln!(out, "  (none)");
+    }
+    for w in work {
+        let label = w.obj.label();
+        match &w.verdict {
+            DemuxVerdict::Judged { plan, .. } if plan.is_converged() => {
+                let _ = writeln!(out, "  [{}] {label} converged", w.class);
+            }
+            DemuxVerdict::Judged {
+                present,
+                plan: MuxPlan::Steps(steps),
+            } => {
+                let _ = writeln!(out, "  [{}] {label}: {} step(s)", w.class, steps.len());
+                // A fresh demux has no ordinal until its create step mints it.
+                let demux = present.map_or_else(|| "the new dpdmux".to_owned(), |o| o.to_string());
+                for step in steps {
+                    let _ = writeln!(
+                        out,
+                        "    [{}] {}",
+                        step.class(),
+                        describe_mux_step(step, &demux)
+                    );
+                }
+            }
+            DemuxVerdict::Judged {
+                plan: MuxPlan::Refused(r),
+                ..
+            } => {
+                let _ = writeln!(out, "  REFUSED {label}: {r}");
+            }
+            DemuxVerdict::Unobservable => {
+                let _ = writeln!(
+                    out,
+                    "  [{}] {label} present but unobservable: this run judges nothing",
+                    w.class
+                );
+            }
+        }
+        let mut path = BTreeSet::new();
+        render_prov_tree(plan, w.obj.provenance(), 2, &mut path, &mut out);
+    }
+    out
+}
+
+/// One shared-uplink step in operator terms, peers named from its payload.
+fn describe_mux_step(step: &MuxStep, demux: &str) -> String {
+    match step {
+        MuxStep::CreateCompanion { container } => {
+            format!("create companion dpmcp in {container}")
+        }
+        MuxStep::CreateDemux {
+            container, label, ..
+        } => {
+            format!("create dpdmux {label} in {container}")
+        }
+        MuxStep::ConnectUplink { dpmac } => format!("connect {demux} if 0 <-> {dpmac} (uplink)"),
+        MuxStep::ConnectDownlink { ifx, dpni } => {
+            format!("connect {demux} if {ifx} <-> {dpni} (downlink)")
+        }
+        MuxStep::DestroyEndpoint { object } => {
+            format!("destroy {object} (no longer wired to {demux})")
+        }
+    }
 }
 
 /// Renders the admission verdict beside the dry-run plan (resource-aware-orchestration task 5.1;

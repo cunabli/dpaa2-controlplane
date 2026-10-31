@@ -1,0 +1,20 @@
+---
+source: crates/dpaa2-tools/tests/render.rs
+expression: "render_demuxes(&compiled.plan, &[work])"
+---
+shared-uplink transitions (1 dpdmux(s)) [headline: disruptive] [exact plan ensure would execute]:
+  [disruptive] up0: 5 step(s)
+    [hitless] create companion dpmcp in dprc.1
+    [disruptive] create dpdmux up0 in dprc.1
+    [disruptive] connect the new dpdmux if 0 <-> dpmac.7 (uplink)
+    [disruptive] connect the new dpdmux if 1 <-> dpni.1 (downlink)
+    [disruptive] connect the new dpdmux if 2 <-> dpni.2 (downlink)
+    - dpdmux construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived
+      - dpdmux-bridge construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it
+      - dpdmux-custom-key-size construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate
+      - dpdmux-default-if construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: default_if 0, the uplink
+      - dpdmux-manip construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: manip NONE, the only parseable value
+      - dpdmux-max-dmat-entries construct=up0 request=64 value=64 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_dmat_entries
+      - dpdmux-max-mc-groups construct=up0 request=32 value=32 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_mc_groups
+      - dpdmux-method construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)
+      - dpdmux-num-ifs construct=up0 request=2 value=2 [measured] anchor: design D5 (dpdmux-typestate): num_ifs = consumer count

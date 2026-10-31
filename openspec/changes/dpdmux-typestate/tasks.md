@@ -102,7 +102,7 @@
       `dpaa2ctl status --detail` and the honest mux-fed dpmac port face
       (peer named, no MAC relation rendered). Verify: snapshot tests
       including a version-gated-absence row and a mux-fed port.
-- [ ] 6.2 Render the dry-run preview of the shared-uplink pass from the
+- [x] 6.2 Render the dry-run preview of the shared-uplink pass from the
       typed plan (classes from the carried plan, the plan/render pair
       idiom — dpsw-review M4 class: no ensure pass without a preview).
       Verify: dry-run snapshot over an unconverged shared-uplink intent;

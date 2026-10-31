@@ -9,15 +9,19 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::{
     Availability, Ceiling, DpmacLinkType, DpmacOffer, EthInterface, Inventory,
 };
-use dpaa2_api::core::model::{DpmacId, MacMode};
-use dpaa2_api::intent::refuse::compile;
+use dpaa2_api::core::model::{DpmacId, DprcId, MacMode, ObjectRef};
+use dpaa2_api::families::dpdmux::Refusal;
+use dpaa2_api::intent::compiled::Attributes;
+use dpaa2_api::intent::refuse::{Compiled, compile};
 use dpaa2_api::intent::{
     Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Member, Port, SharedUplink, Switching,
     Tenant, TenantRef, kernel_tenant,
 };
+use dpaa2_api::plan::Class;
+use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, plan_shared_uplink};
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
-use dpaa2_tools::engine;
-use dpaa2_tools::render::{render_dry_run, render_refusals, render_switches};
+use dpaa2_tools::engine::{self, DemuxVerdict, DemuxWork};
+use dpaa2_tools::render::{render_demuxes, render_dry_run, render_refusals, render_switches};
 
 const RESERVED_17: &str = "ADR-0003 §3: management plane (dpni.0)";
 
@@ -264,6 +268,113 @@ fn dry_run_shared_uplink() {
         );
     }
     insta::assert_snapshot!(dry);
+}
+
+/// The `dry_run_shared_uplink` intent compiled, beside its planned dpdmux.
+fn shared_uplink_plan() -> Compiled {
+    let mut inv = inventory();
+    inv.cpus = 1;
+    let intent = Intent {
+        tenants: vec![kernel_tenant(1), poll("vpp")],
+        ports: vec![port("p7", 7, 10_000, "kernel")],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: "kernel".into(),
+            uplink: "p7".into(),
+            consumers: vec!["kernel".into(), "vpp".into()],
+            renamed: None,
+        }],
+        ..Intent::empty()
+    };
+    compile(&intent, &inv).expect("intent must compile")
+}
+
+/// One demux work item over the plan's dpdmux, its class the max over its steps as
+/// `plan_demuxes` folds it.
+fn demux_work(compiled: &Compiled, verdict: DemuxVerdict) -> DemuxWork<'_> {
+    let obj = compiled
+        .plan
+        .objects
+        .iter()
+        .find(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
+        .expect("the plan carries a dpdmux");
+    let class = match &verdict {
+        DemuxVerdict::Judged {
+            plan: MuxPlan::Steps(steps),
+            ..
+        } => steps.iter().map(MuxStep::class).max().unwrap_or_default(),
+        _ => Class::default(),
+    };
+    DemuxWork {
+        obj,
+        verdict,
+        class,
+    }
+}
+
+/// An unconverged shared uplink on a fresh board previews the demux pass in order —
+/// companion, create, uplink, each downlink — each step with the class ensure executes
+/// (spec scenario "Dry-run and ensure agree on the demux story", dpdmux-typestate task 6.2).
+/// The steps come from the pure planner, the same authority `plan_demuxes` calls.
+#[test]
+fn dry_run_shared_uplink_fresh_demux() {
+    let compiled = shared_uplink_plan();
+    let obj = demux_work(&compiled, DemuxVerdict::Unobservable).obj;
+    let Attributes::Dpdmux { cfg } = obj.attributes() else {
+        unreachable!("demux_work found a dpdmux")
+    };
+    let edges = [
+        (0, ObjectRef::new(Family::Dpmac, 7)),
+        (1, ObjectRef::new(Family::Dpni, 1)),
+        (2, ObjectRef::new(Family::Dpni, 2)),
+    ];
+    let plan = plan_shared_uplink(obj.label(), DprcId::ROOT, cfg, &edges, false, None);
+    let work = demux_work(
+        &compiled,
+        DemuxVerdict::Judged {
+            present: None,
+            plan,
+        },
+    );
+    insta::assert_snapshot!(render_demuxes(&compiled.plan, &[work]));
+}
+
+/// A converged shared uplink previews no planned action (spec scenario "Dry-run and ensure
+/// agree on the demux story", dpdmux-typestate task 6.2).
+#[test]
+fn dry_run_shared_uplink_converged() {
+    let compiled = shared_uplink_plan();
+    let work = demux_work(
+        &compiled,
+        DemuxVerdict::Judged {
+            present: Some(ObjectRef::new(Family::Dpdmux, 0)),
+            plan: MuxPlan::Steps(vec![]),
+        },
+    );
+    insta::assert_snapshot!(render_demuxes(&compiled.plan, &[work]));
+}
+
+/// An immutable drift previews the typed refusal in operator terms (DPDMUX-I4).
+#[test]
+fn dry_run_shared_uplink_drift_refused() {
+    let compiled = shared_uplink_plan();
+    let work = demux_work(
+        &compiled,
+        DemuxVerdict::Judged {
+            present: Some(ObjectRef::new(Family::Dpdmux, 0)),
+            plan: MuxPlan::Refused(MuxRefusal::Drift(Refusal::ImmutableDrift)),
+        },
+    );
+    insta::assert_snapshot!(render_demuxes(&compiled.plan, &[work]));
+}
+
+/// An unobservable demux previews judges-nothing, never an absent demux's create
+/// (dpseci-typestate design D9).
+#[test]
+fn dry_run_shared_uplink_unobservable() {
+    let compiled = shared_uplink_plan();
+    let work = demux_work(&compiled, DemuxVerdict::Unobservable);
+    insta::assert_snapshot!(render_demuxes(&compiled.plan, &[work]));
 }
 
 /// The five shared-uplink structural refusals render in operator terms, naming the

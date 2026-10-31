@@ -302,6 +302,12 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
             // board (dpsw-hardening task 5.1): each dpsw's verdict with its class and provenance —
             // the exact set `ensure` judges, a dry-run dispatches nothing.
             print!("{}", render::render_switches(&compiled.plan, &switch_work));
+            // The shared-uplink verdicts the same run would judge, read-only off the board
+            // (dpdmux-typestate task 6.2; provisioning-cli delta): each demux's steps with their
+            // classes, its refusal, or judges-nothing — the exact verdicts `ensure` judges, a
+            // dry-run dispatches nothing.
+            let demuxes = engine::plan_demuxes(&compiled.plan, &mc)?;
+            print!("{}", render::render_demuxes(&compiled.plan, &demuxes));
             // The mid-run failure policy the run would execute under, previewed last; a dry-run
             // actuates nothing, so this only names the disposition (plan-rollback design D6).
             print!("{}", render::render_failure_policy((*on_failure).into()));
