@@ -2215,6 +2215,26 @@ impl<R: Runner> McControl for RestoolMc<R> {
         self.sync()
     }
 
+    // The dpdmux sibling of `connect_switch_port`: endpoint1 is `dpdmux.N.ifx` (ADR-0022), issued
+    // at the common ancestor. No plug and no disconnect sibling: demux edges are destroy-only
+    // (dpdmux-typestate design D3).
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.run_verb(&[
+            "dprc",
+            "connect",
+            &ancestor.to_string(),
+            &format!("--endpoint1={dpdmux}.{ifx}"),
+            &format!("--endpoint2={peer}"),
+        ])?;
+        self.sync()
+    }
+
     fn observe_pool(
         &self,
         container: Option<DprcId>,
@@ -2497,6 +2517,57 @@ mod tests {
                 .iter()
                 .any(|c| c.contains(&"assign".to_owned())),
             "the switch-port connect must not plug"
+        );
+    }
+
+    #[test]
+    fn connect_demux_port_renders_the_sub_indexed_endpoint() {
+        // ADR-0022 sub-indexed endpoint: the uplink dpdmux.N.0 faces the dpmac, a downlink
+        // dpdmux.N.M faces a dpni; each connect syncs and never plugs (dpdmux-typestate design D3).
+        let runner = ScriptedRunner::new(vec![
+            (
+                "dprc connect dprc.1 --endpoint1=dpdmux.3.0 --endpoint2=dpmac.4",
+                ok(""),
+            ),
+            ("dprc sync", ok("")),
+            (
+                "dprc connect dprc.1 --endpoint1=dpdmux.3.1 --endpoint2=dpni.7",
+                ok(""),
+            ),
+            ("dprc sync", ok("")),
+        ]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let dpdmux = ObjectRef::new(Family::Dpdmux, 3);
+
+        mc.connect_demux_port(DprcId::ROOT, dpdmux, 0, ObjectRef::new(Family::Dpmac, 4))
+            .expect("uplink connect");
+        mc.connect_demux_port(DprcId::ROOT, dpdmux, 1, ObjectRef::new(Family::Dpni, 7))
+            .expect("downlink connect");
+
+        let calls = mc.runner().calls();
+        assert_eq!(
+            calls[0],
+            vec![
+                "dprc",
+                "connect",
+                "dprc.1",
+                "--endpoint1=dpdmux.3.0",
+                "--endpoint2=dpmac.4"
+            ],
+        );
+        assert_eq!(
+            calls[2],
+            vec![
+                "dprc",
+                "connect",
+                "dprc.1",
+                "--endpoint1=dpdmux.3.1",
+                "--endpoint2=dpni.7"
+            ],
+        );
+        assert!(
+            !calls.iter().any(|c| c.contains(&"assign".to_owned())),
+            "the demux-port connect must not plug"
         );
     }
 

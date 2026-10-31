@@ -278,6 +278,15 @@ impl McControl for SpawnCounter {
     ) -> Result<(), Error> {
         self.inner.connect_switch_port(ancestor, dpsw, ifx, peer)
     }
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.inner.connect_demux_port(ancestor, dpdmux, ifx, peer)
+    }
 }
 
 #[test]

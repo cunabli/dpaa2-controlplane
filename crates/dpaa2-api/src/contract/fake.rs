@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::contract::{
-    DpdmuxDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace,
-    KernelControl, McControl,
+    DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
+    DpswIfFace, KernelControl, McControl,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -1224,6 +1224,32 @@ impl McControl for FakeBackend {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("destroy:{dpdmux}"));
         st.pool_objects.retain(|(_, o)| &o.object != dpdmux);
+        Ok(())
+    }
+
+    // Records the demux-port edge on the scripted detail and audits the call, the dpsw connect
+    // arm's bookkeeping (dpdmux-typestate task 4.2). An unscripted dpdmux is tolerated.
+    fn connect_demux_port(
+        &self,
+        _ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        let mut st = self.state.borrow_mut();
+        st.audit
+            .push(format!("connect_demux_port:{dpdmux}.{ifx}->{peer}"));
+        if let Some(detail) = st.dpdmux_details.get_mut(&dpdmux) {
+            detail.ifaces.insert(
+                ifx,
+                DpdmuxIfDetail {
+                    face: DpswIfFace::Connected(peer),
+                    link: None,
+                    max_frame_length: None,
+                    counters: crate::families::dpsw::CounterReadout::new(Vec::new()),
+                },
+            );
+        }
         Ok(())
     }
 

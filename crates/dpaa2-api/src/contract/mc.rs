@@ -745,6 +745,25 @@ pub trait McControl {
         peer: ObjectRef,
     ) -> Result<(), Error>;
 
+    /// Connects one demux interface `dpdmux.N.ifx` to `peer`, issued from their common
+    /// ancestor `ancestor`: `dprc connect <ancestor> --endpoint1=dpdmux.N.M --endpoint2=<peer>`
+    /// (the ADR-0022 sub-indexed endpoint discipline, `*.N.M`). This is the dpdmux sibling of
+    /// [`connect_switch_port`](Self::connect_switch_port): the uplink is interface 0 facing the
+    /// dpmac, and the downlinks `1..=num_ifs` face consumer dpnis. Both demux edge kinds are
+    /// destroy-only (`core/connect.qnt` `edgeDestroyOnly`; dpdmux-typestate design D3), so this
+    /// verb only ever connects and has no disconnect sibling. It plugs nothing.
+    ///
+    /// # Errors
+    /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
+    /// on a dead spawn.
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error>;
+
     /// Observes one pool family's objects in `container` through a single `dprc show`,
     /// filtered to `family`, each row reported verbatim as an [`ObservedPoolObject`] —
     /// read-back is the only observation, exit status never is (pool-objects task 3.1;

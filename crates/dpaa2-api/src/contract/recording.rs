@@ -317,6 +317,18 @@ impl<B: McControl> McControl for Recording<B> {
         Ok(())
     }
 
+    // Unrecorded: a demux edge is destroy-only and dies with its dpdmux, so there is no undo to
+    // journal (dpdmux-typestate design D3).
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.backend.connect_demux_port(ancestor, dpdmux, ifx, peer)
+    }
+
     fn observe_pool(
         &self,
         container: Option<DprcId>,
