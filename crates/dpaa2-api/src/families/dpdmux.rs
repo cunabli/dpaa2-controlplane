@@ -8,6 +8,7 @@
 //! signature judgment (DPDMUX-I7). No runtime verb exists here (DPDMUX-I2). The plan
 //! surface lands with the reconciler plan seam (dpdmux-typestate task 4.2).
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// The five methods restool parses (`dpdmux.qnt` `Method`; baseline dpdmux.md
@@ -260,6 +261,90 @@ pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservedSig) -> bool {
         && observed.num_ifs == intent.num_ifs
         && present_eq(observed.max_dmat_entries, intent.max_dmat_entries)
         && present_eq(observed.max_mc_groups, intent.max_mc_groups)
+}
+
+// ---- the observed-options read-back carrier (dpdmux-typestate task 5.2) ----
+
+/// A named dpdmux option flag `info` can report (`restool/dpdmux_commands.c:319-332`).
+/// Display-only: the census signature carries no options, VEB is pinned at create.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DpdmuxOpt {
+    /// `DPDMUX_OPT_BRIDGE_EN`, the VEB bridge.
+    BridgeEn,
+    /// `DPDMUX_OPT_CLS_MASK_SUPPORT`.
+    ClsMaskSupport,
+    /// `DPDMUX_OPT_AUTO_MAX_FRAME_LEN`.
+    AutoMaxFrameLen,
+}
+
+impl DpdmuxOpt {
+    /// Every flag restool names; a bit outside this array rides as a [`RawEscape`].
+    pub const MC_VOCABULARY: [Self; 3] =
+        [Self::BridgeEn, Self::ClsMaskSupport, Self::AutoMaxFrameLen];
+}
+
+/// One unnamed option bit, attributed and display-only, never merged into the named
+/// flags (the dpseci-hardening per-bit convention; the dpsw `RawEscape` twin, kept
+/// family-local). restool prints `Unrecognized options found...` instead of names here.
+/// mc-backend delta (dpdmux-typestate) "A foreign undecodable demux does not kill the run"
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RawEscape(u64);
+
+impl RawEscape {
+    /// Builds an escape carrying one raw mask bit.
+    #[must_use]
+    pub const fn new(bits: u64) -> Self {
+        Self(bits)
+    }
+
+    /// The raw mask bit this escape carries.
+    #[must_use]
+    pub const fn raw_value(self) -> u64 {
+        self.0
+    }
+}
+
+/// The observed options of a read-back dpdmux: the named flags plus any unnamed bit as a
+/// [`RawEscape`] (the dpsw `ObservedOpts` idiom). Built additively from
+/// [`ObservedOpts::empty`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObservedOpts {
+    named: BTreeSet<DpdmuxOpt>,
+    escapes: BTreeSet<RawEscape>,
+}
+
+impl ObservedOpts {
+    /// The empty observation, no option bit decoded.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Adds a named flag (builder form).
+    #[must_use]
+    pub fn with_named(mut self, flag: DpdmuxOpt) -> Self {
+        self.named.insert(flag);
+        self
+    }
+
+    /// Adds a raw escape (builder form), the only path a raw bit enters.
+    #[must_use]
+    pub fn with_escape(mut self, escape: RawEscape) -> Self {
+        self.escapes.insert(escape);
+        self
+    }
+
+    /// The named flags this observation carries.
+    #[must_use]
+    pub fn named(&self) -> &BTreeSet<DpdmuxOpt> {
+        &self.named
+    }
+
+    /// The raw escapes this observation carries.
+    #[must_use]
+    pub fn escapes(&self) -> &BTreeSet<RawEscape> {
+        &self.escapes
+    }
 }
 
 // ---- drift (`dpdmux.qnt` `DriftVerdict`; DPDMUX-I4) ----

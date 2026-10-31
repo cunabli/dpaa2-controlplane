@@ -12,7 +12,8 @@ use std::io;
 use std::path::Path;
 
 use dpaa2_api::contract::{
-    DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace, McControl,
+    DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
+    DpswIfFace, McControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
@@ -21,7 +22,9 @@ use dpaa2_api::core::model::{
     DpmacId, DpniId, DprcId, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method};
+use dpaa2_api::families::dpdmux::{
+    DpdmuxCfg, DpdmuxOpt, Method, ObservedOpts as DpdmuxOpts, RawEscape as DpdmuxRawEscape,
+};
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, DpmacObservation, EthIf};
 use dpaa2_api::families::dpni::{
@@ -907,6 +910,155 @@ fn assemble_dpsw_detail(raw: &parse::RawDpswInfo) -> DpswDetail {
     detail
 }
 
+// ---- dpdmux info typed parse + assembly (dpdmux-typestate task 5.2; bead dpaa2-controlplane-17y.14) ----
+
+/// Each named dpdmux option flag's wire bit, from `restool/mc_v10/fsl_dpdmux.h`
+/// (`DPDMUX_OPT_BRIDGE_EN` 0x2 :51, `CLS_MASK_SUPPORT` 0x20 :53, `AUTO_MAX_FRAME_LEN` 0x40
+/// :58). Adapter policy (ADR-0018); the wildcard-free match forces a new flag to state its bit.
+const fn dpdmux_opt_bit(opt: DpdmuxOpt) -> u64 {
+    match opt {
+        DpdmuxOpt::BridgeEn => 0x2,
+        DpdmuxOpt::ClsMaskSupport => 0x20,
+        DpdmuxOpt::AutoMaxFrameLen => 0x40,
+    }
+}
+
+/// Decodes the raw `dpdmux_attr.options` mask, the [`decode_dpsw_options`] idiom: named bits
+/// become flags, each other set bit a per-bit [`DpdmuxRawEscape`]. restool prints no names on
+/// an unknown bit (`restool/dpdmux_commands.c:321-324`), so the raw mask is decoded here.
+fn decode_dpdmux_options(raw: u64) -> DpdmuxOpts {
+    let mut opts = DpdmuxOpts::empty();
+    let mut consumed = 0u64;
+    for flag in DpdmuxOpt::MC_VOCABULARY {
+        let bit = dpdmux_opt_bit(flag);
+        if raw & bit != 0 {
+            opts = opts.with_named(flag);
+            consumed |= bit;
+        }
+    }
+    let unnamed = raw & !consumed;
+    for bit_pos in 0..u64::BITS {
+        let bit = 1u64 << bit_pos;
+        if unnamed & bit != 0 {
+            opts = opts.with_escape(DpdmuxRawEscape::new(bit));
+        }
+    }
+    opts
+}
+
+/// Decodes a `DPDMUX address table method:` token by inverting [`dpdmux_method_arg`]. An
+/// unknown token is `None`, an honest unknown, never a wrong variant.
+fn decode_dpdmux_method(tok: &str) -> Option<Method> {
+    [
+        Method::None,
+        Method::Mac,
+        Method::CVlan,
+        Method::CVlanMac,
+        Method::Custom,
+    ]
+    .into_iter()
+    .find(|&m| dpdmux_method_arg(m) == tok)
+}
+
+/// Absorbs one top-level attribute line into the detail (already trimmed). An absent or
+/// unparsable line stays `None`, never zero.
+fn absorb_dpdmux_attr(detail: &mut DpdmuxDetail, line: &str) {
+    if let Some(r) = line.strip_prefix("dpdmux id:") {
+        detail.id = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("plugged state:") {
+        detail.plugged = match r.trim() {
+            "plugged" => Some(true),
+            "unplugged" => Some(false),
+            _ => None,
+        };
+    } else if let Some(r) = line.strip_prefix("dpdmux_attr.options value is:") {
+        // `%#llx` prints zero as a bare `0`, so both forms parse.
+        let tok = r.trim();
+        detail.options = tok
+            .strip_prefix("0x")
+            .map_or_else(|| tok.parse().ok(), |h| u64::from_str_radix(h, 16).ok())
+            .map(decode_dpdmux_options);
+    } else if let Some(r) = line.strip_prefix("DPDMUX address table method:") {
+        detail.method = decode_dpdmux_method(r.trim());
+    } else if let Some(r) = line.strip_prefix("DPDMUX manipulation type:") {
+        detail.manip = Some(r.trim().to_owned());
+    } else if let Some(r) =
+        line.strip_prefix("number of interfaces (excluding the uplink interface):")
+    {
+        detail.num_ifs = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("default interface:") {
+        detail.default_if = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("frame storage memory size:") {
+        detail.mem_size = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("max_dmat_entries:") {
+        detail.max_dmat_entries = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("max_mc_groups:") {
+        detail.max_mc_groups = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("max_vlan_ids:") {
+        detail.max_vlan_ids = r.trim().parse().ok();
+    } else if let Some(r) = line.strip_prefix("custom_key_size:") {
+        detail.custom_key_size = r.trim().parse().ok();
+    }
+}
+
+/// Assembles the raw `dpdmux info` lines into the typed [`DpdmuxDetail`]
+/// (dpdmux-typestate task 5.2), the [`assemble_dpsw_detail`] walk. Each `interface N:` block
+/// reuses the dpsw [`IfAccum`] for its shared `connection:`/`link state:`/`max frame length:`
+/// lines; an absent connection line freezes [`DpswIfFace::Unobservable`]. A gated line the MC
+/// did not print stays `None`, never zero.
+/// mc-backend delta (dpdmux-typestate) "A version-gated field is honest, not zero"
+fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
+    let mut detail = DpdmuxDetail {
+        id: None,
+        plugged: None,
+        options: None,
+        method: None,
+        manip: None,
+        num_ifs: None,
+        default_if: None,
+        mem_size: None,
+        max_dmat_entries: None,
+        max_mc_groups: None,
+        max_vlan_ids: None,
+        custom_key_size: None,
+        ifaces: BTreeMap::new(),
+    };
+    let mut cur: Option<(u32, IfAccum)> = None;
+    let flush = |detail: &mut DpdmuxDetail, cur: Option<(u32, IfAccum)>| {
+        if let Some((n, acc)) = cur {
+            let read = acc.freeze();
+            detail.ifaces.insert(
+                n,
+                DpdmuxIfDetail {
+                    face: read.face,
+                    link: read.link,
+                    max_frame_length: read.max_frame_length,
+                },
+            );
+        }
+    };
+    for line in &raw.lines {
+        let trimmed = line.trim();
+        if line.starts_with([' ', '\t']) {
+            if let Some((_, acc)) = cur.as_mut() {
+                acc.absorb(trimmed);
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("interface ") {
+            flush(&mut detail, cur.take());
+            if let Ok(n) = rest.trim_end_matches(':').trim().parse::<u32>() {
+                cur = Some((n, IfAccum::default()));
+            }
+            continue;
+        }
+        flush(&mut detail, cur.take());
+        absorb_dpdmux_attr(&mut detail, trimmed);
+    }
+    flush(&mut detail, cur.take());
+    detail
+}
+
 /// Renders a child-DPRC option mask into the `--options=` argument for `dprc create`,
 /// or `None` when it is the restool default. The default mask
 /// (`SPAWN|ALLOC|OBJ_CREATE|IRQ_CFG`) is applied by restool when `--options` is omitted
@@ -1363,8 +1515,9 @@ impl<R: Runner> RestoolMc<R> {
 
     /// `restool dpdmux info dpdmux.N` through the one `run_verb` funnel, returning the raw
     /// parse carrier verbatim (dpdmux-typestate task 5.1; the `observe_dpsw_info` precedent).
-    /// The typed assembly is dpdmux-typestate task 5.2's job
-    /// ([`RawDpdmuxInfo`](parse::RawDpdmuxInfo) carries the raw lines that parse consumes).
+    /// This drives the info verb only; the typed [`DpdmuxDetail`] assembly is
+    /// `assemble_dpdmux_detail`, reached through [`observe_dpdmux`](McControl::observe_dpdmux)
+    /// ([`RawDpdmuxInfo`](parse::RawDpdmuxInfo) carries the raw lines that assembly consumes).
     ///
     /// # Errors
     /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
@@ -2010,6 +2163,14 @@ impl<R: Runner> McControl for RestoolMc<R> {
         Ok(())
     }
 
+    // One `dpdmux info` spawn assembled into the typed detail (dpdmux-typestate task 5.2). A
+    // dead/aborting spawn fails through `run_verb`, never partial state; `_container` is the
+    // #10 (mc-portal-backend) seam, the restool read is id-addressed.
+    fn observe_dpdmux(&self, _container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        let info = self.observe_dpdmux_info(&dpdmux)?;
+        Ok(assemble_dpdmux_detail(&info))
+    }
+
     // Renders the ADR-0022 sub-indexed switch endpoint `dpsw.N.ifx` on endpoint1 and the peer on
     // endpoint2, issued at the common ancestor — the dpsw sibling of `dprc_connect`. No plug: the
     // reconciler plugs the dpsw last (`docs/baseline/dpsw.md` "Lifecycle ordering").
@@ -2063,6 +2224,7 @@ mod tests {
     use dpaa2_api::core::model::MacAddr;
     use dpaa2_api::families::dpdmux;
     use dpaa2_api::families::dpni::Profile;
+    use dpaa2_api::plan::dpdmux::{DemuxFace, observed_face_of as observed_demux_face};
 
     use crate::runner::RunOutcome;
 
@@ -4127,5 +4289,175 @@ mod tests {
             DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 5))
         );
         assert_eq!(mc.runner().calls()[0], vec!["dpsw", "info", "dpsw.3"]);
+    }
+
+    // ---- dpdmux info typed parse + assembly (dpdmux-typestate task 5.2; bead dpaa2-controlplane-17y.14) ----
+
+    /// The V-DPDMUX-1 capture verbatim (`results/V-DPDMUX-1-rev2/step-2-probe-0.txt`, API
+    /// 6.10): the gated lines are absent and interface 0 faces dpmac.4.
+    const V_DPDMUX_1_PROBE: &str = "dpdmux version: 6.10\n\
+        dpdmux id: 0\n\
+        plugged state: unplugged\n\
+        endpoints:\n\
+        interface 0:\n\
+        \tconnection: dpmac.4\n\
+        \tlink state: down\n\
+        \tmax frame length: 1536\n\
+        \tingress_all_frames: 0\n\
+        \tingress_all_bytes: 0\n\
+        \tingress_filtered_frames: 0\n\
+        \tingress_discarded_frames: 0\n\
+        \tingress_multicast_frames: 0\n\
+        \tingress_multicast_bytes: 0\n\
+        \tingress_broadcast_frames: 0\n\
+        \tingress_broadcast_bytes: 0\n\
+        \tegress_all_frames: 0\n\
+        \tegress_all_bytes: 0\n\
+        \tegress_discarded_frames: 0\n\
+        \tingress_nobuffer_discards: 0\n\
+        interface 1:\n\
+        \tconnection: none\n\
+        \tlink state: n/a\n\
+        \tmax frame length: 1536\n\
+        \tingress_all_frames: 0\n\
+        \tingress_all_bytes: 0\n\
+        \tingress_filtered_frames: 0\n\
+        \tingress_discarded_frames: 0\n\
+        \tingress_multicast_frames: 0\n\
+        \tingress_multicast_bytes: 0\n\
+        \tingress_broadcast_frames: 0\n\
+        \tingress_broadcast_bytes: 0\n\
+        \tegress_all_frames: 0\n\
+        \tegress_all_bytes: 0\n\
+        \tegress_discarded_frames: 0\n\
+        \tingress_nobuffer_discards: 0\n\
+        dpdmux_attr.options value is: 0\n\
+        DPDMUX address table method: DPDMUX_METHOD_C_VLAN_MAC\n\
+        DPDMUX manipulation type: DPDMUX_MANIP_NONE\n\
+        number of interfaces (excluding the uplink interface): 1\n\
+        default interface: 0\n\
+        frame storage memory size: 1024\n";
+
+    /// The V-DPDMUX-2 capture (`results/V-DPDMUX-2-rev2/uplink-info0-mux.txt`): byte-identical
+    /// to [`V_DPDMUX_1_PROBE`] but for interface 0's connection line.
+    fn v_dpdmux_2_uplink() -> String {
+        V_DPDMUX_1_PROBE.replace("connection: dpmac.4", "connection: dpni.1")
+    }
+
+    fn dpdmux_detail_of(text: &str) -> DpdmuxDetail {
+        assemble_dpdmux_detail(&parse::parse_dpdmux_info(text))
+    }
+
+    #[test]
+    fn dpdmux_detail_parses_the_v_dpdmux_1_capture() {
+        let detail = dpdmux_detail_of(V_DPDMUX_1_PROBE);
+        assert_eq!(detail.id, Some(0));
+        assert_eq!(detail.plugged, Some(false));
+        let opts = detail.options.as_ref().expect("options line present");
+        assert!(opts.named().is_empty() && opts.escapes().is_empty());
+        assert_eq!(detail.method, Some(Method::CVlanMac));
+        assert_eq!(detail.manip.as_deref(), Some("DPDMUX_MANIP_NONE"));
+        assert_eq!(detail.num_ifs, Some(1));
+        assert_eq!(detail.default_if, Some(0));
+        assert_eq!(detail.mem_size, Some(1024));
+        // Scenario: a version-gated field is honest, not zero.
+        assert_eq!(detail.max_dmat_entries, None);
+        assert_eq!(detail.max_mc_groups, None);
+        assert_eq!(detail.max_vlan_ids, None);
+        assert_eq!(detail.custom_key_size, None);
+        let if0 = &detail.ifaces[&0];
+        assert_eq!(
+            if0.face,
+            DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 4))
+        );
+        assert_eq!(if0.link, Some(IfLinkState::Down));
+        assert_eq!(if0.max_frame_length, Some(1536));
+        let if1 = &detail.ifaces[&1];
+        assert_eq!(if1.face, DpswIfFace::Disconnected);
+        assert_eq!(if1.link, Some(IfLinkState::NotApplicable));
+
+        // The pinned-board honest-absence path end to end: the face judges converged.
+        let intent = dpdmux::DpdmuxCfg {
+            method: Method::CVlanMac,
+            ..dpdmux::KERNEL_CFG
+        };
+        let DemuxFace::Observed(demux) = observed_demux_face(&detail) else {
+            panic!("the capture is fully observable");
+        };
+        assert_eq!(
+            demux.interfaces,
+            BTreeMap::from([(0, ObjectRef::new(Family::Dpmac, 4))])
+        );
+        assert!(dpdmux::census_converged(&intent, &demux.sig));
+    }
+
+    #[test]
+    fn dpdmux_detail_parses_the_v_dpdmux_2_uplink_capture() {
+        let detail = dpdmux_detail_of(&v_dpdmux_2_uplink());
+        assert_eq!(
+            detail.ifaces[&0].face,
+            DpswIfFace::Connected(ObjectRef::new(Family::Dpni, 1))
+        );
+        assert_eq!(detail.ifaces[&1].face, DpswIfFace::Disconnected);
+    }
+
+    #[test]
+    fn dpdmux_detail_parses_the_gated_lines_at_v4() {
+        let text = V_DPDMUX_1_PROBE.replace("DPDMUX_METHOD_C_VLAN_MAC", "DPDMUX_METHOD_CUSTOM")
+            + "max_dmat_entries: 64\nmax_mc_groups: 32\nmax_vlan_ids: 16\ncustom_key_size: 24\n";
+        let detail = dpdmux_detail_of(&text);
+        assert_eq!(detail.method, Some(Method::Custom));
+        assert_eq!(detail.max_dmat_entries, Some(64));
+        assert_eq!(detail.max_mc_groups, Some(32));
+        assert_eq!(detail.max_vlan_ids, Some(16));
+        assert_eq!(detail.custom_key_size, Some(24));
+    }
+
+    #[test]
+    fn dpdmux_unknown_option_bit_rides_a_raw_escape() {
+        // Scenario: a foreign undecodable demux does not kill the run.
+        let text = V_DPDMUX_1_PROBE.replace(
+            "options value is: 0\n",
+            "options value is: 0x10\n\tUnrecognized options found...\n",
+        );
+        let detail = dpdmux_detail_of(&text);
+        let opts = detail.options.as_ref().expect("options line present");
+        assert!(opts.named().is_empty());
+        assert_eq!(
+            opts.escapes().iter().copied().collect::<Vec<_>>(),
+            vec![DpdmuxRawEscape::new(0x10)]
+        );
+        // Options join no census judgment, so the face still judges what it read.
+        assert!(matches!(
+            observed_demux_face(&detail),
+            DemuxFace::Observed(_)
+        ));
+    }
+
+    #[test]
+    fn dpdmux_named_option_bits_decode_beside_an_escape() {
+        let opts = decode_dpdmux_options(0x62 | 0x10);
+        assert_eq!(
+            opts.named().iter().copied().collect::<Vec<_>>(),
+            DpdmuxOpt::MC_VOCABULARY.to_vec()
+        );
+        assert_eq!(opts.escapes().len(), 1);
+    }
+
+    #[test]
+    fn dpdmux_absent_options_line_is_unobservable_not_empty() {
+        let text = V_DPDMUX_1_PROBE.replace("dpdmux_attr.options value is: 0\n", "");
+        assert_eq!(dpdmux_detail_of(&text).options, None);
+    }
+
+    #[test]
+    fn observe_dpdmux_assembles_the_typed_detail() {
+        let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.0", V_DPDMUX_1_PROBE)]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let detail = mc
+            .observe_dpdmux(DprcId::new(1), ObjectRef::new(Family::Dpdmux, 0))
+            .expect("typed assembly");
+        assert_eq!(detail.method, Some(Method::CVlanMac));
+        assert_eq!(mc.runner().calls()[0], vec!["dpdmux", "info", "dpdmux.0"]);
     }
 }

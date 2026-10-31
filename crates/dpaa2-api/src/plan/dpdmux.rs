@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::contract::{DpdmuxDetail, DpswIfFace};
 use crate::core::family::Family;
 use crate::core::model::{DprcId, ObjectRef};
 use crate::core::types::ConstructName;
@@ -30,6 +31,50 @@ pub struct ObservedDemux {
     pub sig: ObservedSig,
     /// The peer each connected interface faces; an interface absent here reads unconnected.
     pub interfaces: BTreeMap<u32, ObjectRef>,
+}
+
+/// One demux's plan-consumable face (the dpsw `ObservedFace` shape): the read-back, or
+/// typed unobservable. Absence of evidence is never drift and never a free interface.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum DemuxFace {
+    /// Every face member was read back.
+    Observed(ObservedDemux),
+    /// The read-back cannot be judged this run.
+    Unobservable,
+}
+
+/// Projects one dpdmux's [`DpdmuxDetail`] to its plan face (dpdmux-typestate task 5.2), the
+/// dpsw `observed_face_of` sibling. An absent method or interface count makes the face
+/// [`DemuxFace::Unobservable`]. So does any interface `0..=num_ifs` whose block is missing
+/// or whose connection is [`DpswIfFace::Unobservable`]: [`ObservedDemux::interfaces`] reads
+/// a missing key as unconnected, so a blanked line must poison the face, never drop out
+/// (the dpsw "a blanked connection line is not freedom" law). Gated table sizes pass
+/// through as `Option`. Options join no judgment: the census signature carries none, so an
+/// escape or a missing options line leaves the face judgeable.
+#[must_use]
+pub fn observed_face_of(detail: &DpdmuxDetail) -> DemuxFace {
+    let (Some(method), Some(num_ifs)) = (detail.method, detail.num_ifs) else {
+        return DemuxFace::Unobservable;
+    };
+    let mut interfaces = BTreeMap::new();
+    for ifx in 0..=num_ifs {
+        match detail.ifaces.get(&ifx).map(|i| &i.face) {
+            Some(DpswIfFace::Connected(peer)) => {
+                interfaces.insert(ifx, *peer);
+            }
+            Some(DpswIfFace::Disconnected) => {}
+            Some(DpswIfFace::Unobservable) | None => return DemuxFace::Unobservable,
+        }
+    }
+    DemuxFace::Observed(ObservedDemux {
+        sig: ObservedSig {
+            method,
+            num_ifs,
+            max_dmat_entries: detail.max_dmat_entries,
+            max_mc_groups: detail.max_mc_groups,
+        },
+        interfaces,
+    })
 }
 
 /// One MC-granularity step of the shared-uplink recipe. There is no disconnect variant: both
@@ -229,6 +274,7 @@ pub fn plan_shared_uplink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::DpdmuxIfDetail;
     use crate::core::model::DpniId;
     use crate::families::dpdmux::{KERNEL_CFG, Method, observable_sig_of};
     use crate::plan::connect::{LinkEndState, WireEnd, WirePlan, edge_destroy_only, plan_wire};
@@ -497,5 +543,87 @@ mod tests {
             .class(),
             Class::Disruptive
         );
+    }
+
+    // ---- the production face builder (dpdmux-typestate task 5.2) ----
+
+    /// The pinned board's detail for `cfg` (gated lines absent), with interfaces
+    /// `0..=num_ifs` connected per `peers` and the rest explicitly disconnected.
+    fn detail_of(cfg: &DpdmuxCfg, peers: &[(u32, ObjectRef)]) -> DpdmuxDetail {
+        let peers: BTreeMap<u32, ObjectRef> = peers.iter().copied().collect();
+        DpdmuxDetail {
+            id: Some(0),
+            plugged: Some(false),
+            options: None,
+            method: Some(cfg.method),
+            manip: None,
+            num_ifs: Some(cfg.num_ifs),
+            default_if: Some(cfg.default_if),
+            mem_size: None,
+            max_dmat_entries: None,
+            max_mc_groups: None,
+            max_vlan_ids: None,
+            custom_key_size: None,
+            ifaces: (0..=cfg.num_ifs)
+                .map(|ifx| {
+                    let face = peers
+                        .get(&ifx)
+                        .map_or(DpswIfFace::Disconnected, |&p| DpswIfFace::Connected(p));
+                    let read = DpdmuxIfDetail {
+                        face,
+                        link: None,
+                        max_frame_length: None,
+                    };
+                    (ifx, read)
+                })
+                .collect(),
+        }
+    }
+
+    // Self-application fixpoint (house rule 6): a converged board's face plans nothing.
+    #[test]
+    fn a_converged_detail_faces_a_plan_of_nothing() {
+        let DemuxFace::Observed(read_back) = observed_face_of(&detail_of(&shared2(), &edges()))
+        else {
+            panic!("a fully read detail is observable");
+        };
+        assert_eq!(read_back, gated(&shared2(), &edges()));
+        assert!(plan(&edges(), Some(&read_back)).is_converged());
+    }
+
+    #[test]
+    fn blanked_connection_line_is_not_freedom() {
+        let mut detail = detail_of(&shared2(), &edges());
+        detail.ifaces.get_mut(&2).unwrap().face = DpswIfFace::Unobservable;
+        assert_eq!(observed_face_of(&detail), DemuxFace::Unobservable);
+    }
+
+    #[test]
+    fn a_missing_interface_block_is_unobservable() {
+        let mut detail = detail_of(&shared2(), &edges());
+        detail.ifaces.remove(&1);
+        assert_eq!(observed_face_of(&detail), DemuxFace::Unobservable);
+    }
+
+    #[test]
+    fn absent_required_sig_line_is_unobservable() {
+        let mut no_method = detail_of(&shared2(), &edges());
+        no_method.method = None;
+        let mut no_ifs = detail_of(&shared2(), &edges());
+        no_ifs.num_ifs = None;
+        for detail in [no_method, no_ifs] {
+            assert_eq!(observed_face_of(&detail), DemuxFace::Unobservable);
+        }
+    }
+
+    #[test]
+    fn gated_lines_pass_through_when_printed() {
+        let mut detail = detail_of(&shared2(), &edges());
+        detail.max_dmat_entries = Some(1);
+        let DemuxFace::Observed(read_back) = observed_face_of(&detail) else {
+            panic!("a fully read detail is observable");
+        };
+        assert_eq!(read_back.sig.max_dmat_entries, Some(1));
+        assert_eq!(read_back.sig.max_mc_groups, None);
     }
 }

@@ -89,7 +89,7 @@
       compiled block verbatim with no `--custom-key-size` and
       create-time labeling. Verify: render unit tests field-for-field;
       ioctl-policy resolution covers the new verbs.
-- [ ] 5.2 Parse `dpdmux info` into the typed observation: version-gated
+- [x] 5.2 Parse `dpdmux info` into the typed observation: version-gated
       fields as typed absence, per-bit raw escape for unknown option
       bits, the per-interface endpoint block; child-container destroy
       judged by read-back only; no probe path that can reach restool's

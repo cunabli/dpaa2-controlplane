@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::contract::{
-    DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace, KernelControl,
-    McControl,
+    DpdmuxDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace,
+    KernelControl, McControl,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -176,6 +176,9 @@ struct FakeState {
     /// the detail carries its own optional sig lines and options, so a test scripts the observed
     /// and honest-unknown faces alike.
     dpsw_details: HashMap<ObjectRef, DpswDetail>,
+    /// Scripted dpdmux detail per object, answered by [`McControl::observe_dpdmux`]
+    /// (dpdmux-typestate task 5.2). Absent ⇒ a backend error, mirroring the dpsw arm.
+    dpdmux_details: HashMap<ObjectRef, DpdmuxDetail>,
     /// The MC-global pool budget — the second counter beside the census (plan-rollback design
     /// D11; ADR-0011): the per-family free count a pool-family create debits and `pool_destroy`
     /// credits back. EMPTY by default, so a family with no entry carries no global budget and
@@ -217,6 +220,7 @@ impl FakeBackend {
                 counters: HashMap::new(),
                 dpseci_details: HashMap::new(),
                 dpsw_details: HashMap::new(),
+                dpdmux_details: HashMap::new(),
                 global_free: BTreeMap::new(),
             }),
         }
@@ -505,6 +509,17 @@ impl FakeBackend {
     #[must_use]
     pub fn with_dpsw_detail(self, dpsw: ObjectRef, detail: DpswDetail) -> Self {
         self.state.borrow_mut().dpsw_details.insert(dpsw, detail);
+        self
+    }
+
+    /// Scripts the detail [`McControl::observe_dpdmux`] reads back for one dpdmux object
+    /// (dpdmux-typestate task 5.2). An unscripted object reads a backend error.
+    #[must_use]
+    pub fn with_dpdmux_detail(self, dpdmux: ObjectRef, detail: DpdmuxDetail) -> Self {
+        self.state
+            .borrow_mut()
+            .dpdmux_details
+            .insert(dpdmux, detail);
         self
     }
 
@@ -1169,8 +1184,19 @@ impl McControl for FakeBackend {
         Ok(())
     }
 
+    // Scripted per object; an unscripted dpdmux is a backend error, the dpsw observe arm
+    // (dpdmux-typestate task 5.2).
+    fn observe_dpdmux(&self, _container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        self.state
+            .borrow()
+            .dpdmux_details
+            .get(&dpdmux)
+            .cloned()
+            .ok_or_else(|| Error::Backend(format!("fake: no dpdmux {dpdmux}")))
+    }
+
     // A created dpdmux is an UNPLUGGED, stamped pool row, the dpsw create's bookkeeping
-    // (dpdmux-typestate task 5.1). No detail is synthesized: the typed dpdmux observation is task 5.2.
+    // (dpdmux-typestate task 5.1). No detail is synthesized; a test scripts it.
     fn create_dpdmux_in(
         &self,
         container: Option<DprcId>,

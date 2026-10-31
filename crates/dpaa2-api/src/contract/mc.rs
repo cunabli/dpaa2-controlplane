@@ -5,7 +5,7 @@ use crate::core::family::Family;
 use crate::core::inventory::Inventory;
 use crate::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
 use crate::core::types::ConstructName;
-use crate::families::dpdmux::DpdmuxCfg;
+use crate::families::dpdmux::{DpdmuxCfg, Method, ObservedOpts as DpdmuxOpts};
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpmac::DpmacObservation;
 use crate::families::dpni::{DpniCfg, LinkState};
@@ -154,6 +154,61 @@ pub struct DpswDetail {
     pub options: Option<ObservedOpts>,
     /// The per-interface read-back detail, keyed by interface index.
     pub ifaces: BTreeMap<u32, DpswIfDetail>,
+}
+
+/// One demux interface's read-back from the `dpdmux info` per-interface block
+/// (dpdmux-typestate task 5.2; `restool/dpdmux_commands.c:249-315`). The connection face
+/// reuses [`DpswIfFace`]: a blanked or undecodable `connection:` line is
+/// [`DpswIfFace::Unobservable`], never a free port (DPSW-I7 class). Link state and max
+/// frame length are display-only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DpdmuxIfDetail {
+    /// The connection face; interface 0 is the uplink.
+    pub face: DpswIfFace,
+    /// `link state:`, `None` when absent or `error` (display-only).
+    pub link: Option<IfLinkState>,
+    /// `max frame length:`, `None` when absent (display-only).
+    pub max_frame_length: Option<u32>,
+}
+
+/// The witnessable detail of one dpdmux object, assembled from `dpdmux info`
+/// (dpdmux-typestate task 5.2) and projected to the plan face by
+/// [`crate::plan::dpdmux::observed_face_of`]. Pure read-back, the [`DpswDetail`] sibling.
+///
+/// Every line is honestly optional: `None` when `info` omitted it, never a defaulted
+/// value. The table sizes print only at `GET_ATTR` V3 and above, and `custom_key_size`
+/// only at V4 with method CUSTOM, so on the pinned MC they are `None`, never zero.
+/// mc-backend delta (dpdmux-typestate) "A version-gated field is honest, not zero"
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DpdmuxDetail {
+    /// `dpdmux id:`.
+    pub id: Option<u32>,
+    /// `plugged state:`, `true` when plugged.
+    pub plugged: Option<bool>,
+    /// The options decoded from the raw mask line, `None` when that line was absent
+    /// (never the empty set).
+    pub options: Option<DpdmuxOpts>,
+    /// `DPDMUX address table method:`, `None` when absent or undecodable.
+    pub method: Option<Method>,
+    /// `DPDMUX manipulation type:`, verbatim (display-only; the shim owns the token, ADR-0018).
+    pub manip: Option<String>,
+    /// `number of interfaces (excluding the uplink interface):`.
+    pub num_ifs: Option<u32>,
+    /// `default interface:`.
+    pub default_if: Option<u32>,
+    /// `frame storage memory size:` — display-only, the dpsw `mem_size` precedent: the
+    /// create never sends it, so no census reads it.
+    pub mem_size: Option<u16>,
+    /// `max_dmat_entries:`, `None` below `GET_ATTR` V3.
+    pub max_dmat_entries: Option<u16>,
+    /// `max_mc_groups:`, `None` below `GET_ATTR` V3.
+    pub max_mc_groups: Option<u16>,
+    /// `max_vlan_ids:`, `None` below `GET_ATTR` V3.
+    pub max_vlan_ids: Option<u16>,
+    /// `custom_key_size:`, `None` below `GET_ATTR` V4 or off method CUSTOM.
+    pub custom_key_size: Option<u8>,
+    /// The per-interface read-back, keyed by interface index.
+    pub ifaces: BTreeMap<u32, DpdmuxIfDetail>,
 }
 
 /// Southbound MC-portal control at MC-command granularity.
@@ -649,6 +704,22 @@ pub trait McControl {
     /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal, or [`Error::Backend`]
     /// when the object is still present after a success-reported destroy.
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error>;
+
+    /// Reads one dpdmux object's witnessable detail from a single `dpdmux info` spawn
+    /// (dpdmux-typestate task 5.2), the [`observe_dpsw`](Self::observe_dpsw) sibling; the plan
+    /// face is [`crate::plan::dpdmux::observed_face_of`]. Info/portal unavailability is the
+    /// typed honest-unknown face in the [`DpdmuxDetail`], never an error. A dead or aborting
+    /// spawn (restool's release `assert(false)` on an `S_VLAN` method or unknown manip,
+    /// `restool/dpdmux_commands.c:353-355,366-368`) is a typed observation failure through the
+    /// one spawn error path: never inherited partial state, never retried (only the
+    /// portal-busy marker retries).
+    /// mc-backend delta (dpdmux-typestate) "The shim never drives restool's abort paths"
+    ///
+    /// # Errors
+    /// Returns [`Error::McStatus`]/[`Error::RestoolGuard`] on a refusal of the `info` spawn, or
+    /// [`Error::Backend`] on a dead spawn; a missing line is the typed unobservable face, not an
+    /// error.
+    fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error>;
 
     /// Connects one switch interface `dpsw.N.ifx` to `peer`, issued from their common
     /// ancestor `ancestor`: `dprc connect <ancestor> --endpoint1=dpsw.N.M --endpoint2=<peer>`

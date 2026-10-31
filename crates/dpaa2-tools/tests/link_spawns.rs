@@ -12,6 +12,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use dpaa2_api::contract::DpdmuxDetail;
 use dpaa2_api::contract::DpseciDetail;
 use dpaa2_api::contract::DpswDetail;
 use dpaa2_api::contract::McControl;
@@ -264,6 +265,9 @@ impl McControl for SpawnCounter {
     }
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
         self.inner.destroy_dpdmux(container, dpdmux)
+    }
+    fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        self.inner.observe_dpdmux(container, dpdmux)
     }
     fn connect_switch_port(
         &self,

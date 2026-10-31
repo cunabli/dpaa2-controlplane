@@ -28,5 +28,8 @@ mod recording;
 
 pub use config::ConfigSource;
 pub use kernel::KernelControl;
-pub use mc::{DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace, McControl};
+pub use mc::{
+    DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
+    DpswIfFace, McControl,
+};
 pub use recording::{JournalHandle, Recording};

@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::contract::{DpseciDetail, DpswDetail, KernelControl, McControl};
+use crate::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl};
 use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::inventory::Inventory;
@@ -293,6 +293,10 @@ impl<B: McControl> McControl for Recording<B> {
 
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
         self.backend.destroy_dpdmux(container, dpdmux)
+    }
+
+    fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        self.backend.observe_dpdmux(container, dpdmux)
     }
 
     fn connect_switch_port(
