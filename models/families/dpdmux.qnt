@@ -607,6 +607,7 @@ module dpdmux_lifecycle {
     ClassifyRefusalMapping,       // DPDMUX-I1/I6 create verdict (pure law)
     DriftVerdictMapping,          // DPDMUX-I4 (pure law)
     CensusJudgePoisons,           // DPDMUX-I7 census poisoning (pure law)
+    GatedAbsenceHonest,           // DPDMUX-I7 version-gated face (pure law)
   }
 
   // A stutter-check step for directed runs.
@@ -761,6 +762,45 @@ module dpdmux_lifecycle {
   pure val sigKernel: ObservableSig = observableSigOf(KERNEL_CFG)
   pure val sigShared2: ObservableSig = observableSigOf(SHARED2_CFG)
 
+  // The signature as `info` reports it: restool prints the table sizes only at
+  // command version V3 or above, so below it each is typed absence, never a value.
+  // docs/baseline/dpdmux.md "Command surface"
+  // Rust twin: dpaa2-api families/dpdmux.rs ObservedSig
+  type ObservedSig = { method: Method, numIfs: int,
+                       maxDmatEntries: Option[int], maxMcGroups: Option[int] }
+
+  // The full-info face, as a V3+ `info` prints it.
+  pure def observedSigOf(sig: ObservableSig): ObservedSig =
+    { method: sig.method, numIfs: sig.numIfs,
+      maxDmatEntries: Some(sig.maxDmatEntries), maxMcGroups: Some(sig.maxMcGroups) }
+
+  // A gated field compares only when present; absence joins no judgment.
+  pure def presentEq(seen: Option[int], want: int): bool =
+    match seen { | Some(v) => v == want | None => true }
+
+  // The per-object census judgment (DPDMUX-I7): method and numIfs always compare.
+  pure def observedConverged(intent: CreateCfg, observed: ObservedSig): bool = and {
+    observed.method == intent.method,
+    observed.numIfs == intent.numIfs,
+    presentEq(observed.maxDmatEntries, intent.maxDmatEntries),
+    presentEq(observed.maxMcGroups, intent.maxMcGroups),
+  }
+
+  // The pinned board's face (API 6.10): both table sizes absent.
+  pure def gatedOf(sig: ObservableSig): ObservedSig =
+    observedSigOf(sig).with("maxDmatEntries", None).with("maxMcGroups", None)
+
+  // GatedAbsenceHonest (DPDMUX-I7) — intent's own face converges (the fixpoint),
+  // the gated face converges on matching method+numIfs, and absence never masks
+  // a drift in a present field.
+  pure val GatedAbsenceHonest: bool = and {
+    observedConverged(KERNEL_CFG, observedSigOf(sigKernel)),
+    observedConverged(KERNEL_CFG, gatedOf(sigKernel)),
+    not(observedConverged(KERNEL_CFG, gatedOf(sigShared2))),
+    not(observedConverged(KERNEL_CFG, gatedOf(sigKernel).with("method", MethodCVlan))),
+    not(observedConverged(KERNEL_CFG, gatedOf(sigKernel).with("maxMcGroups", Some(1)))),
+  }
+
   // A signature mismatch is one create of the planned AND one destroy of the
   // observed; a reordered match converges; a moved default_if is no census
   // drift (it is not in the signature).
@@ -775,6 +815,10 @@ module dpdmux_lifecycle {
   // DPDMUX-I7: a poisoned census judges nothing; the unpoisoned control
   // judges one create of the missing signature.
   run censusUnobservableMemberJudgesNothingTest = init.then(check(CensusJudgePoisons))
+
+  // DPDMUX-I7: the gated face converges on the pinned board; a present
+  // mismatch still refuses.
+  run gatedAbsenceCensusTest = init.then(check(GatedAbsenceHonest))
 
   // The uplink-held refusal: another dpmac on interface 0 refuses by name;
   // the intended dpmac and an absent uplink do not.

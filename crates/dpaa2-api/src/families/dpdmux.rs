@@ -223,10 +223,43 @@ pub const fn observable_sig_of(cfg: &DpdmuxCfg) -> ObservableSig {
     }
 }
 
-/// Whether a read-back signature matches intent, the census judgment (DPDMUX-I7).
+/// The signature as `info` reports it (`dpdmux.qnt` `ObservedSig`). restool prints the
+/// table sizes only at command version V3 or above, so on an older API each is typed
+/// absence, never a value.
+/// docs/baseline/dpdmux.md "Command surface"
+/// mc-backend delta (dpdmux-typestate) "A version-gated field is honest, not zero"
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ObservedSig {
+    /// The demux method.
+    pub method: Method,
+    /// The downlink count.
+    pub num_ifs: u32,
+    /// The DMAT table size, `None` below V3.
+    pub max_dmat_entries: Option<u16>,
+    /// The multicast group table size, `None` below V3.
+    pub max_mc_groups: Option<u16>,
+}
+
+impl From<ObservableSig> for ObservedSig {
+    fn from(sig: ObservableSig) -> Self {
+        Self {
+            method: sig.method,
+            num_ifs: sig.num_ifs,
+            max_dmat_entries: Some(sig.max_dmat_entries),
+            max_mc_groups: Some(sig.max_mc_groups),
+        }
+    }
+}
+
+/// Whether a read-back signature matches intent, the census judgment (DPDMUX-I7;
+/// `dpdmux.qnt` `observedConverged`). An absent gated field joins no comparison.
 #[must_use]
-pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservableSig) -> bool {
-    observable_sig_of(intent) == *observed
+pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservedSig) -> bool {
+    let present_eq = |seen: Option<u16>, want: u16| seen.is_none_or(|v| v == want);
+    observed.method == intent.method
+        && observed.num_ifs == intent.num_ifs
+        && present_eq(observed.max_dmat_entries, intent.max_dmat_entries)
+        && present_eq(observed.max_mc_groups, intent.max_mc_groups)
 }
 
 // ---- drift (`dpdmux.qnt` `DriftVerdict`; DPDMUX-I4) ----
@@ -456,29 +489,41 @@ mod tests {
         assert_eq!([Refusal::ImmutableDrift.name()], REFUSAL_VARIANTS);
     }
 
+    /// The full-info face of a create block, as a V3+ `info` prints it.
+    fn faced(cfg: &DpdmuxCfg) -> ObservedSig {
+        observable_sig_of(cfg).into()
+    }
+
+    /// The pinned board's face (API 6.10): the table sizes are absent.
+    fn gated(cfg: &DpdmuxCfg) -> ObservedSig {
+        ObservedSig {
+            max_dmat_entries: None,
+            max_mc_groups: None,
+            ..faced(cfg)
+        }
+    }
+
+    // Self-application fixpoint (house rule 6): intent's own face judges converged.
     #[test]
     fn census_equal_signature_converges() {
-        assert!(census_converged(
-            &KERNEL_CFG,
-            &observable_sig_of(&KERNEL_CFG)
-        ));
+        assert!(census_converged(&KERNEL_CFG, &faced(&KERNEL_CFG)));
     }
 
     #[test]
     fn census_each_signature_field_poisons() {
-        let sig = observable_sig_of(&KERNEL_CFG);
+        let sig = faced(&KERNEL_CFG);
         let drifted = [
-            ObservableSig {
+            ObservedSig {
                 method: Method::CVlan,
                 ..sig
             },
-            ObservableSig { num_ifs: 2, ..sig },
-            ObservableSig {
-                max_dmat_entries: 1,
+            ObservedSig { num_ifs: 2, ..sig },
+            ObservedSig {
+                max_dmat_entries: Some(1),
                 ..sig
             },
-            ObservableSig {
-                max_mc_groups: 1,
+            ObservedSig {
+                max_mc_groups: Some(1),
                 ..sig
             },
         ];
@@ -493,6 +538,31 @@ mod tests {
             default_if: 1,
             ..KERNEL_CFG
         };
-        assert!(census_converged(&KERNEL_CFG, &observable_sig_of(&moved)));
+        assert!(census_converged(&KERNEL_CFG, &faced(&moved)));
+    }
+
+    // Scenario: a version-gated field is honest, not zero.
+    #[test]
+    fn census_gated_absence_converges_on_the_pinned_board() {
+        assert!(census_converged(&KERNEL_CFG, &gated(&KERNEL_CFG)));
+    }
+
+    #[test]
+    fn census_gated_absence_never_masks_a_present_drift() {
+        let sig = gated(&KERNEL_CFG);
+        let drifted = [
+            ObservedSig {
+                method: Method::CVlan,
+                ..sig
+            },
+            ObservedSig { num_ifs: 2, ..sig },
+            ObservedSig {
+                max_mc_groups: Some(1),
+                ..sig
+            },
+        ];
+        for observed in drifted {
+            assert!(!census_converged(&KERNEL_CFG, &observed), "{observed:?}");
+        }
     }
 }

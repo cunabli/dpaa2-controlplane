@@ -13,7 +13,7 @@ use std::fmt;
 use crate::core::family::Family;
 use crate::core::model::{DprcId, ObjectRef};
 use crate::core::types::ConstructName;
-use crate::families::dpdmux::{DpdmuxCfg, ObservableSig, Refusal, census_converged};
+use crate::families::dpdmux::{DpdmuxCfg, ObservedSig, Refusal, census_converged};
 use crate::plan::Class;
 use crate::plan::connect::{
     EdgeCensus, LinkDryRunAction, ReificationPolicy, TeardownLaw, edge_census, legal_pair,
@@ -26,8 +26,8 @@ pub const UPLINK_IF: u32 = 0;
 /// One demux as a read-back reports it (`dpdmux.qnt` `BelievedPresent`; DPDMUX-I7).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ObservedDemux {
-    /// The census face `info` prints.
-    pub sig: ObservableSig,
+    /// The census face `info` prints; a version-gated field may be absent.
+    pub sig: ObservedSig,
     /// The peer each connected interface faces; an interface absent here reads unconnected.
     pub interfaces: BTreeMap<u32, ObjectRef>,
 }
@@ -230,7 +230,7 @@ pub fn plan_shared_uplink(
 mod tests {
     use super::*;
     use crate::core::model::DpniId;
-    use crate::families::dpdmux::{KERNEL_CFG, observable_sig_of};
+    use crate::families::dpdmux::{KERNEL_CFG, Method, observable_sig_of};
     use crate::plan::connect::{LinkEndState, WireEnd, WirePlan, edge_destroy_only, plan_wire};
 
     const CONTAINER: DprcId = DprcId::ROOT;
@@ -261,7 +261,7 @@ mod tests {
 
     fn observed(cfg: &DpdmuxCfg, interfaces: &[(u32, ObjectRef)]) -> ObservedDemux {
         ObservedDemux {
-            sig: observable_sig_of(cfg),
+            sig: observable_sig_of(cfg).into(),
             interfaces: interfaces.iter().copied().collect(),
         }
     }
@@ -337,6 +337,37 @@ mod tests {
         let read_back = observed(&shared2(), &edges());
         let plan = plan(&edges(), Some(&read_back));
         assert!(plan.is_converged(), "{plan:?}");
+    }
+
+    /// The pinned board's read-back (API 6.10): `info` omits the table sizes.
+    fn gated(cfg: &DpdmuxCfg, interfaces: &[(u32, ObjectRef)]) -> ObservedDemux {
+        let mut read_back = observed(cfg, interfaces);
+        read_back.sig.max_dmat_entries = None;
+        read_back.sig.max_mc_groups = None;
+        read_back
+    }
+
+    // Scenario: idempotent re-run plans nothing, on the pinned board's gated face.
+    #[test]
+    fn a_converged_shared_uplink_with_gated_absence_plans_nothing() {
+        let read_back = gated(&shared2(), &edges());
+        let plan = plan(&edges(), Some(&read_back));
+        assert!(plan.is_converged(), "{plan:?}");
+    }
+
+    #[test]
+    fn gated_absence_never_masks_a_method_drift() {
+        let drifted = gated(
+            &DpdmuxCfg {
+                method: Method::CVlan,
+                ..shared2()
+            },
+            &edges(),
+        );
+        assert_eq!(
+            plan(&edges(), Some(&drifted)),
+            MuxPlan::Refused(MuxRefusal::Drift(Refusal::ImmutableDrift))
+        );
     }
 
     #[test]
