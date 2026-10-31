@@ -198,7 +198,15 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
             // (provisioning-cli spec): arbitration, MAC relation, carrier, and the vocabulary
             // counters. Display-only — the exit code stays port-driven, below.
             if *detail {
-                let details = status::port_details(&mc, &kernel, &desired, &observed)?;
+                // The read-only dpdmux rows across the root and each child container
+                // (dpdmux-typestate task 6.1), gathered first: their uplinks feed the port faces.
+                let mut demux_rows = status::dpdmux_details(&mc, DprcId::ROOT)?;
+                for id in mc.observe_containers()?.keys() {
+                    demux_rows.extend(status::dpdmux_details(&mc, *id)?);
+                }
+                let mux_uplinks = status::mux_uplinks(&demux_rows);
+                let details =
+                    status::port_details(&mc, &kernel, &desired, &observed, &mux_uplinks)?;
                 print!("{}", render::render_port_details(&details));
                 // The read-only dpseci detail rows across the root and each observed child
                 // container (dpseci-typestate task 4.1): restool-parsed queues/priorities plus
@@ -218,6 +226,8 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
                     dpsw_rows.extend(status::dpsw_details(&mc, *id)?);
                 }
                 print!("{}", render::render_dpsw_details(&dpsw_rows));
+                // Display-only — the exit code stays port-driven, below.
+                print!("{}", render::render_demux_details(&demux_rows));
                 // The read-only dpni↔dpni link rows and standing obligation rows (cross-dprc-links task 5.5):
                 // endpoints and connection state from dprc_get_connection, honest-unknown on an
                 // unavailable read. Display-only — the exit code stays port-driven, below.

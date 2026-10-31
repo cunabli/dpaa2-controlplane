@@ -277,6 +277,7 @@ mod tests {
     use crate::contract::DpdmuxIfDetail;
     use crate::core::model::DpniId;
     use crate::families::dpdmux::{KERNEL_CFG, Method, observable_sig_of};
+    use crate::families::dpsw::CounterReadout;
     use crate::plan::connect::{LinkEndState, WireEnd, WirePlan, edge_destroy_only, plan_wire};
 
     const CONTAINER: DprcId = DprcId::ROOT;
@@ -573,6 +574,7 @@ mod tests {
                         face,
                         link: None,
                         max_frame_length: None,
+                        counters: CounterReadout::new(vec![]),
                     };
                     (ifx, read)
                 })

@@ -636,14 +636,33 @@ const DPSW_COUNTERS: [&str; 13] = [
     "dpsw_cnt_ing_no_buffer_discard",
 ];
 
-/// Classifies the rendered counter rows against the 13-row vocabulary (DPSW-I7; the dpmac
-/// [`classify_dpmac_counters`] idiom). Each vocabulary row whose rendered name matches at its
-/// position reads a [`DpswCounterRead::Known`] value — a present-but-zero counter is `Known(0)`;
-/// a row past a mid-list truncation (or a name deviation) is [`DpswCounterRead::Unread`], carried
-/// not zero-filled (`docs/baseline/dpsw.md` "Silent-failure notes").
-fn classify_dpsw_counters(rows: &[(String, u64)]) -> DpswCounterReadout {
+/// The 12 per-interface counter rows `restool dpdmux info` renders, verbatim and in print order
+/// (`restool/dpdmux_commands.c` `dpdmux_counters[]`; `results/V-DPDMUX-1-rev2/step-2-probe-0.txt`).
+/// Adapter policy, the [`DPSW_COUNTERS`] precedent (ADR-0018).
+const DPDMUX_COUNTERS: [&str; 12] = [
+    "ingress_all_frames",
+    "ingress_all_bytes",
+    "ingress_filtered_frames",
+    "ingress_discarded_frames",
+    "ingress_multicast_frames",
+    "ingress_multicast_bytes",
+    "ingress_broadcast_frames",
+    "ingress_broadcast_bytes",
+    "egress_all_frames",
+    "egress_all_bytes",
+    "egress_discarded_frames",
+    "ingress_nobuffer_discards",
+];
+
+/// Classifies the rendered counter rows against a per-interface vocabulary ([`DPSW_COUNTERS`] or
+/// [`DPDMUX_COUNTERS`]; DPSW-I7; the dpmac [`classify_dpmac_counters`] idiom). Each vocabulary row
+/// whose rendered name matches at its position reads a [`DpswCounterRead::Known`] value — a
+/// present-but-zero counter is `Known(0)`; a row past a mid-list truncation (or a name deviation)
+/// is [`DpswCounterRead::Unread`], carried not zero-filled (`docs/baseline/dpsw.md` "Silent-failure
+/// notes").
+fn classify_if_counters(vocab: &[&str], rows: &[(String, u64)]) -> DpswCounterReadout {
     DpswCounterReadout::new(
-        DPSW_COUNTERS
+        vocab
             .iter()
             .enumerate()
             .map(|(i, &name)| {
@@ -786,7 +805,9 @@ impl IfAccum {
             self.taildrop_threshold = r.trim().parse().ok();
         } else if let Some(r) = line.strip_prefix("max frame length:") {
             self.max_frame_length = r.trim().parse().ok();
-        } else if line.starts_with("dpsw_cnt_")
+        } else if ["dpsw_cnt_", "ingress_", "egress_"]
+            .iter()
+            .any(|p| line.starts_with(p))
             && let Some((name, val)) = line.split_once(':')
             && let Ok(v) = val.trim().parse::<u64>()
         {
@@ -815,7 +836,7 @@ impl IfAccum {
             link: self.link,
             taildrop,
             max_frame_length: self.max_frame_length,
-            counters: classify_dpsw_counters(&self.counters),
+            counters: classify_if_counters(&DPSW_COUNTERS, &self.counters),
         }
     }
 }
@@ -1004,7 +1025,8 @@ fn absorb_dpdmux_attr(detail: &mut DpdmuxDetail, line: &str) {
 /// Assembles the raw `dpdmux info` lines into the typed [`DpdmuxDetail`]
 /// (dpdmux-typestate task 5.2), the [`assemble_dpsw_detail`] walk. Each `interface N:` block
 /// reuses the dpsw [`IfAccum`] for its shared `connection:`/`link state:`/`max frame length:`
-/// lines; an absent connection line freezes [`DpswIfFace::Unobservable`]. A gated line the MC
+/// and counter lines, the counters classified against [`DPDMUX_COUNTERS`]; an absent
+/// connection line freezes [`DpswIfFace::Unobservable`]. A gated line the MC
 /// did not print stays `None`, never zero.
 /// mc-backend delta (dpdmux-typestate) "A version-gated field is honest, not zero"
 fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
@@ -1026,6 +1048,7 @@ fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
     let mut cur: Option<(u32, IfAccum)> = None;
     let flush = |detail: &mut DpdmuxDetail, cur: Option<(u32, IfAccum)>| {
         if let Some((n, acc)) = cur {
+            let counters = classify_if_counters(&DPDMUX_COUNTERS, &acc.counters);
             let read = acc.freeze();
             detail.ifaces.insert(
                 n,
@@ -1033,6 +1056,7 @@ fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
                     face: read.face,
                     link: read.link,
                     max_frame_length: read.max_frame_length,
+                    counters,
                 },
             );
         }
@@ -4375,6 +4399,15 @@ mod tests {
         let if1 = &detail.ifaces[&1];
         assert_eq!(if1.face, DpswIfFace::Disconnected);
         assert_eq!(if1.link, Some(IfLinkState::NotApplicable));
+        // Both interfaces carry all 12 verbatim counters, each read back Known(0).
+        for iface in [if0, if1] {
+            let rows = iface.counters.rows();
+            assert_eq!(
+                rows.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+                DPDMUX_COUNTERS.to_vec()
+            );
+            assert!(rows.iter().all(|(_, r)| *r == DpswCounterRead::Known(0)));
+        }
 
         // The pinned-board honest-absence path end to end: the face judges converged.
         let intent = dpdmux::DpdmuxCfg {
@@ -4399,6 +4432,32 @@ mod tests {
             DpswIfFace::Connected(ObjectRef::new(Family::Dpni, 1))
         );
         assert_eq!(detail.ifaces[&1].face, DpswIfFace::Disconnected);
+    }
+
+    #[test]
+    fn dpdmux_truncated_counter_list_stays_honest() {
+        // Cut interface 0 after its 6th counter: the read rows stay Known, the tail is Unread.
+        let cut = V_DPDMUX_1_PROBE
+            .find("\tingress_broadcast_frames")
+            .expect("capture carries the row");
+        let tail = V_DPDMUX_1_PROBE.find("interface 1:").expect("second block");
+        let text = format!("{}{}", &V_DPDMUX_1_PROBE[..cut], &V_DPDMUX_1_PROBE[tail..]);
+        let detail = dpdmux_detail_of(&text);
+        let rows = detail.ifaces[&0].counters.rows();
+        assert_eq!(rows.len(), 12);
+        for (i, (_, read)) in rows.iter().enumerate() {
+            let want = if i < 6 {
+                DpswCounterRead::Known(0)
+            } else {
+                DpswCounterRead::Unread
+            };
+            assert_eq!(*read, want);
+        }
+        // Counters are display-only: the plan face still judges what it read.
+        assert!(matches!(
+            observed_demux_face(&detail),
+            DemuxFace::Observed(_)
+        ));
     }
 
     #[test]

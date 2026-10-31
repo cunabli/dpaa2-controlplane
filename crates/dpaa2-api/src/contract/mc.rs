@@ -159,8 +159,8 @@ pub struct DpswDetail {
 /// One demux interface's read-back from the `dpdmux info` per-interface block
 /// (dpdmux-typestate task 5.2; `restool/dpdmux_commands.c:249-315`). The connection face
 /// reuses [`DpswIfFace`]: a blanked or undecodable `connection:` line is
-/// [`DpswIfFace::Unobservable`], never a free port (DPSW-I7 class). Link state and max
-/// frame length are display-only.
+/// [`DpswIfFace::Unobservable`], never a free port (DPSW-I7 class). Link state, max
+/// frame length, and counters are display-only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DpdmuxIfDetail {
     /// The connection face; interface 0 is the uplink.
@@ -169,6 +169,8 @@ pub struct DpdmuxIfDetail {
     pub link: Option<IfLinkState>,
     /// `max frame length:`, `None` when absent (display-only).
     pub max_frame_length: Option<u32>,
+    /// The vocabulary-checked counter readout, truncation-honest (display-only; dpdmux-typestate task 6.1).
+    pub counters: CounterReadout,
 }
 
 /// The witnessable detail of one dpdmux object, assembled from `dpdmux info`

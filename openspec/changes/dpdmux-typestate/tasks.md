@@ -98,7 +98,7 @@
 
 ## 6. CLI surface
 
-- [ ] 6.1 Render the read-only demux detail row in
+- [x] 6.1 Render the read-only demux detail row in
       `dpaa2ctl status --detail` and the honest mux-fed dpmac port face
       (peer named, no MAC relation rendered). Verify: snapshot tests
       including a version-gated-absence row and a mux-fed port.

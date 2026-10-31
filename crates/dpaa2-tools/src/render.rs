@@ -34,6 +34,7 @@ use dpaa2_api::plan::{Class, Plan, Transition};
 
 use dpaa2_api::contract::{DpseciPortalReadout, DpswIfFace};
 use dpaa2_api::core::model::ObjectRef;
+use dpaa2_api::families::dpdmux::{Method, ObservedOpts as DpdmuxOpts};
 use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, CounterReadout as DpswCounterReadout, DpswCounterRead,
     FdbAgingTime, FloodingCfg, IfLinkState, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans,
@@ -42,7 +43,7 @@ use dpaa2_api::families::dpsw::{
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, LinkDryRunAction};
 
 use crate::engine::{Admission, LinkConnection, LinkDryRun, LinkRow, SwitchVerdict, SwitchWork};
-use crate::status::{DpseciRow, DpswRow, PortDetail};
+use crate::status::{DemuxRow, DpseciRow, DpswRow, PortDetail, PortMacFace};
 
 /// Renders the whole dry-run text: the compiled objects with their provenance trees
 /// and edges, the transitions `reconcile` would execute, the plan-only report, and
@@ -1009,11 +1010,15 @@ pub fn render_port_details(details: &[PortDetail]) -> String {
     for d in details {
         let _ = writeln!(
             out,
-            "  {dpmac} {name}: arbitration={arb:?} mac={rel:?} carrier={carrier}",
+            "  {dpmac} {name}: arbitration={arb:?} {mac} carrier={carrier}",
             dpmac = d.dpmac,
             name = d.name.as_str(),
             arb = d.arbitration,
-            rel = d.mac_relation,
+            // A mux-fed port has no dpni edge to judge: out of scope, never blank or Mismatched.
+            mac = match d.mac_face {
+                PortMacFace::Judged(r) => format!("mac={r:?}"),
+                PortMacFace::MuxFed(m) => format!("peer={m} mac=out-of-scope (mux-fed)"),
+            },
             carrier = render_carrier(d.carrier),
         );
         render_counters(&mut out, &d.counters);
@@ -1160,6 +1165,74 @@ pub fn render_dpsw_details(rows: &[DpswRow]) -> String {
         }
     }
     out
+}
+
+/// Renders the read-only dpdmux detail view (dpdmux-typestate task 6.1), the
+/// [`render_dpsw_details`] idiom: one object line with the created cfg and plugged/drawn state,
+/// the decoded options, then the per-interface endpoint/link/max-frame-length/counter table. A
+/// version-gated table size the pinned MC does not print renders `unknown`, never `0`
+/// (provisioning-cli delta "Status detail carries the read-only demux row").
+#[must_use]
+pub fn render_demux_details(rows: &[DemuxRow]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "dpdmux detail ({} object(s)) [read-only; never gates convergence]:",
+        rows.len()
+    );
+    if rows.is_empty() {
+        let _ = writeln!(out, "  (none)");
+    }
+    for r in rows {
+        let d = &r.detail;
+        let _ = writeln!(
+            out,
+            "  {object} method={method} num_ifs={num_ifs} default_if={default_if} \
+             max_dmat_entries={dmat} max_mc_groups={mcg} max_vlan_ids={vlan} \
+             custom_key_size={key} plugged={plugged} drawn={drawn}",
+            object = r.object,
+            method = render_opt(d.method.map(Method::name)),
+            num_ifs = render_opt(d.num_ifs),
+            default_if = render_opt(d.default_if),
+            dmat = render_opt(d.max_dmat_entries),
+            mcg = render_opt(d.max_mc_groups),
+            vlan = render_opt(d.max_vlan_ids),
+            key = render_opt(d.custom_key_size),
+            plugged = r.plugged,
+            drawn = r.drawn,
+        );
+        render_demux_options(&mut out, d.options.as_ref());
+        for (idx, iface) in &d.ifaces {
+            let _ = writeln!(
+                out,
+                "    if {idx}: endpoint={ep} link={link} max_frame_length={mfl}",
+                ep = render_if_face(&iface.face),
+                link = render_if_link(iface.link),
+                mfl = render_opt(iface.max_frame_length),
+            );
+            render_dpsw_counters(&mut out, &iface.counters);
+        }
+    }
+    out
+}
+
+/// The dpdmux options line, the [`render_dpsw_options`] idiom: named flags then raw escapes,
+/// `unknown` when the options line was absent.
+fn render_demux_options(out: &mut String, options: Option<&DpdmuxOpts>) {
+    match options {
+        Some(o) => {
+            let mut opts: Vec<String> = o.named().iter().map(|f| format!("{f:?}")).collect();
+            opts.extend(
+                o.escapes()
+                    .iter()
+                    .map(|e| format!("raw:0x{:x}", e.raw_value())),
+            );
+            let _ = writeln!(out, "    options=[{}]", opts.join(","));
+        }
+        None => {
+            let _ = writeln!(out, "    options=unknown");
+        }
+    }
 }
 
 /// An observed optional attribute, or the crate honest-unknown token when `info` omitted the

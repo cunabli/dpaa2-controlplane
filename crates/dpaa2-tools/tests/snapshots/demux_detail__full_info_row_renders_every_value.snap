@@ -1,0 +1,35 @@
+---
+source: crates/dpaa2-tools/tests/demux_detail.rs
+expression: text
+---
+dpdmux detail (1 object(s)) [read-only; never gates convergence]:
+  dpdmux.2 method=CUSTOM num_ifs=1 default_if=0 max_dmat_entries=64 max_mc_groups=32 max_vlan_ids=16 custom_key_size=24 plugged=false drawn=false
+    options=[BridgeEn,raw:0x10]
+    if 0: endpoint=dpmac.4 link=up max_frame_length=1536
+      counters (12):
+        ingress_all_frames = 7
+        ingress_all_bytes = 7
+        ingress_filtered_frames = 7
+        ingress_discarded_frames = 7
+        ingress_multicast_frames = 7
+        ingress_multicast_bytes = 7
+        ingress_broadcast_frames = 7
+        ingress_broadcast_bytes = 7
+        egress_all_frames = 7
+        egress_all_bytes = 7
+        egress_discarded_frames = 7
+        ingress_nobuffer_discards = 7
+    if 1: endpoint=dpni.1 link=up max_frame_length=1536
+      counters (12):
+        ingress_all_frames = 9
+        ingress_all_bytes = 9
+        ingress_filtered_frames = 9
+        ingress_discarded_frames = unread
+        ingress_multicast_frames = unread
+        ingress_multicast_bytes = unread
+        ingress_broadcast_frames = unread
+        ingress_broadcast_bytes = unread
+        egress_all_frames = unread
+        egress_all_bytes = unread
+        egress_discarded_frames = unread
+        ingress_nobuffer_discards = unread

@@ -5,8 +5,11 @@
 //! exits non-zero on divergence.
 
 use core::fmt;
+use std::collections::BTreeMap;
 
-use dpaa2_api::contract::{DpseciDetail, DpswDetail, KernelControl, McControl};
+use dpaa2_api::contract::{
+    DpdmuxDetail, DpseciDetail, DpswDetail, DpswIfFace, KernelControl, McControl,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{
@@ -18,6 +21,7 @@ use dpaa2_api::families::dpmac::{
     judge_arbitration, judge_mac_relation_observed, peer_observation_from_root,
 };
 use dpaa2_api::plan::Plan;
+use dpaa2_api::plan::dpdmux::UPLINK_IF;
 use dpaa2_api::plan::reconcile::reconcile;
 
 /// The status of one managed port.
@@ -88,12 +92,24 @@ pub struct PortDetail {
     pub name: ConstructName,
     /// Who owns the port, judged from the observed peer ([`judge_arbitration`]).
     pub arbitration: Arbitration,
-    /// How the connected dpni's primary MAC relates to the port ([`judge_mac_relation_observed`]).
-    pub mac_relation: MacRelation,
+    /// The port's MAC face: a judged dpni relation, or the feeding demux when mux-fed.
+    pub mac_face: PortMacFace,
     /// The link carrier, judged display-only from the read-back ([`CarrierReading`]).
     pub carrier: CarrierReading,
     /// The vocabulary-checked counter read-back (DPMAC-I7; dpmac-typestate design D4).
     pub counters: CounterReadout,
+}
+
+/// One port's MAC face in the detail view (dpdmux-typestate task 6.1). The MAC relation is
+/// scoped to the direct dpni↔dpmac edge by construction (dpdmux-typestate design D4), so a
+/// mux-fed port carries the demux instead of a judgment — never `Mismatched`, never blank
+/// (provisioning-cli delta scenario "A mux-fed dpmac port renders honestly").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortMacFace {
+    /// The port's dpni edge was judged ([`judge_mac_relation_observed`]).
+    Judged(MacRelation),
+    /// The demux whose uplink feeds the port; the MAC judgment is out of scope.
+    MuxFed(ObjectRef),
 }
 
 /// Computes the read-only per-port detail surface from board read-backs (provisioning-cli
@@ -113,6 +129,9 @@ pub struct PortDetail {
 /// the kernel-regime port the spec scenario covers; `RemoteOwned` needs a cross-container
 /// observation this root-scoped read does not carry.
 ///
+/// A dpmac in `mux_uplinks` ([`mux_uplinks`]) reads [`RootPeer::MuxUplink`] ahead of any dpni
+/// lookup; its face is [`PortMacFace::MuxFed`], never judged (dpdmux-typestate task 6.1).
+///
 /// # Errors
 /// Propagates a backend read failure ([`McControl::observe_dpmac`] or
 /// [`KernelControl::carrier`]).
@@ -121,26 +140,34 @@ pub fn port_details<M: McControl, K: KernelControl>(
     kernel: &K,
     desired: &DesiredTopology,
     observed: &ObservedTopology,
+    mux_uplinks: &BTreeMap<DpmacId, ObjectRef>,
 ) -> Result<Vec<PortDetail>, Error> {
     desired
         .ports()
         .iter()
         .map(|p| {
             let obs = mc.observe_dpmac(p.dpmac)?;
-            let peer = observed.dpni_connected_to(p.dpmac).map(RootPeer::Dpni);
-            let arbitration = judge_arbitration(peer_observation_from_root(peer));
-            let mac_relation = judge_mac_relation_observed(
-                peer.and_then(RootPeer::dpni).and_then(|d| d.mac),
-                obs.mac,
-                p.mac,
+            let peer = mux_uplinks.get(&p.dpmac).map_or_else(
+                || observed.dpni_connected_to(p.dpmac).map(RootPeer::Dpni),
+                |&mux| Some(RootPeer::MuxUplink(mux)),
             );
+            let arbitration = judge_arbitration(peer_observation_from_root(peer));
+            // Mux-fed: out of scope for the dpni edge, so the judgment is not invoked.
+            let mac_face = match peer {
+                Some(RootPeer::MuxUplink(mux)) => PortMacFace::MuxFed(mux),
+                _ => PortMacFace::Judged(judge_mac_relation_observed(
+                    peer.and_then(RootPeer::dpni).and_then(|d| d.mac),
+                    obs.mac,
+                    p.mac,
+                )),
+            };
             let source = carrier_source(arbitration, p.dpmac, peer);
             let carrier = CarrierReading::from(kernel.carrier(source)?);
             Ok(PortDetail {
                 dpmac: p.dpmac,
                 name: p.name.clone(),
                 arbitration,
-                mac_relation,
+                mac_face,
                 carrier,
                 counters: obs.counters,
             })
@@ -236,6 +263,61 @@ pub fn dpsw_details<M: McControl>(mc: &M, container: DprcId) -> Result<Vec<DpswR
                 drawn: row.drawn,
                 detail,
             })
+        })
+        .collect()
+}
+
+/// One dpdmux object's read-only detail surface for the `status --detail` face
+/// (dpdmux-typestate task 6.1), the [`DpswRow`] sibling: the pool-observed object ref and
+/// plugged/drawn state beside the witnessable [`DpdmuxDetail`]. Display-only by construct —
+/// no field here is ever an input to a plan, drift, or assertion (provisioning-cli delta
+/// "Status detail carries the read-only demux row").
+#[derive(Clone, Debug)]
+pub struct DemuxRow {
+    /// The `family.ordinal` reference, from the pool observation.
+    pub object: ObjectRef,
+    /// Whether the object reads back plugged (in its container's allocatable pool).
+    pub plugged: bool,
+    /// Whether a consumer draws the object (the pool-census binding signal).
+    pub drawn: bool,
+    /// The witnessable detail: cfg, decoded options, and the per-interface table.
+    pub detail: DpdmuxDetail,
+}
+
+/// Gathers the read-only dpdmux detail rows for one container (dpdmux-typestate task 6.1),
+/// mirroring [`dpsw_details`]: [`McControl::observe_pool`] lists the objects, then
+/// [`McControl::observe_dpdmux`] reads each detail. An absent line is the honest-unknown face
+/// in the [`DpdmuxDetail`], never an error, so this read exits zero.
+///
+/// # Errors
+/// Propagates a backend read failure ([`McControl::observe_pool`] or [`McControl::observe_dpdmux`]).
+pub fn dpdmux_details<M: McControl>(mc: &M, container: DprcId) -> Result<Vec<DemuxRow>, Error> {
+    mc.observe_pool(Some(container), Family::Dpdmux)?
+        .into_iter()
+        .map(|row| {
+            let detail = mc.observe_dpdmux(container, row.object)?;
+            Ok(DemuxRow {
+                object: row.object,
+                plugged: row.plugged,
+                drawn: row.drawn,
+                detail,
+            })
+        })
+        .collect()
+}
+
+/// Maps each dpmac that sits on a demux uplink to that demux — the [`port_details`] feed
+/// (dpdmux-typestate task 6.1). Only interface 0 ([`UPLINK_IF`]) read back
+/// `Connected(dpmac.X)` counts; a downlink, a non-dpmac peer, or an unobservable uplink
+/// contributes nothing.
+#[must_use]
+pub fn mux_uplinks(rows: &[DemuxRow]) -> BTreeMap<DpmacId, ObjectRef> {
+    rows.iter()
+        .filter_map(|r| match r.detail.ifaces.get(&UPLINK_IF).map(|i| &i.face) {
+            Some(DpswIfFace::Connected(peer)) if peer.family() == Family::Dpmac => {
+                Some((DpmacId::new(peer.ordinal()), r.object))
+            }
+            _ => None,
         })
         .collect()
 }
