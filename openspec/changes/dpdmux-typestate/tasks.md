@@ -29,7 +29,7 @@
       teardown conservative destroy-only (design D3). Verify: existing
       frozen connection-surface traces replay unchanged; new edge
       actions simulate; no disconnect action exists for the downlink.
-- [ ] 2.3 Amend `models/families/dpmac.qnt` (design D4): the mux-fed
+- [x] 2.3 Amend `models/families/dpmac.qnt` (design D4): the mux-fed
       peer variant in the observation alphabet feeding the arbitration
       judgment; MAC inheritance scoped to the direct dpni↔dpmac edge.
       Verify: ladder green; the standing dpmac frozen traces replay

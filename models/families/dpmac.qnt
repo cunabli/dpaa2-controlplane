@@ -5,7 +5,8 @@
 // Named invariants (modeled; dispositions in models/COVERAGE.md):
 //   DPMAC-I1 core/invariants.qnt DPMAC_I1; DPMAC-I5 main.qnt DPMAC_I5Test;
 //   DPMAC-I8 main.qnt DPSECI_I8Test (class witness) + ph.4 adapter law.
-//   DPMAC-I2/I3/I6/I7 dpmac_lifecycle below (DPMAC_I2/I3/I6/I7); DPMAC-I4
+//   DPMAC-I2/I3/I6/I7 dpmac_lifecycle below (DPMAC_I2/I3/I6/I7; DPMAC-I6
+//   amended for the mux-fed peer, dpdmux-typestate D4); DPMAC-I4
 //   is structural there (the directional channel types, requests-down
 //   unreadable). Apalache-marked subset: DPMAC-I1 (core); and the
 //   dpmac_lifecycle stateInvariants conjunction (its own header).
@@ -43,12 +44,15 @@ module dpmac {
 // Named invariants (dispositions in models/COVERAGE.md):
 //   DPMAC_I2  the MAC address is immutable through every surface — no setter
 //             exists, so no action writes it (dpmac.md "Attribute
-//             mutability"; ADR-0001 C2).
+//             mutability"; ADR-0001 C2). Its inheritance face is scoped to
+//             the direct dpni↔dpmac edge (dpdmux-typestate D4).
 //   DPMAC_I3  the attribute surface reads back constant across the lifecycle
 //             except the two runtime exceptions eth_if and IPG — the stable
 //             projection is invariant under those two (dpmac.md "Attribute
 //             mutability").
 //   DPMAC_I6  standalone driver bound ⟺ no same-container host-managed peer;
+//             a mux-fed port (endpoint dpdmux.N.0) keeps the standalone
+//             driver and is judged as its own peer (dpdmux-typestate D4);
 //             the macN netdev tracks the standalone binding; the judged phase
 //             agrees with the endpoint-query evidence (dpmac.md
 //             "Kernel-side behavior").
@@ -83,6 +87,10 @@ module dpmac_lifecycle {
   // programmed pre-Linux (DPC and/or bootloader) and has no setter anywhere
   // in the API — the stable, globally-unique address the connected dpni
   // inherits (dpmac.md "Attribute mutability", ADR-0001 C2; V-DPMAC verified).
+  // The inheritance holds only on the direct dpni↔dpmac edge: dpnis
+  // downstream of a demux (dpdmux.N.M, M ≥ 1) inherit nothing from this
+  // port, and their MAC derivation is an intent-layer rule of its own
+  // (ADR-0001 C2; dpdmux-typestate design D4).
   type MacBytes = List[int]
   pure val BOOT_MAC: MacBytes = [2, 0, 0, 0, 0, 7]
 
@@ -214,6 +222,7 @@ module dpmac_lifecycle {
     | NoPeer                      // no connection: standalone driver binds
     | SameContainerKernelPeer     // dpni/dpsw in the same container: eth-driver takeover
     | CrossContainerPeer          // fsl_mc_get_endpoint -EPERM: treated as unconnected
+    | MuxFedPeer                  // endpoint dpdmux.N.0: the demux uplink, never a dpni
 
   // The driver-link read-back the endpoint evidence implies: the eth driver
   // force-unbinds the standalone driver on a same-container connect and hands
@@ -225,6 +234,12 @@ module dpmac_lifecycle {
       | NoPeer => true
       | CrossContainerPeer => true
       | SameContainerKernelPeer => false
+      // The standalone probe defers only for a dpni/dpsw endpoint (dpmac.md
+      // "Kernel-side behavior": "defers forever if the dpmac's endpoint is a
+      // dpni/dpsw in the same container"), and dpaa2-evb registers its own
+      // evb%d uplink netdev without taking the MAC (dpdmux.md "Kernel-side
+      // behavior") — so a mux-fed port keeps the standalone driver [read].
+      | MuxFedPeer => true
     }
 
   // The judgment: the phase follows the endpoint-query evidence (dpmac.md
@@ -234,6 +249,11 @@ module dpmac_lifecycle {
       | NoPeer => Offered
       | CrossContainerPeer => RemoteOwned
       | SameContainerKernelPeer => KernelOwned
+      // The standalone driver keeps the PHY while the demux owns the
+      // datapath — the RemoteOwned shape, never a peer-dpni KernelOwned and
+      // never the unconnected Offered (dpdmux-typestate design D4; the
+      // uplink carrier is the evb%d netdev, dpdmux-typestate design D8).
+      | MuxFedPeer => RemoteOwned
     }
 
   // ---- the dpni↔dpmac teardown ordering (ADR-0008 §8) ----
@@ -368,7 +388,7 @@ module dpmac_lifecycle {
   // ---- nondet wrappers (random simulation) ----
 
   pure val PEER_OBSERVATIONS: Set[PeerObservation] =
-    Set(NoPeer, SameContainerKernelPeer, CrossContainerPeer)
+    Set(NoPeer, SameContainerKernelPeer, CrossContainerPeer, MuxFedPeer)
 
   pure val LINK_STATE_DRAWS: Set[LinkStateUp] =
     Set({ up: false, rate: 0, pauseOptions: 0 },
@@ -397,7 +417,9 @@ module dpmac_lifecycle {
   // DPMAC-I2 — the MAC address is immutable through every surface: no setter
   // exists, so no action writes it and it stays the boot-programmed value
   // across every observation sequence (dpmac.md "Attribute mutability";
-  // ADR-0001 C2).
+  // ADR-0001 C2). The inheritance face is scoped to the direct dpni↔dpmac
+  // edge; no relation is stated for dpnis downstream of a demux
+  // (dpdmux-typestate design D4).
   val DPMAC_I2: bool = world.macAddr == BOOT_MAC
 
   // DPMAC-I3 — the attribute surface reads back constant across the lifecycle
@@ -502,6 +524,29 @@ module dpmac_lifecycle {
         world.arbitration == Offered,
         world.standaloneBound,
       })
+
+  // A mux-fed port (endpoint dpdmux.N.0) is judged as its own peer: the
+  // standalone driver keeps the PHY and the phase is RemoteOwned — never the
+  // peer-dpni KernelOwned, never the unconnected Offered (dpdmux-typestate
+  // dpdmux-typestate design D4).
+  run muxFedJudgedAsOwnPeerTest =
+    init
+      .then(observeArbitrationAt(MuxFedPeer))
+      .expect(and {
+        world.peer == MuxFedPeer,
+        world.arbitration == RemoteOwned,
+        world.standaloneBound,
+        world.macNetdev,
+        judgeArbitration(MuxFedPeer) != judgeArbitration(SameContainerKernelPeer),
+        judgeArbitration(MuxFedPeer) != judgeArbitration(NoPeer),
+        DPMAC_I6,
+      })
+
+  // The peer-dpni path is refused on a mux-fed port: no kernel dpni takes it.
+  run muxFedRefusesDpniPathTest =
+    init
+      .then(observeArbitrationAt(MuxFedPeer))
+      .then(kernelDpniTakesPortAt.fail())
 
   // The arbitration law holds after each kind of observation.
   run arbitrationLawTest =
