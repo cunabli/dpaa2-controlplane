@@ -2,10 +2,13 @@
 //! steering matrix and create block in `models/families/dpdmux.qnt` module
 //! `dpdmux_lifecycle` (design D5 (dpdmux-typestate)).
 //!
-//! Filed under `families/` so the path mirrors the model one-to-one (ADR-0018). Only
-//! the intent-path slice lands here: the owner/method matrix (DPDMUX-I1) and the
-//! create block the compiler derives. The census, the immutability refusal, and the
-//! plan land with the reconciler (dpdmux-typestate task 4.1).
+//! Filed under `families/` so the path mirrors the model one-to-one (ADR-0018). The
+//! module carries the owner/method matrix as a type law (DPDMUX-I1), the create block
+//! the compiler derives, the drift verdict and its refusal (DPDMUX-I4), and the census
+//! signature judgment (DPDMUX-I7). No runtime verb exists here (DPDMUX-I2). The plan
+//! surface lands with the reconciler plan seam (dpdmux-typestate task 4.2).
+
+use std::fmt;
 
 /// The five methods restool parses (`dpdmux.qnt` `Method`; baseline dpdmux.md
 /// "Option inventory" `--method`). `S_VLAN` is neither parseable nor printable by
@@ -99,6 +102,203 @@ pub const KERNEL_CFG: DpdmuxCfg = DpdmuxCfg {
     sends_custom_key_size: false,
 };
 
+// ---- the matrix as a type law (`dpdmux.qnt` `operates`; DPDMUX-I1) ----
+
+/// The methods the kernel's evb driver operates, the `KernelEvb` row of `operates`.
+/// CUSTOM has no variant, so a kernel-steered CUSTOM demux cannot be spelled.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum KernelMethod {
+    /// `DPDMUX_METHOD_NONE`.
+    None,
+    /// `DPDMUX_METHOD_MAC`.
+    Mac,
+    /// `DPDMUX_METHOD_C_VLAN`.
+    CVlan,
+    /// `DPDMUX_METHOD_C_VLAN_MAC`.
+    CVlanMac,
+}
+
+impl From<KernelMethod> for Method {
+    fn from(m: KernelMethod) -> Self {
+        match m {
+            KernelMethod::None => Self::None,
+            KernelMethod::Mac => Self::Mac,
+            KernelMethod::CVlan => Self::CVlan,
+            KernelMethod::CVlanMac => Self::CVlanMac,
+        }
+    }
+}
+
+/// An owner paired with a method it can operate (DPDMUX-I1 by construction). The DPDK
+/// arm carries no method: its only method is CUSTOM.
+///
+/// ```compile_fail
+/// use dpaa2_api::families::dpdmux::{KernelMethod, Steering};
+/// // The kernel row has no CUSTOM, so the inoperable pairing does not type-check.
+/// let _ = Steering::KernelEvb(KernelMethod::Custom);
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Steering {
+    /// The kernel's dpaa2-evb driver steers with a kernel method.
+    KernelEvb(KernelMethod),
+    /// The DPDK flow API steers with CUSTOM.
+    DpdkFlow,
+}
+
+impl Steering {
+    /// The steering owner of this pairing.
+    #[must_use]
+    pub const fn owner(self) -> SteeringOwner {
+        match self {
+            Self::KernelEvb(_) => SteeringOwner::KernelEvb,
+            Self::DpdkFlow => SteeringOwner::DpdkFlow,
+        }
+    }
+
+    /// The raw wire method of this pairing.
+    #[must_use]
+    pub fn method(self) -> Method {
+        match self {
+            Self::KernelEvb(m) => m.into(),
+            Self::DpdkFlow => Method::Custom,
+        }
+    }
+}
+
+/// A create block whose method its owner can operate (`dpdmux.qnt` `CreateRequest`
+/// owner + cfg). Converts to the raw [`DpdmuxCfg`] for the wire.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct SteeredCfg {
+    /// The owner/method pairing.
+    pub steering: Steering,
+    /// `--num-ifs`, the downlink count.
+    pub num_ifs: u32,
+    /// `--default-if`, 0..=`num_ifs`.
+    pub default_if: u32,
+    /// `--max-dmat-entries`.
+    pub max_dmat_entries: u16,
+    /// `--max-mc-groups`.
+    pub max_mc_groups: u16,
+    /// Whether `--custom-key-size` is sent at all.
+    pub sends_custom_key_size: bool,
+}
+
+impl From<SteeredCfg> for DpdmuxCfg {
+    fn from(c: SteeredCfg) -> Self {
+        Self {
+            method: c.steering.method(),
+            num_ifs: c.num_ifs,
+            default_if: c.default_if,
+            max_dmat_entries: c.max_dmat_entries,
+            max_mc_groups: c.max_mc_groups,
+            sends_custom_key_size: c.sends_custom_key_size,
+        }
+    }
+}
+
+// ---- the census signature (`dpdmux.qnt` `ObservableSig`; DPDMUX-I7) ----
+
+/// The immutable fields `info` prints (`dpdmux.qnt` `ObservableSig`). `default_if` is
+/// owner-mutable and `custom_key_size` is version-gated, so neither is in it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct ObservableSig {
+    /// The demux method.
+    pub method: Method,
+    /// The downlink count.
+    pub num_ifs: u32,
+    /// The DMAT table size.
+    pub max_dmat_entries: u16,
+    /// The multicast group table size.
+    pub max_mc_groups: u16,
+}
+
+/// The signature a create block projects to (`dpdmux.qnt` `observableSigOf`).
+#[must_use]
+pub const fn observable_sig_of(cfg: &DpdmuxCfg) -> ObservableSig {
+    ObservableSig {
+        method: cfg.method,
+        num_ifs: cfg.num_ifs,
+        max_dmat_entries: cfg.max_dmat_entries,
+        max_mc_groups: cfg.max_mc_groups,
+    }
+}
+
+/// Whether a read-back signature matches intent, the census judgment (DPDMUX-I7).
+#[must_use]
+pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservableSig) -> bool {
+    observable_sig_of(intent) == *observed
+}
+
+// ---- drift (`dpdmux.qnt` `DriftVerdict`; DPDMUX-I4) ----
+
+/// Observed-vs-intent drift (`dpdmux.qnt` `DriftVerdict`).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum DriftVerdict {
+    /// The read-back matches intent.
+    NoDrift,
+    /// Only `default_if` moved, the owner's runtime attribute.
+    DefaultIfMoved,
+    /// An immutable field differs: refused, never repaired in place.
+    ImmutableDriftSeen,
+}
+
+impl DriftVerdict {
+    /// The refusal this verdict earns, if any (`dpdmux.qnt` `Refused(ImmutableDrift)`).
+    #[must_use]
+    pub const fn refusal(self) -> Option<Refusal> {
+        match self {
+            Self::ImmutableDriftSeen => Some(Refusal::ImmutableDrift),
+            Self::NoDrift | Self::DefaultIfMoved => None,
+        }
+    }
+}
+
+/// Classifies a read-back against intent (`dpdmux.qnt` `classifyDrift`): a signature
+/// mismatch wins over a moved `default_if`.
+#[must_use]
+pub fn classify_drift(intent: &DpdmuxCfg, observed: &DpdmuxCfg) -> DriftVerdict {
+    if observable_sig_of(intent) != observable_sig_of(observed) {
+        DriftVerdict::ImmutableDriftSeen
+    } else if intent.default_if != observed.default_if {
+        DriftVerdict::DefaultIfMoved
+    } else {
+        DriftVerdict::NoDrift
+    }
+}
+
+/// The refusal a drifted dpdmux earns (`dpdmux.qnt` `Refusal`, the `ImmutableDrift` case).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[must_use]
+pub enum Refusal {
+    /// An immutable cfg field differs from intent.
+    ImmutableDrift,
+}
+
+/// The [`Refusal`] variant names, in declaration order (ADR-0014).
+pub const REFUSAL_VARIANTS: [&str; 1] = ["ImmutableDrift"];
+
+impl Refusal {
+    /// This variant's name, the token [`REFUSAL_VARIANTS`] lists (ADR-0014).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::ImmutableDrift => "ImmutableDrift",
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ImmutableDrift => write!(
+                f,
+                "the demux's method, interface count, or table sizes differ from intent and \
+                 cannot change in place; destroy and recreate the demux to repair it"
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +320,179 @@ mod tests {
                 "{m:?} must sit in exactly one row"
             );
         }
+    }
+
+    const KERNEL_METHODS: [KernelMethod; 4] = [
+        KernelMethod::None,
+        KernelMethod::Mac,
+        KernelMethod::CVlan,
+        KernelMethod::CVlanMac,
+    ];
+
+    /// Every constructible pairing is operable (DPDMUX-I1 by construction).
+    #[test]
+    fn every_steering_is_operable() {
+        let all = KERNEL_METHODS
+            .map(Steering::KernelEvb)
+            .into_iter()
+            .chain([Steering::DpdkFlow]);
+        for s in all {
+            assert!(operable(s.owner(), s.method()), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn kernel_methods_round_trip_to_raw() {
+        let raw = [Method::None, Method::Mac, Method::CVlan, Method::CVlanMac];
+        for (k, m) in KERNEL_METHODS.into_iter().zip(raw) {
+            assert_eq!(Method::from(k), m);
+            assert_eq!(Steering::KernelEvb(k).method(), m);
+        }
+    }
+
+    #[test]
+    fn dpdk_steered_cfg_yields_custom() {
+        let cfg = DpdmuxCfg::from(SteeredCfg {
+            steering: Steering::DpdkFlow,
+            num_ifs: 2,
+            default_if: 0,
+            max_dmat_entries: 64,
+            max_mc_groups: 32,
+            sends_custom_key_size: false,
+        });
+        assert_eq!(cfg.method, Method::Custom);
+        assert_eq!(cfg.num_ifs, 2);
+    }
+
+    #[test]
+    fn kernel_steered_cfg_matches_kernel_cfg() {
+        let cfg = DpdmuxCfg::from(SteeredCfg {
+            steering: Steering::KernelEvb(KernelMethod::Mac),
+            num_ifs: 1,
+            default_if: 0,
+            max_dmat_entries: 64,
+            max_mc_groups: 32,
+            sends_custom_key_size: false,
+        });
+        assert_eq!(cfg, KERNEL_CFG);
+    }
+
+    // Twin of `dpdmux.qnt` `DriftVerdictMapping`, one row per verdict arm.
+    #[test]
+    fn drift_equal_is_no_drift() {
+        assert_eq!(
+            classify_drift(&KERNEL_CFG, &KERNEL_CFG),
+            DriftVerdict::NoDrift
+        );
+    }
+
+    #[test]
+    fn drift_default_if_alone_moved() {
+        let observed = DpdmuxCfg {
+            default_if: 1,
+            ..KERNEL_CFG
+        };
+        assert_eq!(
+            classify_drift(&KERNEL_CFG, &observed),
+            DriftVerdict::DefaultIfMoved
+        );
+    }
+
+    #[test]
+    fn drift_immutable_field_is_seen() {
+        let method = DpdmuxCfg {
+            method: Method::CVlan,
+            ..KERNEL_CFG
+        };
+        let num_ifs = DpdmuxCfg {
+            num_ifs: 2,
+            ..KERNEL_CFG
+        };
+        let dmat = DpdmuxCfg {
+            max_dmat_entries: 1,
+            ..KERNEL_CFG
+        };
+        let mc = DpdmuxCfg {
+            max_mc_groups: 1,
+            ..KERNEL_CFG
+        };
+        for observed in [method, num_ifs, dmat, mc] {
+            assert_eq!(
+                classify_drift(&KERNEL_CFG, &observed),
+                DriftVerdict::ImmutableDriftSeen
+            );
+        }
+    }
+
+    #[test]
+    fn drift_immutable_wins_over_default_if() {
+        let observed = DpdmuxCfg {
+            num_ifs: 2,
+            default_if: 1,
+            ..KERNEL_CFG
+        };
+        assert_eq!(
+            classify_drift(&KERNEL_CFG, &observed),
+            DriftVerdict::ImmutableDriftSeen
+        );
+    }
+
+    #[test]
+    fn immutable_drift_refuses_with_destroy_and_recreate() {
+        let observed = DpdmuxCfg {
+            method: Method::Custom,
+            ..KERNEL_CFG
+        };
+        let refusal = classify_drift(&KERNEL_CFG, &observed).refusal();
+        assert_eq!(refusal, Some(Refusal::ImmutableDrift));
+        let text = Refusal::ImmutableDrift.to_string();
+        assert!(text.contains("destroy and recreate"), "{text}");
+        assert_eq!(DriftVerdict::NoDrift.refusal(), None);
+        assert_eq!(DriftVerdict::DefaultIfMoved.refusal(), None);
+    }
+
+    #[test]
+    fn refusal_names_match_variants() {
+        assert_eq!([Refusal::ImmutableDrift.name()], REFUSAL_VARIANTS);
+    }
+
+    #[test]
+    fn census_equal_signature_converges() {
+        assert!(census_converged(
+            &KERNEL_CFG,
+            &observable_sig_of(&KERNEL_CFG)
+        ));
+    }
+
+    #[test]
+    fn census_each_signature_field_poisons() {
+        let sig = observable_sig_of(&KERNEL_CFG);
+        let drifted = [
+            ObservableSig {
+                method: Method::CVlan,
+                ..sig
+            },
+            ObservableSig { num_ifs: 2, ..sig },
+            ObservableSig {
+                max_dmat_entries: 1,
+                ..sig
+            },
+            ObservableSig {
+                max_mc_groups: 1,
+                ..sig
+            },
+        ];
+        for observed in drifted {
+            assert!(!census_converged(&KERNEL_CFG, &observed), "{observed:?}");
+        }
+    }
+
+    #[test]
+    fn census_ignores_default_if() {
+        let moved = DpdmuxCfg {
+            default_if: 1,
+            ..KERNEL_CFG
+        };
+        assert!(census_converged(&KERNEL_CFG, &observable_sig_of(&moved)));
     }
 }

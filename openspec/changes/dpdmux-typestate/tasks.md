@@ -65,7 +65,7 @@
 
 ## 4. Reconciler core (isomorphic Rust)
 
-- [ ] 4.1 Add `crates/dpaa2-api/src/families/dpdmux.rs` structurally
+- [x] 4.1 Add `crates/dpaa2-api/src/families/dpdmux.rs` structurally
       isomorphic to the model: matrix law by construction, immutability
       drift refusal, census judgment, no runtime-operation surface.
       Verify: unit tests mirror the model laws; the wrong pairing does
