@@ -59,7 +59,7 @@
       Refusal text in operator terms, no ADR/spec ids rendered. Verify:
       refusal unit tests including the over-envelope compile_tests
       case; the absent-downlink-MAC no-mutation test.
-- [ ] 3.3 Parse the construct in `dpaa2-config` (topology-config delta:
+- [x] 3.3 Parse the construct in `dpaa2-config` (topology-config delta:
       linted enums, unknown steering owner refused at parse). Verify:
       round-trip parse test; unknown-owner refusal test.
 

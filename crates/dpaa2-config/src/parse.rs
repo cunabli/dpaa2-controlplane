@@ -9,8 +9,9 @@
 //!
 //! Validation runs before conversion and each failure is a named, actionable
 //! [`Error::Config`]. The reserved `kernel` tenant (design D6a) resolves as a tenant
-//! reference — a port owner, a link end, a fabric forwarder — without being declared,
-//! and declaring it as a `[tenant.kernel]` table is refused.
+//! reference — a port owner, a link end, a fabric forwarder, a shared uplink's steering
+//! owner or consumer — without being declared, and declaring it as a `[tenant.kernel]`
+//! table is refused.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -22,12 +23,12 @@ use dpaa2_api::core::model::{DpmacId, MacAddr, MacMode};
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::intent::{
     Crypto, Dataplane, DpconPriority, Extra, Fabric, Intent, Isolation, KERNEL, Link, Member, Port,
-    Switching, Tenant, TenantRef,
+    SharedUplink, Switching, Tenant, TenantRef,
 };
 
 use crate::schema::{
     RawCrypto, RawDataplane, RawFabric, RawIntent, RawIsolation, RawLink, RawMacMode, RawPort,
-    RawSwitching, RawTenant,
+    RawSharedUplink, RawSwitching, RawTenant,
 };
 
 /// The one schema version this build accepts (design D1; restool-baseline: the `apiVersion` hook).
@@ -142,6 +143,7 @@ pub fn parse_schema(text: &str) -> Result<(), Error> {
 /// Every semantic name crosses into a [`TenantName`] or [`ConstructName`] here, at the
 /// deserialization boundary, so no bare `String` name flows through the validation or
 /// the built [`Intent`] (types.rs: names cannot be confused among one another).
+#[allow(clippy::too_many_lines)] // one linear pass per construct family, by design
 fn convert(raw: &RawIntent) -> Result<Intent, Error> {
     // ADR-0015 decision 13: a declared construct name serves verbatim as the netdev
     // name and its restool label, so it must be a valid Linux interface name and must
@@ -160,6 +162,11 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
             raw.fabric
                 .keys()
                 .map(|n| ("fabric", n.as_str(), n.validate())),
+        )
+        .chain(
+            raw.shared_uplink
+                .keys()
+                .map(|n| ("shared_uplink", n.as_str(), n.validate())),
         );
     for (kind, name, result) in declared {
         result.map_err(|e| {
@@ -255,6 +262,17 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    let shared_uplinks = raw
+        .shared_uplink
+        .iter()
+        .map(|(name, u)| {
+            if !constructs.insert(name.clone()) {
+                return Err(cfg(format!("duplicate construct name `{name}`")));
+            }
+            convert_shared_uplink(name, u, &tenant_names, &port_names)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
     let crypto = raw
         .crypto
         .iter()
@@ -280,14 +298,13 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         fabrics,
         crypto,
         extras,
-        // no shared-uplink stanza is parsed yet (dpdmux-typestate task 3.3 parses it)
-        shared_uplinks: Vec::new(),
+        shared_uplinks,
     })
 }
 
 /// Whether `name` resolves as a tenant reference: a declared tenant, or the reserved
-/// `kernel`, which is never declared yet is nameable as a port owner, a link end, or a
-/// fabric forwarder (design D6a; `models/intent/scenarios/*.toml`).
+/// `kernel`, which is never declared yet is nameable as a port owner, a link end, a
+/// fabric forwarder, or a shared uplink's steering owner or consumer (design D6a).
 fn resolves(name: &TenantName, tenants: &HashSet<TenantName>) -> bool {
     name.is_kernel() || tenants.contains(name)
 }
@@ -305,6 +322,9 @@ fn construct_is_declared_unrenamed(raw: &RawIntent, target: &ConstructName) -> b
     }
     if let Some(f) = raw.fabric.get(target) {
         return f.renamed.is_none();
+    }
+    if let Some(u) = raw.shared_uplink.get(target) {
+        return u.renamed.is_none();
     }
     false
 }
@@ -353,7 +373,12 @@ fn check_renames(raw: &RawIntent) -> Result<(), Error> {
         .iter()
         .map(|(n, p)| ("port", n, &p.renamed))
         .chain(raw.link.iter().map(|(n, l)| ("link", n, &l.renamed)))
-        .chain(raw.fabric.iter().map(|(n, f)| ("fabric", n, &f.renamed)));
+        .chain(raw.fabric.iter().map(|(n, f)| ("fabric", n, &f.renamed)))
+        .chain(
+            raw.shared_uplink
+                .iter()
+                .map(|(n, u)| ("shared_uplink", n, &u.renamed)),
+        );
     for (kind, name, renamed) in constructs {
         let Some(r) = renamed else { continue };
         r.from.validate().map_err(|e| {
@@ -654,6 +679,61 @@ fn classify_member(
     }
 }
 
+/// Converts one `[shared_uplink.<name>]` table into a neutral [`SharedUplink`]. The
+/// steering owner and each consumer must resolve as a tenant (declared, or the reserved
+/// `kernel`) and the uplink must name a declared port; each refusal names the field and
+/// the accepted values (topology-config delta, dpdmux-typestate). `compile` also refuses
+/// these (`SteeringTenantUnresolved`, `UplinkUnresolved`, `ConsumerUnresolved`); the
+/// config duplicates them deliberately, as for the fabric references. The consumer list
+/// shape (empty, repeated) is `compile`'s alone.
+fn convert_shared_uplink(
+    name: &ConstructName,
+    u: &RawSharedUplink,
+    tenants: &HashSet<TenantName>,
+    ports: &HashSet<ConstructName>,
+) -> Result<SharedUplink, Error> {
+    let name = name.clone();
+    reject_counts(&format!("shared uplink `{name}`"), counts_of!(u))?;
+    let accepted_tenants = || {
+        let mut v: Vec<&str> = tenants.iter().map(TenantName::as_str).collect();
+        v.push(KERNEL);
+        v.sort_unstable();
+        v.join(", ")
+    };
+    if !resolves(&u.steered_by, tenants) {
+        return Err(cfg(format!(
+            "shared uplink `{name}` sets `steered_by` to `{}`, which is neither a declared tenant \
+             nor `{KERNEL}`; accepted values: {}",
+            u.steered_by,
+            accepted_tenants()
+        )));
+    }
+    if !ports.contains(&u.uplink) {
+        let mut accepted: Vec<&str> = ports.iter().map(ConstructName::as_str).collect();
+        accepted.sort_unstable();
+        return Err(cfg(format!(
+            "shared uplink `{name}` sets `uplink` to `{}`, which is not a declared port; \
+             accepted values: {}",
+            u.uplink,
+            accepted.join(", ")
+        )));
+    }
+    if let Some(c) = u.consumers.iter().find(|c| !resolves(c, tenants)) {
+        return Err(cfg(format!(
+            "shared uplink `{name}` lists `{c}` in `consumers`, which is neither a declared \
+             tenant nor `{KERNEL}`; accepted values: {}",
+            accepted_tenants()
+        )));
+    }
+    Ok(SharedUplink {
+        name,
+        steered_by: u.steered_by.clone(),
+        uplink: u.uplink.clone(),
+        consumers: u.consumers.clone(),
+        renamed: u.renamed.as_ref().map(|r| r.from.clone()),
+    })
+}
+
 /// Converts one `[[crypto]]` block into a neutral [`Crypto`]. A crypto block has no
 /// name, so `index` — its 1-based declaration position, which is the dpseci ordinal it
 /// mints (intent-layer design d4, task 2.6e) — names the offending block in an error
@@ -734,7 +814,7 @@ mod tests {
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DpmacId, MacAddr, MacMode};
     use dpaa2_api::core::types::ConstructName;
-    use dpaa2_api::intent::{Dataplane, Extra, Isolation, Member, Switching};
+    use dpaa2_api::intent::{Dataplane, Extra, Isolation, Member, SharedUplink, Switching};
 
     /// The mandatory `[intent]` header, prepended to the construct-only fixtures.
     const HEADER: &str = "[intent]\nschema = 1\n";
@@ -1696,6 +1776,106 @@ mod tests {
             assert!(err.contains("lan"), "names the fabric: {err}");
             assert!(err.contains(key), "names the field: {err}");
         }
+    }
+
+    // ---- Requirement: the shared-uplink stanza (dpdmux-typestate task 3.3) ----
+
+    const SHARED_UPLINK: &str = r#"
+        [tenant.vpp]
+        dataplane = "userspace-poll"
+        max_cores = 8
+
+        [tenant.app]
+        dataplane = "userspace-poll"
+        max_cores = 4
+
+        [port.wan0]
+        dpmac = "dpmac.7"
+        rate = 10000
+        tenant = "vpp"
+
+        [shared_uplink.up0]
+        steered_by = "vpp"
+        uplink = "wan0"
+        consumers = ["vpp", "app"]
+        renamed = { from = "old0" }
+    "#;
+
+    #[test]
+    fn scenario_shared_uplink_round_trips() {
+        let intent = parse(SHARED_UPLINK);
+        assert_eq!(
+            intent.shared_uplinks,
+            [SharedUplink {
+                name: "up0".into(),
+                steered_by: "vpp".into(),
+                uplink: "wan0".into(),
+                consumers: vec!["vpp".into(), "app".into()],
+                renamed: Some("old0".into()),
+            }]
+        );
+    }
+
+    #[test]
+    fn scenario_unknown_steering_owner_is_refused_at_parse() {
+        let err =
+            parse_err(&SHARED_UPLINK.replace(r#"steered_by = "vpp""#, r#"steered_by = "restool""#));
+        assert!(err.contains("up0"), "names the construct: {err}");
+        assert!(err.contains("steered_by"), "names the field: {err}");
+        assert!(err.contains("restool"), "names the value: {err}");
+        assert!(
+            err.contains("accepted values: app, kernel, vpp"),
+            "enumerates the accepted values: {err}"
+        );
+    }
+
+    #[test]
+    fn shared_uplink_unknown_uplink_and_consumer_are_refused_at_parse() {
+        let uplink = parse_err(&SHARED_UPLINK.replace(r#"uplink = "wan0""#, r#"uplink = "ghost""#));
+        assert!(uplink.contains("`uplink`"), "names the field: {uplink}");
+        assert!(
+            uplink.contains("accepted values: wan0"),
+            "enumerates the ports: {uplink}"
+        );
+        let consumer = parse_err(&SHARED_UPLINK.replace(r#""app"]"#, r#""ghost"]"#));
+        assert!(
+            consumer.contains("`consumers`"),
+            "names the field: {consumer}"
+        );
+        assert!(consumer.contains("ghost"), "names the value: {consumer}");
+        assert!(
+            consumer.contains("accepted values: app, kernel, vpp"),
+            "enumerates the accepted values: {consumer}"
+        );
+    }
+
+    #[test]
+    fn shared_uplink_method_key_is_refused_by_name() {
+        let err = parse_err(&format!("{SHARED_UPLINK}method = \"mac\"\n"));
+        assert!(err.contains("method"), "names the unknown key: {err}");
+    }
+
+    #[test]
+    fn shared_uplink_kernel_resolves_undeclared() {
+        // The reserved kernel steers and consumes without a `[tenant.kernel]` table.
+        let intent = parse(
+            r#"
+            [tenant.vpp]
+            dataplane = "userspace-poll"
+            max_cores = 8
+
+            [port.wan0]
+            dpmac = "dpmac.7"
+            rate = 10000
+
+            [shared_uplink.up0]
+            steered_by = "kernel"
+            uplink = "wan0"
+            consumers = ["kernel", "vpp"]
+            "#,
+        );
+        assert!(intent.shared_uplinks[0].steered_by.is_kernel());
+        assert!(intent.shared_uplinks[0].consumers[0].is_kernel());
     }
 
     // ---- Requirement: link tables carry no attributes ----

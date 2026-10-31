@@ -106,6 +106,12 @@ module intent_raw {
   // fabric's prior name; "" means absent. It shares the port/link/fabric namespace.
   type RawFabric = { switching: Switching, forwardedBy: str, members: List[str], from: str }
 
+  // A `[shared_uplink.<name>]` value (design D5 (dpdmux-typestate)): the steering owner and
+  // each consumer are raw tenant `str`s, the uplink a raw port `str` — every dangle is
+  // representable. No method/regime/num_ifs key exists: schema.rs refuses one as an
+  // unknown field, the format boundary. `from` shares the port/link/fabric namespace.
+  type RawSharedUplink = { steeredBy: str, uplink: str, consumers: List[str], from: str }
+
   // A `[[crypto]]` table: one accelerator for one tenant, `flows` a raw int.
   type RawCrypto = { tenant: str, flows: int }
 
@@ -124,16 +130,18 @@ module intent_raw {
     fabrics: str -> RawFabric,
     crypto: List[RawCrypto],
     extras: str -> (str -> int),
+    sharedUplinks: str -> RawSharedUplink,
   }
 
   pure val emptyRaw: RawIntent =
-    { tenants: Map(), ports: Map(), links: Map(), fabrics: Map(), crypto: [], extras: Map() }
+    { tenants: Map(), ports: Map(), links: Map(), fabrics: Map(), crypto: [], extras: Map(), sharedUplinks: Map() }
 
   // ---- the refusal vocabulary ----
 
   // A parse refusal. `FromCompile` reuses refuse.qnt's `Refusal` verbatim where
   // parse.rs refuses something the compile-stage vocabulary already names
-  // (TenantAbsent for a dangling tenant reference). The remaining variants are
+  // (TenantAbsent for a dangling tenant reference; SteeringTenantUnresolved,
+  // UplinkUnresolved, ConsumerUnresolved for a dangling shared-uplink reference). The remaining variants are
   // raw-surface refusals parse.rs makes that the compile vocabulary lacks: the
   // reserved kernel declared, a duplicate construct name TOML keys cannot dedupe,
   // a self-loop link, a fabric member string that classifies to nothing (compile's
@@ -144,7 +152,7 @@ module intent_raw {
   // compile variant (parse still names them; compile no longer has the variant).
   // The vocabulary graduates to ADR-0013 §5 + R14 when dpaa2-config exposes a typed parse-error enum.
   type RawRefusal =
-    | FromCompile(Refusal)                                // TenantAbsent (a dangling tenant reference)
+    | FromCompile(Refusal)                                // TenantAbsent, or a shared-uplink *Unresolved (a dangling reference)
     | PoolWithoutRestricted({ tenant: str, pool: str })   // a `pool` key on a non-`restricted` tenant (parse.rs convert_tenant)
     | RestrictedWithoutPool({ tenant: str })              // a `restricted` tenant with no `pool` key (parse.rs convert_tenant)
     | ReservedKernel({ name: str })                       // [tenant.kernel] declares the reserved name (parse.rs convert)
@@ -195,11 +203,12 @@ module intent_raw {
     raw.ports.keys().fold([], (a, n) => a.append(n))
       .concat(raw.links.keys().fold([], (a, n) => a.append(n)))
       .concat(raw.fabrics.keys().fold([], (a, n) => a.append(n)))
+      .concat(raw.sharedUplinks.keys().fold([], (a, n) => a.append(n)))
 
-  // The port/link/fabric key union — the one namespace a construct's `renamed.from`
+  // The port/link/fabric (and shared-uplink) key union — the one namespace a construct's `renamed.from`
   // is checked against (parse.rs; task 6.3). Tenants live in their own namespace.
   pure def constructKeys(raw: RawIntent): Set[str] =
-    raw.ports.keys().union(raw.links.keys()).union(raw.fabrics.keys())
+    raw.ports.keys().union(raw.links.keys()).union(raw.fabrics.keys()).union(raw.sharedUplinks.keys())
 
   // The `from` clause carried by whichever family holds `n`, or "" when `n` is not
   // a declared construct (parse.rs looks the target up across port/link/fabric).
@@ -207,6 +216,7 @@ module intent_raw {
     if (raw.ports.keys().contains(n)) raw.ports.get(n).from
     else if (raw.links.keys().contains(n)) raw.links.get(n).from
     else if (raw.fabrics.keys().contains(n)) raw.fabrics.get(n).from
+    else if (raw.sharedUplinks.keys().contains(n)) raw.sharedUplinks.get(n).from
     else ""
 
   // Whether a fabric member string classifies to a declared port, tenant, or
@@ -273,6 +283,20 @@ module intent_raw {
       if (rawResolves(raw, t)) acc
       else acc.union(Set(FromCompile(TenantAbsent({ referrer: RefExtra(t), tenant: t })))))
 
+  // parse.rs convert_shared_uplink: a steering owner or consumer that resolves as no
+  // tenant (the reserved kernel always resolves), or an uplink naming no declared port.
+  // compile keeps its own twins for a programmatically-built Intent.
+  pure def sharedUplinkRefRefusals(raw: RawIntent): Set[RawRefusal] =
+    raw.sharedUplinks.keys().fold(Set(), (acc, n) =>
+      val u = raw.sharedUplinks.get(n)
+      val steer = if (rawResolves(raw, u.steeredBy)) Set()
+                  else Set(FromCompile(SteeringTenantUnresolved({ sharedUplink: n, tenant: u.steeredBy })))
+      val uplink = if (portNamesSet(raw).contains(u.uplink)) Set()
+                   else Set(FromCompile(UplinkUnresolved({ sharedUplink: n, port: u.uplink })))
+      val consumers = u.consumers.foldl(Set(), (a2, c) =>
+        if (rawResolves(raw, c)) a2 else a2.union(Set(FromCompile(ConsumerUnresolved({ sharedUplink: n, tenant: c })))))
+      acc.union(steer).union(uplink).union(consumers))
+
   // parse.rs classify_member: a fabric member that classifies to nothing.
   pure def memberRefusals(raw: RawIntent): Set[RawRefusal] =
     raw.fabrics.keys().fold(Set(), (acc, n) =>
@@ -319,6 +343,7 @@ module intent_raw {
       .union(memberRefusals(raw))
       .union(extraFamilyRefusals(raw))
       .union(renamedFromRefusals(raw))
+      .union(sharedUplinkRefRefusals(raw))
 
   // ---- conversion into the neutral Intent (parse.rs convert) ----
 
@@ -379,8 +404,11 @@ module intent_raw {
             | Some(f) => a2.union(Set({ tenant: t, family: f, count: raw.extras.get(t).get(fam) }))
             | None => a2
           })),
-      // no raw shared-uplink stanza yet (dpdmux-typestate task 3.3 parses it)
-      sharedUplinks: [],
+      // The stanza lowers as written. An undeclared kernel owner or consumer gets its
+      // tenant from the tools shell's complete_kernel, not here (the port precedent).
+      sharedUplinks: raw.sharedUplinks.keys().fold([], (acc, n) =>
+        val u = raw.sharedUplinks.get(n)
+        acc.append({ name: n, steeredBy: u.steeredBy, uplink: u.uplink, consumers: u.consumers, from: renameOf(u.from) })),
     }
 
   // The total parse: Ok(Intent) with an empty refusal set, else Refused(set).
@@ -398,6 +426,12 @@ module intent_raw {
   pure def isRenamedFromDeclared(r: RawRefusal): bool = match r { | RenamedFromDeclared(_) => true | _ => false }
   pure def isTenantAbsent(r: RawRefusal): bool =
     match r { | FromCompile(x) => match x { | TenantAbsent(_) => true | _ => false } | _ => false }
+  pure def isSteeringTenantUnresolved(r: RawRefusal): bool =
+    match r { | FromCompile(x) => match x { | SteeringTenantUnresolved(_) => true | _ => false } | _ => false }
+  pure def isUplinkUnresolved(r: RawRefusal): bool =
+    match r { | FromCompile(x) => match x { | UplinkUnresolved(_) => true | _ => false } | _ => false }
+  pure def isConsumerUnresolved(r: RawRefusal): bool =
+    match r { | FromCompile(x) => match x { | ConsumerUnresolved(_) => true | _ => false } | _ => false }
   pure def isPoolWithoutRestricted(r: RawRefusal): bool =
     match r { | PoolWithoutRestricted(_) => true | _ => false }
   pure def isRestrictedWithoutPool(r: RawRefusal): bool =
@@ -448,6 +482,14 @@ module intent_raw {
     raw.extras.keys().exists(t => not(rawResolves(raw, t))),
   }
 
+  pure def hasDanglingSteeringOwner(raw: RawIntent): bool =
+    raw.sharedUplinks.keys().exists(n => not(rawResolves(raw, raw.sharedUplinks.get(n).steeredBy)))
+  pure def hasDanglingUplink(raw: RawIntent): bool =
+    raw.sharedUplinks.keys().exists(n => not(portNamesSet(raw).contains(raw.sharedUplinks.get(n).uplink)))
+  pure def hasDanglingConsumer(raw: RawIntent): bool =
+    raw.sharedUplinks.keys().exists(n =>
+      raw.sharedUplinks.get(n).consumers.foldl(false, (a, c) => a or not(rawResolves(raw, c))))
+
   // ---- the named laws ----
 
   // Well-formed: the neutral Intent carries none of the surface pathologies parse
@@ -481,6 +523,8 @@ module intent_raw {
       i.fabrics.foldl(true, (a, f) => a and refResolves(i, f.forwardedBy) and f.members.foldl(true, (b, m) => b and memberResolvesI(i, m))),
       i.crypto.foldl(true, (a, k) => a and refResolves(i, k.tenant)),
       i.extras.forall(e => refResolves(i, e.tenant)),
+      i.sharedUplinks.foldl(true, (a, u) => a and refResolves(i, u.steeredBy)
+        and intentPortNames(i).contains(u.uplink) and u.consumers.foldl(true, (b, c) => b and refResolves(i, c))),
       // The isolation/pool contradiction is unrepresentable in the neutral
       // `Isolation` (vocabulary-v2 D1): a Restricted tenant carries its pool in the
       // payload and a non-Restricted one carries none, so there is no clause to
@@ -525,6 +569,11 @@ module intent_raw {
             i.links.foldl(false, (a, l) => a or (l.name == n and l.from == renameOf(raw.links.get(n).from)))),
           raw.fabrics.keys().forall(n =>
             i.fabrics.foldl(false, (a, f) => a or (f.name == n and f.from == renameOf(raw.fabrics.get(n).from)))),
+          i.sharedUplinks.length() == raw.sharedUplinks.keys().size(),
+          raw.sharedUplinks.keys().forall(n =>
+            val r = raw.sharedUplinks.get(n)
+            i.sharedUplinks.foldl(false, (a, u) => a or (u.name == n and u.steeredBy == r.steeredBy
+              and u.uplink == r.uplink and u.consumers == r.consumers and u.from == renameOf(r.from)))),
         }
     }
 
@@ -540,6 +589,9 @@ module intent_raw {
     hasUnknownExtraFamily(raw) implies refusesWith(raw, isUnknownExtraFamily),
     hasDanglingTenantRef(raw) implies refusesWith(raw, isTenantAbsent),
     hasRenamedFromDeclared(raw) implies refusesWith(raw, isRenamedFromDeclared),
+    hasDanglingSteeringOwner(raw) implies refusesWith(raw, isSteeringTenantUnresolved),
+    hasDanglingUplink(raw) implies refusesWith(raw, isUplinkUnresolved),
+    hasDanglingConsumer(raw) implies refusesWith(raw, isConsumerUnresolved),
   }
 
   // ---- directed runs (pnpm model:test) ----
@@ -637,6 +689,46 @@ module intent_raw {
   run rawPlainRenameTest =
     val raw = emptyRaw.with("ports", Map("e0" -> { dpmac: 7, rate: 10000, tenant: "", from: "wan0" }))
     match parse(raw) { | ParseOk(_) => true | ParseRefused(_) => false }
+
+  // The shared-uplink stanza (dpdmux-typestate task 3.3): a steering owner, an uplink,
+  // and consumers across two tenants lower with the same identities.
+  pure val rawSharedUplink: RawIntent = emptyRaw
+    .with("tenants", Map("c1" -> rtPoll, "c2" -> rtPoll))
+    .with("ports", Map("p1" -> { dpmac: 7, rate: 10000, tenant: "c1", from: "" }))
+    .with("sharedUplinks", Map("up0" -> { steeredBy: "c1", uplink: "p1", consumers: ["c1", "c2"], from: "" }))
+
+  run rawSharedUplinkAcceptedTest =
+    match parse(rawSharedUplink) {
+      | ParseOk(i) => all {
+          i.sharedUplinks == [{ name: "up0", steeredBy: "c1", uplink: "p1", consumers: ["c1", "c2"], from: NotRenamed }],
+          acceptedSurvives(rawSharedUplink),
+          wellFormed(i),
+        }
+      | ParseRefused(_) => false
+    }
+
+  // An unknown steering owner refuses at parse, never reaching compile.
+  run rawSteeringOwnerUnresolvedTest =
+    val raw = rawSharedUplink.with("sharedUplinks", Map("up0" ->
+      { steeredBy: "ghost", uplink: "p1", consumers: ["c1", "c2"], from: "" }))
+    parseRefusals(raw) == Set(FromCompile(SteeringTenantUnresolved({ sharedUplink: "up0", tenant: "ghost" })))
+
+  // A dangling uplink port and a dangling consumer each refuse by name.
+  run rawUplinkAndConsumerUnresolvedTest =
+    val raw = rawSharedUplink.with("sharedUplinks", Map("up0" ->
+      { steeredBy: "c1", uplink: "ghost", consumers: ["c1", "ghost"], from: "" }))
+    parseRefusals(raw) == Set(
+      FromCompile(UplinkUnresolved({ sharedUplink: "up0", port: "ghost" })),
+      FromCompile(ConsumerUnresolved({ sharedUplink: "up0", tenant: "ghost" })))
+
+  // The reserved kernel steers and consumes undeclared; parse accepts and lowers it as written.
+  run rawSharedUplinkKernelTest =
+    val raw = rawSharedUplink.with("sharedUplinks", Map("up0" ->
+      { steeredBy: KERNEL, uplink: "p1", consumers: [KERNEL, "c2"], from: "" }))
+    match parse(raw) {
+      | ParseOk(i) => i.sharedUplinks.length() == 1 and i.tenants.length() == 2
+      | ParseRefused(_) => false
+    }
 
   // The surface-refusal and no-surprise laws hold on a clean raw and a dirty one.
   run rawLawsHoldTest =

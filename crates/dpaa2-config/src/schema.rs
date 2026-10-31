@@ -42,7 +42,7 @@ where
     Ok(Option::<String>::deserialize(de)?.map(T::from))
 }
 
-/// The `Vec<T>` sibling of [`name`], for a fabric's member list.
+/// The `Vec<T>` sibling of [`name`], for a fabric's member list and a shared uplink's consumers.
 fn name_vec<'de, D, T>(de: D) -> Result<Vec<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -128,7 +128,8 @@ macro_rules! construct_table {
 }
 
 /// The whole intent document: the mandatory `[intent]` table, the keyed `[tenant.<name>]`,
-/// `[port.<name>]`, `[link.<name>]`, `[fabric.<name>]`, and `[extra.<tenant>]` tables, and
+/// `[port.<name>]`, `[link.<name>]`, `[fabric.<name>]`, `[shared_uplink.<name>]`, and
+/// `[extra.<tenant>]` tables, and
 /// the `[[crypto]]` array. `intent` is optional here only so [`crate::parse`] can emit the
 /// precise "no `[intent]` table" message rather than serde's generic missing-field one.
 #[derive(Debug, Deserialize)]
@@ -156,6 +157,10 @@ pub struct RawIntent {
     /// key-redefinition parse error, unrepresentable rather than validated.
     #[serde(default, deserialize_with = "keyed")]
     pub fabric: BTreeMap<ConstructName, RawFabric>,
+    /// The `[shared_uplink.<name>]` tables, keyed by name (design D5 (dpdmux-typestate)) —
+    /// a duplicate name is a TOML key-redefinition parse error.
+    #[serde(default, deserialize_with = "keyed")]
+    pub shared_uplink: BTreeMap<ConstructName, RawSharedUplink>,
     /// The `[[crypto]]` array (ordered — declaration order numbers each dpseci).
     #[serde(default)]
     pub crypto: Vec<RawCrypto>,
@@ -337,6 +342,28 @@ construct_table! {
         pub ctrl_if: Option<bool>,
         /// An optional `renamed = { from = "<old>" }` declaring the fabric's prior
         /// name (ADR-0015 decision 10; task 6.3). Shares the port/link/fabric namespace.
+        #[serde(default)]
+        pub renamed: Option<RawRenamed<ConstructName>>,
+    }
+}
+
+construct_table! {
+    /// A `[shared_uplink.<name>]` table: one dpmac shared by consumer tenants through a
+    /// dpdmux (dpdmux-typestate design D5). A consumer names only its tenant; the
+    /// consumer's regime is that tenant's declared `dataplane`. Every other dpdmux value
+    /// is derived, so a `method`, `regime`, or `num_ifs` key is an unknown field (topology-config delta, dpdmux-typestate).
+    RawSharedUplink {
+        /// The tenant that steers the demux; its dataplane picks the method.
+        #[serde(deserialize_with = "name")]
+        pub steered_by: TenantName,
+        /// The declared port whose dpmac the demux shares.
+        #[serde(deserialize_with = "name")]
+        pub uplink: ConstructName,
+        /// The consumer tenants, in declaration order (downlink interfaces 1..N).
+        #[serde(default, deserialize_with = "name_vec")]
+        pub consumers: Vec<TenantName>,
+        /// An optional `renamed = { from = "<old>" }` declaring the shared uplink's prior
+        /// name (ADR-0015 decision 10). Shares the port/link/fabric namespace.
         #[serde(default)]
         pub renamed: Option<RawRenamed<ConstructName>>,
     }

@@ -70,6 +70,11 @@ module intent_raw_alphabet {
   // Other constructs keep `from = ""` fixed here; their namespaces are covered by the
   // directed runs (intent_raw.qnt), keeping the random state space small.
   pure val R_FROMS: Set[str] = Set("", "old0", "p1")
+  // Shared-uplink draws (dpdmux-typestate task 3.3): a "ghost" owner, uplink, or
+  // consumer is the dangling near-miss; the kernel resolves undeclared.
+  pure val R_STEERING: Set[str] = Set("c1", "kernel", "ghost")
+  pure val R_UPLINKS: Set[str] = Set("p1", "ghost")
+  pure val R_CONSUMER_LISTS: Set[List[str]] = Set(["c1"], ["kernel", "c2"], ["c1", "ghost"])
 
   action init = raw' = emptyRaw
 
@@ -146,10 +151,21 @@ module intent_raw_alphabet {
     }
   }
 
+  // The single shared uplink, every reference drawn freely.
+  action addSharedUplink = {
+    nondet sb = R_STEERING.oneOf()
+    nondet up = R_UPLINKS.oneOf()
+    nondet cs = R_CONSUMER_LISTS.oneOf()
+    all {
+      raw.sharedUplinks.keys().size() == 0,
+      raw' = raw.with("sharedUplinks", Map("up0" -> { steeredBy: sb, uplink: up, consumers: cs, from: "" })),
+    }
+  }
+
   action stutter = raw' = raw
 
   action step = any {
-    addTenant, addKernelTenant, addPort, addLink, addFabric, addExtra, stutter,
+    addTenant, addKernelTenant, addPort, addLink, addFabric, addExtra, addSharedUplink, stutter,
   }
 
   // ---- the rung (intent/intent_raw.qnt laws) ----
@@ -188,4 +204,12 @@ module intent_raw_alphabet {
   val wRawLinkPresent = raw.links.keys().size() > 0
   val wRawFabricPresent = raw.fabrics.keys().size() > 0
   val wRawExtraPresent = raw.extras.keys().size() > 0
+  // The shared-uplink stanza (dpdmux-typestate task 3.3): present, lowered, and each
+  // dangling reference refused at parse.
+  val wRawSharedUplinkPresent = raw.sharedUplinks.keys().size() > 0
+  val wRawSharedUplinkAccepted =
+    match parse(raw) { | ParseOk(i) => i.sharedUplinks.length() > 0 | ParseRefused(_) => false }
+  val wRawSteeringTenantUnresolved = refusesWith(raw, isSteeringTenantUnresolved)
+  val wRawUplinkUnresolved = refusesWith(raw, isUplinkUnresolved)
+  val wRawConsumerUnresolved = refusesWith(raw, isConsumerUnresolved)
 }
