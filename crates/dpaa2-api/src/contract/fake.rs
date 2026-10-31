@@ -997,10 +997,19 @@ impl McControl for FakeBackend {
             return Ok(());
         };
         let mut st = self.state.borrow_mut();
-        // The dpsw plug is audited (only the dpsw plug) so a switched-domain create test asserts
-        // it lands last, after the port connects (dpsw-typestate task 6.4).
+        // The dpsw and dpdmux plugs are audited so a create test asserts each lands last, after
+        // the port connects (dpsw-typestate task 6.4; bead dpaa2-controlplane-17y.28).
         if object.family() == Family::Dpsw && plugged {
             st.audit.push(format!("plug_dpsw:{object}"));
+        }
+        if object.family() == Family::Dpdmux {
+            if plugged {
+                st.audit.push(format!("plug_dpdmux:{object}"));
+            }
+            // The scripted read-back follows, as the demux connect arm does.
+            if let Some(detail) = st.dpdmux_details.get_mut(&object) {
+                detail.plugged = Some(plugged);
+            }
         }
         let in_use = st.in_use.contains(&object);
         if let Some((_, obj)) = st.pool_objects.iter_mut().find(|(_, o)| o.object == object) {

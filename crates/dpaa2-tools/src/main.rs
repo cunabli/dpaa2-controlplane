@@ -24,8 +24,8 @@ use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
 use dpaa2_api::plan::rollback_exec::apply_failure_policy;
 use dpaa2_mc::{RestoolMc, SysfsKernel};
 use dpaa2_tools::engine::{
-    self, ContainerOutcome, ConvergeConfig, DemuxOutcome, LinkOutcome, Outcome, PoolOutcome,
-    PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+    self, ContainerOutcome, ConvergeConfig, DemuxOutcome, DemuxPruneOutcome, LinkOutcome, Outcome,
+    PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
     SwitchPruneOutcome,
 };
 use dpaa2_tools::{StatusReport, complete_kernel, link, render, status};
@@ -529,6 +529,12 @@ fn ensure<M: McControl, K: KernelControl>(
         }
     }
 
+    // Prune undeclared managed-labelled root dpdmuxes first: teardown reverses create, and the demux converged last, its downlinks facing root dpnis (bead dpaa2-controlplane-17y.28).
+    if let Some(code) = report_demux_prune(&engine::prune_demuxes(&compiled.plan, mc, kernel, cfg)?)
+    {
+        return Ok(code);
+    }
+
     // Prune undeclared managed-labelled root dpsws under the double gate, BEFORE the root-dpni
     // prune (dpsw-typestate task 6.4): each is unbound then destroyed; its pool companions return
     // to the free pool as grow-only residue, never unplugged here (ADR-0020). A survivor or
@@ -767,6 +773,41 @@ fn report_switch_prune(outcome: &SwitchPruneOutcome) -> Option<ExitCode> {
                 gate_refusal_message(
                     &format!(
                         "pruning {} undeclared root dpsw(s) {candidates:?} is",
+                        candidates.len()
+                    ),
+                    *headline,
+                    *allowed,
+                    true
+                )
+            );
+            Some(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Maps a root-dpdmux prune outcome to its operator message and a non-zero exit, or `None` when
+/// nothing blocked (bead dpaa2-controlplane-17y.28), mirroring [`report_switch_prune`].
+fn report_demux_prune(outcome: &DemuxPruneOutcome) -> Option<ExitCode> {
+    match outcome {
+        DemuxPruneOutcome::Clean | DemuxPruneOutcome::Pruned { .. } => None,
+        DemuxPruneOutcome::ReportOnly { candidates } => {
+            println!(
+                "report-only: {} undeclared managed-labelled root dpdmux(s) {candidates:?} — \
+                 re-run with `--prune --allow disruptive` to tear them down.",
+                candidates.len()
+            );
+            None
+        }
+        DemuxPruneOutcome::DisruptionRefused {
+            headline,
+            allowed,
+            candidates,
+        } => {
+            println!(
+                "{}",
+                gate_refusal_message(
+                    &format!(
+                        "pruning {} undeclared root dpdmux(s) {candidates:?} is",
                         candidates.len()
                     ),
                     *headline,

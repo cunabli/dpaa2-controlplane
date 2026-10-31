@@ -392,6 +392,7 @@ fn describe_mux_step(step: &MuxStep, demux: &str) -> String {
         MuxStep::DestroyEndpoint { object } => {
             format!("destroy {object} (no longer wired to {demux})")
         }
+        MuxStep::PlugDemux { container } => format!("plug {demux} in {container} (--plugged=1)"),
     }
 }
 

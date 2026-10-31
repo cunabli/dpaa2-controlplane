@@ -31,6 +31,8 @@ pub struct ObservedDemux {
     pub sig: ObservedSig,
     /// The peer each connected interface faces; an interface absent here reads unconnected.
     pub interfaces: BTreeMap<u32, ObjectRef>,
+    /// The plugged state `info` prints; `None` is no evidence and plans no plug.
+    pub plugged: Option<bool>,
 }
 
 /// One demux's plan-consumable face (the dpsw `ObservedFace` shape): the read-back, or
@@ -48,9 +50,9 @@ pub enum DemuxFace {
 /// [`DemuxFace::Unobservable`]. So does any interface `0..=num_ifs` whose block is missing
 /// or whose connection is [`DpswIfFace::Unobservable`]: [`ObservedDemux::interfaces`] reads
 /// a missing key as unconnected, so a blanked line must poison the face, never drop out
-/// (the dpsw "a blanked connection line is not freedom" law). Gated table sizes pass
-/// through as `Option`. Options join no judgment: the census signature carries none, so an
-/// escape or a missing options line leaves the face judgeable.
+/// (the dpsw "a blanked connection line is not freedom" law). Gated table sizes and the
+/// plugged state pass through as `Option`. Options join no judgment: the census signature
+/// carries none, so an escape or a missing options line leaves the face judgeable.
 #[must_use]
 pub fn observed_face_of(detail: &DpdmuxDetail) -> DemuxFace {
     let (Some(method), Some(num_ifs)) = (detail.method, detail.num_ifs) else {
@@ -74,6 +76,7 @@ pub fn observed_face_of(detail: &DpdmuxDetail) -> DemuxFace {
             max_mc_groups: detail.max_mc_groups,
         },
         interfaces,
+        plugged: detail.plugged,
     })
 }
 
@@ -114,11 +117,19 @@ pub enum MuxStep {
         /// The dpni observed on the interface intent no longer wires to it.
         object: ObjectRef,
     },
+    /// `dprc assign <container> --object=dpdmux.N --plugged=1`: plug the demux itself, emitted
+    /// last, after every connect. A plugged object with a matching driver binds (DPRC-I2), and
+    /// V-DPDMUX-1 saw `dpaa2_evb` bind only after this plug. The `PlugSwitch` sibling.
+    PlugDemux {
+        /// The demux's container.
+        container: DprcId,
+    },
 }
 
 impl MuxStep {
     /// The step's disruption class (ADR-0015 decision 12). A companion create changes no
-    /// traffic path; the demux create, every connect, and every destroy do.
+    /// traffic path; the demux create, every connect, every destroy, and the plug (the driver
+    /// bind trigger, classed like the dpsw create it completes) do.
     #[must_use]
     pub fn class(&self) -> Class {
         match self {
@@ -127,7 +138,9 @@ impl MuxStep {
             Self::ConnectUplink { .. } | Self::ConnectDownlink { .. } => {
                 LinkDryRunAction::Connect.class()
             }
-            Self::CreateDemux { .. } | Self::DestroyEndpoint { .. } => Class::Disruptive,
+            Self::CreateDemux { .. } | Self::DestroyEndpoint { .. } | Self::PlugDemux { .. } => {
+                Class::Disruptive
+            }
         }
     }
 }
@@ -191,10 +204,11 @@ impl MuxPlan {
 /// read-back (`observed` is `None` when the read-back says the demux is absent).
 ///
 /// Edge legality is judged first, so an illegal pairing is never issued. A fresh board plans
-/// companion (if missing) → create → uplink → each downlink in interface order. A present
+/// companion (if missing) → create → uplink → each downlink in interface order → plug. A present
 /// demux is judged by its census signature: drift refuses (DPDMUX-I4); otherwise each
 /// interface plans only what the read-back lacks. A downlink facing the wrong dpni plans that
-/// dpni's destroy and no connect this pass — the next read-back decides (DPDMUX-I7).
+/// dpni's destroy and no connect this pass — the next read-back decides (DPDMUX-I7). A present
+/// demux read back unplugged plans the plug last; a converged one plans it alone (DPRC-I2).
 #[must_use]
 pub fn plan_shared_uplink(
     label: &ConstructName,
@@ -221,6 +235,7 @@ pub fn plan_shared_uplink(
 
     let mut steps = Vec::new();
     let fresh = BTreeMap::new();
+    let unplugged = observed.is_none_or(|o| o.plugged == Some(false));
     let interfaces = match observed {
         // A fresh demux faces no peer, so every planned edge reads free below.
         None => {
@@ -270,6 +285,9 @@ pub fn plan_shared_uplink(
         ));
         steps.push(MuxStep::DestroyEndpoint { object: held });
     }
+    if unplugged {
+        steps.push(MuxStep::PlugDemux { container });
+    }
     MuxPlan::Steps(steps)
 }
 
@@ -308,10 +326,12 @@ mod tests {
         vec![(0, dpmac(7)), (1, dpni(3)), (2, dpni(4))]
     }
 
+    /// A plugged demux's read-back; a converged board's demux is plugged (DPRC-I2).
     fn observed(cfg: &DpdmuxCfg, interfaces: &[(u32, ObjectRef)]) -> ObservedDemux {
         ObservedDemux {
             sig: observable_sig_of(cfg).into(),
             interfaces: interfaces.iter().copied().collect(),
+            plugged: Some(true),
         }
     }
 
@@ -346,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_board_plans_companion_create_uplink_then_downlinks() {
+    fn a_fresh_board_plans_companion_create_uplink_downlinks_then_plug() {
         assert_eq!(
             plan(&edges(), None),
             MuxPlan::Steps(vec![
@@ -367,8 +387,52 @@ mod tests {
                     ifx: 2,
                     dpni: dpni(4)
                 },
+                MuxStep::PlugDemux {
+                    container: CONTAINER
+                },
             ])
         );
+    }
+
+    // Level-triggered plug (DPRC-I2): a converged demux read back unplugged plans the plug alone.
+    #[test]
+    fn an_unplugged_converged_demux_plans_the_plug_alone() {
+        let mut read_back = observed(&shared2(), &edges());
+        read_back.plugged = Some(false);
+        let MuxPlan::Steps(steps) = plan(&edges(), Some(&read_back)) else {
+            panic!("an unplugged demux plans steps");
+        };
+        assert_eq!(
+            steps,
+            vec![MuxStep::PlugDemux {
+                container: CONTAINER
+            }]
+        );
+        assert_eq!(steps[0].class(), Class::Disruptive);
+    }
+
+    #[test]
+    fn an_unplugged_demux_plugs_after_its_missing_connects() {
+        let mut read_back = observed(&shared2(), &[(0, dpmac(7))]);
+        read_back.plugged = Some(false);
+        let MuxPlan::Steps(steps) = plan(&edges(), Some(&read_back)) else {
+            panic!("an unplugged demux plans steps");
+        };
+        assert_eq!(steps.len(), 3, "{steps:?}");
+        assert_eq!(
+            steps.last(),
+            Some(&MuxStep::PlugDemux {
+                container: CONTAINER
+            })
+        );
+    }
+
+    // Absence of evidence is never drift: an unprinted plugged line plans no plug.
+    #[test]
+    fn an_unknown_plugged_state_plans_no_plug() {
+        let mut read_back = observed(&shared2(), &edges());
+        read_back.plugged = None;
+        assert!(plan(&edges(), Some(&read_back)).is_converged());
     }
 
     #[test]
@@ -546,6 +610,13 @@ mod tests {
             .class(),
             Class::Disruptive
         );
+        assert_eq!(
+            MuxStep::PlugDemux {
+                container: CONTAINER
+            }
+            .class(),
+            Class::Disruptive
+        );
     }
 
     // ---- the production face builder (dpdmux-typestate task 5.2) ----
@@ -556,7 +627,7 @@ mod tests {
         let peers: BTreeMap<u32, ObjectRef> = peers.iter().copied().collect();
         DpdmuxDetail {
             id: Some(0),
-            plugged: Some(false),
+            plugged: Some(true),
             options: None,
             method: Some(cfg.method),
             manip: None,

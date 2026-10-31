@@ -267,6 +267,7 @@ fn edge_refusal(file: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
     let read_back = ObservedDemux {
         sig: observable_sig_of(&KERNEL_CFG).into(),
         interfaces,
+        plugged: None,
     };
     let label = ConstructName::from("shared");
     match plan_shared_uplink(
@@ -556,6 +557,8 @@ fn the_plan_judges_from_the_read_back_only() {
                     let read_back = ObservedDemux {
                         sig: sig.into(),
                         interfaces: BTreeMap::new(),
+                        // The census belief carries no plugged line: no evidence, no plug step.
+                        plugged: None,
                     };
                     assert!(
                         plan_from(&d.cfg, Some(&read_back)).is_converged(),

@@ -1185,8 +1185,8 @@ pub fn plan_demuxes<'a, M: McControl>(
 
 /// Dispatches one demux's planned steps in the plan's order: the companion through the dpmcp
 /// pool verb, the create into the steering tenant's container, each connect at the common
-/// ancestor, and an endpoint teardown through the dpni unbind → destroy path (ADR-0008 §8). The
-/// plan has no plug step and none is invented here (bead dpaa2-controlplane-17y.17).
+/// ancestor, an endpoint teardown through the dpni unbind → destroy path (ADR-0008 §8), and the
+/// plug as `dprc_assign(..., Some(true))` on the demux, the `PlugSwitch` dispatch (DPRC-I2).
 fn dispatch_demux_steps<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
@@ -1220,6 +1220,10 @@ fn dispatch_demux_steps<M: McControl, K: KernelControl>(
                 let dpni = DpniId::new(object.ordinal());
                 kernel.unbind(dpni)?;
                 mc.destroy(dpni)?;
+            }
+            MuxStep::PlugDemux { container } => {
+                let mux = demux.expect("the plug follows CreateDemux or a present demux");
+                mc.dprc_assign(container, mux, None, Some(true))?;
             }
         }
     }
@@ -1372,6 +1376,93 @@ pub fn prune_switches<M: McControl, K: KernelControl>(
         )));
     }
     Ok(SwitchPruneOutcome::Pruned { pruned: candidates })
+}
+
+/// The outcome of the undeclared root-dpdmux prune pass (bead dpaa2-controlplane-17y.28), the
+/// [`SwitchPruneOutcome`] sibling under the same `--prune` + allow-disruptive double gate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DemuxPruneOutcome {
+    /// No undeclared managed-labelled root dpdmux — nothing to prune or report.
+    Clean,
+    /// Candidates exist but nothing was dispatched: `--prune` was withheld.
+    ReportOnly {
+        /// The candidate dpdmuxes, by ref.
+        candidates: Vec<ObjectRef>,
+    },
+    /// `--prune` was given but `cfg.allow` sits below the disruptive teardown headline.
+    DisruptionRefused {
+        /// The disruptive headline the teardowns would actuate.
+        headline: Class,
+        /// The maximum class the run allowed.
+        allowed: Class,
+        /// The candidate dpdmuxes, by ref.
+        candidates: Vec<ObjectRef>,
+    },
+    /// Both gates held: every candidate was unbound and destroyed, its absence re-observed.
+    Pruned {
+        /// The pruned dpdmuxes, by ref.
+        pruned: Vec<ObjectRef>,
+    },
+}
+
+/// Prunes undeclared managed-labelled root dpdmuxes under the double gate, the
+/// [`prune_switches`] mirror (bead dpaa2-controlplane-17y.28): a root dpdmux row whose label is
+/// non-empty yet names no planned demux is a candidate; an empty label is exempt
+/// ([`label_membership`]). Each candidate is torn down `unbind_current` (the evb face) →
+/// `destroy_dpdmux`; the companion dpmcp stays as grow-only residue (ADR-0020). Root only: a
+/// child-container destroy exits 0 while the object survives (DPDMUX-I7), and an undeclared
+/// container takes its demux with it. The verdict is a re-observation; a survivor is an error.
+///
+/// # Errors
+/// Propagates a backend/kernel read/dispatch error, and reports a survivor as an [`Error::Backend`].
+pub fn prune_demuxes<M: McControl, K: KernelControl>(
+    plan: &CompiledPlan,
+    mc: &M,
+    kernel: &K,
+    cfg: ConvergeConfig,
+) -> Result<DemuxPruneOutcome, Error> {
+    let declared: BTreeSet<ConstructName> = plan
+        .objects
+        .iter()
+        .filter(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
+        .map(|o| o.label().clone())
+        .collect();
+    let candidates: Vec<ObjectRef> = mc
+        .observe_pool(None, Family::Dpdmux)?
+        .into_iter()
+        .filter(|r| label_membership(&r.label, &declared) == PoolMembership::Foreign)
+        .map(|r| r.object)
+        .collect();
+    if candidates.is_empty() {
+        return Ok(DemuxPruneOutcome::Clean);
+    }
+    if !cfg.prune {
+        return Ok(DemuxPruneOutcome::ReportOnly { candidates });
+    }
+    if Class::Disruptive > cfg.allow {
+        tracing::error!(allowed = %cfg.allow, "root dpdmux prune exceeds allowed disruption class");
+        return Ok(DemuxPruneOutcome::DisruptionRefused {
+            headline: Class::Disruptive,
+            allowed: cfg.allow,
+            candidates,
+        });
+    }
+
+    for dpdmux in &candidates {
+        kernel.unbind_current(dpdmux)?;
+        mc.destroy_dpdmux(None, dpdmux)?;
+        tracing::info!(%dpdmux, "pruned undeclared managed-labelled root dpdmux");
+    }
+    let after = mc.observe_pool(None, Family::Dpdmux)?;
+    if let Some(survivor) = candidates
+        .iter()
+        .find(|o| after.iter().any(|r| r.object == **o))
+    {
+        return Err(Error::Backend(format!(
+            "root dpdmux {survivor} survived prune dispatch"
+        )));
+    }
+    Ok(DemuxPruneOutcome::Pruned { pruned: candidates })
 }
 
 /// Dispatches one prune-teardown step against the target container `id`. A [`Destroy`]
@@ -4317,12 +4408,12 @@ mod tests {
                 .collect()
         }
 
-        /// A pinned-board read-back of `cfg` with interfaces `0..=num_ifs` faced per `peers`.
+        /// A pinned-board read-back of a plugged demux of `cfg` with interfaces `0..=num_ifs` faced per `peers`.
         fn detail_of(cfg: &DpdmuxCfg, peers: &[(u32, ObjectRef)]) -> DpdmuxDetail {
             let peers: BTreeMap<u32, ObjectRef> = peers.iter().copied().collect();
             DpdmuxDetail {
                 id: Some(DEMUX.ordinal()),
-                plugged: Some(false),
+                plugged: Some(true),
                 options: None,
                 method: Some(cfg.method),
                 manip: None,
@@ -4357,7 +4448,7 @@ mod tests {
                 ObservedPoolObject {
                     object: DEMUX,
                     label: RawLabel::from("up0"),
-                    plugged: false,
+                    plugged: true,
                     drawn: false,
                 },
             )
@@ -4375,6 +4466,7 @@ mod tests {
                     [
                         "create_dpdmux:",
                         "connect_demux_port:",
+                        "plug_dpdmux:",
                         "destroy:",
                         "unbind:",
                     ]
@@ -4492,9 +4584,9 @@ mod tests {
             assert!(!text.contains("  dpbp draw="), "{text}");
         }
 
-        // Scenario: a fresh board plans companion → create → uplink → downlinks, dispatched in that order.
+        // Scenario: a fresh board plans companion → create → uplink → downlinks → plug, dispatched in that order.
         #[test]
-        fn fresh_board_dispatches_companion_create_uplink_then_downlinks() {
+        fn fresh_board_dispatches_companion_create_uplink_downlinks_then_plug() {
             let c = compiled_shared();
             let mc = with_consumers(&c);
             let peers = peers(&c, &mc);
@@ -4525,10 +4617,11 @@ mod tests {
                     .iter()
                     .map(|(ifx, peer)| format!("connect_demux_port:{created}.{ifx}->{peer}")),
             );
+            want.push(format!("plug_dpdmux:{created}"));
             assert_eq!(
                 mutations(&mc),
                 want,
-                "create, uplink (0), then downlinks in order"
+                "create, uplink (0), downlinks in order, then the plug last"
             );
             assert_eq!(peers[0], (0, ObjectRef::new(Family::Dpmac, 7)));
         }
@@ -4725,6 +4818,106 @@ mod tests {
             );
             assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
             assert_eq!(root_dpmcps(&mc).len(), dpmcps, "no companion minted");
+        }
+
+        // Level-triggered plug (DPRC-I2): a converged demux read back unplugged plans and dispatches the plug alone, then re-plans nothing.
+        #[test]
+        fn an_unplugged_converged_demux_dispatches_the_plug_alone() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
+            let peers = peers(&c, &mc);
+            let mut unplugged = detail_of(&demux_cfg(&c), &peers);
+            unplugged.plugged = Some(false);
+            let mc = with_demux(mc, unplugged);
+
+            let work = plan_demuxes(&c.plan, &mc).unwrap();
+            assert!(matches!(
+                &work[0].verdict,
+                DemuxVerdict::Judged { plan: MuxPlan::Steps(steps), .. }
+                    if steps == &[MuxStep::PlugDemux { container: DprcId::ROOT }]
+            ));
+            assert_eq!(
+                converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
+                DemuxOutcome::Converged
+            );
+            assert_eq!(mutations(&mc), vec![format!("plug_dpdmux:{DEMUX}")]);
+            let again = plan_demuxes(&c.plan, &mc).unwrap();
+            assert!(matches!(
+                &again[0].verdict,
+                DemuxVerdict::Judged { plan, .. } if plan.is_converged()
+            ));
+        }
+
+        // An undeclared managed-labelled root demux is unbound then destroyed; the declared `up0` stays (DPDMUX-I7 read-back verdict).
+        #[test]
+        fn prune_tears_down_an_undeclared_demux_unbind_before_destroy() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            let peers = peers(&c, &mc);
+            let ghost = ObjectRef::new(Family::Dpdmux, 951);
+            let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers)).with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: ghost,
+                    label: RawLabel::from("ghost"),
+                    plugged: true,
+                    drawn: false,
+                },
+            );
+
+            let prune = ConvergeConfig {
+                prune: true,
+                ..disruptive()
+            };
+            assert_eq!(
+                prune_demuxes(&c.plan, &mc, &mc, prune).unwrap(),
+                DemuxPruneOutcome::Pruned {
+                    pruned: vec![ghost]
+                }
+            );
+            let audit = mc.audit();
+            let at = |entry: &str| audit.iter().position(|e| e == entry);
+            let (unbind, destroy) = (at("unbind_current:dpdmux.951"), at("destroy:dpdmux.951"));
+            assert!(unbind.is_some() && destroy.is_some(), "{audit:?}");
+            assert!(
+                unbind < destroy,
+                "the kernel unbind precedes the destroy (ADR-0008 §8): {audit:?}"
+            );
+            let left: Vec<ObjectRef> = mc
+                .observe_pool(None, Family::Dpdmux)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.object)
+                .collect();
+            assert_eq!(left, vec![DEMUX], "the declared demux stays");
+        }
+
+        #[test]
+        fn demux_prune_without_the_prune_flag_reports_only() {
+            let c = compiled_shared();
+            let ghost = ObjectRef::new(Family::Dpdmux, 951);
+            let mc = FakeBackend::new().with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: ghost,
+                    label: RawLabel::from("ghost"),
+                    plugged: true,
+                    drawn: false,
+                },
+            );
+            let no_prune = ConvergeConfig {
+                allow: Class::Disruptive,
+                prune: false,
+                ..ConvergeConfig::default()
+            };
+            assert_eq!(
+                prune_demuxes(&c.plan, &mc, &mc, no_prune).unwrap(),
+                DemuxPruneOutcome::ReportOnly {
+                    candidates: vec![ghost]
+                }
+            );
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
         }
 
         // DPDMUX-I4: drift refuses typed, never repairs; nothing is dispatched, not even the companion.
