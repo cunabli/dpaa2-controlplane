@@ -353,6 +353,27 @@ mod tests {
     }
 
     #[test]
+    fn an_aged_board_prices_the_dpmcp_live_free_alone() {
+        // Aged board (bd aged-board-fixture-rule; capacity-census delta, DPDMUX-I5): ceiling 64,
+        // 40 standing, live free 2, not 24 — destroyed dpmcps never return portals (ADR-0011 decision 3).
+        let mut f = face(0, Ceiling::Unknown, 0);
+        f.pools.push(PoolBudget {
+            family: Family::Dpmcp,
+            headroom: PoolHeadroom::Free(2),
+        });
+        let dpmcp = |n| GrossDraw::from_pending(&BTreeMap::from([(Family::Dpmcp, n)]));
+        assert!(admit(&f, &dpmcp(2)).is_ok());
+        assert_eq!(
+            admit(&f, &dpmcp(3)).unwrap_err(),
+            vec![AdmissionRefusal::Pool {
+                family: Family::Dpmcp,
+                draw: 3,
+                headroom: 2,
+            }]
+        );
+    }
+
+    #[test]
     fn both_ledgers_exhausted_refuse_in_one_sorted_verdict() {
         // Both the census row and the global row overdrawn ⇒ both refusals, Pool before
         // GlobalPool by the derive sort (plan-rollback design D2).

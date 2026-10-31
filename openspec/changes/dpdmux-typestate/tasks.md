@@ -114,7 +114,7 @@
       the family's guarded actions to the orchestration model; ORCH
       invariants and the mask-a-family retro-oracle stay green. Verify:
       orchestration ladder green; removing the row fails the build.
-- [ ] 7.2 Add the admission rows (1 dpmcp on kernel bind, zero on DPDK
+- [x] 7.2 Add the admission rows (1 dpmcp on kernel bind, zero on DPDK
       claim) with at least one non-fresh census fixture (the aged-board
       rule) and the dry-run render. Verify: admission unit tests
       including the pool-tight refusal naming the dpmcp row.

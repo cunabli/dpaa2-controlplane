@@ -1978,6 +1978,18 @@ mod shared_uplink_tests {
         );
     }
 
+    /// A DPDK-claimed demux prices zero extra dpmcp over the same intent without it
+    /// (capacity-census delta, DPDMUX-I5).
+    #[test]
+    fn dpdk_steered_prices_zero_extra_dpmcp() {
+        let mut baseline = dpdk_steered();
+        baseline.shared_uplinks.clear();
+        assert_eq!(
+            count_fam(&plan_of(&dpdk_steered()), "vpp", Family::Dpmcp),
+            count_fam(&plan_of(&baseline), "vpp", Family::Dpmcp)
+        );
+    }
+
     /// `custom_key_size` is never sent (DPDMUX-I6; `main.qnt` `customKeySizeNeverSentTest`).
     #[test]
     fn custom_key_size_is_never_sent() {

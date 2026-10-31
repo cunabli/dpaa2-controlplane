@@ -1131,6 +1131,7 @@ pub fn plan_demuxes<'a, M: McControl>(
             edges.push((ifx, resolve_switch_peer(plan, mc, &children, &endpoint)?));
         }
         // The companion dpmcp rides the container's census; its derived draw already counts the demux's (DPDMUX-I6).
+        // Admission prices that same derived draw, so this count and the dpmcp row agree (capacity-census delta, DPDMUX-I5).
         let companion_present = census_of(&mc.observe_pool(scope, Family::Dpmcp)?, &declared)
             .managed()
             >= derived_requirement(plan, obj.container(), PoolFamily::Dpmcp);
@@ -4349,6 +4350,49 @@ mod tests {
         #[test]
         fn reify_guard_admits_the_shared_uplink_plan() {
             assert!(reify_guard(&compiled_shared().plan).is_ok());
+        }
+
+        // Scenario "A pool-tight container refuses the shared-uplink honestly" (capacity-census delta, DPDMUX-I5).
+        #[test]
+        fn a_pool_tight_root_refuses_the_demux_companion_naming_dpmcp() {
+            let c = compiled_shared();
+            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let seed = |family: Family, n: i64, label: &ConstructName, mc: FakeBackend| {
+                (0..u32::try_from(n).unwrap()).fold(mc, |mc, ord| {
+                    let row = ObservedPoolObject {
+                        object: ObjectRef::new(family, ord),
+                        label: RawLabel::from(label.as_str()),
+                        plugged: true,
+                        drawn: true,
+                    };
+                    mc.with_pool_object(DprcId::ROOT, row)
+                })
+            };
+            for family in POOL_TRIO {
+                let req = derived_requirement(&c.plan, &Container::Root, family);
+                let n = if family == PoolFamily::Dpmcp {
+                    req - 1
+                } else {
+                    req
+                };
+                let label = root_family_label(&c.plan, family.family());
+                mc = seed(family.family(), n, &label, mc);
+            }
+            let seats = derived_seats(&c.plan, &Container::Root);
+            mc = seed(Family::Dpio, seats, &ConstructName::from(KERNEL), mc);
+
+            let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
+            assert_eq!(
+                admission.verdict,
+                Err(vec![AdmissionRefusal::Pool {
+                    family: Family::Dpmcp,
+                    draw: 1,
+                    headroom: 0,
+                }])
+            );
+            let text = crate::render::render_admission(&admission);
+            assert!(text.contains("dpmcp draw=1 headroom=0 [refused]"), "{text}");
+            assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
         // Scenario: a fresh board plans companion → create → uplink → downlinks, dispatched in that order.
