@@ -806,6 +806,40 @@ module main {
       .then(createObjectAt(Dpdmux, dprc1))
       .then(connectEdgeAt({ obj: dpdmux0, port: 1 }, ep(mac8)).fail())
 
+  // DPDMUX-I8 / V-DPDMUX-2: a dpni is refused on the uplink — pinned 10.39
+  // accepts it there and cannot undo it (connect.legalPorts, ADR-0009).
+  run DPDMUX_I8DpniUplinkRefusedTest =
+    init
+      .then(createObjectAt(Dpni, dprc1))
+      .then(createObjectAt(Dpdmux, dprc1))
+      .then(connectEdgeAt(ep(dpni0), { obj: dpdmux0, port: 0 }).fail())
+
+  // V-DPDMUX-2: a downlink dpni connects, then its disconnect is refused
+  // (connect.edgeDestroyOnly, either end) — the edge survives…
+  run DPDMUX_V2DownlinkDisconnectRefusedTest =
+    init
+      .then(createObjectAt(Dpni, dprc1))
+      .then(createObjectAt(Dpdmux, dprc1))
+      .then(connectEdgeAt(ep(dpni0), { obj: dpdmux0, port: 1 }))
+      .then(disconnectEdgeAt(ep(dpni0)).fail())
+
+  // …and destroying an endpoint is the only teardown.
+  run DPDMUX_V2DownlinkDestroyTeardownTest =
+    init
+      .then(createObjectAt(Dpni, dprc1))
+      .then(createObjectAt(Dpdmux, dprc1))
+      .then(connectEdgeAt(ep(dpni0), { obj: dpdmux0, port: 1 }))
+      .then(destroyAt(dpni0))
+      .then(check(not(s.conns.exists(c => c._1.obj == dpdmux0 or c._2.obj == dpdmux0))))
+
+  // dpdmux-typestate design D3: the dpmac uplink starts destroy-only — the
+  // connect at port 0 holds, its disconnect is refused (connect.edgeDestroyOnly).
+  run DPDMUX_V2UplinkDisconnectRefusedTest =
+    init
+      .then(createObjectAt(Dpdmux, dprc1))
+      .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
+      .then(disconnectEdgeAt({ obj: dpdmux0, port: 0 }).fail())
+
   // DPCI-I1: pair symmetry — dpci↔dpci is the only legal edge for the
   // family (the one same-family-only edge of §2)…
   run DPCI_I1Test =

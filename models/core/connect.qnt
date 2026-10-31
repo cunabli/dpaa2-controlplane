@@ -19,12 +19,17 @@ module connect {
       (Dpci, Dpci)      // inter-partition link; the only same-family-only edge (DPCI-I1)
     ).exists(p => p == (a, b) or p == (b, a))
 
-  // dpdmux uplink restriction: only dpdmux.N.0 may face a dpmac
-  // (dpdmux.md; MC ≥ 10.37 refuses non-dpmac uplinks older firmware
-  // accepted).
+  // dpdmux port-kind law, the two ADR-0022 dpdmux edge rows
+  // (dpdmux-typestate design D3): the uplink dpdmux.N.0 faces a dpmac
+  // only, a downlink dpdmux.N.M (M >= 1) faces a dpni only (dpdmux.md;
+  // MC ≥ 10.37 refuses non-dpmac uplinks older firmware accepted). Pinned
+  // 10.39 accepts a dpni on either interface and then cannot undo it
+  // (V-DPDMUX-2), so the guard stays ahead of the firmware (ADR-0009).
   pure def legalPorts(a: Endpoint, b: Endpoint): bool = and {
     if (a.obj.fam == Dpdmux and b.obj.fam == Dpmac) a.port == 0 else true,
     if (b.obj.fam == Dpdmux and a.obj.fam == Dpmac) b.port == 0 else true,
+    if (a.obj.fam == Dpdmux and b.obj.fam == Dpni) a.port >= 1 else true,
+    if (b.obj.fam == Dpdmux and a.obj.fam == Dpni) b.port >= 1 else true,
   }
 
   // DPSW-I10 — switch-port membership is bounded by the switch's immutable
@@ -54,6 +59,23 @@ module connect {
   // it as the Rust typestate witness (ADR-0002).
   pure def edgeDemandsSeveredWitness(a: Family, b: Family): bool =
     (a == Dpni and b == Dpmac) or (a == Dpmac and b == Dpni)
+
+  // Teardown-class law for the two dpdmux edge kinds
+  // (dpdmux-typestate design D3): no disconnect exists, the only teardown
+  // is destroying an endpoint (destroyT drops its edges). The downlink dpni↔dpdmux is
+  // destroy-only by type — a dpni accepted on any interface is
+  // un-disconnectable from every end (V-DPDMUX-2, ADR-0009). The uplink
+  // dpdmux↔dpmac is destroy-only as the conservative start; it moves to
+  // the edgeDemandsSeveredWitness class only if a discovery sitting
+  // returns a clean dpmac-uplink disconnect verdict.
+  pure def edgeDestroyOnly(a: Family, b: Family): bool =
+    (a == Dpdmux and (b == Dpni or b == Dpmac)) or
+    (b == Dpdmux and (a == Dpni or a == Dpmac))
+
+  // The pair of the edge holding e, judged by edgeDestroyOnly.
+  pure def edgeOfDestroyOnly(s: CoreState, e: Endpoint): bool =
+    s.conns.exists(c => (c._1 == e or c._2 == e)
+                        and edgeDestroyOnly(c._1.obj.fam, c._2.obj.fam))
 
   pure def endpointsOf(s: CoreState): Set[Endpoint] =
     s.conns.map(c => Set(c._1, c._2)).flatten()

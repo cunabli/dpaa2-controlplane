@@ -24,7 +24,7 @@
       the reset facet with the conservative skip-mask parameter
       (DPDMUX-I3, design D8: unknown 2 unwitnessable). Verify: ladder
       typecheck + simulate green on the module and instantiations.
-- [ ] 2.2 Fill the two dpdmux edge rows in `core/connect.qnt`: uplink
+- [x] 2.2 Fill the two dpdmux edge rows in `core/connect.qnt`: uplink
       dpmac-only port-0-only, downlink dpni-only destroy-only; uplink
       teardown conservative destroy-only (design D3). Verify: existing
       frozen connection-surface traces replay unchanged; new edge
