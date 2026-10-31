@@ -136,7 +136,7 @@
       containable. Verify: suite renders as a reviewable script with
       inline expectations; envelope check green; unknown 2 has no probe
       (design D8).
-- [ ] 8.3 Render the witness suite: structural shared-uplink
+- [x] 8.3 Render the witness suite: structural shared-uplink
       convergence with dpmac.7 flagged uplink, kernel + VFIO-child
       downlinks, bind judged from `evb%d`/`evb%dp%d` netdevs never the
       probe exit, idempotence, typed teardown; capture tap on. Verify:

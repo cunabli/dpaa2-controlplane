@@ -1,0 +1,38 @@
+# The shared-uplink operand of suite V-DPDMUX-4 (dpdmux-typestate task 8.3, bead
+# dpaa2-controlplane-17y.21): ONE intent that converges a kernel-steered dpdmux over the
+# flagged dpmac.7 uplink with a kernel dpni and a VFIO-child dpni as its two downlinks — the
+# mbt-harness delta "The witness suite converges the shared-uplink structurally", design D9.
+#
+# Lives in the suite dir, not models/intent/scenarios/, for the reason the V-DPSW-5 /
+# V-DPMAC-3 operands do: a board-suite operand is an input to a dpaa2ctl sitting, not a
+# models/intent/scenarios pairing (no `.qnt`, no frozen trace); its derivation is pinned
+# offline by crates/dpaa2-tools/tests/vdpdmux4_intents.rs, which holds it equal to the R1
+# offline pre-check intent (`r1_intent()` in crates/dpaa2-tools/src/engine.rs).
+#
+# The kernel tenant is NOT declared: declaring the reserved kernel tenant is refused
+# (ADR-0013). `compile_intent` injects it (kernel-netlink, max_cores = the CPU count, 16 on
+# the reference board) because the port and the shared uplink both name it.
+
+[intent]
+schema = 1
+
+# The VFIO-child consumer: a userspace-poll tenant whose dpni lands in its own child dprc
+# (isolated, the default) and becomes the demux's second downlink across the container
+# boundary (the cross-dprc connect V-DPDMUX-3 control 2 settled).
+[tenant.remote]
+dataplane = "userspace-poll"
+max_cores = 8
+
+# The uplink port: the wired 10G dpmac.7 (ADR-0003 §4 flagged pair, the only wired port this
+# suite names; the total-deny objects are never named). No tenant, so the kernel owns it; as
+# the shared uplink it becomes the demux's interface 0 (dpdmux.N#0 <-> dpmac.7), no dpni.
+[port.p7]
+dpmac = "dpmac.7"
+rate = 10000
+
+# The shared uplink: a kernel-steered dpdmux (the evb driver binds it) over p7, feeding the
+# kernel's own dpni and the remote tenant's dpni, in that downlink order (interfaces 1, 2).
+[shared_uplink.wan]
+steered_by = "kernel"
+uplink = "p7"
+consumers = ["kernel", "remote"]
