@@ -88,6 +88,11 @@ module intent_refuse {
     | LinkSelfLoop({ link: str })                             // vocabulary-v2 D4: a link whose two ends resolve to the same tenant (parse.rs convert_link twin; the raw layer's own self-loop refusal is RawLinkSelfLoop). Design D11 config→api parity
     | RenameDoubleClaim({ construct: str, from: str })        // vocabulary-v2 D4: a rename `from` naming a construct currently declared and not itself renamed (parse.rs check_renames twin). Design D11 config→api parity
     | KernelDeclared                                          // vocabulary-v2 D4: the intent declares a tenant named `kernel` that is not the reserved kernel (parse.rs convert twin); nullary — the name is the fact
+    | SteeringTenantUnresolved({ sharedUplink: str, tenant: str }) // a shared uplink's steeredBy names no declared tenant (design D5 (dpdmux-typestate))
+    | UplinkUnresolved({ sharedUplink: str, port: str })      // a shared uplink's uplink names no declared port (design D5 (dpdmux-typestate))
+    | ConsumerUnresolved({ sharedUplink: str, tenant: str })  // a shared uplink's consumer names no declared tenant (design D5 (dpdmux-typestate))
+    | EmptySharedUplink({ sharedUplink: str })                // a shared uplink with no consumers: MC num_ifs accepts 1..65535 (baseline dpdmux.md Option inventory)
+    | DuplicateConsumer({ sharedUplink: str, tenant: str })   // a shared uplink listing one consumer twice: both downlinks would wire one dpni (design D5 (dpdmux-typestate))
 
   // A non-fatal note attached to an accepted compile (the review's
   // escape-hatch-warns rule). UnknownCeiling: the ceiling is Unknown, so
@@ -215,9 +220,18 @@ module intent_refuse {
     intent.fabrics.foldl(Set(), (acc, f) =>
       if (f.members.select(m => memberIsPort(m, pn)).length() > 0) acc.union(Set(f.name)) else acc)
 
+  // A shared uplink's uplink claims its port's dpmac as dpdmux.if0, the same
+  // single-claimant edge a fabric member port is (design D5 (dpdmux-typestate)).
+  pure def uplinksNamingPort(intent: Intent, pn: str): Set[str] =
+    intent.sharedUplinks.foldl(Set(), (acc, u) => if (u.uplink == pn) acc.union(Set(u.name)) else acc)
+
+  pure def portClaimants(intent: Intent, pn: str): Set[str] =
+    fabricsNamingPort(intent, pn).union(uplinksNamingPort(intent, pn))
+
   pure def memberPortNames(intent: Intent): Set[str] =
     intent.fabrics.foldl(Set(), (acc, f) =>
       f.members.foldl(acc, (a2, m) => match m { | MPort(p) => a2.union(Set(p)) | _ => a2 }))
+      .union(intent.sharedUplinks.foldl(Set(), (acc, u) => acc.union(Set(u.uplink))))
 
   pure def dpmacOfPortName(intent: Intent, pn: str): int =
     match portByName(intent, pn) { | Some(p) => p.dpmac | None => 0 }
@@ -227,8 +241,8 @@ module intent_refuse {
       .filter(d => portsOnDpmac(intent, d).size() >= 2)
       .map(d => DoubleClaimed({ dpmac: d, constructs: portsOnDpmac(intent, d) }))
     val byFabric = memberPortNames(intent)
-      .filter(pn => fabricsNamingPort(intent, pn).size() >= 2)
-      .map(pn => DoubleClaimed({ dpmac: dpmacOfPortName(intent, pn), constructs: fabricsNamingPort(intent, pn) }))
+      .filter(pn => portClaimants(intent, pn).size() >= 2)
+      .map(pn => DoubleClaimed({ dpmac: dpmacOfPortName(intent, pn), constructs: portClaimants(intent, pn) }))
     byDpmac.union(byFabric)
 
   // ---- rule 6: fabric forwarding, port tenancy, and unsupported edges (design D4/D5; ADR-0003) ----
@@ -475,6 +489,7 @@ module intent_refuse {
     intent.ports.foldl(false, (a, p) => a or (p.name == n and p.from == NotRenamed)),
     intent.links.foldl(false, (a, l) => a or (l.name == n and l.from == NotRenamed)),
     intent.fabrics.foldl(false, (a, f) => a or (f.name == n and f.from == NotRenamed)),
+    intent.sharedUplinks.foldl(false, (a, u) => a or (u.name == n and u.from == NotRenamed)),
   }
   pure def renameDoubleClaimRefusals(intent: Intent, inv: Inventory): Set[Refusal] =
     val fromTenants = intent.tenants.foldl(Set(), (acc, t) =>
@@ -495,12 +510,39 @@ module intent_refuse {
             acc.union(Set(RenameDoubleClaim({ construct: l.name, from: f }))) else acc
         | NotRenamed => acc
       })
-    intent.fabrics.foldl(fromLinks, (acc, f) =>
+    val fromFabrics = intent.fabrics.foldl(fromLinks, (acc, f) =>
       match f.from {
         | RenamedFrom(fr) => if (constructDeclaredUnrenamed(intent, fr))
             acc.union(Set(RenameDoubleClaim({ construct: f.name, from: fr }))) else acc
         | NotRenamed => acc
       })
+    intent.sharedUplinks.foldl(fromFabrics, (acc, u) =>
+      match u.from {
+        | RenamedFrom(fr) => if (constructDeclaredUnrenamed(intent, fr))
+            acc.union(Set(RenameDoubleClaim({ construct: u.name, from: fr }))) else acc
+        | NotRenamed => acc
+      })
+
+  // ---- rule 16: shared-uplink name resolution (design D5 (dpdmux-typestate)) ----
+  // Structural totality only, so the derivation is never partial: the steering
+  // tenant, every consumer, and the uplink port must be declared, and at least
+  // one consumer must exist, each listed once. Unlike a fabric forwarder, steeredBy does not exempt
+  // the reserved kernel: an undeclared kernel derives no dpdmux to wire (the
+  // MemberUnresolved rule for MTenant). The matrix and num_ifs envelope
+  // refusals are not structural and live elsewhere.
+  pure def sharedUplinkRefusals(intent: Intent, inv: Inventory): Set[Refusal] =
+    val names = tenantNames(intent)
+    intent.sharedUplinks.foldl(Set(), (acc, u) =>
+      val steer = if (names.contains(u.steeredBy)) Set()
+                  else Set(SteeringTenantUnresolved({ sharedUplink: u.name, tenant: u.steeredBy }))
+      val uplink = if (portByName(intent, u.uplink) == None) Set(UplinkUnresolved({ sharedUplink: u.name, port: u.uplink }))
+                   else Set()
+      val consumers = u.consumers.foldl(Set(), (a2, c) =>
+        if (names.contains(c)) a2 else a2.union(Set(ConsumerUnresolved({ sharedUplink: u.name, tenant: c }))))
+      val empty = if (u.consumers.length() == 0) Set(EmptySharedUplink({ sharedUplink: u.name })) else Set()
+      val dups = u.consumers.foldl(Set(), (a2, c) =>
+        if (u.consumers.select(x => x == c).length() > 1) a2.union(Set(DuplicateConsumer({ sharedUplink: u.name, tenant: c }))) else a2)
+      acc.union(steer).union(uplink).union(consumers).union(empty).union(dups))
 
   // Every rule runs unconditionally; the refusal set is their union.
   pure def refusals(intent: Intent, inv: Inventory): Set[Refusal] =
@@ -522,6 +564,7 @@ module intent_refuse {
       .union(linkSelfLoopRefusals(intent, inv))
       .union(kernelDeclaredRefusals(intent, inv))
       .union(renameDoubleClaimRefusals(intent, inv))
+      .union(sharedUplinkRefusals(intent, inv))
 
   // A warning per derived family whose ceiling is Unknown and whose count is
   // non-zero (ADR-0011: the cap ended, or the family was never measured).
@@ -586,7 +629,12 @@ module intent_refuse {
     PoolDataplaneMismatch({ tenant: "c", drawer: UserspacePoll, holder: KernelNetlink }),
     LinkSelfLoop({ link: "l" }),
     RenameDoubleClaim({ construct: "c", from: "old" }),
-    KernelDeclared)
+    KernelDeclared,
+    SteeringTenantUnresolved({ sharedUplink: "u", tenant: "x" }),
+    UplinkUnresolved({ sharedUplink: "u", port: "p" }),
+    ConsumerUnresolved({ sharedUplink: "u", tenant: "x" }),
+    EmptySharedUplink({ sharedUplink: "u" }),
+    DuplicateConsumer({ sharedUplink: "u", tenant: "x" }))
   pure val WARNINGS_USE: Set[Warning] = Set(
     UnknownCeiling({ family: Dpio, needed: 0 }),
     UnmeasuredCombination({ tenant: "c", rates: Set() }))

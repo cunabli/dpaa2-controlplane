@@ -46,6 +46,7 @@ module fabric {
                 members: [MPort("lan0"), MPort("lan1"), MTenant("router")], macTableSize: None, from: NotRenamed }],
     crypto: [],
     extras: Set(),
+    sharedUplinks: [],
   }
 
   pure val accepted: Intent = fabricIntent(8)  // fabric.toml's max_cores

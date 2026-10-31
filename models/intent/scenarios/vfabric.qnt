@@ -42,7 +42,7 @@ module vfabric {
     { tenants: [{ name: "routerA", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed },
                   { name: "routerB", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
       ports: [], links: [{ name: "wire", interfaceA: Named("routerA"), interfaceB: Named("routerB"), from: NotRenamed }],
-      fabrics: [], crypto: [], extras: Set() }
+      fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
 
   // The twin: the same plus a third portless tenant routerC (model-only).
   pure val twin: Intent =

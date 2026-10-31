@@ -89,7 +89,7 @@ module reference {
       links: [],
       fabrics: [],
       crypto: [],
-      extras: Set() }
+      extras: Set(), sharedUplinks: [] }
 
   // ---- the recovered boot census (models/board/baselines/reference.json) ----
 

@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-tools/tests/render.rs
+expression: render_refusals(&refusals)
+---
+compilation refused: 6 rule(s) broken
+  shared uplink 'up0': steering tenant 'ghost' is not declared
+  shared uplink 'up0': uplink port 'p9' is not declared
+  shared uplink 'up1': uplink port 'p8' is not declared
+  shared uplink 'up0': consumer 'nobody' is not a declared tenant
+  shared uplink 'up1' has no consumers: a demux needs at least one downlink (the MC accepts 1 to 65535)
+  shared uplink 'up0' lists consumer 'vpp' more than once: each consumer gets exactly one downlink

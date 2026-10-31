@@ -12,8 +12,8 @@ use dpaa2_api::core::inventory::{
 use dpaa2_api::core::model::{DpmacId, MacMode};
 use dpaa2_api::intent::refuse::compile;
 use dpaa2_api::intent::{
-    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Member, Port, Switching, Tenant,
-    TenantRef, kernel_tenant,
+    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Member, Port, SharedUplink, Switching,
+    Tenant, TenantRef, kernel_tenant,
 };
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_tools::engine;
@@ -208,6 +208,90 @@ fn dry_run_switched_domain() {
     let switches = engine::plan_switches(&compiled.plan, &mc).expect("switch plan must read");
     let switches = render_switches(&compiled.plan, &switches);
     insta::assert_snapshot!(format!("{dry}{switches}"));
+}
+
+/// A kernel-steered shared uplink feeding the kernel and a poll-mode consumer: the
+/// dry-run roots the dpdmux at its object rule and names every derived cfg value's
+/// rule beneath it, the companion `dpdmux-dpmcp` under the kernel's dpmcp, and the
+/// `dpdmux-uplink`/`dpdmux-downlink` edges (spec scenario "Dry-run names the provenance
+/// per derived value", dpdmux-typestate). `cpus = 1` keeps the dpio draw small.
+#[test]
+fn dry_run_shared_uplink() {
+    let mut inv = inventory();
+    inv.cpus = 1;
+    let intent = Intent {
+        tenants: vec![kernel_tenant(1), poll("vpp")],
+        ports: vec![port("p7", 7, 10_000, "kernel")],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: "kernel".into(),
+            uplink: "p7".into(),
+            consumers: vec!["kernel".into(), "vpp".into()],
+            renamed: None,
+        }],
+        ..Intent::empty()
+    };
+    let compiled = compile(&intent, &inv).expect("intent must compile");
+    let desired = compiled.desired_topology_root(&intent);
+    let observed = dpaa2_api::core::model::ObservedTopology {
+        dpnis: vec![],
+        dpmacs: vec![],
+    };
+    let plan = reconcile_with(
+        &desired,
+        &observed,
+        ReconcileOptions::default(),
+        &std::collections::BTreeSet::new(),
+    );
+    let dry = render_dry_run(&compiled.plan, &compiled.warnings, &plan);
+    for rule in [
+        "dpdmux",
+        "dpdmux-num-ifs",
+        "dpdmux-method",
+        "dpdmux-default-if",
+        "dpdmux-manip",
+        "dpdmux-bridge",
+        "dpdmux-custom-key-size",
+        "dpdmux-max-dmat-entries",
+        "dpdmux-max-mc-groups",
+        "dpdmux-uplink",
+        "dpdmux-downlink",
+        "dpdmux-dpmcp",
+    ] {
+        assert!(
+            dry.contains(&format!("{rule} ")) || dry.contains(&format!("[{rule}]")),
+            "dry run names {rule}"
+        );
+    }
+    insta::assert_snapshot!(dry);
+}
+
+/// The five shared-uplink structural refusals render in operator terms, naming the
+/// shared uplink and the offending tenant or port (design D5 (dpdmux-typestate)).
+#[test]
+fn refusal_shared_uplink_structure() {
+    let intent = Intent {
+        tenants: vec![kernel_tenant(16), poll("vpp")],
+        shared_uplinks: vec![
+            SharedUplink {
+                name: "up0".into(),
+                steered_by: "ghost".into(),
+                uplink: "p9".into(),
+                consumers: vec!["vpp".into(), "nobody".into(), "vpp".into()],
+                renamed: None,
+            },
+            SharedUplink {
+                name: "up1".into(),
+                steered_by: "kernel".into(),
+                uplink: "p8".into(),
+                consumers: vec![],
+                renamed: None,
+            },
+        ],
+        ..Intent::empty()
+    };
+    let refusals = compile(&intent, &inventory()).expect_err("intent must be refused");
+    insta::assert_snapshot!(render_refusals(&refusals));
 }
 
 /// A switched domain whose `mac_table_size` × port count overruns the 16-bit

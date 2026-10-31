@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::core::types::ConstructName;
-use crate::intent::{Crypto, Extra, Fabric, Link, Port, Tenant};
+use crate::intent::{Crypto, Extra, Fabric, Link, Port, SharedUplink, Tenant};
 
 /// The complete intent an operator states (design D1; restool-baseline; `types.qnt` `Intent`).
 ///
@@ -32,10 +32,13 @@ pub struct Intent {
     pub crypto: Vec<Crypto>,
     /// The additive extras, unordered.
     pub extras: BTreeSet<Extra>,
+    /// The declared shared uplinks, in name order — order-free by construction like
+    /// fabrics (design D5 (dpdmux-typestate)).
+    pub shared_uplinks: Vec<SharedUplink>,
 }
 
 impl Intent {
-    /// The empty intent — all six fields visibly empty. It replaces the derived
+    /// The empty intent — all seven fields visibly empty. It replaces the derived
     /// [`Default`] the hazard closure removed (dpni-typestate design D6): `Default` is
     /// a trait path, so a derive or generic bound could mint a zero-value intent
     /// implicitly, skipping the [`TenantRef::from_name`](crate::intent::TenantRef::from_name)
@@ -51,12 +54,13 @@ impl Intent {
             fabrics: Vec::new(),
             crypto: Vec::new(),
             extras: BTreeSet::new(),
+            shared_uplinks: Vec::new(),
         }
     }
 
     /// The ownership-recognition set of ADR-0010 §4 (`edits.qnt` `intentNames`): every
     /// name the control plane recognizes as its own. It is every declared construct
-    /// name — tenants, ports, links, fabrics — plus every active `renamed = { from }`
+    /// name — tenants, ports, links, fabrics, shared uplinks — plus every active `renamed = { from }`
     /// value on those constructs. The `from` inclusion is decision 10's rename
     /// widening: mid-rename a board object still wears the old name, and it must not be
     /// judged foreign while the rename converges. A label absent from this set (and
@@ -86,6 +90,12 @@ impl Intent {
         for f in &self.fabrics {
             names.insert(f.name.clone());
             if let Some(from) = &f.renamed {
+                names.insert(from.clone());
+            }
+        }
+        for u in &self.shared_uplinks {
+            names.insert(u.name.clone());
+            if let Some(from) = &u.renamed {
                 names.insert(from.clone());
             }
         }

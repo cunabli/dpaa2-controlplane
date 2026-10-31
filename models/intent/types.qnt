@@ -182,6 +182,16 @@ module intent_types {
   // family is refused (task 1.3), and `count` must be >= 1.
   type Extra = { tenant: str, family: Family, count: int }
 
+  // A shared uplink: one dpmac feeding N consumer dpnis through a dpdmux (design D5 (dpdmux-typestate)).
+  // The operator states two knobs. `steeredBy` names the tenant that steers the demux at runtime; its
+  // dataplane picks the method from the DPDMUX-I1 matrix (intent/derive.qnt), so a restool-only owner
+  // has no spelling. `consumers` lists the tenants that each derive one downlink dpni, and `uplink` names
+  // the declared port whose dpmac the demux shares. Consumer order numbers the downlink interfaces (a
+  // structural index, like fabric members); dpni ordinals come from the construct NAME (ADR-0015 decision 5).
+  // VEB is pinned: VEPA stays out until a consumer drives it, the design D5 (dpdmux-typestate) revisit trigger.
+  // `from` carries an accepted rename clause for the matcher (ADR-0015 decision 10); compile ignores it.
+  type SharedUplink = { name: str, steeredBy: str, uplink: str, consumers: List[str], from: Rename }
+
   // Names are identities (ADR-0015 decision 1): design D6 keys every derived
   // object by (tenant, family, ordinal), and as of task 3.3d the ordinal is
   // minted by NAME order, never by a construct's position in the document
@@ -200,6 +210,7 @@ module intent_types {
     fabrics: List[Fabric],
     crypto: List[Crypto],
     extras: Set[Extra],
+    sharedUplinks: List[SharedUplink],
   }
 
   // The reserved kernel is implicitly public (task 2.6c): a Restricted tenant

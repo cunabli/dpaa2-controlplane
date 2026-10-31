@@ -6,6 +6,7 @@
 //! path — `families/dprc.rs` twins `models/families/dprc.qnt` (the ADR-0014
 //! quint mirror).
 
+pub mod dpdmux;
 pub mod dpio;
 pub mod dpmac;
 pub mod dpni;

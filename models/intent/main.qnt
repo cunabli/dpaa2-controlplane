@@ -21,6 +21,7 @@ module intent_main {
   import intent_derive.* from "./derive"
   import intent_refuse.* from "./refuse"
   import intent_invariants.* from "./invariants"
+  import dpdmux_lifecycle as dmx from "../families/dpdmux"
 
   // ---- shared helpers for the derivation runs (task 1.2) ----
 
@@ -64,14 +65,14 @@ module intent_main {
   pure val wan0: Port = { name: "wan0", dpmac: 7, rate: 10000, tenant: Named("router"), from: NotRenamed }
   pure val wan1: Port = { name: "wan1", dpmac: 8, rate: 10000, tenant: Named("router"), from: NotRenamed }
   pure val routerIntent: Intent =
-    { tenants: [router], ports: [wan0, wan1], links: [], fabrics: [], crypto: [], extras: Set() }
+    { tenants: [router], ports: [wan0, wan1], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   // A poll-mode router terminating two 10G ports and one 25G: T = 1 + 2 + 2 +
   // 5 = 10, a cross-class mix the worker formula prices but flags unmeasured
   // (design D3; ADR-0002). max_cores raised to 16 so T = 10 fits under the budget.
   pure val wan2: Port = { name: "wan2", dpmac: 4, rate: 25000, tenant: Named("router"), from: NotRenamed }
   pure val mixedClassIntent: Intent =
     { tenants: [router.with("maxCores", 16)], ports: [wan0, wan1, wan2],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
 
   // The intents the derivation/refusal runs exercise, factored out so the
   // task-1.4 invariant runs can assert planInvariants/compileInvariants on the
@@ -80,11 +81,11 @@ module intent_main {
   // 4 ⇒ effective 2·T + 4 = 14 (design D5; ADR-0003, the additive channel).
   pure val extraIntent: Intent =
     { tenants: [router], ports: [wan0, wan1], links: [], fabrics: [], crypto: [],
-      extras: Set({ tenant: "router", family: Dpio, count: 4 }) }
+      extras: Set({ tenant: "router", family: Dpio, count: 4 }), sharedUplinks: [] }
   pure val kernelIntent: Intent =
     { tenants: [kernel16],
       ports: [{ name: "lan0", dpmac: 9, rate: 10000, tenant: Kernel, from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   pure val fabricCryptoIntent: Intent =
     { tenants: [kernel16, router],
       ports: [{ name: "p7", dpmac: 7, rate: 10000, tenant: Kernel, from: NotRenamed },
@@ -93,7 +94,7 @@ module intent_main {
       fabrics: [{ name: "lan", switching: Hardware, forwardedBy: "kernel",
                   members: [MPort("p7"), MPort("p8"), MTenant("router")], macTableSize: None, from: NotRenamed }],
       crypto: [{ tenant: "router", flows: 4 }],
-      extras: Set() }
+      extras: Set(), sharedUplinks: [] }
   pure val softwareFabricIntent: Intent =
     { tenants: [kernel16, { name: "vpp", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
       ports: [{ name: "p7", dpmac: 7, rate: 10000, tenant: Named("vpp"), from: NotRenamed },
@@ -102,7 +103,7 @@ module intent_main {
       fabrics: [{ name: "br", switching: Software, forwardedBy: "vpp",
                   members: [MPort("p7"), MPort("p8"), MTenant("kernel")], macTableSize: None, from: NotRenamed }],
       crypto: [],
-      extras: Set() }
+      extras: Set(), sharedUplinks: [] }
   pure val chainIntent: Intent =
     { tenants: [kernel16, { name: "vpp", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
       ports: [{ name: "p7", dpmac: 7, rate: 10000, tenant: Named("vpp"), from: NotRenamed },
@@ -115,7 +116,7 @@ module intent_main {
                 { name: "sw", switching: Software, forwardedBy: "vpp",
                   members: [MPort("p7"), MFabric("hw")], macTableSize: None, from: NotRenamed }],
       crypto: [],
-      extras: Set() }
+      extras: Set(), sharedUplinks: [] }
   pure val hwInHwIntent: Intent =
     { tenants: [kernel16],
       ports: [{ name: "p8", dpmac: 8, rate: 10000, tenant: Kernel, from: NotRenamed },
@@ -123,12 +124,12 @@ module intent_main {
       links: [],
       fabrics: [{ name: "hw1", switching: Hardware, forwardedBy: "kernel", members: [MPort("p8")], macTableSize: None, from: NotRenamed },
                 { name: "hw2", switching: Hardware, forwardedBy: "kernel", members: [MFabric("hw1"), MPort("p9")], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
   pure val linkIntent: Intent =
     { tenants: [{ name: "routerA", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed },
                   { name: "routerB", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
       ports: [], links: [{ name: "wire", interfaceA: Named("routerA"), interfaceB: Named("routerB"), from: NotRenamed }],
-      fabrics: [], crypto: [], extras: Set() }
+      fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   // The refused intents the compile-side runs exercise.
   pure val coreBudgetIntent: Intent = routerIntent.with("tenants", [router.with("maxCores", 4)])
   // A poll tenant terminating seven 25G ports derives T = 1 + 7·5 = 36 per-dpni
@@ -143,16 +144,16 @@ module intent_main {
               { name: "p2", dpmac: 21, rate: 25000, tenant: Named("router"), from: NotRenamed },
               { name: "p3", dpmac: 22, rate: 25000, tenant: Named("router"), from: NotRenamed },
               { name: "p7", dpmac: 23, rate: 25000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   pure val infeasibleIntent: Intent =
     { tenants: [{ name: "a", dataplane: UserspacePoll, maxCores: 2, isolation: Isolated, from: NotRenamed },
                   { name: "b", dataplane: UserspacePoll, maxCores: 2, isolation: Isolated, from: NotRenamed },
                   { name: "d", dataplane: UserspacePoll, maxCores: 2, isolation: Isolated, from: NotRenamed }],
-      ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+      ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   pure val allViolationsIntent: Intent =
     { tenants: [router.with("maxCores", 4), kernel16],
       ports: [wan0, wan1, { name: "mgmt", dpmac: 17, rate: 1000, tenant: Kernel, from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
 
   // ---- task 2.6c fixtures: isolation, pooling, the kernel link end ----
 
@@ -163,20 +164,20 @@ module intent_main {
   pure val ns1: Tenant = { name: "ns1", dataplane: KernelNetlink, maxCores: 8, isolation: Isolated, from: NotRenamed }
   pure val nsIntent: Intent =
     { tenants: [ns1], ports: [{ name: "e0", dpmac: 9, rate: 10000, tenant: Named("ns1"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   // A DPDK secondary process (Restricted) pooling a public poll-mode primary:
   // the secondary's objects land in the primary's dprc and it derives no dprc
   // of its own.
   pure val primary: Tenant = { name: "primary", dataplane: UserspacePoll, maxCores: 8, isolation: Public, from: NotRenamed }
   pure val secondary: Tenant = { name: "secondary", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("primary"), from: NotRenamed }
   pure val pooledIntent: Intent =
-    { tenants: [primary, secondary], ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+    { tenants: [primary, secondary], ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
   // A pseudo-wire whose far end is the reserved kernel, never declared: the
   // kernel's link-end dpni is materialised in Root under the kernel draw rules.
   pure val kernelLinkIntent: Intent =
     { tenants: [{ name: "routerX", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
       ports: [], links: [{ name: "wire", interfaceA: Named("routerX"), interfaceB: Kernel, from: NotRenamed }],
-      fabrics: [], crypto: [], extras: Set() }
+      fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
 
   // bead dpaa2-controlplane-gbj: the quint-0.33 Rust sampler's minimal INTENT_I3/I8
   // trip. A kernel tenant terminates three 10G ports with a declared Dpcon extra of
@@ -195,7 +196,7 @@ module intent_main {
       fabrics: [{ name: "br", switching: Software, forwardedBy: "kernel",
                   members: [MPort("p1")], macTableSize: None, from: NotRenamed }],
       crypto: [],
-      extras: Set({ tenant: "kernel", family: Dpcon, count: 2 }) }
+      extras: Set({ tenant: "kernel", family: Dpcon, count: 2 }), sharedUplinks: [] }
 
   // The reference inventory reads as the spec's "Reserved and foreign
   // anchors are inventory facts" scenario says: dpmac.3 and dpmac.17
@@ -484,13 +485,13 @@ module intent_main {
   run doubleClaimedTest =
     val twoPorts = { tenants: [router],
       ports: [wan0, { name: "wan1", dpmac: 7, rate: 10000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     val twoFabrics = { tenants: [kernel16],
       ports: [{ name: "p8", dpmac: 8, rate: 10000, tenant: Kernel, from: NotRenamed }],
       links: [],
       fabrics: [{ name: "f1", switching: Hardware, forwardedBy: "kernel", members: [MPort("p8")], macTableSize: None, from: NotRenamed },
                 { name: "f2", switching: Hardware, forwardedBy: "kernel", members: [MPort("p8")], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
     all {
       refusedWith(compile(twoPorts, REF_INVENTORY),
         r => r == DoubleClaimed({ dpmac: 7, constructs: Set("wan0", "wan1") })),
@@ -505,12 +506,12 @@ module intent_main {
       ports: [wan0],
       links: [],
       fabrics: [{ name: "rsw", switching: Hardware, forwardedBy: "router", members: [MPort("wan0")], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
     val mismatch = { tenants: [kernel16, router],
       ports: [{ name: "px", dpmac: 8, rate: 10000, tenant: Named("router"), from: NotRenamed }],
       links: [],
       fabrics: [{ name: "ksw", switching: Hardware, forwardedBy: "kernel", members: [MPort("px")], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
     all {
       refusedWith(compile(tenantForwarded, REF_INVENTORY),
         r => r == FabricNotKernelForwarded({ fabric: "rsw", forwardedBy: "router" })),
@@ -526,7 +527,7 @@ module intent_main {
       ports: [],
       links: [],
       fabrics: [{ name: "esw", switching: Hardware, forwardedBy: "kernel", members: [], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
     refusalSet(compile(empty, REF_INVENTORY)) == Set(EmptyFabric({ fabric: "esw" }))
 
   // An extra on a non-companion family is never silently ignored, and an extra
@@ -595,7 +596,7 @@ module intent_main {
   run unknownRateClassRefusedTest =
     val intent = { tenants: [router],
       ports: [{ name: "w", dpmac: 4, rate: 40000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     refusalSet(compile(intent, invWith40GMac)) ==
       Set(UnknownRateClass({ tenant: "router", rates: [40000] }))
 
@@ -631,10 +632,10 @@ module intent_main {
   run unanchoredForeignTest =
     val unanchored = { tenants: [router],
       ports: [{ name: "w", dpmac: 99, rate: 10000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     val overRate = { tenants: [router],
       ports: [{ name: "wan0", dpmac: 7, rate: 25000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     all {
       refusedWith(compile(unanchored, REF_INVENTORY),
         r => r == Unanchored({ port: "w", dpmac: 99 })),
@@ -653,7 +654,7 @@ module intent_main {
       links: [],
       fabrics: [{ name: "hw1", switching: Hardware, forwardedBy: "kernel", members: [MPort("p8")], macTableSize: None, from: NotRenamed },
                 { name: "hw2", switching: Hardware, forwardedBy: "kernel", members: [MFabric("hw1"), MPort("p9")], macTableSize: None, from: NotRenamed }],
-      crypto: [], extras: Set() }
+      crypto: [], extras: Set(), sharedUplinks: [] }
     refusedWith(compile(intent, REF_INVENTORY),
       r => r == UnsupportedEdge({ fabric: "hw2", member: "hw1" }))
 
@@ -661,7 +662,7 @@ module intent_main {
   run tenantAbsentTest =
     val intent = { tenants: [router],
       ports: [{ name: "wan0", dpmac: 7, rate: 10000, tenant: Named("ghost"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     refusedWith(compile(intent, REF_INVENTORY),
       r => r == TenantAbsent({ referrer: RefPort("wan0"), tenant: "ghost" }))
 
@@ -672,7 +673,7 @@ module intent_main {
   run linkSelfLoopTest =
     val intent = { tenants: [router],
       ports: [], links: [{ name: "wire", interfaceA: Named("router"), interfaceB: Named("router"), from: NotRenamed }],
-      fabrics: [], crypto: [], extras: Set() }
+      fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     refusedWith(compile(intent, REF_INVENTORY), r => r == LinkSelfLoop({ link: "wire" }))
 
   // An intent declaring a tenant named `kernel` of a NON-reserved shape is refused
@@ -680,7 +681,7 @@ module intent_main {
   // kernelTenant is exempt (it is materialised, not declared).
   run kernelDeclaredTest =
     val intent = { tenants: [{ name: "kernel", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }],
-      ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+      ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     refusedWith(compile(intent, REF_INVENTORY), r => r == KernelDeclared)
 
   // A rename `from` naming a currently-declared, not-itself-renamed construct is
@@ -689,7 +690,7 @@ module intent_main {
     val intent = { tenants: [router],
       ports: [{ name: "e0", dpmac: 7, rate: 10000, tenant: Named("router"), from: RenamedFrom("wan0") },
               { name: "wan0", dpmac: 8, rate: 10000, tenant: Named("router"), from: NotRenamed }],
-      links: [], fabrics: [], crypto: [], extras: Set() }
+      links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     refusedWith(compile(intent, REF_INVENTORY),
       r => r == RenameDoubleClaim({ construct: "e0", from: "wan0" }))
 
@@ -741,13 +742,13 @@ module intent_main {
   run poolRefusalsFireTest =
     val holderIso = { tenants: [{ name: "h", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed },
                                 { name: "x", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("h"), from: NotRenamed }],
-      ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+      ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     val poolKernelMismatch = { tenants: [{ name: "x", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("kernel"), from: NotRenamed }],
-      ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+      ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     val chain = { tenants: [{ name: "g", dataplane: UserspacePoll, maxCores: 8, isolation: Public, from: NotRenamed },
                             { name: "h", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("g"), from: NotRenamed },
                             { name: "x", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("h"), from: NotRenamed }],
-      ports: [], links: [], fabrics: [], crypto: [], extras: Set() }
+      ports: [], links: [], fabrics: [], crypto: [], extras: Set(), sharedUplinks: [] }
     all {
       refusalSet(compile(holderIso, REF_INVENTORY)) == Set(HolderNotPublic({ tenant: "x", holder: "h" })),
       refusalSet(compile(poolKernelMismatch, REF_INVENTORY)) ==
@@ -870,4 +871,143 @@ module intent_main {
     dpswDerivationLawful(chainIntent, REF_INVENTORY),
     dpswDerivationLawful(hwInHwIntent, REF_INVENTORY),
   }
+
+  // ---- the shared-uplink construct (dpdmux-typestate task 3.1) ----
+
+  // One kernel-terminated uplink port on dpmac.7 and one poll-mode consumer;
+  // the kernel + VPP sharing shape of families/dpdmux.qnt SHARED2_CFG.
+  pure val vpp: Tenant = { name: "vpp", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }
+  pure val upPort: Port = { name: "p7", dpmac: 7, rate: 10000, tenant: Kernel, from: NotRenamed }
+  pure def sharedUplinkIntent(tenants: List[Tenant], port: Port, steeredBy: str, consumers: List[str]): Intent =
+    { tenants: tenants, ports: [port], links: [], fabrics: [], crypto: [], extras: Set(),
+      sharedUplinks: [{ name: "up0", steeredBy: steeredBy, uplink: port.name, consumers: consumers, from: NotRenamed }] }
+  pure val kernelSteeredIntent: Intent = sharedUplinkIntent([kernel16, vpp], upPort, "kernel", ["kernel", "vpp"])
+  pure val dpdkSteeredIntent: Intent = sharedUplinkIntent([kernel16, vpp], upPort, "vpp", ["kernel", "vpp"])
+  // A kernel-netlink namespace steering from its own child container.
+  pure val childSteeredIntent: Intent =
+    sharedUplinkIntent([ns1, vpp], upPort.with("tenant", Named("ns1")), "ns1", ["ns1", "vpp"])
+
+  pure def muxObjs(p: Plan): Set[PlannedObject] = p.objs.filter(o => o.key.family == Dpdmux)
+  pure def muxCfgOf(o: PlannedObject): dmx::CreateCfg =
+    match o.attributes { | DpdmuxAttrs(a) => a.cfg | _ => dmx::KERNEL_CFG.with("numIfs", -1) }
+  pure def muxRules(p: Plan, u: str): Set[str] =
+    p.provenance.keys().filter(k => k.construct == u).map(k => k.rule)
+
+  // The spec scenario "A minimal shared-uplink intent compiles": one dpdmux with
+  // num_ifs = 2, the uplink dpmac at interface 0, the two consumer dpnis at 1 and
+  // 2 in consumer order, default_if 0, MAC, MC-default max_*, no custom_key_size —
+  // and "Dry-run names the provenance per derived value": a node per cfg value.
+  run sharedUplinkMinimalDeriveTest =
+    val p = derive(kernelSteeredIntent, REF_INVENTORY)
+    val muxKey = { tenant: "kernel", family: Dpdmux, ordinal: 1 }
+    all {
+      match compile(kernelSteeredIntent, REF_INVENTORY) { | Ok(_) => true | Refused(_) => false },
+      muxObjs(p) == Set({ key: muxKey, container: Root,
+        attributes: DpdmuxAttrs({ cfg: { method: dmx::MethodMac, numIfs: 2, defaultIf: 0,
+                                         maxDmatEntries: 64, maxMcGroups: 32, sendsCustomKeySize: false } }),
+        provenance: { tenant: "kernel", rule: "dpdmux", construct: "up0" } }),
+      p.edges.filter(e => e.a == ObjectAttach({ key: muxKey, port: 0 })) ==
+        Set({ a: ObjectAttach({ key: muxKey, port: 0 }), b: MacAttach(7),
+              provenance: { tenant: "kernel", rule: "dpdmux-uplink", construct: "up0" } }),
+      p.edges.contains({ a: ObjectAttach({ key: muxKey, port: 1 }),
+                         b: ObjectAttach({ key: { tenant: "kernel", family: Dpni, ordinal: 1 }, port: 0 }),
+                         provenance: { tenant: "kernel", rule: "dpdmux-downlink", construct: "up0" } }),
+      p.edges.contains({ a: ObjectAttach({ key: muxKey, port: 2 }),
+                         b: ObjectAttach({ key: { tenant: "vpp", family: Dpni, ordinal: 1 }, port: 0 }),
+                         provenance: { tenant: "kernel", rule: "dpdmux-downlink", construct: "up0" } }),
+      // the uplink port derives no dpni and no port-edge of its own
+      p.edges.filter(e => e.b == MacAttach(7) or e.a == MacAttach(7)).size() == 1,
+      countFam(p, "kernel", Dpni) == 1,
+      muxRules(p, "up0") == Set("dpdmux", "dpdmux-num-ifs", "dpdmux-method", "dpdmux-default-if",
+        "dpdmux-manip", "dpdmux-bridge", "dpdmux-custom-key-size", "dpdmux-max-dmat-entries",
+        "dpdmux-max-mc-groups", "dpdmux-uplink", "dpdmux-downlink", "dpdmux-dpmcp"),
+      p.provenance.get({ tenant: "kernel", rule: "dpdmux-num-ifs", construct: "up0" }).value == 2,
+      p.provenance.get({ tenant: "kernel", rule: "dpdmux-default-if", construct: "up0" }).value == 0,
+      p.provenance.get({ tenant: "kernel", rule: "dpdmux-max-dmat-entries", construct: "up0" }).value == 64,
+      p.provenance.get({ tenant: "kernel", rule: "dpdmux-max-mc-groups", construct: "up0" }).value == 32,
+      planInvariants(p),
+      compileInvariants(kernelSteeredIntent, REF_INVENTORY),
+      positionIndependence(kernelSteeredIntent, REF_INVENTORY),
+    }
+
+  // A kernel-steered demux derives MAC, an owner the DPDMUX-I1 matrix lets operate it.
+  run kernelSteeredMethodMacTest =
+    val cfgs = muxObjs(derive(kernelSteeredIntent, REF_INVENTORY)).map(o => muxCfgOf(o))
+    all {
+      cfgs.map(c => c.method) == Set(dmx::MethodMac),
+      steeringOwnerOf(KernelNetlink) == dmx::KernelEvb,
+      dmx::operable(dmx::KernelEvb, dmx::MethodMac),
+    }
+
+  // A userspace-steered demux derives CUSTOM, the DPDK-flow row's only method,
+  // sits in the steering tenant's container, and draws no companion dpmcp
+  // (a DPDK claim draws none, design D10 (dpdmux-typestate)).
+  run dpdkSteeredMethodCustomTest =
+    val p = derive(dpdkSteeredIntent, REF_INVENTORY)
+    all {
+      match compile(dpdkSteeredIntent, REF_INVENTORY) { | Ok(_) => true | Refused(_) => false },
+      muxObjs(p).map(o => muxCfgOf(o).method) == Set(dmx::MethodCustom),
+      muxObjs(p).map(o => o.container) == Set(Child("vpp")),
+      steeringOwnerOf(UserspacePoll) == dmx::DpdkFlow,
+      dmx::operable(dmx::DpdkFlow, dmx::MethodCustom),
+      not(muxRules(p, "up0").contains("dpdmux-dpmcp")),
+      countFam(p, "vpp", Dpmcp) == countFam(derive(kernelSteeredIntent, REF_INVENTORY), "vpp", Dpmcp),
+      planInvariants(p),
+      compileInvariants(dpdkSteeredIntent, REF_INVENTORY),
+    }
+
+  // The spec scenario "A child-container shared-uplink keeps its companion local":
+  // the demux and its companion dpmcp both land in ns1's child container, never
+  // the root the ls-addmux recipe uses (DPDMUX-I6). Moving the steering to vpp
+  // removes exactly that one dpmcp from ns1.
+  run companionInSteeringContainerTest =
+    val p = derive(childSteeredIntent, REF_INVENTORY)
+    val unsteered = derive(childSteeredIntent.with("sharedUplinks",
+      childSteeredIntent.sharedUplinks.foldl([], (acc, u) => acc.append(u.with("steeredBy", "vpp")))), REF_INVENTORY)
+    val dpmcpKey = { tenant: "ns1", rule: "dpmcp", construct: "" }
+    all {
+      match compile(childSteeredIntent, REF_INVENTORY) { | Ok(_) => true | Refused(_) => false },
+      muxObjs(p).map(o => o.container) == Set(Child("ns1")),
+      objsOfFam(p, "ns1", Dpmcp).forall(o => o.container == Child("ns1")),
+      countFam(p, "ns1", Dpmcp) == countFam(unsteered, "ns1", Dpmcp) + 1,
+      p.provenance.get({ tenant: "ns1", rule: "dpdmux-dpmcp", construct: "up0" }).value == 1,
+      p.provenance.get(dpmcpKey).inputs.contains({ tenant: "ns1", rule: "dpdmux-dpmcp", construct: "up0" }),
+      planInvariants(p),
+      compileInvariants(childSteeredIntent, REF_INVENTORY),
+    }
+
+  // custom_key_size is never sent (DPDMUX-I6): no derived dpdmux carries it, and
+  // every derived create request the family classifies is Accepted.
+  run customKeySizeNeverSentTest =
+    val intents = Set(kernelSteeredIntent, dpdkSteeredIntent, childSteeredIntent)
+    intents.forall(i =>
+      val p = derive(i, REF_INVENTORY)
+      muxObjs(p).forall(o =>
+        val cfg = muxCfgOf(o)
+        val scope = if (o.container == Root) dmx::RootScope else dmx::ChildScope
+        val dp = i.tenants.foldl(KernelNetlink, (acc, t) => if (t.name == o.key.tenant) t.dataplane else acc)
+        and {
+          not(cfg.sendsCustomKeySize),
+          dmx::classify({ owner: steeringOwnerOf(dp), scope: scope, companion: scope, cfg: cfg }) == dmx::Accepted,
+        }))
+
+  // The structural refusals: an undeclared steering tenant, uplink port, or
+  // consumer, an empty consumer list, a consumer listed twice, and an uplink port also claimed by a
+  // fabric (design D5 (dpdmux-typestate)).
+  run sharedUplinkRefusalsTest =
+    val ghostSteer = sharedUplinkIntent([kernel16, vpp], upPort, "ghost", ["vpp"])
+    val ghostConsumer = sharedUplinkIntent([kernel16, vpp], upPort, "kernel", ["vpp", "ghost"])
+    val ghostUplink = kernelSteeredIntent.with("ports", [])
+    val empty = sharedUplinkIntent([kernel16, vpp], upPort, "kernel", [])
+    val dup = sharedUplinkIntent([kernel16, vpp], upPort, "kernel", ["vpp", "kernel", "vpp"])
+    val doubled = kernelSteeredIntent.with("fabrics",
+      [{ name: "lan", switching: Hardware, forwardedBy: "kernel", members: [MPort("p7")], macTableSize: None, from: NotRenamed }])
+    all {
+      refusalSet(compile(ghostSteer, REF_INVENTORY)) == Set(SteeringTenantUnresolved({ sharedUplink: "up0", tenant: "ghost" })),
+      refusalSet(compile(ghostConsumer, REF_INVENTORY)) == Set(ConsumerUnresolved({ sharedUplink: "up0", tenant: "ghost" })),
+      refusalSet(compile(ghostUplink, REF_INVENTORY)) == Set(UplinkUnresolved({ sharedUplink: "up0", port: "p7" })),
+      refusalSet(compile(empty, REF_INVENTORY)) == Set(EmptySharedUplink({ sharedUplink: "up0" })),
+      refusalSet(compile(dup, REF_INVENTORY)) == Set(DuplicateConsumer({ sharedUplink: "up0", tenant: "vpp" })),
+      refusedWith(compile(doubled, REF_INVENTORY), r => r == DoubleClaimed({ dpmac: 7, constructs: Set("lan", "up0") })),
+    }
 }

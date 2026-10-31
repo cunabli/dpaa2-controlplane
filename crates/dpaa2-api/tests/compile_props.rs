@@ -131,7 +131,8 @@ fn attach_points_set(p: &CompiledPlan) -> BTreeSet<AttachPoint> {
 }
 
 /// An `Object` end is well-formed: its key exists and its port surface is a dpni
-/// (port 0) or a dpsw interface within `num_ifs` (`invariants.qnt` `attachPointWellFormed`).
+/// (port 0), a dpsw interface within `num_ifs`, or a dpdmux interface (0 the uplink,
+/// 1..=`num_ifs` the downlinks; DPDMUX-I8) (`invariants.qnt` `attachPointWellFormed`).
 fn attach_point_well_formed(p: &CompiledPlan, en: &AttachPoint) -> bool {
     match en {
         AttachPoint::Mac(_) => true,
@@ -144,6 +145,10 @@ fn attach_point_well_formed(p: &CompiledPlan, en: &AttachPoint) -> bool {
                 Family::Dpsw => p.objects.iter().any(|o| {
                     o.key() == key
                         && matches!(o.attributes(), Attributes::Dpsw { num_ifs, .. } if *port < *num_ifs)
+                }),
+                Family::Dpdmux => p.objects.iter().any(|o| {
+                    o.key() == key
+                        && matches!(o.attributes(), Attributes::Dpdmux { cfg } if *port <= cfg.num_ifs)
                 }),
                 _ => false,
             }
@@ -258,7 +263,15 @@ fn intent_i2_edges_typed_and_single(p: &CompiledPlan) -> bool {
                 |en| is_fam(en, Family::Dpsw),
                 |en| is_mac(en) || is_fam(en, Family::Dpni),
             );
-        not_mac_mac && well_formed && link_or_wire && port && fabric
+        let uplink =
+            rule != "dpdmux-uplink" || edge_matches(e, |en| is_fam(en, Family::Dpdmux), is_mac);
+        let downlink = rule != "dpdmux-downlink"
+            || edge_matches(
+                e,
+                |en| is_fam(en, Family::Dpdmux),
+                |en| is_fam(en, Family::Dpni),
+            );
+        not_mac_mac && well_formed && link_or_wire && port && fabric && uplink && downlink
     });
     single && typed
 }
@@ -303,7 +316,7 @@ fn intent_i4_emission_order_lawful(p: &CompiledPlan) -> bool {
                     || key_index(&p.order, k1) < key_index(&p.order, k2)
             })
     });
-    let consumer_fams = [Family::Dpni, Family::Dpseci, Family::Dpsw];
+    let consumer_fams = [Family::Dpni, Family::Dpseci, Family::Dpsw, Family::Dpdmux];
     let companions_first = ks.iter().all(|k1| {
         !COMPANION_FAMS.contains(&k1.family)
             || ks.iter().all(|k2| {
@@ -576,6 +589,8 @@ fn rate() -> impl Strategy<Value = i64> {
 /// declared (`alphabet.qnt` `init`), 0–2 userspace tenants, ≤3 ports, ≤1 link, ≤1
 /// fabric, ≤2 crypto blocks, ≤2 extras, and the reference inventory with a CPU count
 /// from `CORES`.
+// One flat strategy per intent field; the shared-uplink field tipped it past the line cap.
+#[allow(clippy::too_many_lines)]
 fn intent_and_inventory() -> impl Strategy<Value = (Intent, Inventory)> {
     let tenants = prop::collection::vec(userspace_tenant(), 0..=2);
     let ports = prop::collection::vec((dpmac(), rate(), name()), 0..=3);
@@ -679,6 +694,7 @@ fn intent_and_inventory() -> impl Strategy<Value = (Intent, Inventory)> {
                 fabrics,
                 crypto,
                 extras,
+                shared_uplinks: Vec::new(),
             };
             (intent, ref_inventory(cpus))
         },

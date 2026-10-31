@@ -280,6 +280,8 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         fabrics,
         crypto,
         extras,
+        // no shared-uplink stanza is parsed yet (dpdmux-typestate task 3.3 parses it)
+        shared_uplinks: Vec::new(),
     })
 }
 

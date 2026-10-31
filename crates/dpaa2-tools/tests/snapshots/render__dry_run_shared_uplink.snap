@@ -1,0 +1,119 @@
+---
+source: crates/dpaa2-tools/tests/render.rs
+expression: dry
+---
+plan: 17 object(s), 3 edge(s)
+  kernel/dprtc/1 label=kernel @ root
+    - dprtc request=1 value=1 [measured] anchor: DPRTC-I1 singleton, DPRTC-I2 kernel-owned
+  kernel/dpio/1 label=kernel @ root
+    - dpio request=1 value=1 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=1 value=1 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpmcp/1 label=kernel @ root
+    - dpmcp request=3 value=3 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=1 value=1 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpdmux-dpmcp construct=up0 request=1 value=1 [measured] anchor: DPDMUX-I6: the companion dpmcp sits in the demux's own container, never the ls-addmux root (families/dpdmux.qnt draw)
+        - dpdmux construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived
+          - dpdmux-bridge construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it
+          - dpdmux-custom-key-size construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate
+          - dpdmux-default-if construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: default_if 0, the uplink
+          - dpdmux-manip construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: manip NONE, the only parseable value
+          - dpdmux-max-dmat-entries construct=up0 request=64 value=64 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_dmat_entries
+          - dpdmux-max-mc-groups construct=up0 request=32 value=32 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_mc_groups
+          - dpdmux-method construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)
+          - dpdmux-num-ifs construct=up0 request=2 value=2 [measured] anchor: design D5 (dpdmux-typestate): num_ifs = consumer count
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/2 label=kernel @ root
+    - dpmcp request=3 value=3 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=1 value=1 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpdmux-dpmcp construct=up0 request=1 value=1 [measured] anchor: DPDMUX-I6: the companion dpmcp sits in the demux's own container, never the ls-addmux root (families/dpdmux.qnt draw)
+        - dpdmux construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived
+          - dpdmux-bridge construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it
+          - dpdmux-custom-key-size construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate
+          - dpdmux-default-if construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: default_if 0, the uplink
+          - dpdmux-manip construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: manip NONE, the only parseable value
+          - dpdmux-max-dmat-entries construct=up0 request=64 value=64 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_dmat_entries
+          - dpdmux-max-mc-groups construct=up0 request=32 value=32 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_mc_groups
+          - dpdmux-method construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)
+          - dpdmux-num-ifs construct=up0 request=2 value=2 [measured] anchor: design D5 (dpdmux-typestate): num_ifs = consumer count
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/3 label=kernel @ root
+    - dpmcp request=3 value=3 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=1 value=1 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpdmux-dpmcp construct=up0 request=1 value=1 [measured] anchor: DPDMUX-I6: the companion dpmcp sits in the demux's own container, never the ls-addmux root (families/dpdmux.qnt draw)
+        - dpdmux construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived
+          - dpdmux-bridge construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it
+          - dpdmux-custom-key-size construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate
+          - dpdmux-default-if construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: default_if 0, the uplink
+          - dpdmux-manip construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: manip NONE, the only parseable value
+          - dpdmux-max-dmat-entries construct=up0 request=64 value=64 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_dmat_entries
+          - dpdmux-max-mc-groups construct=up0 request=32 value=32 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_mc_groups
+          - dpdmux-method construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)
+          - dpdmux-num-ifs construct=up0 request=2 value=2 [measured] anchor: design D5 (dpdmux-typestate): num_ifs = consumer count
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  kernel/dpbp/1 label=kernel @ root
+    - dpbp request=1 value=1 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/1 label=kernel @ root
+    - dpcon request=1 value=1 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=1 value=1 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=1 value=1 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  kernel/dpni/1 label=up0 @ root num_queues=1 options=[HasKeyMasking]
+    - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  kernel/dpdmux/1 label=up0 @ root method=MAC num_ifs=2 default_if=0 max_dmat_entries=64 max_mc_groups=32
+    - dpdmux construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived
+      - dpdmux-bridge construct=up0 request=1 value=1 [measured] anchor: design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it
+      - dpdmux-custom-key-size construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate
+      - dpdmux-default-if construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: default_if 0, the uplink
+      - dpdmux-manip construct=up0 request=0 value=0 [measured] anchor: baseline dpdmux.md Option inventory: manip NONE, the only parseable value
+      - dpdmux-max-dmat-entries construct=up0 request=64 value=64 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_dmat_entries
+      - dpdmux-max-mc-groups construct=up0 request=32 value=32 [measured] anchor: baseline dpdmux.md Option inventory: MC default max_mc_groups
+      - dpdmux-method construct=up0 request=0 value=0 [measured] anchor: DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)
+      - dpdmux-num-ifs construct=up0 request=2 value=2 [measured] anchor: design D5 (dpdmux-typestate): num_ifs = consumer count
+  vpp/dprc/1 label=vpp @ root (dprc default options)
+    - dprc request=1 value=1 [measured] anchor: dprc.md: restool-default child options
+  vpp/dpio/1 label=vpp @ child:vpp
+    - dpio request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=1 value=1 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  vpp/dpio/2 label=vpp @ child:vpp
+    - dpio request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=1 value=1 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+  vpp/dpmcp/1 label=vpp @ child:vpp
+    - dpmcp request=1 value=1 [measured] anchor: companions.qnt: one MC portal per process
+  vpp/dpbp/1 label=vpp @ child:vpp
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+  vpp/dpbp/2 label=vpp @ child:vpp
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+  vpp/dpcon/1 label=vpp @ child:vpp
+    - dpcon request=1 value=1 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=1 value=1 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=1 value=1 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=0 value=0 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  vpp/dpni/1 label=up0 @ child:vpp num_queues=1 options=[SingleSender,CustomCg,HasKeyMasking,HasOpr,OprPerTc,PfdrInPeb]
+    - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+edges:
+  kernel/dpdmux/1#0 <-> dpmac.7  [dpdmux-uplink]
+  kernel/dpdmux/1#1 <-> kernel/dpni/1#0  [dpdmux-downlink]
+  kernel/dpdmux/1#2 <-> vpp/dpni/1#0  [dpdmux-downlink]
+0 planned transition(s) [headline: hitless]:
+plan-only (17) [no port-facet executor; reported, not drift or error]:
+  dprc x1
+  dpni x2
+  dpbp x3
+  dpio x3
+  dpcon x2
+  dpmcp x4
+  dpdmux x1
+  dprtc x1
+warnings (3):
+  UnknownCeiling { family: Dprc, needed: 1 }
+  UnknownCeiling { family: Dpio, needed: 3 }
+  UnknownCeiling { family: Dpcon, needed: 2 }

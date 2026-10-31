@@ -90,6 +90,13 @@ const DPSECI: Disposition = Disposition::Unimplemented {
     trigger: "crypto-provisioning change (ADR-0023 D10)",
 };
 
+// dpdmux reaches a plan only from a shared uplink and has no consuming pass until the
+// reconciler lands (dpdmux-typestate task 4.1), which turns it into an Execute row. It
+// sits outside DERIVED_FAMILIES and the model's TABLE, so it has no TABLE row yet.
+const DPDMUX: Disposition = Disposition::Unimplemented {
+    trigger: "dpdmux reconciler (dpdmux-typestate task 4.1)",
+};
+
 /// The plan-entry family's disposition (ADR-0023 design D10): the pass that consumes it and its
 /// draw, or the typed refusal. The exhaustive `match` has no wildcard arm, so adding or
 /// removing an [`Attributes`] variant fails the build here — the reconciler spec's
@@ -103,6 +110,7 @@ pub fn disposition(attrs: &Attributes) -> Disposition {
         Attributes::Dpsw { .. } => DPSW,
         Attributes::Dprc { .. } => DPRC,
         Attributes::Dpseci { .. } => DPSECI,
+        Attributes::Dpdmux { .. } => DPDMUX,
     }
 }
 

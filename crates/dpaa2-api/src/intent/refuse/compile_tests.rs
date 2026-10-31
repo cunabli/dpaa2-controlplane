@@ -11,11 +11,12 @@ use super::{Compiled, Referrer, Refusal, Warning, compile};
 use crate::core::family::Family;
 use crate::core::inventory::{Availability, Ceiling, Inventory};
 use crate::core::model::DpmacId;
+use crate::core::types::TenantName;
 use crate::families::dpseci::{DpseciCfg, DpseciOpt, OptionMask};
 use crate::intent::compiled::{AttachPoint, Attributes, Container, ProvenanceKey, ProvenanceNode};
 use crate::intent::{
-    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Link, Member, Port, Switching, Tenant,
-    TenantRef, kernel_tenant,
+    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Link, Member, Port, SharedUplink,
+    Switching, Tenant, TenantRef, kernel_tenant,
 };
 // The reference-board inventory is single-sourced in the testkit seam
 // (`crate::testkit`); both this unit-test suite and the `compile_props`
@@ -817,6 +818,100 @@ fn programmatic_rename_double_claim_is_refused() {
         BTreeSet::from([Refusal::RenameDoubleClaim {
             construct: "e0".into(),
             from: "wan0".into(),
+        }])
+    );
+}
+
+/// One shared uplink `up0` over the kernel-owned port `p7` (dpmac.7), steered by
+/// `steered_by` and feeding `consumers` (`main.qnt` `sharedUplinkIntent`).
+fn shared_uplink_intent(steered_by: impl Into<TenantName>, consumers: Vec<TenantName>) -> Intent {
+    Intent {
+        tenants: vec![kernel_tenant(16), poll("vpp")],
+        ports: vec![port("p7", 7, 10_000, "kernel")],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: steered_by.into(),
+            uplink: "p7".into(),
+            consumers,
+            renamed: None,
+        }],
+        ..Intent::empty()
+    }
+}
+
+/// The structural shared-uplink refusals (design D5 (dpdmux-typestate); `main.qnt`
+/// `sharedUplinkRefusalsTest`): an undeclared steering tenant, uplink port, or
+/// consumer, an empty consumer list, a consumer listed twice (refused once, naming
+/// it), and an uplink port also claimed by a fabric — each the complete set.
+#[test]
+fn refuse_shared_uplink_structure() {
+    let ghost_steer = shared_uplink_intent("ghost", vec!["vpp".into()]);
+    assert_eq!(
+        err(&ghost_steer, &ref_inv()),
+        BTreeSet::from([Refusal::SteeringTenantUnresolved {
+            shared_uplink: "up0".into(),
+            tenant: "ghost".into(),
+        }])
+    );
+    let ghost_consumer = shared_uplink_intent("kernel", vec!["vpp".into(), "ghost".into()]);
+    assert_eq!(
+        err(&ghost_consumer, &ref_inv()),
+        BTreeSet::from([Refusal::ConsumerUnresolved {
+            shared_uplink: "up0".into(),
+            tenant: "ghost".into(),
+        }])
+    );
+    let mut ghost_uplink = shared_uplink_intent("kernel", vec!["kernel".into(), "vpp".into()]);
+    ghost_uplink.ports.clear();
+    assert_eq!(
+        err(&ghost_uplink, &ref_inv()),
+        BTreeSet::from([Refusal::UplinkUnresolved {
+            shared_uplink: "up0".into(),
+            port: "p7".into(),
+        }])
+    );
+    let empty = shared_uplink_intent("kernel", vec![]);
+    assert_eq!(
+        err(&empty, &ref_inv()),
+        BTreeSet::from([Refusal::EmptySharedUplink {
+            shared_uplink: "up0".into(),
+        }])
+    );
+    let dup = shared_uplink_intent("kernel", vec!["vpp".into(), "kernel".into(), "vpp".into()]);
+    assert_eq!(
+        err(&dup, &ref_inv()),
+        BTreeSet::from([Refusal::DuplicateConsumer {
+            shared_uplink: "up0".into(),
+            tenant: "vpp".into(),
+        }])
+    );
+    let mut doubled = shared_uplink_intent("kernel", vec!["kernel".into(), "vpp".into()]);
+    doubled.fabrics = vec![Fabric {
+        name: "lan".into(),
+        switching: Switching::Hardware,
+        forwarded_by: "kernel".into(),
+        members: vec![Member::Port("p7".into())],
+        mac_table_size: None,
+        renamed: None,
+    }];
+    assert!(err(&doubled, &ref_inv()).contains(&Refusal::DoubleClaimed {
+        dpmac: DpmacId::new(7),
+        constructs: vec!["lan".into(), "up0".into()],
+    }));
+}
+
+/// The steering tenant is resolved against the declared tenants only: unlike a fabric
+/// forwarder, an undeclared reserved kernel is not exempt (`refuse.qnt` rule 16).
+#[test]
+fn refuse_shared_uplink_steered_by_undeclared_kernel() {
+    let mut intent = shared_uplink_intent("kernel", vec!["vpp".into()]);
+    intent.tenants = vec![poll("vpp")];
+    intent.ports = vec![port("p7", 7, 10_000, "vpp")];
+    assert_eq!(
+        err(&intent, &ref_inv()),
+        BTreeSet::from([Refusal::SteeringTenantUnresolved {
+            shared_uplink: "up0".into(),
+            tenant: "kernel".into(),
         }])
     );
 }

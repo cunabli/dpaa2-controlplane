@@ -46,6 +46,8 @@ module intent_derive {
   import dpseci.* from "../families/dpseci"      // dpseciParams.draw (kernel census row)
   import dpseci_lifecycle as dsl from "../families/dpseci" // dsl::CreateCfg + create surface (names collide with dpni's under .*, so qualified — dpseci-typestate design D3/D4)
   import dpni.* from "../families/dpni"          // CreateCfg, deriveProfile, profileCfg, profile masks (dpni-typestate design D3)
+  import dpdmux.* from "../families/dpdmux"      // dpdmuxParams.draw (kernel census row)
+  import dpdmux_lifecycle as dmx from "../families/dpdmux" // dmx::Method, dmx::SteeringOwner, dmx::CreateCfg (dpdmux-typestate design D2/D5)
   import intent_types.* from "./types"           // Intent, Tenant, Port, …, KERNEL
 
   // ---- the plan's shape (design D6; ADR-0004) ----
@@ -67,6 +69,7 @@ module intent_derive {
     | DpniAttrs({ cfg: CreateCfg })
     | DpseciAttrs({ cfg: dsl::CreateCfg })
     | DpswAttrs({ numIfs: int, maxFdbs: int, maxFdbEntries: int, perFdbFlooding: bool, perFdbBroadcast: bool, ctrlIf: bool })
+    | DpdmuxAttrs({ cfg: dmx::CreateCfg })
     | DprcAttrs({ options: Set[Permission] })
 
   // A provenance node's address: (tenant, rule, construct). Tenant-level
@@ -185,6 +188,11 @@ module intent_derive {
       f.switching == Hardware and
       f.members.select(m => memberIsPort(m, portName)).length() > 0).length() > 0
 
+  // A port is a demux uplink (no dpni, no port-edge; its dpmac is dpdmux.if0
+  // instead) iff some shared uplink names it (design D5 (dpdmux-typestate)).
+  pure def isMuxUplinkPort(intent: Intent, portName: str): bool =
+    intent.sharedUplinks.select(u => u.uplink == portName).length() > 0
+
   // The tenant's terminated ports (owned and not switched into a hardware
   // fabric), in NAME order (ADR-0015 decision 5, task 3.3d): the port ordinal
   // is minted by name, never by `[port.<name>]` table order. Every other consumer of
@@ -192,7 +200,8 @@ module intent_derive {
   // provenance keyed by port name) is order-free, so the one visible effect is
   // that portOrigins — and thus the dpni ordinal — follows the name order.
   pure def terminatedPorts(intent: Intent, name: str): List[Port] =
-    sortByRank(intent.ports.select(p => tenantRefName(p.tenant) == name and not(isHwSwitchedPort(intent, p.name))),
+    sortByRank(intent.ports.select(p => tenantRefName(p.tenant) == name and not(isHwSwitchedPort(intent, p.name))
+                                        and not(isMuxUplinkPort(intent, p.name))),
                p => nameRank(p.name))
 
   // The distinct seeded rate classes a tenant's terminated ports span. A set
@@ -231,14 +240,16 @@ module intent_derive {
   // Each dpni a tenant terminates, in the concatenation order that fixes
   // its ordinal: an owned terminated port (6a), a link end (6b, a self-link
   // yields two), an attachment to a Hardware fabric (a dpsw interface, 6c),
-  // the forwarder's end of a Software fabric's pseudo-wire (6b), or a member's
-  // end of a Software fabric it does not own (6b).
+  // the forwarder's end of a Software fabric's pseudo-wire (6b), a member's
+  // end of a Software fabric it does not own (6b), or a consumer's downlink on
+  // a shared uplink's dpdmux (design D5 (dpdmux-typestate)).
   type Origin =
       OPort(Port)
     | OLink({ link: Link, side: int })
     | OAttach(str)
     | OWireOwner({ fabric: str, peer: str })
     | OWireMember(str)
+    | ODownlink(str)
 
   pure def isPort(o: Origin, pn: str): bool =
     match o { | OPort(p) => p.name == pn | _ => false }
@@ -250,6 +261,8 @@ module intent_derive {
     match o { | OWireOwner(x) => x.fabric == g and x.peer == peer | _ => false }
   pure def isWireMemberOf(o: Origin, g: str): bool =
     match o { | OWireMember(n) => n == g | _ => false }
+  pure def isDownlinkOf(o: Origin, u: str): bool =
+    match o { | ODownlink(n) => n == u | _ => false }
 
   pure def portOrigins(intent: Intent, name: str): List[Origin] =
     terminatedPorts(intent, name).foldl([], (acc, p) => acc.append(OPort(p)))
@@ -296,9 +309,17 @@ module intent_derive {
         acc.append(OWireMember(g.name))
       else acc)
 
+  // One ODownlink per shared uplink the tenant consumes, in shared-uplink-NAME
+  // order (ADR-0015 decision 5): the construct name, never its block position,
+  // numbers the downlink dpni.
+  pure def downlinkOrigins(intent: Intent, name: str): List[Origin] =
+    sortByRank(intent.sharedUplinks, u => nameRank(u.name)).foldl([], (acc, u) =>
+      if (u.consumers.select(c => c == name).length() > 0) acc.append(ODownlink(u.name))
+      else acc)
+
   // The ordered dpni sources of a tenant: terminated ports, link ends,
-  // hardware-fabric attachments, then software-fabric wire ends (forwarder then
-  // member). The class concatenation order is structural (kept); WITHIN each
+  // hardware-fabric attachments, software-fabric wire ends (forwarder then
+  // member), then shared-uplink downlinks. The class concatenation order is structural (kept); WITHIN each
   // class the origins are in name order (each sub-list is name-sorted, task
   // 3.3d), so position + 1 — the dpni ordinal — is a function of names, never of
   // document position (ADR-0015 decision 5).
@@ -308,6 +329,7 @@ module intent_derive {
       .concat(attachOrigins(intent, name))
       .concat(wireOwnerOrigins(intent, name))
       .concat(wireMemberOrigins(intent, name))
+      .concat(downlinkOrigins(intent, name))
 
   // 1-based ordinal of the first origin the predicate accepts (0 if none).
   pure def ordinalWhere(list: List[Origin], pred: (Origin) => bool): int =
@@ -328,6 +350,7 @@ module intent_derive {
         | OAttach(fn) => acc.union(Set(fn))
         | OWireOwner(x) => acc.union(Set(x.fabric))
         | OWireMember(fn) => acc.union(Set(fn))
+        | ODownlink(un) => acc.union(Set(un))
       })
 
   // ---- hardware-fabric interfaces (dpsw.if numbering, 0-based) ----
@@ -397,6 +420,11 @@ module intent_derive {
     sortByRank(intent.fabrics.select(f => f.switching == Hardware and f.forwardedBy == name),
                f => nameRank(f.name))
 
+  // The shared uplinks X steers, in shared-uplink-NAME order (ADR-0015 decision
+  // 5): one dpdmux each, numbered by name like hwOwnedFabrics numbers a dpsw.
+  pure def steeredUplinks(intent: Intent, name: str): List[SharedUplink] =
+    sortByRank(intent.sharedUplinks.select(u => u.steeredBy == name), u => nameRank(u.name))
+
   // A tenant's crypto blocks in declaration order — the list positions that
   // number its dpseci ordinals (task 2.6e). Each block sizes its own dpseci by
   // its own `flows`; the retired max-fold ceiling is gone.
@@ -437,7 +465,7 @@ module intent_derive {
     name: str, isKernel: bool, isRootKernel: bool, isRestricted: bool, container: Container,
     dpnis: int, t: int, cpus: int, drawCpus: int, numQueues: int,
     effectiveDpio: EffectiveDemand, effectiveDpbp: EffectiveDemand, effectiveDpmcp: EffectiveDemand, effectiveDpcon: EffectiveDemand,
-    numDpseci: int, numDpsw: int,
+    numDpseci: int, numDpsw: int, numDpdmux: int,
   }
 
   // Companion draws by reference to companionDraw (ADR-0012). Poll-mode:
@@ -475,12 +503,17 @@ module intent_derive {
     val numQ = if (isK) cpus else t
     val nDpsw = hwOwnedFabrics(intent, nm).length()
     val nDpseci = cryptoCount(intent, nm)
+    val nDpdmux = steeredUplinks(intent, nm).length()
     val base = if (isK) comp::companionDraw(comp::Kernel, drawCpus, 0, 1, dpnis)
                else comp::companionDraw(comp::PollMode, 0, t, 1, dpnis)
     val reqDpio = base.dpio
     val reqDpbp = if (isK) base.dpbp + np + nDpsw * dpswParams.draw.dpbp + nDpseci * dpseciParams.draw.dpbp
                   else base.dpbp
+    // the companion dpmcp of each kernel-steered dpdmux lands here, in the
+    // demux's own container — never the ls-addmux root container (DPDMUX-I6);
+    // a DPDK claim draws none (design D10 (dpdmux-typestate)).
     val reqDpmcp = if (isK) base.dpmcp + np + nDpsw * dpswParams.draw.dpmcp + nDpseci * dpseciParams.draw.dpmcp
+                            + nDpdmux * dpdmuxParams.draw.dpmcp
                    else base.dpmcp
     val reqDpcon = if (isK) dpnis * imin(cpus, numQ) + np * numQ else dpnis * t
     { name: nm, isKernel: isK, isRootKernel: isRoot, isRestricted: isRestr, container: containerOf(c),
@@ -489,7 +522,7 @@ module intent_derive {
       effectiveDpbp: effective(intent, nm, Dpbp, reqDpbp),
       effectiveDpmcp: effective(intent, nm, Dpmcp, reqDpmcp),
       effectiveDpcon: effective(intent, nm, Dpcon, reqDpcon),
-      numDpseci: nDpseci, numDpsw: nDpsw }
+      numDpseci: nDpseci, numDpsw: nDpsw, numDpdmux: nDpdmux }
 
   // ---- objects ----
 
@@ -512,6 +545,8 @@ module intent_derive {
   // companionsOnlyDerived and keysAreIdentities trip loudly — never a silent
   // pass; bead dpaa2-controlplane-gbj caught 96 cutting a folded dpcon value
   // (the earlier bound omitted the fabric-attach/link origins and the extra).
+  // An accepted shared uplink stays under it: its downlink dpni adds one origin
+  // but its uplink port leaves the terminated set, so 16·(5 + 2) = 112.
   pure val MAX_DERIVED_COUNT: int = 134
   pure def countRange(n: int): List[int] =
     range(1, MAX_DERIVED_COUNT + 1).select(i => i <= n)
@@ -631,6 +666,40 @@ module intent_derive {
       | Unpriced => profileCfg(ProfileKernel)
     }
 
+  // Who steers a shared uplink's demux, read off the steering tenant's dataplane
+  // (design D5 (dpdmux-typestate)): the kernel's evb driver or the DPDK flow API.
+  // Restool is never an owner, so DPDMUX-I2 holds by construction. UserspaceEvent
+  // is refused before derivation (intent/refuse.qnt UnpricedDataplane), so its
+  // DpdkFlow arm is total-but-undefined, the dpniCfg Unpriced idiom.
+  pure def steeringOwnerOf(dp: Dataplane): dmx::SteeringOwner =
+    match dp { | KernelNetlink => dmx::KernelEvb | _ => dmx::DpdkFlow }
+
+  // The method an owner derives, from its DPDMUX-I1 matrix row: kernel evb takes
+  // MAC, the method ls-addmux hardcodes (baseline dpdmux.md "Option inventory");
+  // DPDK flow takes CUSTOM, its row's only method. Restool operates nothing and
+  // is never derived (steeringOwnerOf), so its arm is total-but-undefined.
+  pure def muxMethodOf(owner: dmx::SteeringOwner): dmx::Method =
+    if (owner == dmx::KernelEvb) dmx::MethodMac else if (owner == dmx::DpdkFlow) dmx::MethodCustom else dmx::MethodNone
+
+  // A shared uplink's dpdmux create block (design D5 (dpdmux-typestate)): the
+  // family's own block with the owner's method and num_ifs = consumer count.
+  // default_if 0, the MC-default max_* sizes, and custom_key_size never sent
+  // (DPDMUX-I6) all ride the family block unchanged, never restated here.
+  pure def dpdmuxCfg(dp: Dataplane, numIfs: int): dmx::CreateCfg =
+    dmx::KERNEL_CFG.with("method", muxMethodOf(steeringOwnerOf(dp))).with("numIfs", numIfs)
+
+  // One dpdmux per shared uplink the tenant steers, ordinal by shared-uplink
+  // name (steeredUplinks), in the steering tenant's own container.
+  // That placement is design D5 (dpdmux-typestate); the node is keyed by the construct name.
+  pure def dpdmuxObjs(intent: Intent, s: Sizing, dp: Dataplane): Set[PlannedObject] =
+    steeredUplinks(intent, s.name).foldl({ i: 0, set: Set() }, (acc, u) =>
+      { i: acc.i + 1,
+        set: acc.set.union(Set({
+          key: { tenant: s.name, family: Dpdmux, ordinal: acc.i + 1 },
+          container: s.container,
+          attributes: DpdmuxAttrs({ cfg: dpdmuxCfg(dp, u.consumers.length()) }),
+          provenance: { tenant: s.name, rule: "dpdmux", construct: u.name } })) }).set
+
   pure def tenantObjs(intent: Intent, inv: Inventory, c: Tenant): Set[PlannedObject] =
     val s = sizeTenant(intent, inv, c)
     dprcObjs(s)
@@ -642,6 +711,7 @@ module intent_derive {
       // one dpseci per crypto block owned by c, each sized by its own flows.
       .union(dpseciObjs(s.name, s.container, cryptoBlocksOf(intent, s.name)))
       .union(dpswObjs(intent, s))
+      .union(dpdmuxObjs(intent, s, c.dataplane))
 
   // dprtc.0 is pinned in Root (key ordinal 1), exactly one, kernel-owned (dprtc.md,
   // DPRTC-I1 singleton / DPRTC-I2 kernel-owned). dpdbg is never derived.
@@ -692,6 +762,7 @@ module intent_derive {
       .concat(companionKeys(s.name, Dpni, s.dpnis))
       .concat(companionKeys(s.name, Dpseci, s.numDpseci))
       .concat(companionKeys(s.name, Dpsw, s.numDpsw))
+      .concat(companionKeys(s.name, Dpdmux, s.numDpdmux))
 
   // Tenants emit in tenant-NAME order (ADR-0015 decision 5, task 3.3d): the
   // effective-tenant list is sorted by name before the fold, so the emission
@@ -717,12 +788,16 @@ module intent_derive {
       mark: Measured, request: s.effectiveDpbp.request, extra: s.effectiveDpbp.extra, value: s.effectiveDpbp.value,
       inputs: if (s.isKernel) Set({ tenant: s.name, rule: "dpnis", construct: "" }, { tenant: s.name, rule: "ports", construct: "" }) else Set(), constructs: Set() }
 
-  pure def dpmcpNode(s: Sizing): ProvenanceNode =
+  // A kernel tenant's dpmcp node also inputs each steered dpdmux's companion
+  // node (muxNames: the shared uplinks it steers).
+  pure def dpmcpNode(s: Sizing, muxNames: Set[str]): ProvenanceNode =
     { rule: "dpmcp",
       anchor: if (s.isKernel) "ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw"
               else "companions.qnt: one MC portal per process",
       mark: Measured, request: s.effectiveDpmcp.request, extra: s.effectiveDpmcp.extra, value: s.effectiveDpmcp.value,
-      inputs: if (s.isKernel) Set({ tenant: s.name, rule: "cpus", construct: "" }, { tenant: s.name, rule: "dpnis", construct: "" }, { tenant: s.name, rule: "ports", construct: "" }) else Set(),
+      inputs: if (s.isKernel) Set({ tenant: s.name, rule: "cpus", construct: "" }, { tenant: s.name, rule: "dpnis", construct: "" }, { tenant: s.name, rule: "ports", construct: "" })
+                                .union(muxNames.map(n => { tenant: s.name, rule: "dpdmux-dpmcp", construct: n }))
+              else Set(),
       constructs: Set() }
 
   pure def dpniQueuesNode(s: Sizing): ProvenanceNode =
@@ -764,6 +839,66 @@ module intent_derive {
           { rule: "mac-table-default", anchor: "default=1024 (DPAA2UM T101 p.867, p.505); 0-sentinel ambiguous (p.487: 64)", mark: Measured,
             request: v, extra: None, value: v, inputs: dpswKey, constructs: Set(f.name) }
     }
+
+  // ---- shared-uplink provenance: one node per derived dpdmux value ----
+  // Every node is keyed (steering tenant, rule, shared-uplink name), so a dry
+  // run names the rule behind each dpdmux_cfg value (design D5 (dpdmux-typestate)).
+
+  pure def muxKey(tenant: str, rule: str, u: SharedUplink): ProvenanceKey =
+    { tenant: tenant, rule: rule, construct: u.name }
+
+  pure def muxNode(rule: str, anchor: str, v: int, inputs: Set[ProvenanceKey], u: SharedUplink): ProvenanceNode =
+    { rule: rule, anchor: anchor, mark: Measured, request: v, extra: None, value: v,
+      inputs: inputs, constructs: Set(u.name) }
+
+  // The value rules a dpdmux node inputs: one per dpdmux_cfg value.
+  pure val MUX_VALUE_RULES: Set[str] = Set(
+    "dpdmux-num-ifs", "dpdmux-method", "dpdmux-default-if", "dpdmux-manip", "dpdmux-bridge",
+    "dpdmux-custom-key-size", "dpdmux-max-dmat-entries", "dpdmux-max-mc-groups")
+
+  // The steering tenant's nodes for one shared uplink: the object node, a node
+  // per cfg value, the uplink/downlink edge nodes, and the kernel companion node.
+  // Valueless pinned facts (method, manip, bridge, custom_key_size) carry 0/1:
+  // the rule name and anchor are the provenance, the value lives in the cfg.
+  pure def addSharedUplinkProv(m: ProvenanceKey -> ProvenanceNode, tenant: str, dp: Dataplane, u: SharedUplink): ProvenanceKey -> ProvenanceNode =
+    val cfg = dpdmuxCfg(dp, u.consumers.length())
+    val m1 = m
+      .put(muxKey(tenant, "dpdmux", u),
+           muxNode("dpdmux", "design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived", 1,
+                   MUX_VALUE_RULES.map(r => muxKey(tenant, r, u)), u))
+      .put(muxKey(tenant, "dpdmux-num-ifs", u),
+           muxNode("dpdmux-num-ifs", "design D5 (dpdmux-typestate): num_ifs = consumer count", cfg.numIfs, Set(), u))
+      .put(muxKey(tenant, "dpdmux-method", u),
+           muxNode("dpdmux-method",
+                   if (steeringOwnerOf(dp) == dmx::KernelEvb)
+                     "DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)"
+                   else
+                     "DPDMUX-I1 DPDK-flow row: CUSTOM, the row's only method (baseline dpdmux.md Intent mapping)",
+                   0, Set(), u))
+      .put(muxKey(tenant, "dpdmux-default-if", u),
+           muxNode("dpdmux-default-if", "baseline dpdmux.md Option inventory: default_if 0, the uplink", cfg.defaultIf, Set(), u))
+      .put(muxKey(tenant, "dpdmux-manip", u),
+           muxNode("dpdmux-manip", "baseline dpdmux.md Option inventory: manip NONE, the only parseable value", 0, Set(), u))
+      .put(muxKey(tenant, "dpdmux-bridge", u),
+           muxNode("dpdmux-bridge", "design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it", 1, Set(), u))
+      .put(muxKey(tenant, "dpdmux-custom-key-size", u),
+           muxNode("dpdmux-custom-key-size", "DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate", 0, Set(), u))
+      .put(muxKey(tenant, "dpdmux-max-dmat-entries", u),
+           muxNode("dpdmux-max-dmat-entries", "baseline dpdmux.md Option inventory: MC default max_dmat_entries", cfg.maxDmatEntries, Set(), u))
+      .put(muxKey(tenant, "dpdmux-max-mc-groups", u),
+           muxNode("dpdmux-max-mc-groups", "baseline dpdmux.md Option inventory: MC default max_mc_groups", cfg.maxMcGroups, Set(), u))
+      .put(muxKey(tenant, "dpdmux-uplink", u),
+           muxNode("dpdmux-uplink", "DPDMUX-I8: the uplink dpmac sits at interface 0", 0,
+                   Set(muxKey(tenant, "dpdmux", u)), u))
+      .put(muxKey(tenant, "dpdmux-downlink", u),
+           muxNode("dpdmux-downlink", "design D5 (dpdmux-typestate): consumer dpnis at interfaces 1..num_ifs, in consumer order",
+                   cfg.numIfs,
+                   u.consumers.foldl(Set(muxKey(tenant, "dpdmux", u)), (acc, c) => acc.union(Set({ tenant: c, rule: "dpnis", construct: "" }))), u))
+    if (dp == KernelNetlink)
+      m1.put(muxKey(tenant, "dpdmux-dpmcp", u),
+             muxNode("dpdmux-dpmcp", "DPDMUX-I6: the companion dpmcp sits in the demux's own container, never the ls-addmux root (families/dpdmux.qnt draw)",
+                     dpdmuxParams.draw.dpmcp, Set(muxKey(tenant, "dpdmux", u)), u))
+    else m1
 
   pure val dprtcNode: ProvenanceNode =
     { rule: "dprtc", anchor: "DPRTC-I1 singleton, DPRTC-I2 kernel-owned", mark: Measured,
@@ -810,7 +945,8 @@ module intent_derive {
              constructs: dpniConstructs(intent, nm) })
       .put({ tenant: nm, rule: "dpio", construct: "" }, dpioNode(s))
       .put({ tenant: nm, rule: "dpbp", construct: "" }, dpbpNode(s))
-      .put({ tenant: nm, rule: "dpmcp", construct: "" }, dpmcpNode(s))
+      .put({ tenant: nm, rule: "dpmcp", construct: "" },
+           dpmcpNode(s, steeredUplinks(intent, nm).foldl(Set(), (acc, u) => acc.union(Set(u.name)))))
       .put({ tenant: nm, rule: "dpni-queues", construct: "" }, dpniQueuesNode(s))
       .put({ tenant: nm, rule: "dpni-options", construct: "" },
            { rule: "dpni-options",
@@ -852,8 +988,10 @@ module intent_derive {
     val m5 = hwOwnedFabrics(intent, nm).foldl(m4, (mm, f) =>
       mm.put({ tenant: nm, rule: "dpsw", construct: f.name }, dpswNode(intent, f))
         .put({ tenant: nm, rule: macTableRule(f), construct: f.name }, macTableNode(intent, nm, f)))
+    // the shared-uplink nodes per steered dpdmux (keyed by the construct name)
+    val m6 = steeredUplinks(intent, nm).foldl(m5, (mm, u) => addSharedUplinkProv(mm, nm, c.dataplane, u))
     // one port-edge node per owned terminated port (keyed by the port name)
-    terminatedPorts(intent, nm).foldl(m5, (mm, p) =>
+    terminatedPorts(intent, nm).foldl(m6, (mm, p) =>
       mm.put({ tenant: nm, rule: "port-edge", construct: p.name },
              { rule: "port-edge", anchor: "object-model.md §2: dpni<->dpmac edge", mark: Measured,
                request: 0, extra: None, value: 0,
@@ -929,6 +1067,32 @@ module intent_derive {
           })
       else acc)
 
+  pure def dpdmuxOrdinalOf(intent: Intent, u: SharedUplink): int =
+    steeredUplinks(intent, u.steeredBy).foldl({ i: 0, found: -1 }, (acc, g) =>
+      { i: acc.i + 1, found: if (acc.found >= 0) acc.found else if (g.name == u.name) acc.i else -1 }).found + 1
+
+  // Shared uplink: dpdmux.if0 ↔ the uplink dpmac (DPDMUX-I8), then dpdmux.if1..N
+  // ↔ each consumer's downlink dpni in consumer-list order.
+  // That interface layout is design D5 (dpdmux-typestate). The uplink always takes
+  // interface 0; an unresolved uplink port is refused, so its empty arm never compiles.
+  pure def edgesForSharedUplink(intent: Intent, u: SharedUplink): Set[Edge] =
+    val muxKeyOf = { tenant: u.steeredBy, family: Dpdmux, ordinal: dpdmuxOrdinalOf(intent, u) }
+    val uplinkEdge = match portByName(intent, u.uplink) {
+      | Some(p) => Set({ a: ObjectAttach({ key: muxKeyOf, port: 0 }), b: MacAttach(p.dpmac),
+                         provenance: { tenant: u.steeredBy, rule: "dpdmux-uplink", construct: u.name } })
+      | None => Set()
+    }
+    u.consumers.foldl({ ifx: 1, set: uplinkEdge }, (acc, c) =>
+      { ifx: acc.ifx + 1,
+        set: acc.set.union(Set({
+          a: ObjectAttach({ key: muxKeyOf, port: acc.ifx }),
+          b: ObjectAttach({ key: { tenant: c, family: Dpni,
+                             ordinal: ordinalWhere(originList(intent, c), o => isDownlinkOf(o, u.name)) }, port: 0 }),
+          provenance: { tenant: u.steeredBy, rule: "dpdmux-downlink", construct: u.name } })) }).set
+
+  pure def sharedUplinkEdges(intent: Intent): Set[Edge] =
+    intent.sharedUplinks.foldl(Set(), (acc, u) => acc.union(edgesForSharedUplink(intent, u)))
+
   // ---- the derivation ----
 
   // compile derives objects by name/identity and never reads a construct's `from`
@@ -936,7 +1100,8 @@ module intent_derive {
   // (ADR-0015 decision 10 / task 6.5 — the clause is the matcher's, not compile's).
   pure def derive(intent: Intent, inv: Inventory): Plan =
     { objs: allObjs(intent, inv),
-      edges: portEdges(intent).union(linkEdges(intent)).union(fabricEdges(intent)).union(wireEdges(intent)),
+      edges: portEdges(intent).union(linkEdges(intent)).union(fabricEdges(intent)).union(wireEdges(intent))
+               .union(sharedUplinkEdges(intent)),
       order: fullOrder(intent, inv),
       provenance: fullProv(intent, inv) }
 
@@ -949,6 +1114,7 @@ module intent_derive {
     DpniAttrs({ cfg: profileCfg(ProfileKernel) }),
     DpseciAttrs({ cfg: dsl::KERNEL_CFG }),
     DpswAttrs({ numIfs: 0, maxFdbs: 0, maxFdbEntries: 0, perFdbFlooding: false, perFdbBroadcast: false, ctrlIf: false }),
+    DpdmuxAttrs({ cfg: dmx::KERNEL_CFG }),
     DprcAttrs({ options: Set() }))
   pure val MARKS_USE: Set[Measurement] = Set(Measured, Unmeasured)
   pure val ORIGINS_USE: Set[Origin] = Set(
@@ -956,7 +1122,8 @@ module intent_derive {
     OLink({ link: { name: "l", interfaceA: Named("c"), interfaceB: Named("d"), from: NotRenamed }, side: 0 }),
     OAttach("f"),
     OWireOwner({ fabric: "f", peer: "c" }),
-    OWireMember("f"))
+    OWireMember("f"),
+    ODownlink("u"))
   pure val ATTACH_POINTS_USE: Set[AttachPoint] = Set(
     ObjectAttach({ key: { tenant: "c", family: Dpni, ordinal: 0 }, port: 0 }),
     MacAttach(0))

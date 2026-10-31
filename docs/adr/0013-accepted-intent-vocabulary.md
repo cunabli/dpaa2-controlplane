@@ -402,6 +402,17 @@ materialises for such a reference stays owned by the split materialisation trigg
 - `EmptyFabric` — a hardware fabric deriving zero dpsw interfaces (`num_ifs`
   accepts 1–65535) → a 0-interface switch is unrenderable; add a member.
 
+*Shared uplink (design D5 (dpdmux-typestate))*
+- `SteeringTenantUnresolved` — a shared uplink's steering owner names no declared
+  tenant → declare the tenant that steers the demux.
+- `UplinkUnresolved` — a shared uplink's uplink names no declared port → declare it.
+- `ConsumerUnresolved` — a shared uplink lists a consumer that is no declared
+  tenant → declare it or drop it from the list.
+- `EmptySharedUplink` — a shared uplink with no consumers (`num_ifs` accepts
+  1–65535) → list at least one consumer.
+- `DuplicateConsumer` — a shared uplink lists one consumer twice, so two downlinks
+  would wire one dpni → list each consumer once.
+
 *Sizing (design D3; ADR-0002)*
 - `UnknownRateClass` — a userspace-poll tenant terminates a rate class with no
   seeded worker row → see §8 OQ3.

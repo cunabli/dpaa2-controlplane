@@ -46,6 +46,7 @@ use dpaa2_api::core::inventory::{
 };
 use dpaa2_api::core::model::{DpmacId, MacMode};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method};
 use dpaa2_api::families::dpni::{
     DistKeySize, DpniCfg, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
     NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
@@ -56,8 +57,8 @@ use dpaa2_api::intent::compiled::{
 };
 use dpaa2_api::intent::refuse::{Compiled, Referrer, Refusal, Warning, compile};
 use dpaa2_api::intent::{
-    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Link, Member, Port, Switching, Tenant,
-    TenantRef,
+    Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Link, Member, Port, SharedUplink,
+    Switching, Tenant, TenantRef,
 };
 
 use crate::itf::{family_of_tag, field, int64, num, set_items, tag, text};
@@ -325,6 +326,19 @@ fn fabric(v: &Value) -> Result<Fabric, String> {
     })
 }
 
+fn shared_uplink(v: &Value) -> Result<SharedUplink, String> {
+    Ok(SharedUplink {
+        name: cname(field(v, "name")?)?,
+        steered_by: tname(field(v, "steeredBy")?)?,
+        uplink: cname(field(v, "uplink")?)?,
+        consumers: list_items(field(v, "consumers")?)?
+            .iter()
+            .map(tname)
+            .collect::<Result<_, _>>()?,
+        renamed: rename(field(v, "from")?)?,
+    })
+}
+
 fn crypto(v: &Value) -> Result<Crypto, String> {
     Ok(Crypto {
         tenant: tname(field(v, "tenant")?)?,
@@ -366,6 +380,15 @@ pub(crate) fn intent(v: &Value) -> Result<Intent, String> {
             .iter()
             .map(extra)
             .collect::<Result<_, _>>()?,
+        // Traces frozen before the shared uplink joined the vocabulary carry no
+        // `sharedUplinks` key; it reads as the empty list (design D5 (dpdmux-typestate)).
+        shared_uplinks: match v.get("sharedUplinks") {
+            Some(u) => list_items(u)?
+                .iter()
+                .map(shared_uplink)
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        },
     })
 }
 
@@ -573,6 +596,30 @@ fn dpseci_cfg(v: &Value) -> Result<DpseciCfg, String> {
         .map_err(|r| r.to_string())
 }
 
+/// The dpdmux `CreateCfg` (`dpdmux.qnt` `dpdmux_lifecycle` `type CreateCfg`) as the
+/// Rust [`DpdmuxCfg`]; the model's `Method*` constructors map to [`Method`].
+fn dpdmux_cfg(v: &Value) -> Result<DpdmuxCfg, String> {
+    let method = match tag(field(v, "method")?)? {
+        "MethodNone" => Method::None,
+        "MethodMac" => Method::Mac,
+        "MethodCVlan" => Method::CVlan,
+        "MethodCVlanMac" => Method::CVlanMac,
+        "MethodCustom" => Method::Custom,
+        t => return Err(format!("unknown dpdmux method `{t}`")),
+    };
+    let narrow = |f: &str| -> Result<u16, String> {
+        u16::try_from(num(field(v, f)?)?).map_err(|e| e.to_string())
+    };
+    Ok(DpdmuxCfg {
+        method,
+        num_ifs: num(field(v, "numIfs")?)?,
+        default_if: num(field(v, "defaultIf")?)?,
+        max_dmat_entries: narrow("maxDmatEntries")?,
+        max_mc_groups: narrow("maxMcGroups")?,
+        sends_custom_key_size: flag(field(v, "sendsCustomKeySize")?)?,
+    })
+}
+
 fn attributes(v: &Value) -> Result<Attributes, String> {
     let p = &v["value"];
     match tag(v)? {
@@ -590,6 +637,9 @@ fn attributes(v: &Value) -> Result<Attributes, String> {
             per_fdb_flooding: flag(field(p, "perFdbFlooding")?)?,
             per_fdb_broadcast: flag(field(p, "perFdbBroadcast")?)?,
             ctrl_if: flag(field(p, "ctrlIf")?)?,
+        }),
+        "DpdmuxAttrs" => Ok(Attributes::Dpdmux {
+            cfg: dpdmux_cfg(field(p, "cfg")?)?,
         }),
         "DprcAttrs" => Ok(Attributes::Dprc {
             options: set_items(field(p, "options")?)?
@@ -883,6 +933,26 @@ fn refusal(v: &Value) -> Result<Refusal, String> {
             from: cname(field(p, "from")?)?,
         },
         "KernelDeclared" => Refusal::KernelDeclared,
+        // The shared-uplink name-resolution refusals (design D5 (dpdmux-typestate)).
+        "SteeringTenantUnresolved" => Refusal::SteeringTenantUnresolved {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            tenant: tname(field(p, "tenant")?)?,
+        },
+        "UplinkUnresolved" => Refusal::UplinkUnresolved {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            port: cname(field(p, "port")?)?,
+        },
+        "ConsumerUnresolved" => Refusal::ConsumerUnresolved {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            tenant: tname(field(p, "tenant")?)?,
+        },
+        "EmptySharedUplink" => Refusal::EmptySharedUplink {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+        },
+        "DuplicateConsumer" => Refusal::DuplicateConsumer {
+            shared_uplink: cname(field(p, "sharedUplink")?)?,
+            tenant: tname(field(p, "tenant")?)?,
+        },
         t => return Err(format!("unknown refusal `{t}`")),
     })
 }

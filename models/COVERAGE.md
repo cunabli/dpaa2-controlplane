@@ -364,6 +364,12 @@ CryptoFlowsOverDevice fires (task 2.6e).
   `wFabricMemberOverflow` is unhit in the random sweep; directed coverage lives in the
   Rust `compile_tests` twin and the law `dpswDerivationLawful` (`intent/invariants.qnt`),
   which fences the field envelope (`max_fdbs <= MAX_FDBS`).
+- **Shared-uplink name resolution** (`dpdmux-typestate` task 3.1, design D5): the
+  `addSharedUplink` draws reach `SteeringTenantUnresolved`, `UplinkUnresolved`,
+  `ConsumerUnresolved`, `EmptySharedUplink` and `DuplicateConsumer`, plus the
+  structure witnesses `wSharedUplinkPresent` and `wDpdmuxAccepted`; directed
+  coverage lives in `intent/main.qnt` `sharedUplinkRefusalsTest`, with the seeded
+  trace census to be refreshed on its next run.
 
 ## Raw surface laws (task 3.3e)
 

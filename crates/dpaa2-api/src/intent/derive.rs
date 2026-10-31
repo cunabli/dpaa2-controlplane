@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::family::Family;
 use crate::core::inventory::Inventory;
 use crate::core::types::{ConstructName, TenantName};
+use crate::families::dpdmux::{self, DpdmuxCfg, Method, SteeringOwner};
 use crate::families::dpni::{
     DpniCfg, DpniOpt, InterfaceConstruct, NumCgs, NumQueues, Profile, ProfileOutcome,
     derive_profile,
@@ -36,7 +37,8 @@ use crate::intent::compiled::{
     ProvenanceKey, ProvenanceNode,
 };
 use crate::intent::{
-    Crypto, Dataplane, Fabric, Intent, KERNEL, Link, Member, Port, Switching, Tenant, kernel_tenant,
+    Crypto, Dataplane, Fabric, Intent, KERNEL, Link, Member, Port, SharedUplink, Switching, Tenant,
+    kernel_tenant,
 };
 
 // ---- knobs the gate resolved (design open questions) ----
@@ -53,6 +55,8 @@ const DPSW_DRAW_DPBP: i64 = 1;
 const DPSW_DRAW_DPMCP: i64 = 1;
 const DPSECI_DRAW_DPBP: i64 = 0;
 const DPSECI_DRAW_DPMCP: i64 = 1;
+// A kernel-steered dpdmux draws one dpmcp (`models/families/dpdmux.qnt` census row).
+const DPDMUX_DRAW_DPMCP: i64 = 1;
 
 /// The 16-bit `max_fdb_entries` ceiling (`dpsw.md` `--max-fdb-entries` 0..65535;
 /// `derive.qnt` `MAX_FDB_ENTRIES`): a derived `mac_table_size` × `num_ifs` product
@@ -163,6 +167,40 @@ pub(crate) fn dpseci_cfg(num_queues: u32) -> DpseciCfg {
     )
 }
 
+/// Who steers a shared uplink's demux, read off the steering tenant's dataplane
+/// (design D5 (dpdmux-typestate); `derive.qnt` `steeringOwnerOf`): the kernel's evb
+/// driver or the DPDK flow API. Restool is never an owner, so DPDMUX-I2 holds by
+/// construction. `UserspaceEvent` is refused before derivation (`UnpricedDataplane`),
+/// so its `DpdkFlow` arm is total-but-undefined, the [`dpni_cfg`] `Unpriced` idiom.
+pub(crate) fn steering_owner_of(dp: Dataplane) -> SteeringOwner {
+    match dp {
+        Dataplane::KernelNetlink => SteeringOwner::KernelEvb,
+        Dataplane::UserspacePoll | Dataplane::UserspaceEvent => SteeringOwner::DpdkFlow,
+    }
+}
+
+/// The method an owner derives, from its DPDMUX-I1 matrix row (`derive.qnt`
+/// `muxMethodOf`): kernel evb takes MAC, the method ls-addmux hardcodes (baseline
+/// dpdmux.md "Option inventory"); DPDK flow takes CUSTOM, its row's only method.
+pub(crate) fn mux_method_of(owner: SteeringOwner) -> Method {
+    match owner {
+        SteeringOwner::KernelEvb => Method::Mac,
+        SteeringOwner::DpdkFlow => Method::Custom,
+    }
+}
+
+/// A shared uplink's dpdmux create block (design D5 (dpdmux-typestate); `derive.qnt`
+/// `dpdmuxCfg`): the family's own block with the owner's method and `num_ifs` = consumer
+/// count. Default interface 0, the MC-default table sizes, and `custom_key_size` never
+/// sent (DPDMUX-I6) all ride the family block unchanged, never restated here.
+pub(crate) fn dpdmux_cfg(dp: Dataplane, num_ifs: u32) -> DpdmuxCfg {
+    DpdmuxCfg {
+        method: mux_method_of(steering_owner_of(dp)),
+        num_ifs,
+        ..dpdmux::KERNEL_CFG
+    }
+}
+
 // ---- fabric member helpers (design D6; ADR-0004; DPAA2 UM §2.2.2 fig. 6) ----
 
 #[must_use]
@@ -205,7 +243,15 @@ pub(crate) fn is_hw_switched_port(intent: &Intent, port_name: &ConstructName) ->
     })
 }
 
-/// The tenant's terminated ports (owned and not switched into a hardware fabric), in
+/// A port is a demux uplink (no dpni and no port-edge; its dpmac is dpdmux.if0
+/// instead) iff some shared uplink names it (design D5 (dpdmux-typestate); `derive.qnt` `isMuxUplinkPort`).
+#[must_use]
+pub(crate) fn is_mux_uplink_port(intent: &Intent, port_name: &ConstructName) -> bool {
+    intent.shared_uplinks.iter().any(|u| &u.uplink == port_name)
+}
+
+/// The tenant's terminated ports (owned, not switched into a hardware fabric, and not
+/// a demux uplink), in
 /// NAME order (ADR-0015 decision 5, task 3.3d; `derive.qnt` `terminatedPorts`): the
 /// port's dpni ordinal is minted by name, never by `[port.<name>]` table order, so a
 /// cosmetic reorder of the tables never re-keys a plan. Every other consumer of this list
@@ -221,7 +267,11 @@ pub(crate) fn terminated_ports<'a>(intent: &'a Intent, name: &TenantName) -> Vec
     let mut ports: Vec<&Port> = intent
         .ports
         .iter()
-        .filter(|p| &p.tenant.resolved() == name && !is_hw_switched_port(intent, &p.name))
+        .filter(|p| {
+            &p.tenant.resolved() == name
+                && !is_hw_switched_port(intent, &p.name)
+                && !is_mux_uplink_port(intent, &p.name)
+        })
         .collect();
     ports.sort_by(|a, b| a.name.cmp(&b.name));
     ports
@@ -278,6 +328,19 @@ fn hw_owned_fabrics<'a>(intent: &'a Intent, name: &TenantName) -> Vec<&'a Fabric
     fabrics
 }
 
+/// The shared uplinks `name` steers, in shared-uplink-NAME order (ADR-0015 decision
+/// 5; `derive.qnt` `steeredUplinks`): one dpdmux each, numbered by name like
+/// [`hw_owned_fabrics`] numbers a dpsw.
+fn steered_uplinks<'a>(intent: &'a Intent, name: &TenantName) -> Vec<&'a SharedUplink> {
+    let mut uplinks: Vec<&SharedUplink> = intent
+        .shared_uplinks
+        .iter()
+        .filter(|u| &u.steered_by == name)
+        .collect();
+    uplinks.sort_by(|a, b| a.name.cmp(&b.name));
+    uplinks
+}
+
 fn crypto_blocks_of<'a>(intent: &'a Intent, name: &TenantName) -> Vec<&'a Crypto> {
     intent.crypto.iter().filter(|k| &k.tenant == name).collect()
 }
@@ -298,6 +361,9 @@ enum Origin {
         peer: TenantName,
     },
     WireMember(ConstructName),
+    /// A consumer's downlink on a shared uplink's dpdmux, keyed by the shared-uplink
+    /// name (design D5 (dpdmux-typestate)).
+    Downlink(ConstructName),
 }
 
 fn is_port(o: &Origin, pn: &ConstructName) -> bool {
@@ -315,10 +381,13 @@ fn is_wire_owner_of(o: &Origin, g: &ConstructName, peer: &TenantName) -> bool {
 fn is_wire_member_of(o: &Origin, g: &ConstructName) -> bool {
     matches!(o, Origin::WireMember(n) if n == g)
 }
+fn is_downlink_of(o: &Origin, u: &ConstructName) -> bool {
+    matches!(o, Origin::Downlink(n) if n == u)
+}
 
 /// The ordered dpni sources of a tenant: terminated ports, link ends,
-/// hardware-fabric attachments, then software-fabric wire ends (forwarder then member).
-/// The class concatenation order is structural (kept); WITHIN each class the origins
+/// hardware-fabric attachments, software-fabric wire ends (forwarder then member), then
+/// shared-uplink downlinks. The class concatenation order is structural (kept); WITHIN each class the origins
 /// are in name order (ADR-0015 decision 5, task 3.3d; `derive.qnt` `originList`), so
 /// position + 1 — the dpni ordinal — is a function of names, never of document
 /// position. Sorting by the newtype's byte-wise `Ord` == sorting by name (see
@@ -388,6 +457,16 @@ fn origin_list(intent: &Intent, name: &TenantName) -> Vec<Origin> {
             out.push(Origin::WireMember(g.name.clone()));
         }
     }
+    // one downlink per shared uplink the tenant consumes, shared-uplink-NAME order
+    let mut uplinks: Vec<&SharedUplink> = intent
+        .shared_uplinks
+        .iter()
+        .filter(|u| u.consumers.contains(name))
+        .collect();
+    uplinks.sort_by(|a, b| a.name.cmp(&b.name));
+    for u in uplinks {
+        out.push(Origin::Downlink(u.name.clone()));
+    }
     out
 }
 
@@ -408,12 +487,15 @@ fn terminated_port_names(intent: &Intent, name: &TenantName) -> BTreeSet<Constru
 
 /// The construct a dpni origin serves — the name carried as the dpni's MC label
 /// (ADR-0015 decisions 9+13): a port name, a link name, or the fabric name for an
-/// attachment or either wire end (`derive.qnt` `dpniConstructs`).
+/// attachment or either wire end, the shared-uplink name for a downlink (`derive.qnt`
+/// `dpniConstructs`).
 fn origin_construct(o: &Origin) -> ConstructName {
     match o {
         Origin::Port(p) => p.name.clone(),
         Origin::Link { link, .. } => link.name.clone(),
-        Origin::Attach(fname) | Origin::WireMember(fname) => fname.clone(),
+        Origin::Attach(fname) | Origin::WireMember(fname) | Origin::Downlink(fname) => {
+            fname.clone()
+        }
         Origin::WireOwner { fabric, .. } => fabric.clone(),
     }
 }
@@ -483,6 +565,13 @@ fn dpsw_ordinal_of(intent: &Intent, f: &Fabric) -> u32 {
     hw_owned_fabrics(intent, &f.forwarded_by)
         .iter()
         .position(|g| g.name == f.name)
+        .map_or(0, |i| u32::try_from(i + 1).unwrap_or(0))
+}
+
+fn dpdmux_ordinal_of(intent: &Intent, u: &SharedUplink) -> u32 {
+    steered_uplinks(intent, &u.steered_by)
+        .iter()
+        .position(|g| g.name == u.name)
         .map_or(0, |i| u32::try_from(i + 1).unwrap_or(0))
 }
 
@@ -576,7 +665,7 @@ struct Sizing {
 /// (pool-objects design D9): dpaa2-eth draws +1 dpbp, +1 dpmcp, and +`num_queues` dpcon
 /// per port from the container pool at probe (the per-port provisioning chain retired at
 /// pool-objects task 3.6 — the pool is the sole provider). dpio is untouched (per-CPU
-/// seats, pool-objects design D4).
+/// seats, pool-objects design D4). Each steered dpdmux adds its census dpmcp.
 fn size_tenant(intent: &Intent, inv: &Inventory, c: &Tenant) -> Sizing {
     let nm = c.name.clone();
     let is_kernel = c.dataplane == Dataplane::KernelNetlink;
@@ -590,6 +679,7 @@ fn size_tenant(intent: &Intent, inv: &Inventory, c: &Tenant) -> Sizing {
     let num_queues = if is_kernel { cpus } else { t };
     let num_dpsw = i64::try_from(hw_owned_fabrics(intent, &nm).len()).unwrap_or(0);
     let num_dpseci = i64::try_from(crypto_blocks_of(intent, &nm).len()).unwrap_or(0);
+    let num_dpdmux = i64::try_from(steered_uplinks(intent, &nm).len()).unwrap_or(0);
 
     // base companion draw (ADR-0012 companionDraw)
     let (base_dpio, base_dpbp, base_dpmcp) = if is_kernel {
@@ -603,8 +693,14 @@ fn size_tenant(intent: &Intent, inv: &Inventory, c: &Tenant) -> Sizing {
     } else {
         base_dpbp
     };
+    // Each kernel-steered dpdmux's companion dpmcp lands here, in the demux's own
+    // container, never the ls-addmux root (DPDMUX-I6); a DPDK claim draws none.
     let req_dpmcp = if is_kernel {
-        base_dpmcp + np + num_dpsw * DPSW_DRAW_DPMCP + num_dpseci * DPSECI_DRAW_DPMCP
+        base_dpmcp
+            + np
+            + num_dpsw * DPSW_DRAW_DPMCP
+            + num_dpseci * DPSECI_DRAW_DPMCP
+            + num_dpdmux * DPDMUX_DRAW_DPMCP
     } else {
         base_dpmcp
     };
@@ -736,6 +832,12 @@ fn build_tenant(
         objects.insert(f.dpsw(ord, u(num_ifs)));
         order.push(ObjectKey::new(t.name.clone(), Family::Dpsw, ord));
     }
+    // one dpdmux per steered shared uplink, emitted last (`derive.qnt` `dpdmuxObjs`)
+    for (i, sh) in steered_uplinks(intent, &t.name).iter().enumerate() {
+        let ord = u(i64::try_from(i + 1).unwrap_or(0));
+        objects.insert(sh.dpdmux(t, ord));
+        order.push(ObjectKey::new(t.name.clone(), Family::Dpdmux, ord));
+    }
 }
 
 /// dprtc.0, pinned in Root and kernel-owned (`derive.qnt` `dprtcObj`; DPRTC-I1/I2).
@@ -791,7 +893,9 @@ fn dpbp_node(s: &Sizing) -> ProvenanceNode {
     }
 }
 
-fn dpmcp_node(s: &Sizing) -> ProvenanceNode {
+/// A kernel tenant's dpmcp node also inputs each steered dpdmux's companion node
+/// (`derive.qnt` `dpmcpNode`; `mux_names` are the shared uplinks it steers).
+fn dpmcp_node(s: &Sizing, mux_names: &[&ConstructName]) -> ProvenanceNode {
     ProvenanceNode {
         rule: "dpmcp".into(),
         anchor: if s.is_kernel {
@@ -805,11 +909,15 @@ fn dpmcp_node(s: &Sizing) -> ProvenanceNode {
         extra: s.effective_dpmcp.extra,
         value: s.effective_dpmcp.value,
         inputs: if s.is_kernel {
-            provkeys(&[
+            let mut inputs = provkeys(&[
                 (s.name.as_str(), "cpus", ""),
                 (s.name.as_str(), "dpnis", ""),
                 (s.name.as_str(), "ports", ""),
-            ])
+            ]);
+            for n in mux_names {
+                inputs.insert(ProvenanceKey::new(&s.name, "dpdmux-dpmcp", *n));
+            }
+            inputs
         } else {
             BTreeSet::new()
         },
@@ -920,6 +1028,159 @@ fn mac_table_rule(f: &Fabric) -> &'static str {
     }
 }
 
+// ---- shared-uplink provenance: one node per derived dpdmux value ----
+// Every node is keyed (steering tenant, rule, shared-uplink name), so a dry run names
+// the rule behind each dpdmux cfg value (design D5 (dpdmux-typestate)).
+
+/// The value rules a dpdmux node inputs, one per cfg value (`derive.qnt` `MUX_VALUE_RULES`).
+pub(crate) const MUX_VALUE_RULES: [&str; 8] = [
+    "dpdmux-num-ifs",
+    "dpdmux-method",
+    "dpdmux-default-if",
+    "dpdmux-manip",
+    "dpdmux-bridge",
+    "dpdmux-custom-key-size",
+    "dpdmux-max-dmat-entries",
+    "dpdmux-max-mc-groups",
+];
+
+fn mux_node(
+    rule: &str,
+    anchor: &str,
+    v: i64,
+    inputs: BTreeSet<ProvenanceKey>,
+    sh: &SharedUplink,
+) -> ProvenanceNode {
+    ProvenanceNode {
+        rule: rule.into(),
+        anchor: anchor.to_owned(),
+        mark: Measurement::Measured,
+        request: v,
+        extra: None,
+        value: v,
+        inputs,
+        constructs: BTreeSet::from([sh.name.clone()]),
+    }
+}
+
+/// The steering tenant's nodes for one shared uplink (`derive.qnt`
+/// `addSharedUplinkProv`): the object node, a node per cfg value, the uplink and
+/// downlink edge nodes, and the kernel companion node. Valueless pinned facts (method,
+/// manip, bridge, `custom_key_size`) carry 0/1: the rule name and anchor are the
+/// provenance, the value lives in the cfg.
+// One node per rule, a flat transcription of `addSharedUplinkProv`, like `add_tenant_prov`.
+#[allow(clippy::too_many_lines)]
+fn add_shared_uplink_prov(
+    m: &mut BTreeMap<ProvenanceKey, ProvenanceNode>,
+    tenant: &TenantName,
+    dp: Dataplane,
+    sh: &SharedUplink,
+) {
+    let cfg = dpdmux_cfg(dp, u(i64::try_from(sh.consumers.len()).unwrap_or(0)));
+    let key = |rule: &str| ProvenanceKey::new(tenant, rule, &sh.name);
+    let mux_key = BTreeSet::from([key("dpdmux")]);
+    let method_anchor = match steering_owner_of(dp) {
+        SteeringOwner::KernelEvb => {
+            "DPDMUX-I1 kernel-evb row: MAC, the method ls-addmux hardcodes (baseline dpdmux.md Option inventory)"
+        }
+        SteeringOwner::DpdkFlow => {
+            "DPDMUX-I1 DPDK-flow row: CUSTOM, the row's only method (baseline dpdmux.md Intent mapping)"
+        }
+    };
+    let mut downlink_inputs = mux_key.clone();
+    for c in &sh.consumers {
+        downlink_inputs.insert(ProvenanceKey::new(c, "dpnis", ""));
+    }
+    let nodes = [
+        mux_node(
+            "dpdmux",
+            "design D5 (dpdmux-typestate): one dpdmux per shared uplink, every cfg value derived",
+            1,
+            MUX_VALUE_RULES.iter().map(|r| key(r)).collect(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-num-ifs",
+            "design D5 (dpdmux-typestate): num_ifs = consumer count",
+            i64::from(cfg.num_ifs),
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node("dpdmux-method", method_anchor, 0, BTreeSet::new(), sh),
+        mux_node(
+            "dpdmux-default-if",
+            "baseline dpdmux.md Option inventory: default_if 0, the uplink",
+            i64::from(cfg.default_if),
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-manip",
+            "baseline dpdmux.md Option inventory: manip NONE, the only parseable value",
+            0,
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-bridge",
+            "design D5 (dpdmux-typestate): BRIDGE_EN (VEB) pinned; VEPA waits for a consumer that drives it",
+            1,
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-custom-key-size",
+            "DPDMUX-I6: custom_key_size never sent; presence trips the create V5 gate",
+            0,
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-max-dmat-entries",
+            "baseline dpdmux.md Option inventory: MC default max_dmat_entries",
+            i64::from(cfg.max_dmat_entries),
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-max-mc-groups",
+            "baseline dpdmux.md Option inventory: MC default max_mc_groups",
+            i64::from(cfg.max_mc_groups),
+            BTreeSet::new(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-uplink",
+            "DPDMUX-I8: the uplink dpmac sits at interface 0",
+            0,
+            mux_key.clone(),
+            sh,
+        ),
+        mux_node(
+            "dpdmux-downlink",
+            "design D5 (dpdmux-typestate): consumer dpnis at interfaces 1..num_ifs, in consumer order",
+            i64::from(cfg.num_ifs),
+            downlink_inputs,
+            sh,
+        ),
+    ];
+    for n in nodes {
+        m.insert(key(n.rule.as_str()), n);
+    }
+    if dp == Dataplane::KernelNetlink {
+        m.insert(
+            key("dpdmux-dpmcp"),
+            mux_node(
+                "dpdmux-dpmcp",
+                "DPDMUX-I6: the companion dpmcp sits in the demux's own container, never the ls-addmux root (families/dpdmux.qnt draw)",
+                DPDMUX_DRAW_DPMCP,
+                mux_key,
+                sh,
+            ),
+        );
+    }
+}
+
 fn dprtc_node() -> ProvenanceNode {
     ProvenanceNode {
         rule: "dprtc".into(),
@@ -1023,7 +1284,14 @@ fn add_tenant_prov(intent: &Intent, s: &Sizing, m: &mut BTreeMap<ProvenanceKey, 
     );
     m.insert(ProvenanceKey::new(nm, "dpio", ""), dpio_node(s));
     m.insert(ProvenanceKey::new(nm, "dpbp", ""), dpbp_node(s));
-    m.insert(ProvenanceKey::new(nm, "dpmcp", ""), dpmcp_node(s));
+    let mux_names: Vec<&ConstructName> = steered_uplinks(intent, nm)
+        .iter()
+        .map(|u| &u.name)
+        .collect();
+    m.insert(
+        ProvenanceKey::new(nm, "dpmcp", ""),
+        dpmcp_node(s, &mux_names),
+    );
     m.insert(
         ProvenanceKey::new(nm, "dpni-queues", ""),
         dpni_queues_node(s),
@@ -1139,6 +1407,10 @@ fn add_tenant_prov(intent: &Intent, s: &Sizing, m: &mut BTreeMap<ProvenanceKey, 
             ProvenanceKey::new(nm, mac_table_rule(f), &f.name),
             mac_table_node(intent, nm, f),
         );
+    }
+    // the shared-uplink nodes per steered dpdmux (keyed by the construct name; `derive.qnt` m6)
+    for sh in steered_uplinks(intent, nm) {
+        add_shared_uplink_prov(m, nm, s.dataplane, sh);
     }
     for p in terminated_ports(intent, nm) {
         m.insert(
@@ -1275,6 +1547,27 @@ fn build_edges(
             edges.insert(g.wire(owner_if, member_if));
         }
     }
+    // Shared uplink: dpdmux.if0 <-> the uplink dpmac (DPDMUX-I8), then dpdmux.if1..N <->
+    // each consumer's downlink dpni in consumer-list order (`derive.qnt` `edgesForSharedUplink`).
+    for sh in &intent.shared_uplinks {
+        let mux = ObjectKey::new(
+            sh.steered_by.clone(),
+            Family::Dpdmux,
+            dpdmux_ordinal_of(intent, sh),
+        );
+        if let Some(p) = port_by_name(intent, &sh.uplink) {
+            edges.insert(sh.uplink_edge(&mux, p.dpmac));
+        }
+        for (i, c) in sh.consumers.iter().enumerate() {
+            let (Some(sc), Some(ct)) = (sizing.get(c), tenant_by_name(ets, c)) else {
+                continue;
+            };
+            let ord = ordinal_where(&origin_list(intent, c), |o| is_downlink_of(o, &sh.name));
+            // Only the interface is kept; the label rides along inertly (the shared uplink).
+            let (_d, downlink) = ct.dpni(ord, u(sc.num_queues), sh.name.clone());
+            edges.insert(sh.downlink(&mux, u32::try_from(i + 1).unwrap_or(0), downlink));
+        }
+    }
 }
 
 // ---- the derivation ----
@@ -1392,5 +1685,355 @@ mod dpcon_priority_tests {
         let mut expected = base;
         expected.insert(key, node.clone());
         assert_eq!(expected, withp, "Some(p) is None plus exactly the one node");
+    }
+}
+
+#[cfg(test)]
+mod shared_uplink_tests {
+    use super::*;
+    use crate::core::model::{DpmacId, MacMode};
+    use crate::families::dpdmux::operable;
+    use crate::intent::compiled::Edge;
+    use crate::intent::refuse::compile;
+    use crate::intent::{Isolation, TenantRef};
+    use crate::testkit::ref_inventory;
+
+    // The `main.qnt` shared-uplink fixtures: a kernel-owned uplink port on dpmac.7 and
+    // a poll-mode consumer, the kernel + VPP sharing shape (`dpdmux.qnt` `SHARED2_CFG`).
+    fn tenant(name: impl Into<TenantName>, dp: Dataplane) -> Tenant {
+        Tenant {
+            name: name.into(),
+            dataplane: dp,
+            max_cores: 8,
+            isolation: Isolation::Isolated,
+            renamed: None,
+            priority: None,
+        }
+    }
+
+    fn port(name: impl Into<ConstructName>, dpmac: u32, owner: impl Into<TenantName>) -> Port {
+        Port {
+            name: name.into(),
+            dpmac: DpmacId::new(dpmac),
+            rate: 10_000,
+            tenant: TenantRef::from_name(owner.into()),
+            mac: None,
+            mac_mode: MacMode::default(),
+            renamed: None,
+        }
+    }
+
+    fn shared(
+        name: impl Into<ConstructName>,
+        steered_by: impl Into<TenantName>,
+        uplink: impl Into<ConstructName>,
+        consumers: Vec<TenantName>,
+    ) -> SharedUplink {
+        SharedUplink {
+            name: name.into(),
+            steered_by: steered_by.into(),
+            uplink: uplink.into(),
+            consumers,
+            renamed: None,
+        }
+    }
+
+    fn vpp() -> Tenant {
+        tenant("vpp", Dataplane::UserspacePoll)
+    }
+
+    // `main.qnt` `sharedUplinkIntent`: one port, one shared uplink `up0` over it.
+    fn shared_uplink_intent(
+        tenants: Vec<Tenant>,
+        uplink_port: Port,
+        steered_by: impl Into<TenantName>,
+        consumers: Vec<TenantName>,
+    ) -> Intent {
+        let uplink = uplink_port.name.clone();
+        Intent {
+            tenants,
+            ports: vec![uplink_port],
+            shared_uplinks: vec![shared("up0", steered_by, uplink, consumers)],
+            ..Intent::empty()
+        }
+    }
+
+    fn kernel_steered() -> Intent {
+        shared_uplink_intent(
+            vec![kernel_tenant(16), vpp()],
+            port("p7", 7, KERNEL),
+            KERNEL,
+            vec![KERNEL.into(), "vpp".into()],
+        )
+    }
+
+    fn dpdk_steered() -> Intent {
+        shared_uplink_intent(
+            vec![kernel_tenant(16), vpp()],
+            port("p7", 7, KERNEL),
+            "vpp",
+            vec![KERNEL.into(), "vpp".into()],
+        )
+    }
+
+    // A kernel-netlink namespace steering from its own child container.
+    fn child_steered() -> Intent {
+        shared_uplink_intent(
+            vec![tenant("ns1", Dataplane::KernelNetlink), vpp()],
+            port("p7", 7, "ns1"),
+            "ns1",
+            vec!["ns1".into(), "vpp".into()],
+        )
+    }
+
+    fn plan_of(intent: &Intent) -> CompiledPlan {
+        compile(intent, &ref_inventory(16))
+            .expect("the shared-uplink intent compiles")
+            .plan
+    }
+
+    fn mux_objs(p: &CompiledPlan) -> Vec<&PlannedObject> {
+        p.objects
+            .iter()
+            .filter(|o| o.key().family == Family::Dpdmux)
+            .collect()
+    }
+
+    fn mux_cfg(o: &PlannedObject) -> DpdmuxCfg {
+        match o.attributes() {
+            crate::intent::compiled::Attributes::Dpdmux { cfg } => *cfg,
+            other => panic!("not a dpdmux: {other:?}"),
+        }
+    }
+
+    fn count_fam(p: &CompiledPlan, tenant: &str, fam: Family) -> usize {
+        p.objects
+            .iter()
+            .filter(|o| o.key().tenant.as_str() == tenant && o.key().family == fam)
+            .count()
+    }
+
+    fn edges_at(p: &CompiledPlan, a: &AttachPoint) -> Vec<Edge> {
+        p.edges.iter().filter(|e| e.a() == a).cloned().collect()
+    }
+
+    /// The spec scenario "A minimal shared-uplink intent compiles" (`main.qnt`
+    /// `sharedUplinkMinimalDeriveTest`): one dpdmux with `num_ifs` = 2, the uplink dpmac
+    /// at interface 0, the two consumer dpnis at 1 and 2 in consumer order, and a
+    /// provenance node per derived value carrying that value.
+    #[test]
+    fn minimal_shared_uplink_names_every_rule_with_its_value() {
+        let p = plan_of(&kernel_steered());
+        let mux = ObjectKey::new(KERNEL, Family::Dpdmux, 1);
+        let objs = mux_objs(&p);
+        assert_eq!(objs.len(), 1);
+        assert_eq!(objs[0].key(), &mux);
+        assert_eq!(objs[0].container(), &Container::Root);
+        assert_eq!(objs[0].label().as_str(), "up0");
+        assert_eq!(
+            mux_cfg(objs[0]),
+            DpdmuxCfg {
+                method: Method::Mac,
+                num_ifs: 2,
+                default_if: 0,
+                max_dmat_entries: 64,
+                max_mc_groups: 32,
+                sends_custom_key_size: false,
+            }
+        );
+
+        let at = |port| AttachPoint::object(mux.clone(), port);
+        let uplink = edges_at(&p, &at(0));
+        assert_eq!(uplink.len(), 1);
+        assert_eq!(uplink[0].b(), &AttachPoint::mac(DpmacId::new(7)));
+        assert_eq!(
+            uplink[0].provenance(),
+            &ProvenanceKey::new(KERNEL, "dpdmux-uplink", "up0")
+        );
+        for (ifx, consumer) in [(1, KERNEL), (2, "vpp")] {
+            let down = edges_at(&p, &at(ifx));
+            assert_eq!(down.len(), 1, "one edge at interface {ifx}");
+            assert_eq!(
+                down[0].b(),
+                &AttachPoint::object(ObjectKey::new(consumer, Family::Dpni, 1), 0)
+            );
+            assert_eq!(
+                down[0].provenance(),
+                &ProvenanceKey::new(KERNEL, "dpdmux-downlink", "up0")
+            );
+        }
+        // the uplink port derives no dpni and no port-edge of its own
+        let mac7 = AttachPoint::mac(DpmacId::new(7));
+        assert_eq!(
+            p.edges
+                .iter()
+                .filter(|e| e.a() == &mac7 || e.b() == &mac7)
+                .count(),
+            1
+        );
+        assert_eq!(count_fam(&p, KERNEL, Family::Dpni), 1);
+
+        let values: BTreeMap<&str, i64> = p
+            .provenance
+            .iter()
+            .filter(|(k, _)| k.construct.as_str() == "up0")
+            .map(|(k, n)| {
+                assert_eq!(k.tenant.as_str(), KERNEL, "keyed by the steering tenant");
+                (k.rule.as_str(), n.value)
+            })
+            .collect();
+        assert_eq!(
+            values,
+            BTreeMap::from([
+                ("dpdmux", 1),
+                ("dpdmux-num-ifs", 2),
+                ("dpdmux-method", 0),
+                ("dpdmux-default-if", 0),
+                ("dpdmux-manip", 0),
+                ("dpdmux-bridge", 1),
+                ("dpdmux-custom-key-size", 0),
+                ("dpdmux-max-dmat-entries", 64),
+                ("dpdmux-max-mc-groups", 32),
+                ("dpdmux-uplink", 0),
+                ("dpdmux-downlink", 2),
+                ("dpdmux-dpmcp", 1),
+            ])
+        );
+        let object_node = &p.provenance[&ProvenanceKey::new(KERNEL, "dpdmux", "up0")];
+        assert_eq!(
+            object_node.inputs,
+            MUX_VALUE_RULES
+                .iter()
+                .map(|r| ProvenanceKey::new(KERNEL, *r, "up0"))
+                .collect(),
+            "the object node inputs every value rule"
+        );
+    }
+
+    /// A kernel-steered demux derives MAC, an owner the DPDMUX-I1 matrix lets operate it
+    /// (`main.qnt` `kernelSteeredMethodMacTest`).
+    #[test]
+    fn kernel_steered_derives_mac() {
+        let p = plan_of(&kernel_steered());
+        assert_eq!(mux_cfg(mux_objs(&p)[0]).method, Method::Mac);
+        assert_eq!(
+            steering_owner_of(Dataplane::KernelNetlink),
+            SteeringOwner::KernelEvb
+        );
+        assert!(operable(SteeringOwner::KernelEvb, Method::Mac));
+    }
+
+    /// A userspace-steered demux derives CUSTOM, sits in the steering tenant's child
+    /// container, and draws no companion dpmcp (`main.qnt` `dpdkSteeredMethodCustomTest`).
+    #[test]
+    fn dpdk_steered_derives_custom_in_its_child_without_a_companion() {
+        let p = plan_of(&dpdk_steered());
+        let objs = mux_objs(&p);
+        assert_eq!(mux_cfg(objs[0]).method, Method::Custom);
+        assert_eq!(objs[0].container(), &Container::Child("vpp".into()));
+        assert_eq!(
+            steering_owner_of(Dataplane::UserspacePoll),
+            SteeringOwner::DpdkFlow
+        );
+        assert!(operable(SteeringOwner::DpdkFlow, Method::Custom));
+        assert!(
+            !p.provenance
+                .contains_key(&ProvenanceKey::new("vpp", "dpdmux-dpmcp", "up0"))
+        );
+        assert_eq!(
+            count_fam(&p, "vpp", Family::Dpmcp),
+            count_fam(&plan_of(&kernel_steered()), "vpp", Family::Dpmcp)
+        );
+    }
+
+    /// The spec scenario "A child-container shared-uplink keeps its companion local"
+    /// (`main.qnt` `companionInSteeringContainerTest`): the demux and its companion dpmcp
+    /// land in ns1's child container, never root (DPDMUX-I6); moving the steering to vpp
+    /// removes exactly that one dpmcp from ns1.
+    #[test]
+    fn companion_dpmcp_lands_in_the_steering_container() {
+        let p = plan_of(&child_steered());
+        let mut moved = child_steered();
+        moved.shared_uplinks[0].steered_by = "vpp".into();
+        let unsteered = plan_of(&moved);
+        let ns1 = Container::Child("ns1".into());
+        assert_eq!(mux_objs(&p)[0].container(), &ns1);
+        assert!(
+            p.objects
+                .iter()
+                .filter(|o| o.key().tenant.as_str() == "ns1" && o.key().family == Family::Dpmcp)
+                .all(|o| o.container() == &ns1)
+        );
+        assert_eq!(
+            count_fam(&p, "ns1", Family::Dpmcp),
+            count_fam(&unsteered, "ns1", Family::Dpmcp) + 1
+        );
+        let companion = ProvenanceKey::new("ns1", "dpdmux-dpmcp", "up0");
+        assert_eq!(p.provenance[&companion].value, 1);
+        assert!(
+            p.provenance[&ProvenanceKey::new("ns1", "dpmcp", "")]
+                .inputs
+                .contains(&companion)
+        );
+    }
+
+    /// `custom_key_size` is never sent (DPDMUX-I6; `main.qnt` `customKeySizeNeverSentTest`).
+    #[test]
+    fn custom_key_size_is_never_sent() {
+        for intent in [kernel_steered(), dpdk_steered(), child_steered()] {
+            for o in mux_objs(&plan_of(&intent)) {
+                assert!(!mux_cfg(o).sends_custom_key_size);
+            }
+        }
+    }
+
+    /// Adding a shared uplink never renumbers an existing dpni (ADR-0015 decision 5, the
+    /// `positionIndependence` analogue): the downlink origin is appended last, so every
+    /// dpni of the base plan keeps its key and label, and the downlink takes the next
+    /// ordinal.
+    #[test]
+    fn adding_a_shared_uplink_keeps_existing_dpni_ordinals() {
+        let base = Intent {
+            tenants: vec![kernel_tenant(16), vpp()],
+            ports: vec![port("p7", 7, KERNEL), port("p8", 8, "vpp")],
+            links: vec![Link {
+                name: "wire".into(),
+                interface_a: TenantRef::Named("vpp".into()),
+                interface_b: TenantRef::Kernel,
+                renamed: None,
+            }],
+            ..Intent::empty()
+        };
+        let mut with_mux = base.clone();
+        with_mux.ports.push(port("p9", 9, KERNEL));
+        with_mux.shared_uplinks = vec![shared(
+            "up0",
+            KERNEL,
+            "p9",
+            vec!["vpp".into(), KERNEL.into()],
+        )];
+
+        let dpnis = |p: &CompiledPlan| -> BTreeMap<ObjectKey, ConstructName> {
+            p.objects
+                .iter()
+                .filter(|o| o.key().family == Family::Dpni)
+                .map(|o| (o.key().clone(), o.label().clone()))
+                .collect()
+        };
+        let before = dpnis(&plan_of(&base));
+        let after = dpnis(&plan_of(&with_mux));
+        for (k, label) in &before {
+            assert_eq!(after.get(k), Some(label), "{k} moved");
+        }
+        for (t, ord) in [("vpp", 3), (KERNEL, 3)] {
+            assert_eq!(
+                after
+                    .get(&ObjectKey::new(t, Family::Dpni, ord))
+                    .map(ConstructName::as_str),
+                Some("up0"),
+                "{t}'s downlink takes the next ordinal"
+            );
+        }
+        assert_eq!(after.len(), before.len() + 2);
     }
 }

@@ -27,6 +27,7 @@ mod extra;
 mod fabric;
 mod link;
 mod port;
+mod shared_uplink;
 mod tenant;
 
 pub use crypto::Crypto;
@@ -35,4 +36,5 @@ pub use extra::Extra;
 pub use fabric::{Fabric, Member, Switching};
 pub use link::Link;
 pub use port::Port;
+pub use shared_uplink::SharedUplink;
 pub use tenant::{Dataplane, DpconPriority, Isolation, KERNEL, Tenant, TenantRef, kernel_tenant};

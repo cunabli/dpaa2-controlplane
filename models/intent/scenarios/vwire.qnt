@@ -70,7 +70,7 @@ module vwire {
               { name: "app", interfaceA: Named("ns2"), interfaceB: Named("vpp"), from: NotRenamed }],
       fabrics: [],
       crypto: [],
-      extras: Set() }
+      extras: Set(), sharedUplinks: [] }
 
   // The twin (model-only): vpp becomes a Restricted userspace-poll drawer
   // pooling the reserved kernel — a dataplane mismatch, the file's one error.

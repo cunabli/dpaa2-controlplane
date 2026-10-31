@@ -47,7 +47,7 @@
 
 ## 3. Intent layer (vocabulary + derivation)
 
-- [ ] 3.1 Add the shared-uplink construct to the accepted vocabulary
+- [x] 3.1 Add the shared-uplink construct to the accepted vocabulary
       (ADR-0013 amendment) and the pure derivation with per-rule
       provenance: two knobs, VEB pinned, `custom_key_size` never sent,
       companion dpmcp in the demux's own container (design D5). Verify:

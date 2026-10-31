@@ -20,7 +20,7 @@ use crate::core::inventory::{Ceiling, Inventory};
 use crate::core::model::{DesiredPort, DesiredTopology, DpmacId};
 use crate::core::types::{ConstructName, TenantName};
 use crate::intent::compiled::{CompiledPlan, Container, ObjectKey};
-use crate::intent::derive::{derive, is_hw_switched_port, seeded_rate_classes};
+use crate::intent::derive::{derive, is_hw_switched_port, is_mux_uplink_port, seeded_rate_classes};
 use crate::intent::{Dataplane, Intent, Member};
 
 // Per-construct validators land in construct-named submodules (ADR-0018 "Refusals
@@ -31,6 +31,7 @@ mod extra;
 mod fabric;
 mod link;
 mod port;
+mod shared_uplink;
 mod tenant;
 
 /// The site a [`Refusal::TenantAbsent`] refers *from* (vocabulary-v2 D3, PASS3-F13;
@@ -362,6 +363,43 @@ pub enum Refusal {
     /// Deliberate duplication across the config→api seam (design D11; restool-baseline): the raw model
     /// twin is `intent_raw.qnt` `ReservedKernel` (`crates/dpaa2-verify/src/raw_itf.rs`).
     KernelDeclared,
+    /// A shared uplink's `steered_by` names no declared tenant (design D5 (dpdmux-typestate)).
+    /// Unlike a fabric forwarder, the reserved kernel is not exempt: an undeclared kernel
+    /// derives no dpdmux to wire. Lands in the `shared_uplink` submodule (ADR-0018).
+    SteeringTenantUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The undeclared steering tenant.
+        tenant: TenantName,
+    },
+    /// A shared uplink's `uplink` names no declared port (design D5 (dpdmux-typestate)).
+    UplinkUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The undeclared port.
+        port: ConstructName,
+    },
+    /// A shared uplink's consumer names no declared tenant (design D5 (dpdmux-typestate)).
+    ConsumerUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The undeclared consumer.
+        tenant: TenantName,
+    },
+    /// A shared uplink with no consumers: the MC's `num_ifs` accepts 1..65535 (baseline
+    /// dpdmux.md "Option inventory").
+    EmptySharedUplink {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+    },
+    /// A shared uplink listing one consumer more than once: both downlinks would wire
+    /// one dpni (design D5 (dpdmux-typestate)). Fires once per repeated tenant.
+    DuplicateConsumer {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The repeated consumer.
+        tenant: TenantName,
+    },
 }
 
 /// The `Refusal` variant names, in declaration order — the Rust copy of the
@@ -371,7 +409,7 @@ pub enum Refusal {
 /// §5 spelling, aliased to the model's anchor names in the lint). `Refusal` is
 /// payload-carrying, so it cannot be iterated like [`crate::core::family::ALL_FAMILIES`]; this
 /// list stands in, kept honest by the exhaustive `match` in [`Refusal::name`].
-pub const REFUSAL_VARIANTS: [&str; 30] = [
+pub const REFUSAL_VARIANTS: [&str; 35] = [
     "TenantAbsent",
     "MemberUnresolved",
     "SelfMember",
@@ -402,6 +440,11 @@ pub const REFUSAL_VARIANTS: [&str; 30] = [
     "LinkSelfLoop",
     "RenameDoubleClaim",
     "KernelDeclared",
+    "SteeringTenantUnresolved",
+    "UplinkUnresolved",
+    "ConsumerUnresolved",
+    "EmptySharedUplink",
+    "DuplicateConsumer",
 ];
 
 impl Refusal {
@@ -443,6 +486,11 @@ impl Refusal {
             Self::LinkSelfLoop { .. } => "LinkSelfLoop",
             Self::RenameDoubleClaim { .. } => "RenameDoubleClaim",
             Self::KernelDeclared => "KernelDeclared",
+            Self::SteeringTenantUnresolved { .. } => "SteeringTenantUnresolved",
+            Self::UplinkUnresolved { .. } => "UplinkUnresolved",
+            Self::ConsumerUnresolved { .. } => "ConsumerUnresolved",
+            Self::EmptySharedUplink { .. } => "EmptySharedUplink",
+            Self::DuplicateConsumer { .. } => "DuplicateConsumer",
         }
     }
 }
@@ -511,7 +559,8 @@ impl Compiled {
     ///
     /// The projection is the intent's terminated ports — the dpnis the plan carries a
     /// dpni↔dpmac port-edge for; a hardware-switched port yields a dpsw interface, not
-    /// a port-edge, so it is excluded and the two facets agree by construction.
+    /// a port-edge, so it is excluded and the two facets agree by construction; a shared
+    /// uplink's port is a dpdmux interface, excluded the same way.
     ///
     /// # Panics
     ///
@@ -523,7 +572,9 @@ impl Compiled {
         let ports: Vec<DesiredPort> = intent
             .ports
             .iter()
-            .filter(|p| !is_hw_switched_port(intent, &p.name))
+            .filter(|p| {
+                !is_hw_switched_port(intent, &p.name) && !is_mux_uplink_port(intent, &p.name)
+            })
             .map(|p| DesiredPort {
                 mac: p.mac,
                 mac_mode: p.mac_mode,
@@ -651,7 +702,7 @@ fn family_counts(plan: &CompiledPlan) -> BTreeMap<Family, i64> {
 /// A rename `from` naming a construct currently declared and not itself renamed away
 /// (`refuse.qnt` `renameDoubleClaimRefusals`): the target would be claimed twice. The
 /// compile-side twin of the parse check (`crates/dpaa2-config/src/parse.rs`
-/// `check_renames`), over the tenant namespace and the shared port/link/fabric
+/// `check_renames`), over the tenant namespace and the shared port/link/fabric/shared-uplink
 /// namespace, matching the two-namespace split parse makes. Deliberate config→api
 /// duplication (design D11; restool-baseline).
 fn rename_double_claim_refusals(intent: &Intent, out: &mut BTreeSet<Refusal>) {
@@ -684,13 +735,18 @@ fn rename_double_claim_refusals(intent: &Intent, out: &mut BTreeSet<Refusal>) {
                 .fabrics
                 .iter()
                 .any(|f| &f.name == n && f.renamed.is_none())
+            || intent
+                .shared_uplinks
+                .iter()
+                .any(|u| &u.name == n && u.renamed.is_none())
     };
     let constructs = intent
         .ports
         .iter()
         .map(|p| (&p.name, &p.renamed))
         .chain(intent.links.iter().map(|l| (&l.name, &l.renamed)))
-        .chain(intent.fabrics.iter().map(|f| (&f.name, &f.renamed)));
+        .chain(intent.fabrics.iter().map(|f| (&f.name, &f.renamed)))
+        .chain(intent.shared_uplinks.iter().map(|u| (&u.name, &u.renamed)));
     for (name, renamed) in constructs {
         if let Some(from) = renamed
             && construct_declared_unrenamed(from)
@@ -727,6 +783,7 @@ fn refusals(intent: &Intent, inv: &Inventory, counts: &BTreeMap<Family, i64>) ->
     link::link_self_loop_refusals(intent, &mut out);
     tenant::kernel_declared_refusals(intent, &mut out);
     rename_double_claim_refusals(intent, &mut out);
+    shared_uplink::shared_uplink_refusals(intent, &mut out);
     out
 }
 

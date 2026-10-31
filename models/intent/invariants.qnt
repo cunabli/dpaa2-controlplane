@@ -74,7 +74,8 @@ module intent_invariants {
     p.edges.fold(Set(), (acc, e) => acc.union(attachPointsOf(e)))
 
   // An ObjectAttach is well-formed: its key exists and its family/port surface is
-  // a dpni (port 0) or a dpsw interface (port within the switch's num_ifs).
+  // a dpni (port 0), a dpsw interface (port within the switch's num_ifs), or a
+  // dpdmux interface (port 0 the uplink, 1..num_ifs the downlinks; DPDMUX-I8).
   pure def attachPointWellFormed(p: Plan, en: AttachPoint): bool =
     match en {
       | MacAttach(_) => true
@@ -84,6 +85,10 @@ module intent_invariants {
             | Dpni => x.port == 0
             | Dpsw => match objByKey(p, x.key) {
                 | Some(o) => match o.attributes { | DpswAttrs(a) => x.port >= 0 and x.port < a.numIfs | _ => false }
+                | None => false
+              }
+            | Dpdmux => match objByKey(p, x.key) {
+                | Some(o) => match o.attributes { | DpdmuxAttrs(a) => x.port >= 0 and x.port <= a.cfg.numIfs | _ => false }
                 | None => false
               }
             | _ => false
@@ -137,6 +142,10 @@ module intent_invariants {
         implies edgeMatches(e, en => isFam(en, Dpni), en => isMac(en)),
       (e.provenance.rule == "fabric-edge")
         implies edgeMatches(e, en => isFam(en, Dpsw), en => (isMac(en) or isFam(en, Dpni))),
+      (e.provenance.rule == "dpdmux-uplink")
+        implies edgeMatches(e, en => isFam(en, Dpdmux), en => isMac(en)),
+      (e.provenance.rule == "dpdmux-downlink")
+        implies edgeMatches(e, en => isFam(en, Dpdmux), en => isFam(en, Dpni)),
     }),
   }
 
@@ -172,7 +181,7 @@ module intent_invariants {
           implies keyIndex(p.order, k1) < keyIndex(p.order, k2))),
       // every pool companion precedes the tenant objects that draw it
       ks.forall(k1 => ks.forall(k2 =>
-        (COMPANION_FAMS.contains(k1.family) and Set(Dpni, Dpseci, Dpsw).contains(k2.family)
+        (COMPANION_FAMS.contains(k1.family) and Set(Dpni, Dpseci, Dpsw, Dpdmux).contains(k2.family)
          and k2.tenant == k1.tenant)
           implies keyIndex(p.order, k1) < keyIndex(p.order, k2))),
       // in the kernel, every dpio precedes every dpmcp (its forgotten draw)
@@ -304,7 +313,7 @@ module intent_invariants {
   // a list of >=2 any position-derived key moves under it, so compiling the reversed
   // intent must yield the IDENTICAL Compiled — the same plan (keys, wiring, emission
   // order, provenance) on the accepted arm, the same refusal set on the refused arm.
-  // All four document-ordered lists are permuted (tenants and fabrics too, so a
+  // Every name-keyed document-ordered list is permuted (tenants and fabrics too, so a
   // tenant reorder cannot leak through the emission order); crypto is exempt (ADR-0015
   // decision 4 / task 2.6e: declaration order IS the dpseci ordinal), so it is not
   // permuted. The Rust pairing/conformance test (task 3.4) is the conformance twin;
@@ -315,6 +324,7 @@ module intent_invariants {
       .with("ports", intent.ports.foldl([], (acc, p) => [p].concat(acc)))
       .with("links", intent.links.foldl([], (acc, l) => [l].concat(acc)))
       .with("fabrics", intent.fabrics.foldl([], (acc, f) => [f].concat(acc)))
+      .with("sharedUplinks", intent.sharedUplinks.foldl([], (acc, u) => [u].concat(acc)))
     compile(intent, inv) == compile(reversed, inv)
 
   // ---- dpswDerivationLawful (dpsw-typestate task 2.2): every derived dpsw is bindable and sized ----

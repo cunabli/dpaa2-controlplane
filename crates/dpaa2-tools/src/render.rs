@@ -902,6 +902,48 @@ pub fn render_refusals(refusals: &BTreeSet<Refusal>) -> String {
                     "  switch '{fabric}' has no member interfaces: a hardware switched domain needs at least one (the MC accepts 1 to 65535)"
                 );
             }
+            Refusal::SteeringTenantUnresolved {
+                shared_uplink,
+                tenant,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}': steering tenant '{tenant}' is not declared"
+                );
+            }
+            Refusal::UplinkUnresolved {
+                shared_uplink,
+                port,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}': uplink port '{port}' is not declared"
+                );
+            }
+            Refusal::ConsumerUnresolved {
+                shared_uplink,
+                tenant,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}': consumer '{tenant}' is not a declared tenant"
+                );
+            }
+            Refusal::EmptySharedUplink { shared_uplink } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}' has no consumers: a demux needs at least one downlink (the MC accepts 1 to 65535)"
+                );
+            }
+            Refusal::DuplicateConsumer {
+                shared_uplink,
+                tenant,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  shared uplink '{shared_uplink}' lists consumer '{tenant}' more than once: each consumer gets exactly one downlink"
+                );
+            }
             _ => {
                 let _ = writeln!(out, "  {r:?}");
             }
@@ -1417,6 +1459,14 @@ fn render_attrs(a: &Attributes) -> String {
             max_fdb_entries,
             ..
         } => format!(" num_ifs={num_ifs} max_fdb_entries={max_fdb_entries}"),
+        Attributes::Dpdmux { cfg } => format!(
+            " method={} num_ifs={} default_if={} max_dmat_entries={} max_mc_groups={}",
+            cfg.method.name(),
+            cfg.num_ifs,
+            cfg.default_if,
+            cfg.max_dmat_entries,
+            cfg.max_mc_groups
+        ),
         Attributes::Dprc { .. } => " (dprc default options)".to_owned(),
     }
 }

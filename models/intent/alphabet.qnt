@@ -150,11 +150,19 @@ module intent_alphabet {
     [MPort("p3"), MTenant("kernel")],
     [])
 
+  // The shared-uplink draws (design D5 (dpdmux-typestate)): the steering tenant and
+  // the consumers range over the kernel and both alphabet names, so an undeclared
+  // c2 reaches the two unresolved-tenant refusals; the empty list reaches
+  // EmptySharedUplink; the repeated c1 reaches DuplicateConsumer. The uplink draws the PORT_NAMES, so an undeclared port
+  // reaches UplinkUnresolved and a fabric's member port reaches DoubleClaimed.
+  pure val STEERING_NAMES: Set[str] = Set("kernel", "c1", "c2")
+  pure val CONSUMER_LISTS: Set[List[str]] = Set([], ["kernel"], ["kernel", "c1"], ["c1", "c2"], ["c1", "c1"])
+
   // ---- init: the kernel tenant alone (design D1; restool-baseline) ----
 
   action init = intent' = {
     tenants: [kernelTenant(16)], ports: [], links: [], fabrics: [],
-    crypto: [], extras: Set(),
+    crypto: [], extras: Set(), sharedUplinks: [],
   }
 
   // ---- one construct per step (never a powerset draw) ----
@@ -244,10 +252,22 @@ module intent_alphabet {
     }
   }
 
+  // The single shared uplink, steered by and feeding alphabet tenant names.
+  action addSharedUplink = {
+    nondet steeredBy = STEERING_NAMES.oneOf()
+    nondet uplink = Set("p1", "p2", "p3").oneOf()
+    nondet consumers = CONSUMER_LISTS.oneOf()
+    all {
+      intent.sharedUplinks.length() == 0,
+      intent' = intent.with("sharedUplinks", intent.sharedUplinks.append({
+        name: "up0", steeredBy: steeredBy, uplink: uplink, consumers: consumers, from: NotRenamed })),
+    }
+  }
+
   action stutter = intent' = intent
 
   action step = any {
-    addTenant, addPort, addLink, addFabric, addCrypto, addExtra, stutter,
+    addTenant, addPort, addLink, addFabric, addCrypto, addExtra, addSharedUplink, stutter,
   }
 
   // ---- the two rungs (design Risks; intent/invariants.qnt) ----
@@ -335,6 +355,12 @@ module intent_alphabet {
   val wLinkSelfLoop = hasRefusal(r => match r { | LinkSelfLoop(_) => true | _ => false })
   val wRenameDoubleClaim = hasRefusal(r => match r { | RenameDoubleClaim(_) => true | _ => false })
   val wKernelDeclared = hasRefusal(r => match r { | KernelDeclared => true | _ => false })
+  // The shared-uplink name-resolution refusals (design D5 (dpdmux-typestate)).
+  val wSteeringTenantUnresolved = hasRefusal(r => match r { | SteeringTenantUnresolved(_) => true | _ => false })
+  val wUplinkUnresolved = hasRefusal(r => match r { | UplinkUnresolved(_) => true | _ => false })
+  val wConsumerUnresolved = hasRefusal(r => match r { | ConsumerUnresolved(_) => true | _ => false })
+  val wEmptySharedUplink = hasRefusal(r => match r { | EmptySharedUplink(_) => true | _ => false })
+  val wDuplicateConsumer = hasRefusal(r => match r { | DuplicateConsumer(_) => true | _ => false })
 
   // Warnings (design D2; ADR-0002 ceilings; design D3; ADR-0002 cross-class mix).
   val wUnknownCeiling = hasWarning(w => match w { | UnknownCeiling(_) => true | _ => false })
@@ -344,6 +370,12 @@ module intent_alphabet {
   val wThreeTenants = intent.tenants.length() == 3
   val wLinkPresent = intent.links.length() > 0
   val wFabricPresent = intent.fabrics.length() > 0
+  val wSharedUplinkPresent = intent.sharedUplinks.length() > 0
+  // An accepted plan derives a dpdmux, so the plan laws check one.
+  val wDpdmuxAccepted = match compile(intent, REF_INVENTORY) {
+    | Ok(r) => r.plan.objs.exists(o => o.key.family == Dpdmux)
+    | Refused(_) => false
+  }
   val wCryptoPresent = intent.crypto.length() > 0
   val wExtraPresent = intent.extras.size() > 0
   val wEventDrawn = intent.tenants.select(c => c.dataplane == UserspaceEvent).length() > 0

@@ -31,9 +31,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::family::{Family, Permission};
 use crate::core::model::DpmacId;
 use crate::core::types::{ConstructName, RuleName, TenantName};
+use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpni::DpniCfg;
 use crate::families::dpseci::DpseciCfg;
-use crate::intent::{Dataplane, Fabric, Link, Port, Tenant};
+use crate::intent::{Dataplane, Fabric, Link, Port, SharedUplink, Tenant};
 
 /// A derived object's identity (design D6; ADR-0004; `derive.qnt` `ObjectKey`). This is the plan
 /// key, the thing every collection sorts and traces by. The MC label the object carries
@@ -162,6 +163,13 @@ pub enum Attributes {
         /// Control interface enabled.
         ctrl_if: bool,
     },
+    /// A dpdmux's full create block, derived purely from the shared uplink's steering
+    /// tenant and consumer count (design D5 (dpdmux-typestate)): no construct accepts an
+    /// operator-supplied method, sizing, or `custom_key_size`.
+    Dpdmux {
+        /// The derived create block.
+        cfg: DpdmuxCfg,
+    },
     /// A child DPRC's create options.
     Dprc {
         /// The restool-default option mask.
@@ -257,8 +265,8 @@ pub struct ProvenanceNode {
 /// node that emitted it (design D6; ADR-0004; `derive.qnt` `PlannedObject`).
 ///
 /// Fields are private: the only constructors are the witness methods
-/// [`Tenant::child_dprc`], [`Tenant::companion`], [`Tenant::dpni`], [`Port::terminate`]
-/// and [`Fabric::dpsw`], so a companion cannot stand free of a tenant:
+/// [`Tenant::child_dprc`], [`Tenant::companion`], [`Tenant::dpni`], [`Port::terminate`],
+/// [`Fabric::dpsw`] and [`SharedUplink::dpdmux`], so a companion cannot stand free of a tenant:
 ///
 /// ```compile_fail
 /// use dpaa2_api::intent::compiled::{Attributes, Container, ObjectKey, PlannedObject, ProvenanceKey};
@@ -412,8 +420,9 @@ impl Interface {
 /// (design D6; ADR-0004; `derive.qnt` `Edge`).
 ///
 /// Fields are private: the only constructors are the witness methods
-/// [`Interface::into_port_edge`], [`Link::wire`], [`Port::terminate`] and
-/// [`Fabric::edge`]. Nothing else can produce an edge.
+/// [`Interface::into_port_edge`], [`Link::wire`], [`Port::terminate`],
+/// [`Fabric::edge`], [`SharedUplink::uplink_edge`] and [`SharedUplink::downlink`].
+/// Nothing else can produce an edge.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Edge {
     a: AttachPoint,
@@ -901,6 +910,62 @@ impl Fabric {
             ),
             a: a.attach_point(),
             b: b.attach_point(),
+        }
+    }
+}
+
+impl SharedUplink {
+    /// The shared-uplink witness (design D5 (dpdmux-typestate); `derive.qnt` `dpdmuxObjs`):
+    /// the dpdmux in the steering tenant's own container, its create block derived from
+    /// that tenant's dataplane and the consumer count.
+    #[must_use]
+    pub fn dpdmux(&self, steering: &Tenant, ordinal: u32) -> PlannedObject {
+        let num_ifs = u32::try_from(self.consumers.len()).unwrap_or(u32::MAX);
+        PlannedObject {
+            key: ObjectKey::new(steering.name.clone(), Family::Dpdmux, ordinal),
+            container: steering.container(),
+            attributes: Attributes::Dpdmux {
+                cfg: crate::intent::derive::dpdmux_cfg(steering.dataplane, num_ifs),
+            },
+            provenance: ProvenanceKey::new(steering.name.clone(), "dpdmux", self.name.clone()),
+            label: self.name.clone(),
+        }
+    }
+
+    /// The uplink edge: dpdmux interface 0 to the uplink port's dpmac (DPDMUX-I8). With
+    /// the port- and fabric-edges, the only places a dpmac end is legal.
+    #[must_use]
+    pub fn uplink_edge(&self, dpdmux: &ObjectKey, dpmac: DpmacId) -> Edge {
+        Edge {
+            a: AttachPoint::Object {
+                key: dpdmux.clone(),
+                port: 0,
+            },
+            b: AttachPoint::Mac(dpmac),
+            provenance: ProvenanceKey::new(
+                self.steered_by.clone(),
+                "dpdmux-uplink",
+                self.name.clone(),
+            ),
+        }
+    }
+
+    /// A downlink edge: dpdmux interface `ifx` (1..=`num_ifs`) to a consumer's dpni.
+    /// Like [`Link::wire`] it consumes the [`Interface`] (the double-connect lock).
+    #[allow(clippy::needless_pass_by_value)]
+    #[must_use]
+    pub fn downlink(&self, dpdmux: &ObjectKey, ifx: u32, consumer: Interface) -> Edge {
+        Edge {
+            a: AttachPoint::Object {
+                key: dpdmux.clone(),
+                port: ifx,
+            },
+            b: consumer.attach_point(),
+            provenance: ProvenanceKey::new(
+                self.steered_by.clone(),
+                "dpdmux-downlink",
+                self.name.clone(),
+            ),
         }
     }
 }

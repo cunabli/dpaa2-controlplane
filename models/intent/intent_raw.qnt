@@ -379,6 +379,8 @@ module intent_raw {
             | Some(f) => a2.union(Set({ tenant: t, family: f, count: raw.extras.get(t).get(fam) }))
             | None => a2
           })),
+      // no raw shared-uplink stanza yet (dpdmux-typestate task 3.3 parses it)
+      sharedUplinks: [],
     }
 
   // The total parse: Ok(Intent) with an empty refusal set, else Refused(set).

@@ -77,6 +77,23 @@ fn fabrics_naming_port(intent: &Intent, pn: &ConstructName) -> BTreeSet<Construc
         .collect()
 }
 
+/// A shared uplink's uplink claims its port's dpmac as dpdmux.if0, the same
+/// single-claimant edge a fabric member port is (design D5 (dpdmux-typestate); `refuse.qnt` `uplinksNamingPort`).
+fn uplinks_naming_port(intent: &Intent, pn: &ConstructName) -> BTreeSet<ConstructName> {
+    intent
+        .shared_uplinks
+        .iter()
+        .filter(|u| &u.uplink == pn)
+        .map(|u| u.name.clone())
+        .collect()
+}
+
+fn port_claimants(intent: &Intent, pn: &ConstructName) -> BTreeSet<ConstructName> {
+    let mut s = fabrics_naming_port(intent, pn);
+    s.extend(uplinks_naming_port(intent, pn));
+    s
+}
+
 fn member_port_names(intent: &Intent) -> BTreeSet<ConstructName> {
     let mut s = BTreeSet::new();
     for f in &intent.fabrics {
@@ -85,6 +102,9 @@ fn member_port_names(intent: &Intent) -> BTreeSet<ConstructName> {
                 s.insert(p.clone());
             }
         }
+    }
+    for u in &intent.shared_uplinks {
+        s.insert(u.uplink.clone());
     }
     s
 }
@@ -101,12 +121,12 @@ pub(super) fn double_claimed_refusals(intent: &Intent, out: &mut BTreeSet<Refusa
         }
     }
     for pn in member_port_names(intent) {
-        let fabrics = fabrics_naming_port(intent, &pn);
-        if fabrics.len() >= 2 {
+        let claimants = port_claimants(intent, &pn);
+        if claimants.len() >= 2 {
             let dpmac = port_by_name(intent, &pn).map_or(DpmacId::new(0), |p| p.dpmac);
             out.insert(Refusal::DoubleClaimed {
                 dpmac,
-                constructs: fabrics.into_iter().collect(),
+                constructs: claimants.into_iter().collect(),
             });
         }
     }
