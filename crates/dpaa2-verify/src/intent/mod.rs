@@ -2,6 +2,9 @@
 //! intent, raw-surface, edits, and dprc-lifecycle alphabets, and the intent-layer
 //! copy lint (R11–R16).
 
+/// Reader for frozen dpdmux-lifecycle ITF traces (dpdmux-typestate task 8.1); the
+/// create-configure stepped-machine twin of [`dpsw_itf`], replayed by `tests/dpdmux_replay.rs`.
+pub mod dpdmux_itf;
 /// Reader for frozen dpio-lifecycle ITF traces (pool-objects task 4.1); the seat-typed
 /// stepped-machine twin of [`pool_itf`], replayed by `tests/dpio_replay.rs`.
 pub mod dpio_itf;

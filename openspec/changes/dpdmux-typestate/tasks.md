@@ -121,7 +121,7 @@
 
 ## 8. Verify harness (twins, suites, capture tap)
 
-- [ ] 8.1 Add MBT twins for the dpdmux typestates and edge laws plus
+- [x] 8.1 Add MBT twins for the dpdmux typestates and edge laws plus
       the amended dpmac alphabet; freeze the new ITF traces, standing
       corpus replaying green first; explicit witness-demand assertions
       for both new edge kinds, the negative stated (dpsw-review M15

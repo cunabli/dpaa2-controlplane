@@ -834,6 +834,14 @@ module main {
       .then(destroyAt(dpni0))
       .then(check(not(s.conns.exists(c => c._1.obj == dpdmux0 or c._2.obj == dpdmux0))))
 
+  // The uplink held by another dpmac refuses a second one on interface 0
+  // (cardinality; plan/dpdmux.rs MuxRefusal::UplinkHeld, dpdmux-typestate task 8.1).
+  run DPDMUX_UplinkHeldRefusedTest =
+    init
+      .then(createObjectAt(Dpdmux, dprc1))
+      .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
+      .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac9)).fail())
+
   // dpdmux-typestate design D3: the dpmac uplink starts destroy-only — the
   // connect at port 0 holds, its disconnect is refused (connect.edgeDestroyOnly).
   run DPDMUX_V2UplinkDisconnectRefusedTest =

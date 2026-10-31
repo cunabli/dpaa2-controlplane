@@ -39,9 +39,10 @@ use dpaa2_api::families::dprc::{
 };
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::connect::{
-    LinkEndState, ReificationPolicy, TeardownLaw, WireDisconnected, WireEnd, WirePlan, WireRefusal,
-    WireResidue, WireSide, WireTransition, attribute_wire_refusal, discharge,
-    edge_demands_severed_witness, legal_pair, plan_wire, reification_policy,
+    ConnectAuthority, LinkEndState, ReificationPolicy, TeardownLaw, WireDisconnected, WireEnd,
+    WirePlan, WireRefusal, WireResidue, WireSide, WireTransition, attribute_wire_refusal,
+    discharge, edge_demands_severed_witness, edge_destroy_only, legal_pair, legal_ports, plan_wire,
+    reification_policy,
 };
 use dpaa2_verify::intent::link_itf::{
     ContainerBind, LinkResidue, LinkStep, LinkWorld, WirePhase, parse_link_trace,
@@ -392,6 +393,46 @@ fn dpni_pair_is_legal_and_disconnect_only() {
     ));
 }
 
+/// The destroy-only teardown row, in both orders.
+fn destroy_only_row(a: Family, b: Family) -> bool {
+    let row = Some(ReificationPolicy::Defined {
+        connect: ConnectAuthority::AncestorConnect,
+        teardown: TeardownLaw::DestroyOnly,
+    });
+    edge_destroy_only(a, b)
+        && edge_destroy_only(b, a)
+        && reification_policy(a, b) == row
+        && reification_policy(b, a) == row
+}
+
+/// The dpdmux uplink (dpdmux↔dpmac) is destroy-only: no disconnect exists on the pinned
+/// firmware, the conservative start until a board verdict (dpdmux-typestate design D3; ADR-0009).
+#[test]
+fn dpdmux_uplink_dpdmux_dpmac_is_destroy_only() {
+    assert!(destroy_only_row(Family::Dpdmux, Family::Dpmac));
+}
+
+/// The negative, stated: the dpdmux uplink demands NO severed witness (dpsw-review M15 class).
+#[test]
+fn dpdmux_uplink_dpdmux_dpmac_demands_no_severed_witness() {
+    assert!(!edge_demands_severed_witness(Family::Dpdmux, Family::Dpmac));
+    assert!(!edge_demands_severed_witness(Family::Dpmac, Family::Dpdmux));
+}
+
+/// The dpdmux downlink (dpni↔dpdmux) is destroy-only by type: a dpni accepted on any interface
+/// is un-disconnectable from every end (V-DPDMUX-2; ADR-0009).
+#[test]
+fn dpdmux_downlink_dpni_dpdmux_is_destroy_only() {
+    assert!(destroy_only_row(Family::Dpni, Family::Dpdmux));
+}
+
+/// The negative, stated: the dpdmux downlink demands NO severed witness (dpsw-review M15 class).
+#[test]
+fn dpdmux_downlink_dpni_dpdmux_demands_no_severed_witness() {
+    assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpdmux));
+    assert!(!edge_demands_severed_witness(Family::Dpdmux, Family::Dpni));
+}
+
 /// The teardown trace replays through the typed plan path (cross-dprc-links task 3.5):
 /// `wireLifecycleTest`'s connect/disconnect/destroy maps to `connect_wire` →
 /// `disconnect_wire_proving` → `destroy_end`, lowering to that three-step shape.
@@ -555,6 +596,20 @@ proptest! {
     fn legal_pair_agrees_with_the_model_table(a in a_family(), b in a_family()) {
         prop_assert_eq!(legal_pair(a, b), legal_pair_twin(a, b));
         prop_assert_eq!(legal_pair(a, b), legal_pair(b, a));
+    }
+
+    /// `legalPorts` (`core/connect.qnt`): [`legal_ports`] agrees with the transcribed law over
+    /// every family pair and ports 0..3 — the uplink takes port 0 only, a downlink never port 0.
+    #[test]
+    fn legal_ports_agrees_with_the_model_law(
+        a in a_family(), b in a_family(), ap in 0u32..3, bp in 0u32..3,
+    ) {
+        let twin = [(a, b, ap), (b, a, bp)].iter().all(|&(x, y, port)| match (x, y) {
+            (Family::Dpdmux, Family::Dpmac) => port == 0,
+            (Family::Dpdmux, Family::Dpni) => port >= 1,
+            _ => true,
+        });
+        prop_assert_eq!(legal_ports(a, ap, b, bp), twin);
     }
 
     /// `LINK_I4` (`link_lifecycle.qnt`): a refusable connect surfaces as a typed refusal through

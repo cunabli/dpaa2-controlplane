@@ -25,11 +25,13 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::core::model::{DpniId, MacAddr};
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::{DpniId, MacAddr, ObjectRef};
 use dpaa2_api::families::dpmac::{
     Arbitration, BOOT_ATTRS, BOOT_MAC, Counter, CounterRead, FirmwareVersion, KernelFace,
-    MacRelation, PeerObservation, SeveredWitness, counter_vocabulary, judge_arbitration,
-    judge_mac_relation, read_counter, stable_attributes, standalone_bound_for,
+    MacRelation, PeerObservation, RootPeer, SeveredWitness, counter_vocabulary, judge_arbitration,
+    judge_mac_relation, peer_observation_from_root, read_counter, stable_attributes,
+    standalone_bound_for,
 };
 use dpaa2_api::plan::Transition;
 use dpaa2_verify::intent::dpmac_itf::{DpmacStep, DpmacWorld, parse_dpmac_trace};
@@ -68,6 +70,10 @@ const TRACES: &[(&str, &str)] = &[
     (
         "severOrderLawTest",
         "DPMAC_SeverOrder holds after each teardown step",
+    ),
+    (
+        "muxFedJudgedAsOwnPeerTest",
+        "dpdmux-typestate D4: a demux uplink peer is its own observation, RemoteOwned",
     ),
 ];
 
@@ -415,8 +421,33 @@ fn arbitration_table_is_covered_by_the_traces() {
     ] {
         assert!(seen.contains(&phase), "no trace exercises {phase:?}");
     }
+    let peers: BTreeSet<PeerObservation> = TRACES
+        .iter()
+        .flat_map(|(file, _)| parse_dpmac_trace(&load(file)).unwrap())
+        .filter_map(|s| match s {
+            DpmacStep::World(w) => Some(w.peer),
+            DpmacStep::Refused => None,
+        })
+        .collect();
+    for peer in PeerObservation::PEER_OBSERVATIONS {
+        assert!(peers.contains(&peer), "no trace exercises {peer:?}");
+    }
     assert_eq!(
         judge_arbitration(PeerObservation::CrossContainerPeer),
         Arbitration::RemoteOwned
     );
+}
+
+/// The mux-fed peer end to end (dpdmux-typestate design D4): the frozen observation is the one a
+/// root read of a demux uplink draws, it judges `RemoteOwned` with the standalone driver kept, and
+/// the scoped MAC relation gets no input because a demux uplink carries no dpni.
+#[test]
+fn mux_fed_trace_replays_through_the_root_read() {
+    let steps = parse_dpmac_trace(&load("muxFedJudgedAsOwnPeerTest")).unwrap();
+    let w = last_world(&steps);
+    let face = RootPeer::MuxUplink(ObjectRef::new(Family::Dpdmux, 0));
+    assert_eq!(peer_observation_from_root(Some(face)), w.peer);
+    assert_eq!(w.arbitration, Arbitration::RemoteOwned);
+    assert!(w.standalone_bound && w.mac_netdev);
+    assert_eq!(face.dpni(), None, "a mux-fed port feeds no MAC relation");
 }
