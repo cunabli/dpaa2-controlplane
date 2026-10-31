@@ -128,7 +128,7 @@
       class). Verify: `cargo test` replay green; every refusal face
       reached by at least one trace; the connection-surface test names
       both dpdmux kinds.
-- [ ] 8.2 Render the discovery suite inside the envelope with the
+- [x] 8.2 Render the discovery suite inside the envelope with the
       capture tap: deferred controls 1–2 (control 2 cross-container — a
       child dpni against the demux, pre-proving the witness topology's
       connect, design D9), unknown 1 (the first create is the V4-pad

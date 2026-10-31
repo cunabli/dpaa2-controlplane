@@ -1,0 +1,13 @@
+{
+  "suite": "V-DPDMUX-3",
+  "class": "lifecycle",
+  "capture": true,
+  "steps": [
+    {
+      "label": "run the generated V-DPDMUX-3 suite under the capture tap",
+      "cmd": ["sh", "models/board/V-DPDMUX-3/V-DPDMUX-3.sh", "results/V-DPDMUX-3-rev1"],
+      "expect": "zero exit (a nonzero exit is the script refusing to start: reference pair or safety self-check). This wrapper exists only to carry the ADR-0004 §8 passive ioctl-payload capture tap (dpsw-typestate D7), which the batch generator cannot emit: the whole suite runs as one tapped step, so the capture file holds every restool MC command and response in order, including step 0, the suite's first dpdmux create, whose command bytes are the V4-CREATE pad evidence (docs/baseline/dpdmux.md unknown 1) and #10's dpdmux encode fixtures. Run from the checkout root (the script sources its hook by repo-relative path); a re-run takes a fresh -revN results dir. The suite's own verdict comes from `dpaa2-verify diff --plan models/board/V-DPDMUX-3/V-DPDMUX-3.plan.json --results results/V-DPDMUX-3-rev1`; this step judges only that the script ran to completion. Running the .sh alone is the no-capture path.",
+      "exit": "zero"
+    }
+  ]
+}
