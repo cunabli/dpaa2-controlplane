@@ -33,8 +33,8 @@ use dpaa2_api::intent::compiled::{
 use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, capacity_face};
 use dpaa2_api::plan::connect::{
-    CONNECT_ANCESTOR, ChildDeferredVisibility, LinkEndState, WireEnd, WireHeldRefusal, WirePlan,
-    WireTransition, discharge_child, plan_wire,
+    CONNECT_ANCESTOR, ChildDeferredVisibility, LinkDryRunAction, LinkEndState, WireEnd,
+    WireHeldRefusal, WirePlan, WireTransition, discharge_child, plan_wire,
 };
 use dpaa2_api::plan::dispatch::{Disposition, disposition};
 use dpaa2_api::plan::dprc::{
@@ -2172,10 +2172,11 @@ pub fn converge_links<M: McControl>(
     }
 
     // A held-end refusal changes nothing (DPRC-I5), so it is judged before the gate; a create or a
-    // fresh connect sets the Disruptive headline. Each both-present edge's `plan_wire` verdict is
-    // kept so the dispatch arm reuses it instead of re-reading both connections (S27).
+    // fresh connect raises the headline through its carried class. Each both-present edge's
+    // `plan_wire` verdict is kept so the dispatch arm reuses it instead of re-reading both
+    // connections (S27).
     let mut held = Vec::new();
-    let mut any_work = false;
+    let mut headline = Class::default();
     let mut verdicts: Vec<EdgeVerdict> = Vec::with_capacity(plans.len());
     for p in &plans {
         match p {
@@ -2189,11 +2190,10 @@ pub fn converge_links<M: McControl>(
                     mc.dprc_get_connection(a.dpni)?,
                     mc.dprc_get_connection(b.dpni)?,
                 );
-                match &wp {
-                    WirePlan::Connect(_) => any_work = true,
-                    WirePlan::HeldByOtherPeer(r) => held.push(*r),
-                    WirePlan::Nothing => {}
+                if let WirePlan::HeldByOtherPeer(r) = &wp {
+                    held.push(*r);
                 }
+                headline = headline.max(wp.class());
                 verdicts.push(EdgeVerdict::Judged(wp));
             }
             LinkEdgePlan::Wire { a, b } => {
@@ -2215,7 +2215,8 @@ pub fn converge_links<M: McControl>(
                 {
                     held.push(r);
                 }
-                any_work = true;
+                // An end to create means a fresh connect follows it.
+                headline = headline.max(LinkDryRunAction::Connect.class());
                 verdicts.push(EdgeVerdict::Deferred);
             }
             LinkEdgePlan::Skip => verdicts.push(EdgeVerdict::Deferred),
@@ -2227,11 +2228,6 @@ pub fn converge_links<M: McControl>(
         }
         return Ok(LinkOutcome::RewireRefused { refusals: held });
     }
-    let headline = if any_work {
-        Class::Disruptive
-    } else {
-        Class::Hitless
-    };
     if headline > cfg.allow {
         tracing::error!(%headline, allowed = %cfg.allow, "link convergence exceeds allowed disruption class");
         return Ok(LinkOutcome::DisruptionRefused {
@@ -2273,21 +2269,6 @@ pub struct LinkDryRun {
     pub action: LinkDryRunAction,
 }
 
-/// What the read-only link planner would do for one edge (cross-dprc-links task 5.5), the
-/// [`WirePlan`] outcome lifted to the edge: a fresh connect, nothing (already wired), a pending
-/// end a later pass resolves, or the typed held-end refusal.
-#[derive(Clone, Debug)]
-pub enum LinkDryRunAction {
-    /// A connect would issue (fresh); classed [`Class::Disruptive`] like the port connect.
-    Connect,
-    /// Already wired to the planned peer — nothing to do.
-    Converged,
-    /// An end is not yet resident (a child dpni uncreated, or its container unobserved).
-    Pending,
-    /// An end is held by a different peer than planned (DPRC-I5).
-    Held(WireHeldRefusal),
-}
-
 /// Plans every dpni↔dpni link read-only — the exact connect [`converge_links`] would execute,
 /// rendered by `dry-run` without dispatching (cross-dprc-links task 5.5). Reuses the same
 /// `resolve_link_edge` resolution and [`plan_wire`] authority, so the predicted transition is
@@ -2313,16 +2294,12 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
             LinkEdgePlan::Wire {
                 a: LinkSlot::Have(ea),
                 b: LinkSlot::Have(eb),
-            } => match plan_wire(
+            } => LinkDryRunAction::from(&plan_wire(
                 LinkEndState::Resolved(ea),
                 LinkEndState::Resolved(eb),
                 mc.dprc_get_connection(ea.dpni)?,
                 mc.dprc_get_connection(eb.dpni)?,
-            ) {
-                WirePlan::Connect(_) => LinkDryRunAction::Connect,
-                WirePlan::Nothing => LinkDryRunAction::Converged,
-                WirePlan::HeldByOtherPeer(r) => LinkDryRunAction::Held(r),
-            },
+            )),
             // An end to create means a fresh connect follows it.
             LinkEdgePlan::Wire { .. } => LinkDryRunAction::Connect,
         };

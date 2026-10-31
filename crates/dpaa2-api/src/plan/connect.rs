@@ -446,6 +446,53 @@ pub enum WirePlan {
     HeldByOtherPeer(WireHeldRefusal),
 }
 
+impl WirePlan {
+    /// The edge's disruption class (cross-dprc-links design D2; ADR-0015 decision 12), read
+    /// through the [`LinkDryRunAction`] it lifts to, so the classing is spelled once.
+    #[must_use]
+    pub fn class(&self) -> Class {
+        LinkDryRunAction::from(self).class()
+    }
+}
+
+/// What the link pass does for one edge (cross-dprc-links task 5.5), the [`WirePlan`] outcome
+/// lifted to the edge: a fresh connect, nothing (already wired), a pending end a later pass
+/// resolves, or the typed held-end refusal. The ADR-0022 edge table reads its class.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum LinkDryRunAction {
+    /// A connect would issue (fresh).
+    Connect,
+    /// Already wired to the planned peer — nothing to do.
+    Converged,
+    /// An end is not yet resident (a child dpni uncreated, or its container unobserved).
+    Pending,
+    /// An end is held by a different peer than planned (DPRC-I5).
+    Held(WireHeldRefusal),
+}
+
+impl LinkDryRunAction {
+    /// The action's disruption class (ADR-0015 decision 12): a fresh connect brings a traffic
+    /// path up, so it is [`Class::Disruptive`]; everything else changes nothing — a held refusal
+    /// is refused before the gate (DPRC-I5) — so it is [`Class::Hitless`].
+    #[must_use]
+    pub fn class(&self) -> Class {
+        match self {
+            Self::Connect => Class::Disruptive,
+            Self::Converged | Self::Pending | Self::Held(_) => Class::Hitless,
+        }
+    }
+}
+
+impl From<&WirePlan> for LinkDryRunAction {
+    fn from(wp: &WirePlan) -> Self {
+        match wp {
+            WirePlan::Connect(_) => Self::Connect,
+            WirePlan::Nothing => Self::Converged,
+            WirePlan::HeldByOtherPeer(r) => Self::Held(*r),
+        }
+    }
+}
+
 /// Plans one dpni↔dpni edge from its two resolved-or-pending ends and BOTH ends' observed
 /// connections (cross-dprc-links design D2/D7; DPRC-I5). Pure and sans-io: the dry-run surface
 /// (cross-dprc-links task 5.5) reuses it so `ensure` executes exactly what dry-run renders. A pending end plans
@@ -1143,6 +1190,39 @@ mod tests {
             plan_wire(LinkEndState::Pending, LinkEndState::Pending, None, None),
             WirePlan::Nothing
         );
+    }
+
+    #[test]
+    fn wire_plan_class_and_lift_per_variant() {
+        // Only a fresh connect is Disruptive; a held refusal changes nothing (ADR-0015 decision 12; DPRC-I5).
+        let a = end(0, DprcId::ROOT);
+        let b = end(1, DprcId::ROOT);
+        let held = WireHeldRefusal {
+            end: a,
+            observed_peer: peer_ref(9),
+            planned_peer: Some(peer_ref(1)),
+        };
+        for (wp, action, class) in [
+            (
+                WirePlan::Connect(WireTransition::connect_wire(a, b)),
+                LinkDryRunAction::Connect,
+                Class::Disruptive,
+            ),
+            (
+                WirePlan::Nothing,
+                LinkDryRunAction::Converged,
+                Class::Hitless,
+            ),
+            (
+                WirePlan::HeldByOtherPeer(held),
+                LinkDryRunAction::Held(held),
+                Class::Hitless,
+            ),
+        ] {
+            assert_eq!(LinkDryRunAction::from(&wp), action);
+            assert_eq!(wp.class(), class);
+        }
+        assert_eq!(LinkDryRunAction::Pending.class(), Class::Hitless);
     }
 
     // ---- post-bind create discharge (cross-dprc-links task 3.4; reconciler reqs 4-5) ----

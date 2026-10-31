@@ -39,11 +39,9 @@ use dpaa2_api::families::dpsw::{
     FdbAgingTime, FloodingCfg, IfLinkState, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans,
     NumIfs, ObservedOpts, Taildrop,
 };
-use dpaa2_api::plan::connect::ChildDeferredVisibility;
+use dpaa2_api::plan::connect::{ChildDeferredVisibility, LinkDryRunAction};
 
-use crate::engine::{
-    Admission, LinkConnection, LinkDryRun, LinkDryRunAction, LinkRow, SwitchVerdict, SwitchWork,
-};
+use crate::engine::{Admission, LinkConnection, LinkDryRun, LinkRow, SwitchVerdict, SwitchWork};
 use crate::status::{DpseciRow, DpswRow, PortDetail};
 
 /// Renders the whole dry-run text: the compiled objects with their provenance trees
@@ -235,7 +233,7 @@ pub fn render_links(plan: &CompiledPlan, links: &[LinkDryRun]) -> String {
                 let _ = writeln!(
                     out,
                     "  [{}] connect {} <-> {} @ {}",
-                    Class::Disruptive,
+                    l.action.class(),
                     l.a,
                     l.b,
                     l.ancestor
@@ -245,7 +243,7 @@ pub fn render_links(plan: &CompiledPlan, links: &[LinkDryRun]) -> String {
                 let _ = writeln!(
                     out,
                     "  [{}] {} <-> {} already connected",
-                    Class::Hitless,
+                    l.action.class(),
                     l.a,
                     l.b
                 );
@@ -254,7 +252,7 @@ pub fn render_links(plan: &CompiledPlan, links: &[LinkDryRun]) -> String {
                 let _ = writeln!(
                     out,
                     "  [{}] {} <-> {} pending (an end not yet resident)",
-                    Class::Hitless,
+                    l.action.class(),
                     l.a,
                     l.b
                 );

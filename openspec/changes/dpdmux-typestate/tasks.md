@@ -2,7 +2,7 @@
 
 ## 1. Opener — the ckx lift (design D1)
 
-- [ ] 1.1 Reparent bead `dpaa2-controlplane-ckx` under this change's
+- [x] 1.1 Reparent bead `dpaa2-controlplane-ckx` under this change's
       epic; move the wire disruption class onto `WirePlan` in
       `dpaa2-api` and make `render.rs` / `engine.rs` consume the carried
       class (no hardcoded `Class` per render arm). Verify: existing link
