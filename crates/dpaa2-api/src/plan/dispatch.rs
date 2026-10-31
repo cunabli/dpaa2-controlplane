@@ -90,10 +90,11 @@ const DPSECI: Disposition = Disposition::Unimplemented {
     trigger: "crypto-provisioning change (ADR-0023 D10)",
 };
 
-// dpdmux stays Unimplemented until the dispatch flip (dpdmux-typestate task 7.1).
-// It sits outside DERIVED_FAMILIES and the model's TABLE, so it has no TABLE row yet.
-const DPDMUX: Disposition = Disposition::Unimplemented {
-    trigger: "dpdmux dispatch flip (dpdmux-typestate task 7.1)",
+// dpdmux is a plain create; it joins DERIVED_FAMILIES and the model's TABLE by its row alone
+// (dpdmux-typestate task 7.1).
+const DPDMUX: Disposition = Disposition::Execute {
+    draw: DrawKind::PlainCreate,
+    pass: "converge_demuxes",
 };
 
 /// The plan-entry family's disposition (ADR-0023 design D10): the pass that consumes it and its
@@ -130,12 +131,14 @@ pub const TABLE: &[(Family, Disposition)] = &[
     (Family::Dpsw, DPSW),
     (Family::Dprc, DPRC),
     (Family::Dpseci, DPSECI),
+    (Family::Dpdmux, DPDMUX),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::family::DERIVED_FAMILIES;
+    use crate::families::dpdmux::KERNEL_CFG;
     use crate::families::dpni::DpniCfg;
     use crate::families::dpseci::{DpseciCfg, OptionMask};
     use std::collections::BTreeSet;
@@ -178,6 +181,7 @@ mod tests {
                     cfg: DpseciCfg::new(OptionMask::empty(), 1, vec![1]).unwrap(),
                 },
             ),
+            (Family::Dpdmux, Attributes::Dpdmux { cfg: KERNEL_CFG }),
         ]
     }
 

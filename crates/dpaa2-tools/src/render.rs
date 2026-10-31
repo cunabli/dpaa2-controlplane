@@ -1558,6 +1558,12 @@ fn describe_actuation(record: &ActuationRecord) -> String {
                 describe_container(*container)
             )
         }
+        ActuationRecord::DpdmuxCreated { object, container } => {
+            format!(
+                "created demux {object} in {}",
+                describe_container(*container)
+            )
+        }
         ActuationRecord::Connected {
             ancestor,
             dpni,

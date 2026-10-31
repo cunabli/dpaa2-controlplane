@@ -59,6 +59,7 @@ CEILINGS = [
      'listing reports, never returned by destroy" })', "ADR-0011 decision 3: a per-boot budget, listed but never returned"),
     ("Dpseci", lambda r: "Unknown", "ADR-0011: never measured"),
     ("Dpsw", lambda r: "Unknown", "ADR-0011: never measured"),
+    ("Dpdmux", lambda r: "Unknown", "ADR-0011: never measured"),
 ]
 
 # --- readings -----------------------------------------------------------------

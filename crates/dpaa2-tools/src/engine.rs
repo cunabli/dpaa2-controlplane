@@ -4344,6 +4344,13 @@ mod tests {
                 .collect()
         }
 
+        // The dpdmux dispatch row is Execute (dpdmux-typestate task 7.1), so the ensure path
+        // reaches `converge_demuxes` instead of refusing the whole intent.
+        #[test]
+        fn reify_guard_admits_the_shared_uplink_plan() {
+            assert!(reify_guard(&compiled_shared().plan).is_ok());
+        }
+
         // Scenario: a fresh board plans companion → create → uplink → downlinks, dispatched in that order.
         #[test]
         fn fresh_board_dispatches_companion_create_uplink_then_downlinks() {

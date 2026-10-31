@@ -10,7 +10,7 @@ half's outcome:
   dpaa2-controlplane-dbf.19, ADR-0023 design D3/D10):
     - the shipped model's `stateInvariants` stays green (baseline),
     - `ORCH_I1_maskNone` stays green (the unmasked restatement), and
-    - `ORCH_I1_mask<Family>` goes red for EACH of the nine table rows.
+    - `ORCH_I1_mask<Family>` goes red for EACH of the ten table rows.
 
   task 2.2 (handover live-read pair, ADR-0023 design D9):
     - `handoverSafe` over the shipped `step` stays green (live-read in
@@ -21,7 +21,7 @@ half's outcome:
 Why: this is the honesty plumbing the bead requires. A script that merely
 inverts an exit code would also pass on a model red for an unrelated reason;
 instead every expected-red run is paired with its own baseline that must be
-green, and the nine masked reds differ from the green `ORCH_I1_maskNone` by
+green, and the ten masked reds differ from the green `ORCH_I1_maskNone` by
 exactly the one masked family — so a red is provably caused by the mask, not
 by a regression. If the shipped baseline (`stateInvariants` or `maskNone` or
 the live-read `handoverSafe`) is itself red, the oracle fails loudly here
@@ -61,7 +61,7 @@ CHECKS = [
      "ORCH_I1_maskNone", None, True),
     # task 2.1 mask-a-family: each row's servicing transition forced dead =>
     # ORCH-I1 red. Every create-bearing row of the full derived vocabulary plus
-    # the DPC-born dpmac (obligated by its converged status) — all nine table rows.
+    # the DPC-born dpmac (obligated by its converged status) — all ten table rows.
     ("ORCH-I1 mask Dprc", RETRO, "retro_oracle", "ORCH_I1_maskDprc", None, False),
     ("ORCH-I1 mask Dpni", RETRO, "retro_oracle", "ORCH_I1_maskDpni", None, False),
     ("ORCH-I1 mask Dpbp", RETRO, "retro_oracle", "ORCH_I1_maskDpbp", None, False),
@@ -71,6 +71,7 @@ CHECKS = [
     ("ORCH-I1 mask Dpsw", RETRO, "retro_oracle", "ORCH_I1_maskDpsw", None, False),
     ("ORCH-I1 mask Dpmac", RETRO, "retro_oracle", "ORCH_I1_maskDpmac", None, False),
     ("ORCH-I1 mask Dpseci", RETRO, "retro_oracle", "ORCH_I1_maskDpseci", None, False),
+    ("ORCH-I1 mask Dpdmux", RETRO, "retro_oracle", "ORCH_I1_maskDpdmux", None, False),
     # task 2.2 handover pair
     ("ORCH-I2 handover live-read in place (baseline)", RETRO, "retro_oracle",
      "handoverSafe", "step", True),

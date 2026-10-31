@@ -34,6 +34,7 @@ module intent_inventory {
       Dpmcp -> Observed({ n: 203, provenance: "ADR-0011 decision 3 (V-CEIL-1 rev 2, 2026-08-29): MC portals are a fixed per-boot budget the listing reports, never returned by destroy" }),  // ADR-0011 decision 3: a per-boot budget, listed but never returned
       Dpseci -> Unknown,  // ADR-0011: never measured
       Dpsw -> Unknown,  // ADR-0011: never measured
+      Dpdmux -> Unknown,  // ADR-0011: never measured
     ),
   }
 }

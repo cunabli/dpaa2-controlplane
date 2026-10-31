@@ -354,6 +354,7 @@ mod tests {
     Dpmcp  -> Execute(PoolDraw),
     Dpseci -> Unimplemented(\"crypto-provisioning change (ADR-0023 D10)\"),
     Dpsw   -> Execute(FdbDraw),
+    Dpdmux -> Execute(PlainCreate),
     Dpmac  -> Execute(NoCreate)
   )
   pure val TABLE_FAMS: Set[Family] = TABLE.keys()";
@@ -367,13 +368,13 @@ mod tests {
     #[test]
     fn parses_the_model_table_rows() {
         let rows = parse_model_table(TABLE_QNT).unwrap();
-        assert_eq!(rows.len(), 9);
+        assert_eq!(rows.len(), 10);
         assert_eq!(
             rows[0],
             (Family::Dprc, ModelDisp::Execute(DrawKind::PlainCreate))
         );
         assert_eq!(
-            rows[8],
+            rows[9],
             (Family::Dpmac, ModelDisp::Execute(DrawKind::NoCreate))
         );
         assert_eq!(
@@ -407,15 +408,15 @@ mod tests {
 
     #[test]
     fn twin_flags_a_model_row_without_a_rust_row() {
-        // A phantom model family (Dpdmux) with no Rust row — not the dpmac exemption, so red.
+        // A phantom model family (Dprtc) with no Rust row — not the dpmac exemption, so red.
         let qnt_bad = TABLE_QNT.replace(
             "    Dpsw   -> Execute(FdbDraw),\n",
-            "    Dpsw    -> Execute(FdbDraw),\n    Dpdmux  -> Execute(PlainCreate),\n",
+            "    Dpsw    -> Execute(FdbDraw),\n    Dprtc   -> Execute(PlainCreate),\n",
         );
         let out = row_set_findings(&qnt_bad, &rust_rows());
         assert!(
             out.iter()
-                .any(|m| m.contains("model TABLE has Dpdmux with no Rust dispatch row")),
+                .any(|m| m.contains("model TABLE has Dprtc with no Rust dispatch row")),
             "{out:?}"
         );
     }

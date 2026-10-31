@@ -142,7 +142,7 @@ impl fmt::Display for Family {
 /// `DERIVED_FAMILIES`): the ceilings map's domain and the request/extra
 /// families. `Dpmac`, `Dprtc`, `Dpdbg` are outside it — a dpmac is a port
 /// anchor, dprtc.0 is pinned rather than sized, dpdbg is never derived.
-pub const DERIVED_FAMILIES: [Family; 8] = [
+pub const DERIVED_FAMILIES: [Family; 9] = [
     Family::Dprc,
     Family::Dpni,
     Family::Dpbp,
@@ -151,6 +151,7 @@ pub const DERIVED_FAMILIES: [Family; 8] = [
     Family::Dpmcp,
     Family::Dpseci,
     Family::Dpsw,
+    Family::Dpdmux,
 ];
 
 /// A DPRC permission bit (`models/core/types.qnt` `Permission`; `dprc.md` §1).

@@ -149,14 +149,14 @@ fn unwind_one<M: McControl, K: KernelControl>(
 }
 
 /// The unbind that realizes [`Precondition::Unbound`] for `undo`'s target: a dpni driver detach, or
-/// the driver-agnostic root-device detach for an object (plan-rollback design D5). Only the three
+/// the driver-agnostic root-device detach for an object (plan-rollback design D5). Only the four
 /// undo verbs the reversal table pairs with [`Precondition::Unbound`] carry one.
 fn unbind_for<K: KernelControl>(undo: &UndoVerb, kernel: &K) -> Result<(), Error> {
     match undo {
         UndoVerb::DestroyDpni(dpni) => kernel.unbind(*dpni),
-        UndoVerb::PoolDestroy(object) | UndoVerb::DestroyDpsw { object, .. } => {
-            kernel.unbind_current(object)
-        }
+        UndoVerb::PoolDestroy(object)
+        | UndoVerb::DestroyDpsw { object, .. }
+        | UndoVerb::DestroyDpdmux { object, .. } => kernel.unbind_current(object),
         _ => Ok(()),
     }
 }
@@ -176,6 +176,7 @@ fn dispatch_undo<M: McControl, K: KernelControl>(
         UndoVerb::PoolDestroy(object) => mc.pool_destroy(object),
         UndoVerb::DestroyDpseci { container, object } => mc.destroy_dpseci(*container, object),
         UndoVerb::DestroyDpsw { container, object } => mc.destroy_dpsw(*container, object),
+        UndoVerb::DestroyDpdmux { container, object } => mc.destroy_dpdmux(*container, object),
         UndoVerb::Disconnect { ancestor, dpni } => mc.dprc_disconnect(*ancestor, *dpni),
         UndoVerb::DisconnectSwitchPort { .. } => {
             unreachable!("switch-port edges are dispositioned in execute, never dispatched")

@@ -79,6 +79,7 @@ module retro_oracle {
   val ORCH_I1_maskDpsw:   bool = orchI1(Set(Dpsw))
   val ORCH_I1_maskDpmac:  bool = orchI1(Set(Dpmac))
   val ORCH_I1_maskDpseci: bool = orchI1(Set(Dpseci))
+  val ORCH_I1_maskDpdmux: bool = orchI1(Set(Dpdmux))
 
   // ---- task 2.2: the handover-window live-read pair (ADR-0023 design D9) ----
 

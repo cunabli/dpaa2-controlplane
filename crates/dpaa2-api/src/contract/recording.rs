@@ -281,14 +281,15 @@ impl<B: McControl> McControl for Recording<B> {
         self.backend.destroy_dpsw(container, dpsw)
     }
 
-    // No journal row yet: `ActuationRecord` has no dpdmux create variant, so this delegates only.
     fn create_dpdmux_in(
         &self,
         container: Option<DprcId>,
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.backend.create_dpdmux_in(container, cfg, label)
+        let object = self.backend.create_dpdmux_in(container, cfg, label)?;
+        self.record(ActuationRecord::DpdmuxCreated { object, container });
+        Ok(object)
     }
 
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
@@ -413,8 +414,9 @@ mod tests {
     use crate::contract::{KernelControl, McControl};
     use crate::core::error::Error;
     use crate::core::family::Family;
-    use crate::core::model::{DpmacId, DpniId, LinkType, MacAddr};
+    use crate::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr};
     use crate::core::types::ConstructName;
+    use crate::families::dpdmux::KERNEL_CFG;
     use crate::families::dpni::DpniCfg;
     use crate::plan::rollback::ActuationRecord;
 
@@ -450,6 +452,27 @@ mod tests {
                     container: None,
                 },
             ],
+        );
+    }
+
+    // Spec "The journal records observations, not intent": a dpdmux create journals the id the
+    // fake assigned and its home container (dpdmux-typestate task 7.1).
+    #[test]
+    fn dpdmux_create_journals_the_observed_id() {
+        let journal = handle();
+        let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal));
+        let home = Some(DprcId::new(2));
+
+        let object = backend
+            .create_dpdmux_in(home, &KERNEL_CFG, &ConstructName::from("uplink"))
+            .unwrap();
+
+        assert_eq!(
+            rows(&journal),
+            vec![ActuationRecord::DpdmuxCreated {
+                object,
+                container: home,
+            }],
         );
     }
 

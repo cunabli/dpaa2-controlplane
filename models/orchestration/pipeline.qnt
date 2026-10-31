@@ -84,13 +84,13 @@ module orchestration {
 
   // The family table: parametric over core `Family`, no fork. It carries the full
   // derived vocabulary (`core/types.qnt` `DERIVED_FAMILIES`: dprc, dpni, dpbp,
-  // dpio, dpcon, dpmcp, dpseci, dpsw) plus the DPC-born dpmac — so no family the
+  // dpio, dpcon, dpmcp, dpseci, dpsw, dpdmux) plus the DPC-born dpmac — so no family the
   // intent can derive surprises the resource-aware-orchestration task 3.2 twin,
   // which keys the Rust dispatch table by exactly that vocabulary (dpmac the
   // twin's only exemption: no runtime create, its occupancy is the handover face).
   // The pool companions (dpbp/dpio/dpcon/dpmcp) share the `PoolDraw` row; the
-  // switch draws FDB; dprc and dpni are plain creates; dpseci is the first
-  // Unimplemented row. #12 dpdmux joins as an Execute row.
+  // switch draws FDB; dprc, dpni and dpdmux are plain creates; dpseci is the
+  // first Unimplemented row. Dpdmux joined by its row alone (dpdmux-typestate task 7.1).
   pure val TABLE: Family -> Disposition = Map(
     Dprc   -> Execute(PlainCreate),
     Dpni   -> Execute(PlainCreate),
@@ -100,6 +100,7 @@ module orchestration {
     Dpmcp  -> Execute(PoolDraw),
     Dpseci -> Unimplemented("crypto-provisioning change (ADR-0023 D10)"),
     Dpsw   -> Execute(FdbDraw),
+    Dpdmux -> Execute(PlainCreate),
     Dpmac  -> Execute(NoCreate)
   )
   pure val TABLE_FAMS: Set[Family] = TABLE.keys()
@@ -782,6 +783,7 @@ module orchestration {
       .then(doCreate(Dpmcp))
       .then(doCreate(Dpni))
       .then(doCreate(Dpsw))
+      .then(doCreate(Dpdmux))
       .then(doWire)
       .then(envOccSwitch)
       .expect(and { not(anyPassEnabled), not(hasWork), occ == SwitchHeld })

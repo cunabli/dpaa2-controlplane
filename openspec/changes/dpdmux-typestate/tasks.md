@@ -110,7 +110,7 @@
 
 ## 7. Orchestration and capacity (#15 rows and pass, design D10)
 
-- [ ] 7.1 Flip the dpdmux dispatch row `Unimplemented → Execute` and add
+- [x] 7.1 Flip the dpdmux dispatch row `Unimplemented → Execute` and add
       the family's guarded actions to the orchestration model; ORCH
       invariants and the mask-a-family retro-oracle stay green. Verify:
       orchestration ladder green; removing the row fails the build.

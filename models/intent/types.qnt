@@ -310,7 +310,7 @@ module intent_types {
   // The families the derivation emits (design D4; ADR-0003): the ceilings map's
   // domain and the request/extra families.
   pure val DERIVED_FAMILIES: Set[Family] =
-    Set(Dprc, Dpni, Dpbp, Dpio, Dpcon, Dpmcp, Dpseci, Dpsw)
+    Set(Dprc, Dpni, Dpbp, Dpio, Dpcon, Dpmcp, Dpseci, Dpsw, Dpdmux)
 
   // Availability of any object id against the inventory: a dpmac reads
   // its offer, a DPL-owned object reads Foreign, anything else is free to

@@ -30,6 +30,7 @@
 //!   root residue)
 //! - `create_dpseci_in` → [`ActuationRecord::DpseciCreated`]
 //! - `create_dpsw_in` → [`ActuationRecord::DpswCreated`]
+//! - `create_dpdmux_in` → [`ActuationRecord::DpdmuxCreated`]
 //! - `connect`, `dprc_connect` → [`ActuationRecord::Connected`] (one kind: a `connect`
 //!   peer is the `dpmac.N` [`ObjectRef`]; both reverse to `dprc_disconnect(ancestor, dpni)`)
 //! - `connect_switch_port` → [`ActuationRecord::SwitchPortConnected`]
@@ -44,10 +45,10 @@
 //! model journals no teardown): `destroy`→[`UndoVerb::DestroyDpni`],
 //! `dprc_destroy`→[`UndoVerb::DestroyDprc`], `pool_destroy`→[`UndoVerb::PoolDestroy`],
 //! `destroy_dpseci`→[`UndoVerb::DestroyDpseci`], `destroy_dpsw`→[`UndoVerb::DestroyDpsw`],
-//! `dprc_disconnect`→[`UndoVerb::Disconnect`], `unbind`→[`UndoVerb::Unbind`],
+//! `destroy_dpdmux`→[`UndoVerb::DestroyDpdmux`], `dprc_disconnect`→[`UndoVerb::Disconnect`], `unbind`→[`UndoVerb::Unbind`],
 //! `vfio_unbind`→[`UndoVerb::VfioUnbind`]. `unbind_current` realizes the
-//! [`Precondition::Unbound`] guard of a dpsw teardown (the root device is unbound before
-//! `destroy_dpsw`). The attribute/placement verbs (`set_mac`, `set_label`,
+//! [`Precondition::Unbound`] guard of a dpsw or dpdmux teardown (the root device is unbound
+//! before `destroy_dpsw`/`destroy_dpdmux`). The attribute/placement verbs (`set_mac`, `set_label`,
 //! `dprc_set_label`, `dprc_set_locked`, `dprc_assign`, `dprc_unassign`) overwrite state
 //! whose prior value is not observed; on rollback they are subsumed by the object's own
 //! destroy reversal, and the level-triggered loop re-stamps from intent — restoring a
@@ -116,6 +117,13 @@ pub enum ActuationRecord {
     /// A dpsw create (`create_dpsw_in`).
     DpswCreated {
         /// The MC-assigned dpsw handle.
+        object: ObjectRef,
+        /// The home container, `None` for the shim root.
+        container: Option<DprcId>,
+    },
+    /// A dpdmux create (`create_dpdmux_in`).
+    DpdmuxCreated {
+        /// The MC-assigned dpdmux handle.
         object: ObjectRef,
         /// The home container, `None` for the shim root.
         container: Option<DprcId>,
@@ -216,7 +224,7 @@ impl<'a> IntoIterator for &'a RunJournal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precondition {
     /// The object is unbound (or unplugged) before its destroy — unbind precedes destroy
-    /// (ADR-0008 §8). Realized by `unbind` for a dpni, `unbind_current` for a dpsw.
+    /// (ADR-0008 §8). Realized by `unbind` for a dpni, `unbind_current` for a dpsw or dpdmux.
     Unbound,
     /// A container's residents unwind before the container's destroy — a child unwinds
     /// before its container (ADR-0004 containment).
@@ -270,6 +278,13 @@ pub enum UndoVerb {
         /// The home container, `None` for the shim root.
         container: Option<DprcId>,
         /// The dpsw to destroy.
+        object: ObjectRef,
+    },
+    /// Destroy a dpdmux (`McControl::destroy_dpdmux`).
+    DestroyDpdmux {
+        /// The home container, `None` for the shim root.
+        container: Option<DprcId>,
+        /// The dpdmux to destroy.
         object: ObjectRef,
     },
     /// Sever a dpni edge (`McControl::dprc_disconnect`), issued at the recorded ancestor.
@@ -349,6 +364,14 @@ pub fn reverse(record: &ActuationRecord) -> Reversal {
         },
         ActuationRecord::DpswCreated { object, container } => Reversal::Reversible {
             undo: UndoVerb::DestroyDpsw {
+                container: *container,
+                object: *object,
+            },
+            preconditions: UNBIND_THEN_DESTROY,
+        },
+        // The evb driver may hold the dpdmux, so unbind precedes destroy (dpdmux-typestate part E).
+        ActuationRecord::DpdmuxCreated { object, container } => Reversal::Reversible {
+            undo: UndoVerb::DestroyDpdmux {
                 container: *container,
                 object: *object,
             },
@@ -528,6 +551,25 @@ mod tests {
                     dpni: DpniId::new(7),
                 },
                 preconditions: &[],
+            }
+        );
+    }
+
+    #[test]
+    fn dpdmux_reversal_unbinds_before_destroy() {
+        let demux = ObjectRef::new(Family::Dpdmux, 3);
+        let record = ActuationRecord::DpdmuxCreated {
+            object: demux,
+            container: Some(DprcId::new(2)),
+        };
+        assert_eq!(
+            reverse(&record),
+            Reversal::Reversible {
+                undo: UndoVerb::DestroyDpdmux {
+                    container: Some(DprcId::new(2)),
+                    object: demux,
+                },
+                preconditions: &[Precondition::Unbound],
             }
         );
     }
