@@ -34,14 +34,16 @@
       judgment; MAC inheritance scoped to the direct dpni↔dpmac edge.
       Verify: ladder green; the standing dpmac frozen traces replay
       unchanged.
-- [ ] 2.4 Mark and check the Apalache invariants (DPDMUX-I1 matrix,
+- [x] 2.4 Mark and check the Apalache invariants (DPDMUX-I1 matrix,
       DPDMUX-I4 immutability, edge legality, the census judge), freeze
       the ITF traces for the new behaviors (including one mux-fed dpmac
       trace), and sync `models/COVERAGE.md` DPDMUX-I1…I8 dispositions —
       unknown 2 recorded deferred with the ioctl-portal trigger, the
       DPDK-CUSTOM face recorded typed-but-unwitnessed. Verify:
       marked-Apalache green within ladder bounds; ledger lint passes;
-      no implicit row.
+      no implicit row. [mux-fed dpmac trace freezes with task 8.1 after
+      4.3 lands MuxFedPeer in Rust — the replay registry refuses an
+      unlisted trace file]
 
 ## 3. Intent layer (vocabulary + derivation)
 

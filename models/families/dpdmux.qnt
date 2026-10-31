@@ -16,8 +16,9 @@
 // Named invariants (modeled; dispositions in models/COVERAGE.md):
 //   DPDMUX-I1 dpdmux_lifecycle SteeringOwnerOperatesMethod + MatrixLaw;
 //   DPDMUX-I2 dpdmux_lifecycle RestoolNeverOperates;
-//   DPDMUX-I3 main.qnt DPDMUX_I3Test (reset core)
-//     + dpdmux_lifecycle BindNeverKnownClean (the skip-mask facet);
+//   DPDMUX-I3 main.qnt DPDMUX_I3Test (reset core: object attributes only)
+//     + dpdmux_lifecycle BindNeverKnownClean (the skip-mask facet: rule
+//     table only);
 //   DPDMUX-I4 dpdmux_lifecycle CfgImmutableButDefaultIf + DriftVerdictMapping;
 //   DPDMUX-I5 main.qnt DPDMUX_I5Test;
 //   DPDMUX-I6 dpdmux_lifecycle VendorRecipeUnrepresentable + vendorRecipeRefusedTest;
@@ -27,7 +28,9 @@
 //   V-DPDMUX-2 edge teardown core/connect.qnt edgeDestroyOnly (machine.qnt
 //     disconnectEdgeAt) + main.qnt DPDMUX_V2DownlinkDisconnectRefusedTest
 //     /DPDMUX_V2DownlinkDestroyTeardownTest/DPDMUX_V2UplinkDisconnectRefusedTest.
-// Apalache-marked subset: none (dpdmux-typestate task 2.4 marks it).
+// Apalache-marked subset (dpdmux-typestate task 2.4): DPDMUX-I8 edge legality
+//   via core/invariants.qnt DPNI_I9 (legalPorts on every connection, main);
+//   and the dpdmux_lifecycle stateInvariants conjunction (its own header).
 module dpdmux {
   import types.* from "../core/types"
 
@@ -81,7 +84,18 @@ module dpdmux {
 //   BindNeverKnownClean          under the conservative skip-mask scope a
 //                                bound demux's rule state is honest-unknown
 //                                (DPDMUX-I3 facet).
-// Apalache-marked subset: none (dpdmux-typestate task 2.4 marks it).
+// Apalache-marked subset (dpdmux-typestate task 2.4, checked via
+//   stateInvariants at --max-steps=1): the six named state invariants above
+//   plus the constant pure laws MatrixLaw (DPDMUX-I1/I2), ClassifyRefusalMapping
+//   (DPDMUX-I1/I6), DriftVerdictMapping (DPDMUX-I4), and CensusJudgePoisons
+//   (DPDMUX-I7 census judge) — all state-expressible over world or constants.
+//
+// Twin-sufficiency (dpseci-hardening convention): the pure operators
+// (operates, operable, isVendorRecipeShape, classify, rulesAfterBind,
+// observableSigOf, liveCfg, classifyDrift, sigCount, sigCensus, censusDelta,
+// censusConverged, observedSigsOf, judgeCensus) are hand-twin-sufficient. The
+// world-mutating directed runs are trace-frozen (package.json
+// model:freeze-dpdmux); the pure check(...) census runs are not frozen.
 module dpdmux_lifecycle {
   import dpdmux.*
 

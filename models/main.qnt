@@ -769,8 +769,10 @@ module main {
       .then(createObjectAt(Dpsw, dprc1))
       .then(connectEdgeAt(ep(dpni0), { obj: dpsw0, port: 2 }).fail())
 
-  // DPDMUX-I3: bind-resets-object (dpni-class); the mutable resetable
-  // mask that can skip parts of the reset is board-pending, ledgered.
+  // DPDMUX-I3: bind-resets-object (dpni-class). Scope: `pristine` is the
+  // object's attribute reset only; CoreState carries no rule table. The
+  // rule-table state after bind is honest-unknown under the skip-mask facet
+  // (families/dpdmux.qnt BindNeverKnownClean, dpdmux-typestate design D8).
   run DPDMUX_I3Test =
     init
       .then(createObjectAt(Dpmcp, dprc1))
