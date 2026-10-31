@@ -28,23 +28,35 @@ consumer that drives it).
 - **THEN** every derived cfg value names the rule that produced it, the
   corpus-anchored sizing visible to the operator
 
-### Requirement: An inoperable steering pairing is refused at compile
+### Requirement: An inoperable steering pairing is unrepresentable
 
-The compiler SHALL refuse a shared-uplink whose steering owner cannot
-operate the derived method (DPDMUX-I1), and SHALL refuse any
-explicitly-stated method outside the owner's column of the matrix. A
-DPDK-steered shared-uplink SHALL compile (the matrix is full) but its
-convergence face is typed unwitnessed until the consumer-rig machinery
-lands (#10/#13).
+An inoperable steering pairing SHALL have no spelling. The steering
+owner is a tenant whose dataplane picks the matrix row, so the derived
+method SHALL always lie in the owner's column (DPDMUX-I1), held by
+directed tests on both twins; no vocabulary shape SHALL state a method
+(a `method` key is refused by name at the schema boundary,
+topology-config delta), and restool SHALL have no spelling as a
+steering owner (DPDMUX-I2). A DPDK-steered shared-uplink SHALL compile
+(the matrix is full) but its convergence face is typed unwitnessed
+until the consumer-rig machinery lands (#10/#13).
 
 #### Scenario: The restool-only owner is unrepresentable
 
-- **WHEN** an intent names no runtime steering owner for a
-  shared-uplink
-- **THEN** compilation is refused with a typed error stating, in
-  operator terms, which owners exist and which methods each can operate
-  — a demux nobody can operate is never created (rendered text cites no
-  ADR/spec ids)
+- **WHEN** a config names a steering owner that is neither a declared
+  tenant nor the reserved kernel
+- **THEN** parse refuses before compilation with a typed error naming
+  the field and the accepted values in operator terms (rendered text
+  cites no ADR/spec ids), and an intent built in code with an
+  unresolved owner is refused at compile — a demux nobody can operate
+  is never created
+
+#### Scenario: Every derivable pairing is operable
+
+- **WHEN** a shared-uplink is compiled for any representable steering
+  owner
+- **THEN** the derived method lies in that owner's matrix column
+  (DPDMUX-I1), proven by directed tests on both twins — the matrix
+  refusal needs no runtime face because its negative is unspellable
 
 ### Requirement: The consumer count is bounded at the field envelope
 
@@ -81,8 +93,11 @@ A consumer dpni whose port faces a demux downlink SHALL NOT derive the
 inherit-from-dpmac MAC default: inheritance is defined only on the
 direct dpni↔dpmac edge (DPMAC-I2 scope, ADR-0001 C2). For a downlink
 dpni, an absent intent MAC SHALL mean the MC-assigned address is
-accepted as-is (observation, never drift); a declared MAC is actuated
-as on any dpni.
+accepted as-is (observation, never drift). The vocabulary SHALL carry
+no MAC slot for a downlink dpni — the inherit relation cannot be
+mis-stated because nothing can state it; a downlink MAC override is
+out of vocabulary until a consumer drives it (the design D6
+unwitnessable-knob law, the VEPA precedent's revisit trigger).
 
 #### Scenario: An absent downlink MAC plans no mutation
 
@@ -90,3 +105,10 @@ as on any dpni.
   reads an MC-assigned address
 - **THEN** no MAC mutation is planned and the judgment is not
   `Mismatched` — the inherit relation is simply not stated for the edge
+
+#### Scenario: A downlink MAC override has no spelling
+
+- **WHEN** a config attempts to state a MAC for a downlink dpni
+- **THEN** no schema position accepts it: consumer entries are tenant
+  names, and an unknown key on the shared-uplink stanza is refused by
+  name at the schema boundary (topology-config delta)
