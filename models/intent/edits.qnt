@@ -27,7 +27,9 @@
 // construct may own several rows under one name (addSibling, each row wired to
 // its own member or unwired, configs equal by construction), and a construct's
 // rows may move into another container (colocateConstruct). Edits and renames
-// apply to every row of the construct.
+// apply to every row of the construct. A board row's wire may drift
+// (driftPeer, wiped or swapped with a sibling's) so the wire disagrees with the
+// handle order and the peer rung decides (design D1; matcher-unification).
 //
 // Rename edits keep the input rule-(i)-clean (ADR-0015 decision 10, parsed at
 // task 6.3): a plain Rename replaces old with new, so the old name is gone (no
@@ -221,6 +223,28 @@ module intent_edits {
     }
   }
 
+  // Wipe one board row's wire, or swap the wires of two rows, of one construct.
+  // The cone is that construct's rows; converge reasserts the intended peers.
+  action driftPeer = {
+    nondet nm = ALL_NAMES.oneOf()
+    nondet swap = Set(true, false).oneOf()
+    val rows = board.filter(o => o.label == nm and o.label != "")
+    nondet a = rows.oneOf()
+    nondet b = rows.oneOf()
+    all {
+      phase == "perturb",
+      a.peer != "",
+      swap implies (a.id != b.id and a.peer != b.peer),
+      board' = board.map(o =>
+        if (swap and o.id == a.id) o.with("peer", b.peer)
+        else if (swap and o.id == b.id) o.with("peer", a.peer)
+        else if (not(swap) and o.id == a.id) o.with("peer", "")
+        else o),
+      touched' = Set(nm), preBoard' = board, phase' = "converge",
+      intent' = intent,
+    }
+  }
+
   // ---- convergence (guard phase == "converge"): apply the plan, back to synced ----
 
   action convergeStep = all {
@@ -232,7 +256,7 @@ module intent_edits {
 
   action step = any {
     addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs,
-    addSibling, colocateConstruct, driftLabel, convergeStep,
+    addSibling, colocateConstruct, driftLabel, driftPeer, convergeStep,
   }
 
   // ---- the rung: the four identity laws over every synced state ----
@@ -276,6 +300,12 @@ module intent_edits {
   // The board has settled a sibling: two rows carrying one label.
   val wBoardSiblings =
     board.exists(a => board.exists(b => a.id != b.id and a.label == b.label and a.label != ""))
+  // A board row's wire disagrees with every row of its construct in its container:
+  // a drifted wire the converge must reassert.
+  val wPeerDrift =
+    board.exists(o => o.label != ""
+      and intent.exists(c => c.name == o.label and c.container == o.container)
+      and not(intent.exists(c => c.name == o.label and c.container == o.container and c.peer == o.peer)))
   // The board carries a name no intent construct claims yet, or vice versa — a
   // create/remove is pending (a disruptive converge is reachable).
   val wPendingCreate =
