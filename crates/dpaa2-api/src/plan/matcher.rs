@@ -53,12 +53,13 @@
 //! class vocabulary itself is [`crate::plan::Class`], shared with the reconciler's
 //! [`crate::plan::Transition`] classing so one `--allow` gate covers the merged headline.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::family::Family;
-use crate::core::model::DpmacId;
+use crate::core::model::{DpmacId, ObjectRef};
 use crate::core::types::{ConstructName, TenantName};
-use crate::intent::compiled::Container;
+use crate::families::pool_lifecycle::ObservedPoolObject;
+use crate::intent::compiled::{CompiledPlan, Container, Edge, ObjectKey, PlannedObject};
 use crate::intent::{Dataplane, Isolation};
 use crate::plan::Class;
 
@@ -659,6 +660,165 @@ pub fn match_board(
         renamed: acc.renamed,
         created,
         removed,
+    })
+}
+
+// ---- the link-end projection (design D5; matcher-unification) ---------------
+//
+// The links and population passes resolve each planned link-end dpni to an observed
+// row through the peer rung and the injective label pass above, never a pass-local
+// label scan. One call resolves every end at once, so two ends never claim one row.
+
+/// What a link-row resolution reads from the board (design D5; matcher-unification):
+/// the dpni pool rows of each observed container holding a planned link end, keyed by
+/// the planned container (an unobserved container is absent), and the observed peer of
+/// every row the shell read a connection for.
+#[derive(Clone, Debug, Default)]
+pub struct LinkCensus {
+    /// The dpni pool rows per observed container.
+    pub rows: BTreeMap<Container, Vec<ObservedPoolObject>>,
+    /// Each wired row's observed peer.
+    pub wiring: BTreeMap<ObjectRef, ObjectRef>,
+}
+
+/// Each planned link-end dpni paired with the far end of its edge.
+fn link_ends(plan: &CompiledPlan) -> Vec<(&PlannedObject, &PlannedObject)> {
+    let find = |k: &ObjectKey| plan.objects.iter().find(|o| o.key() == k);
+    plan.edges
+        .iter()
+        .filter_map(Edge::link_edge_dpnis)
+        .filter_map(|(a, b)| Some((find(a)?, find(b)?)))
+        .flat_map(|(a, b)| [(a, b), (b, a)])
+        .collect()
+}
+
+/// The containers holding a planned link end — the ones a [`LinkCensus`] reads.
+#[must_use]
+pub fn link_containers(plan: &CompiledPlan) -> BTreeSet<Container> {
+    link_ends(plan)
+        .into_iter()
+        .map(|(end, _)| end.container().clone())
+        .collect()
+}
+
+/// The rows of `container` carrying the label of a link end planned there — the rows whose
+/// connection a [`LinkCensus`] must read for the peer rung.
+#[must_use]
+pub fn link_claimable<'r>(
+    plan: &CompiledPlan,
+    container: &Container,
+    rows: &'r [ObservedPoolObject],
+) -> Vec<&'r ObservedPoolObject> {
+    let labels: BTreeSet<&str> = link_ends(plan)
+        .into_iter()
+        .filter(|(end, _)| end.container() == container)
+        .map(|(end, _)| end.label().as_str())
+        .collect();
+    rows.iter()
+        .filter(|r| labels.contains(r.label.as_str()))
+        .collect()
+}
+
+/// The twin's peer key for an observed handle: an end is keyed by its MC object.
+fn peer_key(peer: ObjectRef) -> ConstructName {
+    ConstructName::from(peer.to_string())
+}
+
+/// One container's claims, each a label and the far end it should be wired to, resolved
+/// by [`peer_rung`] then [`label_pass1`] over the rows carrying a claimed label. Pool rows
+/// carry no config read-back, so every row shares one facet and pass 1 binds by min handle.
+fn claim_rows(
+    container: &Container,
+    claims: &[(&ConstructName, Option<ObjectRef>)],
+    rows: &[ObservedPoolObject],
+    wiring: &BTreeMap<ObjectRef, ObjectRef>,
+) -> Vec<Option<ObjectRef>> {
+    let labels: BTreeSet<&str> = claims.iter().map(|(label, _)| label.as_str()).collect();
+    let board: BTreeSet<BoardObject> = rows
+        .iter()
+        .filter(|r| labels.contains(r.label.as_str()))
+        .map(|r| BoardObject {
+            family: Family::Dpni,
+            handle: Handle::new(r.object.ordinal()),
+            label: Some(ConstructName::from(r.label.as_str())),
+            container: container.clone(),
+            anchor: BTreeSet::new(),
+            peer: wiring.get(&r.object).copied().map(peer_key),
+            config: ConfigFacet::Anchored,
+        })
+        .collect();
+    let compiled: BTreeSet<MatchObject> = (0u32..)
+        .zip(claims)
+        .map(|(row, (label, peer))| MatchObject {
+            family: Family::Dpni,
+            name: (*label).clone(),
+            row,
+            container: container.clone(),
+            anchor: BTreeSet::new(),
+            peer: peer.map(peer_key),
+            config: ConfigFacet::Anchored,
+            from: None,
+        })
+        .collect();
+    let mut acc = MatchAcc::default();
+    peer_rung(&board, &compiled, &mut acc);
+    label_pass1(&board, &compiled, &BTreeSet::new(), &mut acc);
+    let mut out = vec![None; claims.len()];
+    for pair in acc.pairs {
+        if let Some(slot) = usize::try_from(pair.compiled.row)
+            .ok()
+            .and_then(|i| out.get_mut(i))
+        {
+            *slot = Some(ObjectRef::new(Family::Dpni, pair.handle.into_inner()));
+        }
+    }
+    out
+}
+
+/// Every container's ends claimed at once, each end's far peer given by `peer_of`.
+fn claim_link_ends(
+    ends: &[(&PlannedObject, &PlannedObject)],
+    census: &LinkCensus,
+    peer_of: impl Fn(&PlannedObject, &PlannedObject) -> Option<ObjectRef>,
+) -> BTreeMap<ObjectKey, ObjectRef> {
+    let mut out = BTreeMap::new();
+    for (container, rows) in &census.rows {
+        let here: Vec<_> = ends
+            .iter()
+            .filter(|(end, _)| end.container() == container)
+            .collect();
+        let claims: Vec<_> = here
+            .iter()
+            .map(|(end, far)| (end.label(), peer_of(end, far)))
+            .collect();
+        for ((end, _), row) in here
+            .iter()
+            .zip(claim_rows(container, &claims, rows, &census.wiring))
+        {
+            if let Some(row) = row {
+                out.insert(end.key().clone(), row);
+            }
+        }
+    }
+    out
+}
+
+/// The observed row of each planned link-end dpni (design D5; matcher-unification; rows
+/// 3, 4, 8, 9): a row wired to the end's far peer wins (the peer rung), else an unused row
+/// carrying the link label by min handle, each row claimed once. The far peer is the far
+/// end's label-only claim, so a forwarder's same-label rows pair with the members they are
+/// wired to, and ends sharing a container stay a multiset of distinct rows. An end with no
+/// entry is absent from the board, or its container is not observed.
+#[must_use]
+pub fn pair_link_ends(plan: &CompiledPlan, census: &LinkCensus) -> BTreeMap<ObjectKey, ObjectRef> {
+    let ends = link_ends(plan);
+    let label_only = claim_link_ends(&ends, census, |_, _| None);
+    claim_link_ends(&ends, census, |end, far| {
+        if end.container() == far.container() {
+            None
+        } else {
+            label_only.get(far.key()).copied()
+        }
     })
 }
 
@@ -1320,5 +1480,144 @@ mod tests {
             board,
             "a refusal mutates nothing"
         );
+    }
+
+    // ---- the link-end projection (design D5; matcher-unification) ----
+
+    fn pool_row(ordinal: u32, label: &str) -> ObservedPoolObject {
+        ObservedPoolObject {
+            object: ObjectRef::new(Family::Dpni, ordinal),
+            label: label.into(),
+            plugged: true,
+            drawn: false,
+        }
+    }
+
+    fn dpni(ordinal: u32) -> ObjectRef {
+        ObjectRef::new(Family::Dpni, ordinal)
+    }
+
+    fn claims_of(
+        rows: &[ObservedPoolObject],
+        wiring: &[(u32, u32)],
+        claims: &[(&str, Option<u32>)],
+    ) -> Vec<Option<ObjectRef>> {
+        let labels: Vec<ConstructName> = claims.iter().map(|(l, _)| name(l)).collect();
+        let claims: Vec<_> = labels
+            .iter()
+            .zip(claims)
+            .map(|(l, (_, peer))| (l, peer.map(dpni)))
+            .collect();
+        let wiring = wiring.iter().map(|&(r, p)| (dpni(r), dpni(p))).collect();
+        claim_rows(&Container::Root, &claims, rows, &wiring)
+    }
+
+    /// The peer rung picks the row wired to the far end over a lower-handle free row.
+    #[test]
+    fn wired_peer_beats_first_position_row() {
+        let rows = [pool_row(1, "br"), pool_row(2, "br")];
+        assert_eq!(
+            claims_of(&rows, &[(2, 20)], &[("br", Some(20))]),
+            vec![Some(dpni(2))]
+        );
+    }
+
+    /// A row wired to another claim's far end is never taken by this claim.
+    #[test]
+    fn wired_to_other_is_not_stolen() {
+        let rows = [pool_row(1, "br"), pool_row(2, "br")];
+        assert_eq!(
+            claims_of(&rows, &[(1, 20)], &[("br", Some(21)), ("br", Some(20))]),
+            vec![Some(dpni(2)), Some(dpni(1))]
+        );
+    }
+
+    /// Two claims over unwired rows take distinct rows; a claim left over gets none.
+    #[test]
+    fn double_resolution_is_injective() {
+        let both = [pool_row(1, "br"), pool_row(2, "br")];
+        let claims = [("br", Some(20)), ("br", Some(21))];
+        assert_eq!(
+            claims_of(&both, &[], &claims),
+            vec![Some(dpni(1)), Some(dpni(2))]
+        );
+        assert_eq!(
+            claims_of(&[pool_row(1, "br")], &[], &claims),
+            vec![Some(dpni(1)), None]
+        );
+    }
+
+    /// Ends sharing a container claim two distinct rows of the link-name multiset; a
+    /// foreign-labelled row never counts.
+    #[test]
+    fn same_container_multiset_is_preserved() {
+        let claims = [("wire", None), ("wire", None)];
+        assert_eq!(
+            claims_of(&[pool_row(9, "other")], &[], &claims),
+            vec![None, None]
+        );
+        assert_eq!(
+            claims_of(&[pool_row(9, "other"), pool_row(4, "wire")], &[], &claims),
+            vec![Some(dpni(4)), None]
+        );
+        assert_eq!(
+            claims_of(&[pool_row(4, "wire"), pool_row(7, "wire")], &[], &claims),
+            vec![Some(dpni(4)), Some(dpni(7))]
+        );
+    }
+
+    /// The forwarder's same-label rows pair with the members they are wired to across
+    /// containers (rows 8, 9; bead dpaa2-controlplane-chn): a root row wired to member
+    /// `b` stays `b`'s even at the lower handle, and member `a` takes the free row.
+    #[test]
+    fn forwarder_rows_pair_with_their_wired_members() {
+        use crate::intent::refuse::compile;
+        use crate::intent::{Fabric, Intent, Member, Switching, Tenant, kernel_tenant};
+        let member = |n: &str| Tenant {
+            name: n.into(),
+            dataplane: Dataplane::UserspacePoll,
+            max_cores: 4,
+            isolation: Isolation::Isolated,
+            renamed: None,
+            priority: None,
+        };
+        let intent = Intent {
+            tenants: vec![kernel_tenant(16), member("a"), member("b")],
+            fabrics: vec![Fabric {
+                name: "br".into(),
+                switching: Switching::Software,
+                forwarded_by: "kernel".into(),
+                members: vec![Member::Tenant("a".into()), Member::Tenant("b".into())],
+                mac_table_size: None,
+                renamed: None,
+            }],
+            ..Intent::empty()
+        };
+        let plan = compile(&intent, &crate::testkit::ref_inventory(16))
+            .expect("compiles")
+            .plan;
+        let child = |t: &str| Container::Child(TenantName::from(t));
+        let census = LinkCensus {
+            rows: BTreeMap::from([
+                (Container::Root, vec![pool_row(1, "br"), pool_row(2, "br")]),
+                (child("a"), vec![pool_row(10, "br")]),
+                (child("b"), vec![pool_row(11, "br")]),
+            ]),
+            wiring: BTreeMap::from([(dpni(1), dpni(11)), (dpni(11), dpni(1))]),
+        };
+        assert_eq!(link_containers(&plan).len(), 3);
+        let rows = pair_link_ends(&plan, &census);
+        let root_end_of = |t: &str| {
+            link_ends(&plan)
+                .into_iter()
+                .find(|(end, far)| {
+                    end.container() == &Container::Root && far.key().tenant.as_str() == t
+                })
+                .map(|(end, _)| end.key().clone())
+                .expect("a root end per member")
+        };
+        assert_eq!(rows.get(&root_end_of("b")), Some(&dpni(1)));
+        assert_eq!(rows.get(&root_end_of("a")), Some(&dpni(2)));
+        assert_eq!(rows.len(), 4, "every end resolves to its own row");
     }
 }
