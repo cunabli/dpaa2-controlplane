@@ -2,8 +2,8 @@
 # pre-commit-lints.sh — fast staged-source lints, the pre-commit hook entry point.
 #
 # Runs the repo-tracked source lints over the staged change and fails if any of
-# them do. Kept fast: no cargo, no whole-tree walk (see quality-floor.sh for the
-# heavy acceptance gate).
+# them do. Kept fast: no cargo unless a board ledger file is staged, no whole-tree
+# walk (see quality-floor.sh for the heavy acceptance gate).
 set -eu
 
 here=$(dirname "$0")
@@ -21,6 +21,15 @@ sh "$here/comment-density.sh" --staged || rc=1
 sh "$here/string-slots.sh" || rc=1
 sh "$here/leak-scan.sh" || rc=1
 sh "$here/shell-sanity.sh" || rc=1
+
+# A board ledger status and its VERDICTS index must move together (the R8 four-ledger
+# agreement); the dpdmux-typestate review caught a passed-status bank without its index entry.
+if git diff --cached --name-only | grep -qE '^models/board/(README[.]md|VERDICTS[.]json)$'; then
+  if ! cargo test -q -p dpaa2-verify --test ledger_lint; then
+    echo "board ledger and VERDICTS.json disagree — a status and its index entry move together (ledger_lint)" >&2
+    rc=1
+  fi
+fi
 
 # Run shellcheck over the suite and hooks; a casual clone without a shellcheck
 # binary or uvx is warned and skipped rather than blocked (exit 2).
