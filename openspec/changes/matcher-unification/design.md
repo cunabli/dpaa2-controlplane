@@ -12,8 +12,11 @@ See proposal.md for motivation. The constraints that shape the approach:
 - The identity ladder already exists twice: `models/intent/match.qnt`
   (`matchRelation`: anchor rung, two label passes, ambiguity refusal, leftover
   rung, `pickMinId` tie-break) and its Rust twin `plan/matcher.rs::match_board`,
-  bonded by `model:replay` (`intent_identity_props.rs`) and the pairing check
-  (`models/helpers/intent-pairing.py`). Its only consumers are verify-crate tests.
+  bonded by `model:replay` — frozen-trace replay plus the
+  `intent_identity_props.rs` properties. (The scenario pairing check,
+  `models/helpers/intent-pairing.py`, pairs scenario files with their TOML
+  twins; it holds no rung names and is not part of this bond.) Its only
+  consumers are verify-crate tests.
 - Engine resolution sites re-implement first-label-match independently:
   `connect.rs::link_edge_plan` (`end` closure), `populate.rs::planned_link_peer`
   and `plan_child_population`, `engine.rs::resolve_switch_peer`,
@@ -184,8 +187,11 @@ Four independent tripwires, cheapest first:
 1. **Quality-floor lint**: label-lookup resolution patterns (`find(label`-class,
    `labeled(`-first-match) are banned outside `plan/matcher.rs`; the lint lands
    *last*, after the final family migrates, and then locks the door.
-2. **Replay bond** (exists, extends): `match.qnt` ↔ `matcher.rs` via
-   `intent_identity_props.rs` and the pairing check under `model:replay`.
+2. **Replay bond** (exists, extends): `match.qnt` ↔ `matcher.rs` under
+   `model:replay` — frozen traces replayed with twin-side verdict
+   re-derivation plus the `intent_identity_props.rs` properties; the trace
+   corpus grows whenever the generating model grows, so the bond reaches
+   every rung the relation carries.
 3. **Per-family conformance tests**: each migration step asserts the pass's
    resolution equals `match_board`'s restriction for that family — trivial to
    state once there is one seam.

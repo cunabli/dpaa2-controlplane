@@ -6,6 +6,10 @@
 //! [`ConfigFacet`]s and asserts `convergeIdempotent`, `frameLaw`, `renameSelfNeutralizes`,
 //! and the `swapCorrect` class over them.
 //!
+//! The composite-key rungs (design D3; matcher-unification) ride the same suite: the peer
+//! rung, the (family, container)-scoped injective label passes, and the collision verdicts,
+//! each re-derived from the generated board rather than read off the plan's shape.
+//!
 //! Names are generated valid by construction (ADR-0015 decision 13): a lowercase letter
 //! then 0..=14 of `[a-z0-9-]`, so lengths 1..=15 and — crucially — with this charset a
 //! `.` is impossible, so the reserved `family.N` handle pattern is unmatchable and every
@@ -19,8 +23,8 @@ use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::matcher::{
-    BoardObject, ConfigFacet, MatchObject, MatchVerdict, converge as converge_match,
-    converge_class as converge_match_class, match_board,
+    Ambiguity, BoardObject, ConfigFacet, Handle, MatchObject, MatchPlan, MatchVerdict,
+    converge as converge_match, converge_class as converge_match_class, match_board,
 };
 use proptest::prelude::*;
 
@@ -328,5 +332,218 @@ proptest! {
         prop_assert_eq!(&p2.config, &link("cfg0"));
         // A fixpoint after the swap.
         prop_assert_eq!(converge_match(&swapped, &post), post);
+    }
+}
+
+// ---- the composite-key rungs (design D3; matcher-unification) ----
+
+/// The tenant container the sibling scenes place rows in.
+fn tenant_container(k: &str) -> Container {
+    Container::Child(TenantName::from(k))
+}
+
+/// Row `row` of construct `construct` in container `k`, wired to `peer`, far end `far`.
+fn sibling(
+    construct: &ConstructName,
+    row: u32,
+    k: &Container,
+    peer: Option<&ConstructName>,
+    far: &str,
+) -> MatchObject {
+    MatchObject {
+        family: Family::Dpni,
+        name: construct.clone(),
+        row,
+        container: k.clone(),
+        anchor: BTreeSet::new(),
+        peer: peer.cloned(),
+        config: link(far),
+        from: None,
+    }
+}
+
+/// A board row labelled `tag` in container `k`, observed wired to `peer`, far end `far`.
+fn board_row(
+    handle: u32,
+    tag: Option<&ConstructName>,
+    k: &Container,
+    peer: Option<&ConstructName>,
+    far: &str,
+) -> BoardObject {
+    BoardObject {
+        family: Family::Dpni,
+        handle: Handle::new(handle),
+        label: tag.cloned(),
+        container: k.clone(),
+        anchor: BTreeSet::new(),
+        peer: peer.cloned(),
+        config: link(far),
+    }
+}
+
+fn plan_or_fail(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+) -> Result<MatchPlan, TestCaseError> {
+    match match_board(board, compiled) {
+        MatchVerdict::Ok(plan) => Ok(plan),
+        MatchVerdict::Refused(rs) => Err(TestCaseError::fail(format!("refused: {rs:?}"))),
+    }
+}
+
+/// Injectivity re-derived from the plan's pairs (`match.qnt` `matchInjective`): no board
+/// row bound twice, no compiled row bound twice.
+fn injective(plan: &MatchPlan) -> bool {
+    let handles: BTreeSet<Handle> = plan.pairs.iter().map(|p| p.handle).collect();
+    let rows: BTreeSet<&MatchObject> = plan.pairs.iter().map(|p| &p.compiled).collect();
+    handles.len() == plan.pairs.len() && rows.len() == plan.pairs.len()
+}
+
+proptest! {
+    /// peerSelectsTest generalized (`match.qnt` `peerRung`): 2..=3 rows of one construct
+    /// in one container, each wired to its own member, observed under shuffled handles
+    /// beside an unwired lower-handle row of the same label and config. Every claimant
+    /// binds the row observed on ITS wire — the peer rung beats the min-handle tie-break —
+    /// and the unwired row is the one removed.
+    #[test]
+    fn peer_rung_binds_the_wired_row(
+        construct in a_name(),
+        peers in prop::collection::btree_set(a_name(), 2..=3),
+        order in Just(vec![1u32, 2, 3]).prop_shuffle(),
+    ) {
+        let construct = cname(&construct);
+        let k = tenant_container("t");
+        let peers: Vec<ConstructName> = peers.iter().map(|p| cname(p)).collect();
+        let compiled: BTreeSet<MatchObject> = peers
+            .iter()
+            .zip(0u32..)
+            .map(|(p, r)| sibling(&construct, r, &k, Some(p), "cfg0"))
+            .collect();
+        let mut board: BTreeSet<BoardObject> = peers
+            .iter()
+            .zip(&order)
+            .map(|(p, h)| board_row(*h, Some(&construct), &k, Some(p), "cfg0"))
+            .collect();
+        board.insert(board_row(0, Some(&construct), &k, None, "cfg0"));
+
+        let plan = plan_or_fail(&board, &compiled)?;
+        prop_assert_eq!(plan.pairs.len(), peers.len());
+        for p in &plan.pairs {
+            let o = board.iter().find(|o| o.handle == p.handle).unwrap();
+            prop_assert_eq!(&o.peer, &p.compiled.peer, "a claimant bound off its wire");
+        }
+        prop_assert_eq!(plan.removed, BTreeSet::from([Handle::new(0)]));
+    }
+
+    /// Injective traversal over sibling scenes (`match.qnt` `matchInjective`, the
+    /// traversal arm): a construct owns 2..=3 rows, each wired to its own member or
+    /// unwired, spread over two containers beside a lone construct. After a converge and
+    /// one perturbation — labels wiped on some of its rows, or a config edit on every row — the
+    /// re-match binds injectively, never across containers, and stays a fixpoint that
+    /// consumes no rename.
+    #[test]
+    fn sibling_scenes_bind_injectively_within_containers(
+        names in prop::collection::btree_set(a_name(), 2..=2),
+        n in 2usize..=3,
+        wired in prop::collection::vec(any::<bool>(), 3),
+        placed in prop::collection::vec(any::<bool>(), 3),
+        wiped in prop::collection::vec(any::<bool>(), 4),
+        edit_config in any::<bool>(),
+    ) {
+        let names: Vec<ConstructName> = names.iter().map(|s| cname(s)).collect();
+        let (fab, lone) = (&names[0], &names[1]);
+        let (ka, kb) = (tenant_container("a"), tenant_container("b"));
+        let members = [cname("m0"), cname("m1"), cname("m2")];
+        let build = |far: &str| -> BTreeSet<MatchObject> {
+            let mut out: BTreeSet<MatchObject> = (0..n)
+                .map(|i| {
+                    let k = if placed[i] { &ka } else { &kb };
+                    let r = u32::try_from(i).unwrap();
+                    sibling(fab, r, k, wired[i].then_some(&members[i]), far)
+                })
+                .collect();
+            out.insert(sibling(lone, 0, &ka, None, "cfg1"));
+            out
+        };
+        let base = build("cfg0");
+        let pre = synced(&base);
+        prop_assert!(assert_base_not_refused(&base, &pre));
+
+        let (intent, board) = if edit_config {
+            (build("cfg1"), pre.clone())
+        } else {
+            let drifted: BTreeSet<BoardObject> = pre
+                .iter()
+                .zip(&wiped)
+                .map(|(o, w)| {
+                    // Drift reaches one construct's rows (`edits.qnt` `driftLabel`): two
+                    // constructs drifted with differing configs is the directed-only refusal.
+                    if *w && o.label.as_ref() == Some(fab) {
+                        BoardObject { label: None, ..o.clone() }
+                    } else {
+                        o.clone()
+                    }
+                })
+                .collect();
+            (base.clone(), drifted)
+        };
+
+        let plan = plan_or_fail(&board, &intent)?;
+        prop_assert!(injective(&plan), "a row bound twice");
+        for p in &plan.pairs {
+            let o = board.iter().find(|o| o.handle == p.handle).unwrap();
+            prop_assert_eq!(&o.container, &p.compiled.container, "a bind crossed containers");
+        }
+        let once = converge_match(&intent, &board);
+        prop_assert_eq!(converge_match(&intent, &once), once.clone());
+        let again = plan_or_fail(&once, &intent)?;
+        prop_assert!(injective(&again));
+        prop_assert!(again.renamed.is_empty(), "the converged board consumed a rename");
+    }
+
+    /// The collision verdicts (`match.qnt` `labelConfigRung`, `labelRefusals`,
+    /// `labelFungibleRung`), re-derived from the board: one claimant over 2..=3 unwired
+    /// rows of its label in one container. A row of the claimant's config binds; else rows
+    /// whose configs differ refuse by (family, container, label) and the converge changes
+    /// nothing; else the interchangeable rows bind one by min handle.
+    #[test]
+    fn collision_verdict_follows_board_configs(
+        construct in a_name(),
+        fars in prop::collection::vec(0u8..2, 2..=3),
+        claim in 0u8..3,
+    ) {
+        let construct = cname(&construct);
+        let k = tenant_container("t");
+        let far = |v: u8| format!("cfg{v}");
+        let board: BTreeSet<BoardObject> = fars
+            .iter()
+            .zip(1u32..)
+            .map(|(v, h)| board_row(h, Some(&construct), &k, None, &far(*v)))
+            .collect();
+        let compiled = BTreeSet::from([sibling(&construct, 0, &k, None, &far(claim))]);
+        let configs: BTreeSet<u8> = fars.iter().copied().collect();
+
+        match match_board(&board, &compiled) {
+            MatchVerdict::Ok(plan) => {
+                prop_assert_eq!(plan.pairs.len(), 1);
+                let bound = plan.pairs.first().unwrap().handle;
+                let o = board.iter().find(|o| o.handle == bound).unwrap();
+                if configs.contains(&claim) {
+                    prop_assert_eq!(&o.config, &link(&far(claim)), "config read-back did not narrow");
+                } else {
+                    prop_assert_eq!(configs.len(), 1, "differing rows bound without refusing");
+                    prop_assert_eq!(bound, Handle::new(1), "the fungible bind is not min handle");
+                }
+            }
+            MatchVerdict::Refused(rs) => {
+                prop_assert!(!configs.contains(&claim) && configs.len() > 1, "a sound bind refused");
+                prop_assert_eq!(rs, BTreeSet::from([Ambiguity {
+                    family: Family::Dpni,
+                    container: k.clone(),
+                    label: Some(construct.clone()),
+                }]));
+                prop_assert_eq!(converge_match(&compiled, &board), board);
+            }
+        }
     }
 }

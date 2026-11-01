@@ -24,10 +24,12 @@
   peer in `Observed`/`CompiledObject`, injective scoped label passes, collision
   verdicts — keeping the staged API shape. Verify: `cargo test -p dpaa2-api`
   green.
-- [ ] 2.2 Extend the bond: `intent_identity_props.rs` properties over the new
-  rungs and the pairing check (`pnpm model:typecheck:pairing`). Verify:
-  `pnpm model:replay` green; a deliberate rung-order mutation fails a property
-  (checked locally, not committed).
+- [x] 2.2 Extend the bond: `intent_identity_props.rs` properties over the new
+  rungs and a parser-skipping frozen-trace leg that reaches them, grown from
+  the extended model (the scenario pairing check pairs corpus files only and
+  is not this bond). Verify: `pnpm model:replay` green; a deliberate
+  rung-order mutation fails a property and the new trace leg (checked
+  locally, not committed).
 
 ## 3. Compile refusals (design D4, RC rows)
 
