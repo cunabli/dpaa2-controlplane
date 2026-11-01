@@ -61,6 +61,7 @@ module intent_refuse {
     | TenantAbsent({ referrer: Referrer, tenant: str })     // a construct names a tenant not declared (DPDCEI-I1 generalised); referrer = the referencing site (vocabulary-v2 D3)
     | MemberUnresolved({ fabric: str, member: Member })         // a fabric member names a port/tenant/fabric not declared
     | SelfMember({ fabric: str, member: Member })               // a fabric member resolves to the fabric's own forwarder
+    | CoLocatedConstruct({ construct: str, tenants: Set[str] }) // one construct's dpni rows held by two or more tenants in one container (design D4; matcher-unification)
     | Unanchored({ port: str, dpmac: int })                     // dpmac not in the inventory
     | ReservedAnchor({ port: str, dpmac: int, why: str })       // ADR-0003 §3 matrix, from Availability (spec name: Reserved)
     | ForeignAnchor({ port: str, dpmac: int, owner: str })      // the DPL owner label — ADR-0001 §4, from Availability (spec name: Foreign)
@@ -197,6 +198,20 @@ module intent_refuse {
               else a2
           | _ => a2
         }))
+
+  // ---- rule 3b: one construct's dpni rows for two tenants in one container (design D4; matcher-unification) ----
+  // Every non-port dpni row (link end, attach, either wire end, downlink) is
+  // labelled with its construct name and sits in its tenant's container. Two
+  // tenants holding one construct's rows in one container leave the board
+  // unable to tell whose row is whose, so the shape refuses. One tenant's own
+  // rows (the forwarder's per-member wire rows) never collide.
+  pure def coLocatedRefusals(intent: Intent, inv: Inventory): Set[Refusal] =
+    val held = effectiveTenants(intent, inv).foldl(Set(), (acc, c) =>
+      dpniConstructs(intent, c.name).exclude(terminatedPortNames(intent, c.name))
+        .fold(acc, (a2, k) => a2.union(Set({ construct: k, container: containerOf(c), tenant: c.name }))))
+    held.fold(Set(), (acc, h) =>
+      val ts = held.filter(x => x.construct == h.construct and x.container == h.container).map(x => x.tenant)
+      if (ts.size() > 1) acc.union(Set(CoLocatedConstruct({ construct: h.construct, tenants: ts }))) else acc)
 
   // ---- rule 4: the port's dpmac anchor (design D2; ADR-0003 §3; ADR-0001 §4) ----
   pure def anchorRefusals(intent: Intent, inv: Inventory): Set[Refusal] =
@@ -573,6 +588,7 @@ module intent_refuse {
     tenantAbsentRefusals(intent, inv)
       .union(memberUnresolvedRefusals(intent, inv))
       .union(selfMemberRefusals(intent, inv))
+      .union(coLocatedRefusals(intent, inv))
       .union(anchorRefusals(intent, inv))
       .union(doubleClaimedRefusals(intent, inv))
       .union(fabricRulesRefusals(intent, inv))
@@ -633,6 +649,7 @@ module intent_refuse {
     TenantAbsent({ referrer: RefPort("c"), tenant: "x" }),
     MemberUnresolved({ fabric: "f", member: MPort("p") }),
     SelfMember({ fabric: "f", member: MTenant("c") }),
+    CoLocatedConstruct({ construct: "k", tenants: Set() }),
     Unanchored({ port: "p", dpmac: 0 }),
     ReservedAnchor({ port: "p", dpmac: 0, why: "w" }),
     ForeignAnchor({ port: "p", dpmac: 0, owner: "o" }),

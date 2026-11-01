@@ -694,6 +694,23 @@ module intent_main {
     refusedWith(compile(intent, REF_INVENTORY),
       r => r == RenameDoubleClaim({ construct: "e0", from: "wan0" }))
 
+  // One construct's dpni rows held by two tenants in one container refuse,
+  // naming the construct and both tenants; a forwarder's own per-member wire
+  // rows stay lawful (design D4; matcher-unification).
+  run coLocatedConstructTest =
+    val drawer = { name: "a", dataplane: UserspacePoll, maxCores: 8, isolation: Restricted("primary"), from: NotRenamed }
+    val hairpin = pooledIntent.with("tenants", [primary, drawer])
+      .with("links", [{ name: "wire", interfaceA: Named("primary"), interfaceB: Named("a"), from: NotRenamed }])
+    val sw = { name: "br", switching: Software, forwardedBy: "primary", members: [MTenant("a")], macTableSize: None, from: NotRenamed }
+    val memberWithForwarder = pooledIntent.with("tenants", [primary, drawer]).with("fabrics", [sw])
+    val multiplicity = pooledIntent.with("tenants", [primary, ns1, router])
+      .with("fabrics", [sw.with("members", [MTenant("ns1"), MTenant("router")])])
+    all {
+      refusalSet(compile(hairpin, REF_INVENTORY)) == Set(CoLocatedConstruct({ construct: "wire", tenants: Set("primary", "a") })),
+      refusalSet(compile(memberWithForwarder, REF_INVENTORY)) == Set(CoLocatedConstruct({ construct: "br", tenants: Set("primary", "a") })),
+      match compile(multiplicity, REF_INVENTORY) { | Ok(_) => true | Refused(_) => false },
+    }
+
   // ---- task 2.6c: isolation, pooling, the kernel link end ----
 
   // A declared kernel-netlink namespace terminating one port derives a child

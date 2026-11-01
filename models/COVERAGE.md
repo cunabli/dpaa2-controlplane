@@ -376,6 +376,12 @@ CryptoFlowsOverDevice fires (task 2.6e).
   three-consumer draw) since no draw lists 65536 consumers; directed coverage lives in
   `intent/main.qnt` `sharedUplinkRulesRefusalsTest` and the Rust
   `refuse_shared_uplink_consumer_overflow` at the real 65535.
+- **Co-located same-construct rows** (`matcher-unification` task 3.1, design D4): two
+  tenants holding one construct's dpni rows in one container refuse
+  `CoLocatedConstruct`; the alphabet's restricted tenants with links and fabrics
+  reach it (`wCoLocatedConstruct`, 75 of a 300-trace probe at the seeded command);
+  directed coverage lives in `intent/main.qnt` `coLocatedConstructTest` and the Rust
+  `compile_tests` twins, with the seeded trace census to be refreshed on its next run.
 
 ## Raw surface laws (task 3.3e)
 

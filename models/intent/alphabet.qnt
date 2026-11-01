@@ -327,6 +327,7 @@ module intent_alphabet {
   val wTenantAbsent = hasRefusal(r => match r { | TenantAbsent(_) => true | _ => false })
   val wMemberUnresolved = hasRefusal(r => match r { | MemberUnresolved(_) => true | _ => false })
   val wSelfMember = hasRefusal(r => match r { | SelfMember(_) => true | _ => false })
+  val wCoLocatedConstruct = hasRefusal(r => match r { | CoLocatedConstruct(_) => true | _ => false })
   val wUnanchored = hasRefusal(r => match r { | Unanchored(_) => true | _ => false })
   val wReservedAnchor = hasRefusal(r => match r { | ReservedAnchor(_) => true | _ => false })
   val wForeignAnchor = hasRefusal(r => match r { | ForeignAnchor(_) => true | _ => false })
