@@ -86,6 +86,9 @@ fixtures through the capture tap.
   evb bind, idempotence, typed teardown. **No traffic leg** — the same
   deferral and named trigger as dpsw (finding-49 kernel refresh; the #15
   occupancy guard).
+  [superseded: discovery carried no unknown-2 probe — unknown 2 is
+  CANNOT on this transport; the conservative DPDMUX-I3 facet stands with
+  the ioctl-portal trigger, design D8 (dpdmux-typestate)]
 - **The design carries a mandatory kernel-sync witnessability register**
   (process rule from the dpsw review cycle, bd memory
   `kernel-sync-witnessability-in-design`): per knob, what the pinned rig

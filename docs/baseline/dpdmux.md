@@ -294,7 +294,10 @@ upstream kernel driver while dpdmux has a staging prototype [read].
 2. Whether evb's probe-time `dpdmux_reset` honors skip-reset flags set
    earlier by another owner (cross-regime interference for the sharing
    topology — decides how DPDMUX-I3 composes with DPDK's
-   `set_resetable`).
+   `set_resetable`). **Deferred** — not probeable on this transport: no
+   available owner writes the resetable mask or pre-bind rules; the
+   conservative DPDMUX-I3 facet stands with the ioctl-portal revisit
+   trigger (design D8 (dpdmux-typestate); COVERAGE DPDMUX-I3).
 3. MC behavior for method `S_VLAN` (creatable via DPL, unparseable and
    SIGABRT-printing in restool) and for manip `ADD_REMOVE_S_VLAN`
    (parser TODO says no MC support — refused or accepted?).

@@ -68,12 +68,10 @@ trigger, never a sitting probe (design D8).
 
 `core/connect.qnt` SHALL carry the two dpdmux edge rows with their
 typed laws: `dpdmux.N.0 ↔ dpmac` (the uplink — dpmac only, port 0 only,
-the standing ADR-0009 `legalPorts` guard) and `dpni ↔ dpdmux.N.M` (the
-downlink — dpni only, destroy-only teardown per the final V-DPDMUX-2
-verdict: the pairing is un-disconnectable from every end). The uplink
-row's teardown policy SHALL start destroy-only (conservative) and be
-upgraded to a severed-witness law in-change only if the discovery
-sitting proves the dpmac uplink disconnect clean.
+the standing ADR-0009 `legalPorts` guard; severed-witness in
+`edgeDemandsSeveredWitness`, clean disconnect per V-DPDMUX-3 rev 1) and
+`dpni ↔ dpdmux.N.M` (the downlink — dpni only, destroy-only in
+`edgeDestroyOnly`: un-disconnectable from every end per V-DPDMUX-2).
 
 #### Scenario: The illegal endpoint does not exist in the state space
 

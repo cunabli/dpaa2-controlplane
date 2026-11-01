@@ -34,10 +34,8 @@ The connection surface SHALL fill the two ADR-0022 dpdmux rows:
 `dpni ↔ dpdmux.N.M` (downlink — dpni only). The downlink SHALL be
 destroy-only by type: no disconnect exists for the edge kind
 (V-DPDMUX-2 final; ADR-0009 `legalPorts` stays ahead of the firmware).
-The uplink SHALL start destroy-only (conservative); if the discovery
-sitting proves the dpmac disconnect clean, the row is upgraded
-in-change to the severed-witness class and the dpni↔dpmac-only scoping
-of the witness demand is amended accordingly.
+The uplink SHALL be severed-witness: its dpmac disconnect is clean
+(V-DPDMUX-3 rev 1).
 
 #### Scenario: The illegal connect is refused before the firmware sees it
 
