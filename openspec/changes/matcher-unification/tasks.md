@@ -8,7 +8,7 @@
   injective through `acc.used`, ambiguity keyed per (family, container, label),
   leftover rung rendering the D5 collision policies. Verify:
   `pnpm model:typecheck` and `quint test` via `pnpm model:test` green.
-- [ ] 1.2 Directed runs witnessing the three arms — selection (peer rung beats
+- [x] 1.2 Directed runs witnessing the three arms — selection (peer rung beats
   `pickMinId`), traversal (two edges, two rows, no shared claim), rejection
   (config-differing collision refuses) — plus `edits.qnt` same-construct-sibling
   and co-location perturbations with named witnesses. Verify:

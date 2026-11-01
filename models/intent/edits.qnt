@@ -20,6 +20,14 @@
 //   swapCorrect         — reached whenever the swap action fires (its correctness
 //                         is the same convergeIdempotent + hitless class the
 //                         directed swapCorrectTest pins, intent/match.qnt).
+//   matchInjective      — a re-match binds no row twice
+//                         (design D3; matcher-unification, the traversal arm).
+//
+// Same-construct siblings and co-location (design D3; matcher-unification): a
+// construct may own several rows under one name (addSibling, each row wired to
+// its own member or unwired, configs equal by construction), and a construct's
+// rows may move into another container (colocateConstruct). Edits and renames
+// apply to every row of the construct.
 //
 // Rename edits keep the input rule-(i)-clean (ADR-0015 decision 10, parsed at
 // task 6.3): a plain Rename replaces old with new, so the old name is gone (no
@@ -28,16 +36,19 @@
 // admits. match may therefore assume its input is clean.
 //
 // Named invariants: identityLaws (convergeIdempotent, frameLaw,
-//   renameSelfNeutralizes over every synced state; swapCorrect rides the sweep as
-//   the swap action's reachable shape). Apalache-marked subset: none
+//   renameSelfNeutralizes, matchInjective over every synced state; swapCorrect
+//   rides the sweep as the swap action's reachable shape). Apalache-marked subset: none
 //   (simulator-only, corpus-wide seal — intent/observed.qnt header).
 //
 // DELIBERATELY DIRECTED-ONLY (documented, never a silent gap — intent/alphabet.qnt
 // coverage idiom): the ambiguity refusal (decision 11) needs TWO unanchored
 // same-family objects drifted with differing configs before one converge; strict
-// alternation drifts at most one object per converge (a single drift is always a
-// lone candidate, repaired hitless), so ambiguity is unreachable in the sweep and
+// alternation drifts at most one construct per converge (its rows share one
+// config, so the drift is repaired hitless), so ambiguity is unreachable in the sweep and
 // is covered by ambiguityRefusesTest (intent/match.qnt) — a recorded unknown,
+// and so is the label-collision refusal (collisionRefusesTest): siblings carry
+// equal configs by construction, so their collisions always take the fungible
+// arm in the sweep;
 // exactly as intent/alphabet.qnt records wForeignAnchor.
 module intent_edits {
   import types.* from "../core/types"            // Family (Dpni)
@@ -65,13 +76,15 @@ module intent_edits {
   // match by dpmac (decision 9), unanchored by label/rename (decisions 10-11).
   pure val ANCHORS: Set[Set[int]] = Set(Set(), Set(7), Set(8))
   pure val CONFIGS: Set[int] = Set(0, 1)
+  // The root and one tenant container, and two member ends a row may be wired to.
+  pure val CONTAINERS: Set[str] = Set("", "t1")
+  pure val PEERS: Set[str] = Set("", "m1", "m2")
 
   // ---- helpers over the intent set ----
 
   pure def intentNames(i: Set[CompiledObject]): Set[str] = i.map(c => c.name)
-  pure def compiledByName(i: Set[CompiledObject], nm: str): CompiledObject =
-    i.fold({ family: Dpni, name: "", row: 0, container: "", anchor: Set(), peer: "", config: -1, from: "" },
-      (acc, c) => if (c.name == nm) c else acc)
+  pure val NO_COMPILED: CompiledObject =
+    { family: Dpni, name: "", row: 0, container: "", anchor: Set(), peer: "", config: -1, from: "" }
   pure def dropName(i: Set[CompiledObject], nm: str): Set[CompiledObject] = i.filter(c => c.name != nm)
 
   // ---- init: empty intent, empty board, synced ----
@@ -122,8 +135,7 @@ module intent_edits {
     all {
       phase == "perturb",
       intentNames(intent).contains(nm),
-      val c = compiledByName(intent, nm)
-      intent' = dropName(intent, nm).union(Set(c.with("config", if (c.config == 0) 1 else 0))),
+      intent' = intent.map(c => if (c.name == nm) c.with("config", if (c.config == 0) 1 else 0) else c),
       touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
     }
   }
@@ -139,9 +151,7 @@ module intent_edits {
       intentNames(intent).contains(old),
       not(intentNames(intent).contains(new)),
       old != new,
-      val c = compiledByName(intent, old)
-      intent' = dropName(intent, old)
-        .union(Set(c.with("name", new).with("from", old))),
+      intent' = intent.map(c => if (c.name == old) c.with("name", new).with("from", old) else c),
       touched' = Set(old, new), preBoard' = board, phase' = "converge", board' = board,
     }
   }
@@ -157,12 +167,43 @@ module intent_edits {
       intentNames(intent).contains(n1),
       intentNames(intent).contains(n2),
       n1 != n2,
-      val c1 = compiledByName(intent, n1)
-      val c2 = compiledByName(intent, n2)
-      intent' = dropName(dropName(intent, n1), n2).union(Set(
-        c1.with("name", n2).with("from", n1),
-        c2.with("name", n1).with("from", n2))),
+      intent' = intent.map(c =>
+        if (c.name == n1) c.with("name", n2).with("from", n1)
+        else if (c.name == n2) c.with("name", n1).with("from", n2)
+        else c),
       touched' = Set(n1, n2), preBoard' = board, phase' = "converge", board' = board,
+    }
+  }
+
+  // Add a sibling row to a declared unanchored construct: same name, container,
+  // and config, the next row number, and a member end no other row holds (one
+  // wired end holds one object) or unwired.
+  action addSibling = {
+    nondet nm = ALL_NAMES.oneOf()
+    nondet pr = PEERS.oneOf()
+    all {
+      phase == "perturb",
+      intent.exists(c => c.name == nm and c.anchor == Set()),
+      pr == "" or not(intent.exists(c => c.peer == pr)),
+      intent.size() < 4,
+      val rows = intent.filter(c => c.name == nm)
+      val top = rows.fold(0, (m, c) => if (c.row > m) c.row else m)
+      val c0 = rows.fold(NO_COMPILED, (acc, c) => if (c.row == top) c else acc)
+      intent' = intent.union(Set(c0.with("row", top + 1).with("peer", pr))),
+      touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
+    }
+  }
+
+  // Move every row of a declared unanchored construct into another container,
+  // beside whatever already lives there.
+  action colocateConstruct = {
+    nondet nm = ALL_NAMES.oneOf()
+    nondet k = CONTAINERS.oneOf()
+    all {
+      phase == "perturb",
+      intent.exists(c => c.name == nm and c.anchor == Set() and c.container != k),
+      intent' = intent.map(c => if (c.name == nm) c.with("container", k) else c),
+      touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
     }
   }
 
@@ -190,7 +231,8 @@ module intent_edits {
   }
 
   action step = any {
-    addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs, driftLabel, convergeStep,
+    addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs,
+    addSibling, colocateConstruct, driftLabel, convergeStep,
   }
 
   // ---- the rung: the four identity laws over every synced state ----
@@ -199,6 +241,7 @@ module intent_edits {
     convergeIdempotent(intent, board),
     frameLaw(preBoard, board, touched),
     renameSelfNeutralizes(intent, board),
+    matchInjective(intent, board),
   }
 
   // ---- coverage witnesses (task 6.4) ----
@@ -219,6 +262,20 @@ module intent_edits {
     intent.exists(a => intent.exists(b =>
       a.name != b.name and a.from == b.name and b.from == a.name))
   val wDriftPresent = board.exists(o => o.label == "")
+  // A construct owns two or more rows under one name.
+  val wSiblingPresent =
+    intent.exists(a => intent.exists(b => a.name == b.name and a.row != b.row))
+  // Two sibling rows are both wired, each to its own member end.
+  val wWiredSiblings =
+    intent.exists(a => intent.exists(b =>
+      a.name == b.name and a.row != b.row and a.peer != "" and b.peer != ""))
+  // Two different constructs share a tenant container.
+  val wColocatedPresent =
+    intent.exists(a => intent.exists(b =>
+      a.name != b.name and a.container == b.container and a.container != ""))
+  // The board has settled a sibling: two rows carrying one label.
+  val wBoardSiblings =
+    board.exists(a => board.exists(b => a.id != b.id and a.label == b.label and a.label != ""))
   // The board carries a name no intent construct claims yet, or vice versa — a
   // create/remove is pending (a disruptive converge is reachable).
   val wPendingCreate =

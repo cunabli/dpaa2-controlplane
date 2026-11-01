@@ -324,6 +324,18 @@ module intent_match {
       | MatchRefused(_) => false
     }
 
+  // Injectivity (design D3; matcher-unification): a match binds no board row to
+  // two compiled rows and no compiled row to two board rows. A refusal binds
+  // nothing, so it holds vacuously.
+  pure def matchInjective(compiled: Set[CompiledObject], board: ObservedBoard): bool =
+    match matchRelation(board, compiled) {
+      | MatchOk(plan) => and {
+          plan.pairs.map(p => p.id).size() == plan.pairs.size(),
+          plan.pairs.map(p => p.compiled).size() == plan.pairs.size(),
+        }
+      | MatchRefused(_) => true
+    }
+
   // ---- directed runs (pnpm model:test; task 6.4 witnesses) ----
 
   // A board object and a compiled construct, at the grain the ladder matches.
@@ -505,6 +517,84 @@ module intent_match {
     all {
       frameLaw(pre, post, Set("lan0")),
       convergeClass(added, pre) == Disruptive,      // the create itself is disruptive
+    }
+
+  // -- the collision arms (design D5; matcher-unification): rows of the
+  //    construct "fab" in container "t", one per row of a software-fabric
+  //    forwarder, all labelled with the construct name.
+  pure def fabRow(id: int, peer: str, config: int): Observed =
+    { family: Dpni, id: id, label: "fab", container: "t", anchor: Set(), peer: peer, config: config }
+  pure def fabCompiled(row: int, peer: str, config: int): CompiledObject =
+    { family: Dpni, name: "fab", row: row, container: "t", anchor: Set(), peer: peer, config: config, from: "" }
+
+  // -- selection: the peer rung beats the min-id tie-break. Row 2 is wired to
+  //    member m2, row 1 (the lesser handle) is unwired; the claimant wired to m2
+  //    takes row 2 and row 1 stays free for the other claim.
+  run peerSelectsTest =
+    val board = Set(fabRow(1, "", 0), fabRow(2, "m2", 0))
+    val compiled = Set(fabCompiled(0, "m1", 0), fabCompiled(1, "m2", 0))
+    val plan = planOf(board, compiled)
+    all {
+      plan.pairs == Set(
+        { compiled: fabCompiled(1, "m2", 0), id: 2 },
+        { compiled: fabCompiled(0, "m1", 0), id: 1 }),
+      convergeIdempotent(compiled, board),
+      renameSelfNeutralizes(compiled, board),
+    }
+
+  // -- traversal: two edges, two rows, no shared claim. Each row is wired to
+  //    one member, handles in the opposite order to the rows; each claimant
+  //    takes its own wire and the binding stays injective across converges.
+  run injectiveTraversalTest =
+    val board = Set(fabRow(1, "m2", 0), fabRow(2, "m1", 0))
+    val compiled = Set(fabCompiled(0, "m1", 0), fabCompiled(1, "m2", 0))
+    val plan = planOf(board, compiled)
+    all {
+      plan.pairs == Set(
+        { compiled: fabCompiled(0, "m1", 0), id: 2 },
+        { compiled: fabCompiled(1, "m2", 0), id: 1 }),
+      matchInjective(compiled, board),
+      matchInjective(compiled, converge(compiled, board)),
+      converge(compiled, board) == board,
+    }
+
+  // -- config read-back narrows a label collision: two unwired rows of differing
+  //    config, two claimants of those configs; each takes the row of its config.
+  run collisionConfigKeyTest =
+    val board = Set(fabRow(1, "", 0), fabRow(2, "", 1))
+    val compiled = Set(fabCompiled(0, "", 1), fabCompiled(1, "", 0))
+    all {
+      planOf(board, compiled).pairs == Set(
+        { compiled: fabCompiled(0, "", 1), id: 2 },
+        { compiled: fabCompiled(1, "", 0), id: 1 }),
+      convergeIdempotent(compiled, board),
+    }
+
+  // -- fungible arm (design D2; matcher-unification): two unwired rows of one
+  //    config collide on the full key, so any injective assignment is sound —
+  //    a config edit on the construct binds both, asserting the new config.
+  run collisionFungibleTest =
+    val board = Set(fabRow(1, "", 0), fabRow(2, "", 0))
+    val compiled = Set(fabCompiled(0, "", 1), fabCompiled(1, "", 1))
+    val plan = planOf(board, compiled)
+    all {
+      plan.pairs.size() == 2,
+      plan.created == Set(),
+      plan.removed == Set(),
+      convergeIdempotent(compiled, board),
+      renameSelfNeutralizes(compiled, board),
+    }
+
+  // -- rejection: two rows of one (family, container, label) whose configs
+  //    differ, one claimant matching neither; repairing either is a guess, so
+  //    the match refuses by name and the converge changes nothing.
+  run collisionRefusesTest =
+    val board = Set(fabRow(1, "", 0), fabRow(2, "", 1))
+    val compiled = Set(fabCompiled(0, "", 2))
+    all {
+      matchRelation(board, compiled)
+        == MatchRefused(Set(Ambiguous({ family: Dpni, container: "t", label: "fab" }))),
+      converge(compiled, board) == board,
     }
 
   // A value use for every sum-type constructor in this module's imported unions
