@@ -224,10 +224,14 @@ fn render_transition(t: &Transition) -> String {
 #[must_use]
 pub fn render_links(plan: &CompiledPlan, links: &[LinkDryRun]) -> String {
     let mut out = String::new();
+    // A root fabric dpni create is no link; the header counts edges only.
+    let edges = links
+        .iter()
+        .filter(|l| l.action != LinkDryRunAction::CreateRootFabricDpni)
+        .count();
     let _ = writeln!(
         out,
-        "link transitions ({} link(s)) [exact plan ensure would execute]:",
-        links.len()
+        "link transitions ({edges} link(s)) [exact plan ensure would execute]:"
     );
     if links.is_empty() {
         let _ = writeln!(out, "  (none)");
@@ -264,6 +268,18 @@ pub fn render_links(plan: &CompiledPlan, links: &[LinkDryRun]) -> String {
             }
             LinkDryRunAction::Held(r) => {
                 let _ = writeln!(out, "  REFUSED {} <-> {}: {r}", l.a, l.b);
+            }
+            LinkDryRunAction::CreateRootFabricDpni => {
+                let label = plan
+                    .objects
+                    .iter()
+                    .find(|o| o.key() == &l.a)
+                    .map_or_else(|| l.a.to_string(), |o| o.label().to_string());
+                let _ = writeln!(
+                    out,
+                    "  [{}] dpni {label} pending create (root fabric consumer)",
+                    l.action.class()
+                );
             }
         }
         let mut path = BTreeSet::new();
@@ -365,6 +381,13 @@ pub fn render_demuxes(plan: &CompiledPlan, work: &[DemuxWork<'_>]) -> String {
                     out,
                     "  [{}] {label} present but unobservable: this run judges nothing",
                     w.class
+                );
+            }
+            DemuxVerdict::Pending(p) => {
+                let _ = writeln!(
+                    out,
+                    "  [{}] dpdmux {label} waits on {} {}",
+                    w.class, p.family, p.waits_on
                 );
             }
         }

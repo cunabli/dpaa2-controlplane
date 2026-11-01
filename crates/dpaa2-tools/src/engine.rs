@@ -737,19 +737,57 @@ fn switch_edges(plan: &CompiledPlan, dpsw: &ObjectKey) -> Vec<(u32, AttachPoint)
     edges
 }
 
+/// A planner row that cannot be judged yet: it waits on a construct an earlier pass creates
+/// (bead dpaa2-controlplane-eim). A dry-run renders it; a converge pass turns it into
+/// [`Pending::interlock`], since creation precedes these passes within one run (bead
+/// dpaa2-controlplane-6pd), so a pending row there is a creator bug, never a wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pending {
+    /// The awaited construct's family: [`Family::Dprc`] for an unobserved container,
+    /// [`Family::Dpni`] for an uncreated peer.
+    pub family: Family,
+    /// The awaited construct: a container's tenant label or a peer's construct name.
+    pub waits_on: ConstructName,
+    interlock: String,
+}
+
+impl Pending {
+    /// The loud pass-ordering error a converge pass raises for this row.
+    #[must_use]
+    pub fn interlock(self) -> Error {
+        Error::Backend(self.interlock)
+    }
+}
+
+/// The [`Pending`] verdict for a row whose container is not observed yet, waiting on the
+/// container's tenant (root, always observed, names the kernel).
+fn container_pending(container: &Container, interlock: String) -> Pending {
+    let waits_on = match container {
+        Container::Root => ConstructName::from(KERNEL),
+        Container::Child(tenant) => ConstructName::from(tenant),
+    };
+    Pending {
+        family: Family::Dprc,
+        waits_on,
+        interlock,
+    }
+}
+
 /// Resolves one planned switch-edge endpoint to the MC [`ObjectRef`] a `connect_switch_port`
 /// peer renders (dpsw-typestate task 6.4): a bare dpmac is addressed directly; a member dpni is
 /// resolved by its construct label in its container — the dpni the population/link passes already
-/// created by the time this runs (member dpnis exist by then). A dpni that cannot be resolved is
-/// a loud [`Error::Backend`], never a silently-skipped edge.
+/// created by the time this runs (member dpnis exist by then). A dpni that cannot be resolved yet
+/// is the typed [`Pending`] row (bead dpaa2-controlplane-eim), never a silently-skipped edge.
 fn resolve_switch_peer<M: McControl>(
     plan: &CompiledPlan,
     mc: &M,
     children: &BTreeMap<ConstructName, DprcId>,
     endpoint: &AttachPoint,
-) -> Result<ObjectRef, Error> {
+) -> Result<Result<ObjectRef, Pending>, Error> {
     let key = match endpoint {
-        AttachPoint::Mac(dpmac) => return Ok(ObjectRef::new(Family::Dpmac, dpmac.into_inner())),
+        AttachPoint::Mac(dpmac) => {
+            return Ok(Ok(ObjectRef::new(Family::Dpmac, dpmac.into_inner())));
+        }
         AttachPoint::Object { key, .. } => key,
     };
     if key.family != Family::Dpni {
@@ -762,22 +800,25 @@ fn resolve_switch_peer<M: McControl>(
         .iter()
         .find(|o| o.key() == key)
         .ok_or_else(|| Error::Backend(format!("planned peer {key} is not in the plan")))?;
-    let id = link_container_id(member.container(), children).ok_or_else(|| {
-        Error::Backend(format!(
-            "planned peer {key}'s container is not observed yet"
-        ))
-    })?;
+    let Some(id) = link_container_id(member.container(), children) else {
+        let interlock = format!("planned peer {key}'s container is not observed yet");
+        return Ok(Err(container_pending(member.container(), interlock)));
+    };
     let row = mc
         .observe_pool(link_observe_scope(id), Family::Dpni)?
         .into_iter()
-        .find(|r| r.label.as_str() == member.label().as_str())
-        .ok_or_else(|| {
-            Error::Backend(format!(
+        .find(|r| r.label.as_str() == member.label().as_str());
+    Ok(match row {
+        Some(row) => Ok(ObjectRef::new(Family::Dpni, row.object.ordinal())),
+        None => Err(Pending {
+            family: Family::Dpni,
+            waits_on: member.label().clone(),
+            interlock: format!(
                 "planned peer `{}` ({key}) is not yet created in its container",
                 member.label()
-            ))
-        })?;
-    Ok(ObjectRef::new(Family::Dpni, row.object.ordinal()))
+            ),
+        }),
+    })
 }
 
 /// The dpni currently facing `dpmac`, looked up across both regimes: a root dpni through the
@@ -826,7 +867,9 @@ fn dispatch_switch_create<M: McControl>(
     let edges = switch_edges(plan, obj.key());
     let mut ports = Vec::with_capacity(edges.len());
     for (ifx, endpoint) in &edges {
-        ports.push((*ifx, resolve_switch_peer(plan, mc, children, endpoint)?));
+        let peer =
+            resolve_switch_peer(plan, mc, children, endpoint)?.map_err(Pending::interlock)?;
+        ports.push((*ifx, peer));
     }
     let steps = match plan_switched_domain(obj.label().clone(), obj.attributes(), &ports)? {
         SwitchPlan::Create(steps) => steps,
@@ -1049,6 +1092,9 @@ pub enum DemuxVerdict {
     },
     /// Present but unobservable — judges nothing this run, never read as absent.
     Unobservable,
+    /// Its container or a consumer dpni is not resolvable yet; a dry-run previews the wait and
+    /// a converge pass refuses it loud (bead dpaa2-controlplane-eim).
+    Pending(Pending),
 }
 
 /// One planned demux beside its verdict and the max class of its steps — the headline carrier
@@ -1095,8 +1141,8 @@ fn root_fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
 /// and [`plan_shared_uplink`] carries the whole verdict — this shell restates no recipe order.
 ///
 /// # Errors
-/// Propagates a backend read failure; a demux container or consumer dpni not yet present is an
-/// [`Error::Backend`].
+/// Propagates a backend read failure; a demux container or consumer dpni not yet present is a
+/// [`DemuxVerdict::Pending`] row, never an error (bead dpaa2-controlplane-eim).
 pub fn plan_demuxes<'a, M: McControl>(
     plan: &'a CompiledPlan,
     mc: &M,
@@ -1121,17 +1167,35 @@ pub fn plan_demuxes<'a, M: McControl>(
     let declared = root_declared(plan);
     let mut work = Vec::new();
     for (obj, cfg) in demuxes {
-        let container = link_container_id(obj.container(), &children).ok_or_else(|| {
-            Error::Backend(format!(
+        let pending = |p| DemuxWork {
+            obj,
+            verdict: DemuxVerdict::Pending(p),
+            class: Class::default(),
+        };
+        let Some(container) = link_container_id(obj.container(), &children) else {
+            let interlock = format!(
                 "shared uplink `{}`'s container is not observed yet",
                 obj.label()
-            ))
-        })?;
+            );
+            work.push(pending(container_pending(obj.container(), interlock)));
+            continue;
+        };
         let scope = link_observe_scope(container);
         // Uplink is interface 0, downlinks 1 and above (DPDMUX-I8); the plan judges legality.
         let mut edges = Vec::new();
+        let mut waits = None;
         for (ifx, endpoint) in switch_edges(plan, obj.key()) {
-            edges.push((ifx, resolve_switch_peer(plan, mc, &children, &endpoint)?));
+            match resolve_switch_peer(plan, mc, &children, &endpoint)? {
+                Ok(peer) => edges.push((ifx, peer)),
+                Err(p) => {
+                    waits = Some(p);
+                    break;
+                }
+            }
+        }
+        if let Some(p) = waits {
+            work.push(pending(p));
+            continue;
         }
         // The companion dpmcp rides the container's census; its derived draw already counts the demux's (DPDMUX-I6).
         // Admission prices that same derived draw, so this count and the dpmcp row agree (capacity-census delta, DPDMUX-I5).
@@ -1242,7 +1306,8 @@ fn dispatch_demux_steps<M: McControl, K: KernelControl>(
 /// `cfg.allow`, then dispatch each demux's steps. An unobservable demux is skipped and named.
 ///
 /// # Errors
-/// Propagates a backend/kernel read or dispatch error.
+/// Propagates a backend/kernel read or dispatch error; a [`DemuxVerdict::Pending`] row is its
+/// [`Pending::interlock`] error.
 pub fn converge_demuxes<M: McControl, K: KernelControl>(
     plan: &CompiledPlan,
     mc: &M,
@@ -1250,6 +1315,13 @@ pub fn converge_demuxes<M: McControl, K: KernelControl>(
     cfg: ConvergeConfig,
 ) -> Result<DemuxOutcome, Error> {
     let work = plan_demuxes(plan, mc)?;
+    // Creation precedes this pass, so a pending row is a creator bug: fail loud (bead dpaa2-controlplane-eim).
+    if let Some(p) = work.iter().find_map(|w| match &w.verdict {
+        DemuxVerdict::Pending(p) => Some(p.clone()),
+        _ => None,
+    }) {
+        return Err(p.interlock());
+    }
     for w in &work {
         if let DemuxVerdict::Judged {
             plan: MuxPlan::Refused(refusal),
@@ -1278,7 +1350,7 @@ pub fn converge_demuxes<M: McControl, K: KernelControl>(
                 present,
                 plan: MuxPlan::Steps(steps),
             } => dispatch_demux_steps(mc, kernel, w.obj, present, steps)?,
-            DemuxVerdict::Judged { .. } => {}
+            DemuxVerdict::Judged { .. } | DemuxVerdict::Pending(_) => {}
             DemuxVerdict::Unobservable => unobservable.push(w.obj.label().clone()),
         }
     }
@@ -2669,7 +2741,9 @@ pub struct LinkDryRun {
 /// Plans every dpni↔dpni link read-only — the exact connect [`converge_links`] would execute,
 /// rendered by `dry-run` without dispatching (cross-dprc-links task 5.5). Reuses the same
 /// `resolve_link_edge` resolution and [`plan_wire`] authority, so the predicted transition is
-/// the one `ensure` actuates.
+/// the one `ensure` actuates. Each absent root fabric dpni [`converge_links`] creates follows as
+/// a [`LinkDryRunAction::CreateRootFabricDpni`] row, both ends naming that dpni (bead
+/// dpaa2-controlplane-eim).
 ///
 /// # Errors
 /// Propagates a backend read failure.
@@ -2707,6 +2781,24 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
             provenance: edge.provenance().clone(),
             action,
         });
+    }
+    let consumers = root_fabric_dpnis(plan);
+    if !consumers.is_empty() {
+        let root_rows = cache.dpni_rows(None)?;
+        for obj in consumers {
+            if !root_rows
+                .iter()
+                .any(|r| r.label.as_str() == obj.label().as_str())
+            {
+                out.push(LinkDryRun {
+                    a: obj.key().clone(),
+                    b: obj.key().clone(),
+                    ancestor: CONNECT_ANCESTOR,
+                    provenance: obj.provenance().clone(),
+                    action: LinkDryRunAction::CreateRootFabricDpni,
+                });
+            }
+        }
     }
     Ok(out)
 }
@@ -3987,6 +4079,25 @@ mod tests {
             }
         }
 
+        // The dpsw twin of the fresh-board demux preview: plan_switches resolves no peer, so a fresh board previews the create without erring (bead dpaa2-controlplane-eim).
+        #[test]
+        fn a_fresh_board_previews_the_switch_without_erring() {
+            let c = compiled_switched();
+            let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let work = plan_switches(&c.plan, &mc).expect("the preview never errs");
+            assert!(
+                matches!(
+                    work[..],
+                    [SwitchWork {
+                        verdict: SwitchVerdict::Create,
+                        ..
+                    }]
+                ),
+                "the lone dpsw previews its create"
+            );
+            assert!(mc.audit().is_empty(), "no verb reached the board");
+        }
+
         #[test]
         fn create_orders_create_then_connects_then_plug() {
             let c = compiled_switched();
@@ -4658,7 +4769,9 @@ mod tests {
                 .map(|(ifx, far)| {
                     (
                         *ifx,
-                        resolve_switch_peer(&c.plan, mc, &children, far).unwrap(),
+                        resolve_switch_peer(&c.plan, mc, &children, far)
+                            .unwrap()
+                            .unwrap(),
                     )
                 })
                 .collect()
@@ -4789,18 +4902,43 @@ mod tests {
             FakeBackend::new().with_inventory(inv)
         }
 
-        // Fresh board, consumers unobserved: plan_demuxes cannot judge yet, admission still prices the demux on the bp row (V-DPDMUX-3 rev 1).
+        // Fresh board, consumers unobserved: plan_demuxes previews the demux pending, admission still prices it on the bp row (V-DPDMUX-3 rev 1).
         #[test]
         fn a_fresh_board_prices_the_pending_demux_on_the_bp_row() {
             let c = compiled_shared();
             let mc = fresh_board_with_bp_free(63);
-            assert!(
-                plan_demuxes(&c.plan, &mc).is_err(),
-                "the verdict authority waits on consumers"
+            let work = plan_demuxes(&c.plan, &mc).expect("the preview waits, never errs");
+            let [
+                DemuxWork {
+                    verdict: DemuxVerdict::Pending(p),
+                    ..
+                },
+            ] = &work[..]
+            else {
+                panic!("the verdict authority waits on consumers");
+            };
+            assert_eq!(
+                (p.family, p.waits_on.as_str()),
+                (Family::Dpni, "up0"),
+                "it waits on the kernel's root downlink dpni"
             );
             let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
             let dpbp = admission.draw.pool.get(&Family::Dpbp).copied().unwrap_or(0);
             assert_eq!(admission.draw.global.get(&Family::Dpbp), Some(&(dpbp + 1)));
+            assert!(mc.audit().is_empty(), "no verb reached the board");
+        }
+
+        // The pass-ordering interlock: the demux pass run without its creator passes fails loud, dispatching nothing (bead dpaa2-controlplane-eim).
+        #[test]
+        fn converging_demuxes_without_the_creator_passes_errs_loud() {
+            let c = compiled_shared();
+            let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let err = converge_demuxes(&c.plan, &mc, &mc, disruptive())
+                .expect_err("a pending row at converge is a creator bug");
+            assert_eq!(
+                err.to_string(),
+                "backend failure: planned peer `up0` (kernel/dpni/1) is not yet created in its container"
+            );
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 

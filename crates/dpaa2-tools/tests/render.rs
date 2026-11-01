@@ -21,7 +21,9 @@ use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, plan_shared_uplink};
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_tools::engine::{self, DemuxVerdict, DemuxWork};
-use dpaa2_tools::render::{render_demuxes, render_dry_run, render_refusals, render_switches};
+use dpaa2_tools::render::{
+    render_demuxes, render_dry_run, render_links, render_refusals, render_switches,
+};
 
 const RESERVED_17: &str = "ADR-0003 §3: management plane (dpni.0)";
 
@@ -337,6 +339,21 @@ fn dry_run_shared_uplink_fresh_demux() {
         },
     );
     insta::assert_snapshot!(render_demuxes(&compiled.plan, &[work]));
+}
+
+/// A fresh board previews the shared uplink without erring (bead dpaa2-controlplane-eim): the
+/// link pass names the root consumer dpni it creates, and the demux row waits on that consumer.
+#[test]
+fn dry_run_shared_uplink_fresh_board() {
+    let compiled = shared_uplink_plan();
+    let mc = FakeBackend::new();
+    let links = engine::plan_links(&compiled.plan, &mc).expect("link plan must read");
+    let demuxes = engine::plan_demuxes(&compiled.plan, &mc).expect("the preview waits, never errs");
+    insta::assert_snapshot!(format!(
+        "{}{}",
+        render_links(&compiled.plan, &links),
+        render_demuxes(&compiled.plan, &demuxes)
+    ));
 }
 
 /// A converged shared uplink previews no planned action (spec scenario "Dry-run and ensure
