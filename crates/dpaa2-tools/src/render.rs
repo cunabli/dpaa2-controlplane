@@ -1341,7 +1341,7 @@ pub fn render_demux_details(rows: &[DemuxRow]) -> String {
 fn render_demux_options(out: &mut String, options: Option<&DpdmuxOpts>) {
     match options {
         Some(o) => {
-            let mut opts: Vec<String> = o.named().iter().map(|f| format!("{f:?}")).collect();
+            let mut opts: Vec<String> = o.named().iter().map(|f| f.name().to_owned()).collect();
             opts.extend(
                 o.escapes()
                     .iter()

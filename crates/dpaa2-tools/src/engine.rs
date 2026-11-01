@@ -587,7 +587,7 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
 /// The disconnect read-first follows the [`McControl::dprc_get_connection`] contract law: a child
 /// dpni left UNCONNECTED (its edge severed earlier by the interposition pass) makes the MC refuse
 /// `DPRC_DISCONNECT` with `NO_RESOURCE` (0x8) — a fatal errno that aborted the whole ensure run
-/// before `prune_switches` and leaked the dpsw (bead dbf.19; board sitting V-DPSW-5 rev 1). So
+/// before the dpsw [`prune_family`] pass and leaked the dpsw (bead dbf.19; board sitting V-DPSW-5 rev 1). So
 /// the connection is read first and the disconnect issues only for an edge that still stands.
 ///
 /// # Errors
@@ -1363,181 +1363,109 @@ pub fn converge_demuxes<M: McControl, K: KernelControl>(
     }
 }
 
-/// The outcome of the undeclared root-dpsw prune pass (dpsw-typestate task 6.4), the dpsw analog
-/// of [`RootDpniPruneOutcome`]: a managed-labelled root dpsw not in the compiled plan is torn
-/// down under the `--prune` + allow-disruptive double gate.
+/// The outcome of one undeclared root-family prune pass (dpsw-typestate task 6.4; bead
+/// dpaa2-controlplane-17y.28), the [`RootDpniPruneOutcome`] analog for a family torn down by
+/// [`prune_family`] under the `--prune` + allow-disruptive double gate. Every variant names the
+/// pruned family so the shell's report speaks its token.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SwitchPruneOutcome {
-    /// No undeclared managed-labelled root dpsw — nothing to prune or report.
-    Clean,
+pub enum FamilyPruneOutcome {
+    /// No undeclared managed-labelled root object of `family` — nothing to prune or report.
+    Clean {
+        /// The pruned family.
+        family: Family,
+    },
     /// Candidates exist but nothing was dispatched: `--prune` was withheld.
     ReportOnly {
-        /// The candidate dpsws, by ref.
+        /// The pruned family.
+        family: Family,
+        /// The candidate objects, by ref.
         candidates: Vec<ObjectRef>,
     },
     /// `--prune` was given but `cfg.allow` sits below the disruptive teardown headline.
     DisruptionRefused {
+        /// The pruned family.
+        family: Family,
         /// The disruptive headline the teardowns would actuate.
         headline: Class,
         /// The maximum class the run allowed.
         allowed: Class,
-        /// The candidate dpsws, by ref.
+        /// The candidate objects, by ref.
         candidates: Vec<ObjectRef>,
     },
     /// Both gates held: every candidate was unbound and destroyed, its absence re-observed.
     Pruned {
-        /// The pruned dpsws, by ref.
+        /// The pruned family.
+        family: Family,
+        /// The pruned objects, by ref.
         pruned: Vec<ObjectRef>,
     },
 }
 
-/// Prunes undeclared managed-labelled root dpsws under the double gate (dpsw-typestate task 6.4),
-/// mirroring [`prune_root_dpnis`]' one-label discipline: a root dpsw row whose MC label is
-/// non-empty (managed-labelled) yet names no planned dpsw is a candidate; an empty label is the
-/// DPL/foreign sentinel, exempt ([`label_membership`]). Only when `cfg.prune` AND `cfg.allow`
-/// reaches the disruptive headline, each candidate is torn down `unbind_current` → `destroy_dpsw`
-/// — the kernel face before the destroy (ADR-0008 §8). No port disconnects (baseline: connected
-/// endpoints are no obstacle to destroy) and NO companion unplug/destroy: the dpsw's pool
-/// companions return to the free pool as grow-only typed residue (ADR-0020). The verdict comes
-/// from a re-observation — a pruned dpsw that survives is an error.
+/// Prunes undeclared managed-labelled root objects of `family` under the double gate
+/// (dpsw-typestate task 6.4; bead dpaa2-controlplane-17y.28), mirroring [`prune_root_dpnis`]'
+/// one-label discipline: a root row whose MC label is non-empty (managed-labelled) yet names no
+/// planned object of `family` is a candidate; an empty label is the DPL/foreign sentinel, exempt
+/// ([`label_membership`]). Only when `cfg.prune` AND `cfg.allow` reaches the disruptive headline,
+/// each candidate is torn down `unbind_current` → `destroy` — the kernel face before the destroy
+/// (ADR-0008 §8). The caller owns the family's teardown rationale. The verdict comes from a
+/// re-observation — a pruned object that survives is an error.
 ///
 /// # Errors
 /// Propagates a backend/kernel read/dispatch error, and reports a survivor as an [`Error::Backend`].
-pub fn prune_switches<M: McControl, K: KernelControl>(
+pub fn prune_family<M: McControl, K: KernelControl>(
     plan: &CompiledPlan,
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<SwitchPruneOutcome, Error> {
+    family: Family,
+    destroy: impl Fn(&M, &ObjectRef) -> Result<(), Error>,
+) -> Result<FamilyPruneOutcome, Error> {
     let declared: BTreeSet<ConstructName> = plan
         .objects
         .iter()
-        .filter(|o| matches!(o.attributes(), Attributes::Dpsw { .. }))
+        .filter(|o| o.key().family == family)
         .map(|o| o.label().clone())
         .collect();
     let candidates: Vec<ObjectRef> = mc
-        .observe_pool(None, Family::Dpsw)?
+        .observe_pool(None, family)?
         .into_iter()
         .filter(|r| label_membership(&r.label, &declared) == PoolMembership::Foreign)
         .map(|r| r.object)
         .collect();
     if candidates.is_empty() {
-        return Ok(SwitchPruneOutcome::Clean);
+        return Ok(FamilyPruneOutcome::Clean { family });
     }
     if !cfg.prune {
-        return Ok(SwitchPruneOutcome::ReportOnly { candidates });
+        return Ok(FamilyPruneOutcome::ReportOnly { family, candidates });
     }
     if Class::Disruptive > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "root dpsw prune exceeds allowed disruption class");
-        return Ok(SwitchPruneOutcome::DisruptionRefused {
+        tracing::error!(allowed = %cfg.allow, "root {family} prune exceeds allowed disruption class");
+        return Ok(FamilyPruneOutcome::DisruptionRefused {
+            family,
             headline: Class::Disruptive,
             allowed: cfg.allow,
             candidates,
         });
     }
 
-    for dpsw in &candidates {
-        kernel.unbind_current(dpsw)?;
-        mc.destroy_dpsw(None, dpsw)?;
-        tracing::info!(%dpsw, "pruned undeclared managed-labelled root dpsw");
+    for object in &candidates {
+        kernel.unbind_current(object)?;
+        destroy(mc, object)?;
+        tracing::info!(%object, "pruned undeclared managed-labelled root {family}");
     }
-    let after = mc.observe_pool(None, Family::Dpsw)?;
+    let after = mc.observe_pool(None, family)?;
     if let Some(survivor) = candidates
         .iter()
         .find(|o| after.iter().any(|r| r.object == **o))
     {
         return Err(Error::Backend(format!(
-            "root dpsw {survivor} survived prune dispatch"
+            "root {family} {survivor} survived prune dispatch"
         )));
     }
-    Ok(SwitchPruneOutcome::Pruned { pruned: candidates })
-}
-
-/// The outcome of the undeclared root-dpdmux prune pass (bead dpaa2-controlplane-17y.28), the
-/// [`SwitchPruneOutcome`] sibling under the same `--prune` + allow-disruptive double gate.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DemuxPruneOutcome {
-    /// No undeclared managed-labelled root dpdmux — nothing to prune or report.
-    Clean,
-    /// Candidates exist but nothing was dispatched: `--prune` was withheld.
-    ReportOnly {
-        /// The candidate dpdmuxes, by ref.
-        candidates: Vec<ObjectRef>,
-    },
-    /// `--prune` was given but `cfg.allow` sits below the disruptive teardown headline.
-    DisruptionRefused {
-        /// The disruptive headline the teardowns would actuate.
-        headline: Class,
-        /// The maximum class the run allowed.
-        allowed: Class,
-        /// The candidate dpdmuxes, by ref.
-        candidates: Vec<ObjectRef>,
-    },
-    /// Both gates held: every candidate was unbound and destroyed, its absence re-observed.
-    Pruned {
-        /// The pruned dpdmuxes, by ref.
-        pruned: Vec<ObjectRef>,
-    },
-}
-
-/// Prunes undeclared managed-labelled root dpdmuxes under the double gate, the
-/// [`prune_switches`] mirror (bead dpaa2-controlplane-17y.28): a root dpdmux row whose label is
-/// non-empty yet names no planned demux is a candidate; an empty label is exempt
-/// ([`label_membership`]). Each candidate is torn down `unbind_current` (the evb face) →
-/// `destroy_dpdmux`; the companion dpmcp stays as grow-only residue (ADR-0020). Root only: a
-/// child-container destroy exits 0 while the object survives (DPDMUX-I7), and an undeclared
-/// container takes its demux with it. The verdict is a re-observation; a survivor is an error.
-///
-/// # Errors
-/// Propagates a backend/kernel read/dispatch error, and reports a survivor as an [`Error::Backend`].
-pub fn prune_demuxes<M: McControl, K: KernelControl>(
-    plan: &CompiledPlan,
-    mc: &M,
-    kernel: &K,
-    cfg: ConvergeConfig,
-) -> Result<DemuxPruneOutcome, Error> {
-    let declared: BTreeSet<ConstructName> = plan
-        .objects
-        .iter()
-        .filter(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
-        .map(|o| o.label().clone())
-        .collect();
-    let candidates: Vec<ObjectRef> = mc
-        .observe_pool(None, Family::Dpdmux)?
-        .into_iter()
-        .filter(|r| label_membership(&r.label, &declared) == PoolMembership::Foreign)
-        .map(|r| r.object)
-        .collect();
-    if candidates.is_empty() {
-        return Ok(DemuxPruneOutcome::Clean);
-    }
-    if !cfg.prune {
-        return Ok(DemuxPruneOutcome::ReportOnly { candidates });
-    }
-    if Class::Disruptive > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "root dpdmux prune exceeds allowed disruption class");
-        return Ok(DemuxPruneOutcome::DisruptionRefused {
-            headline: Class::Disruptive,
-            allowed: cfg.allow,
-            candidates,
-        });
-    }
-
-    for dpdmux in &candidates {
-        kernel.unbind_current(dpdmux)?;
-        mc.destroy_dpdmux(None, dpdmux)?;
-        tracing::info!(%dpdmux, "pruned undeclared managed-labelled root dpdmux");
-    }
-    let after = mc.observe_pool(None, Family::Dpdmux)?;
-    if let Some(survivor) = candidates
-        .iter()
-        .find(|o| after.iter().any(|r| r.object == **o))
-    {
-        return Err(Error::Backend(format!(
-            "root dpdmux {survivor} survived prune dispatch"
-        )));
-    }
-    Ok(DemuxPruneOutcome::Pruned { pruned: candidates })
+    Ok(FamilyPruneOutcome::Pruned {
+        family,
+        pruned: candidates,
+    })
 }
 
 /// Dispatches one prune-teardown step against the target container `id`. A [`Destroy`]
@@ -4334,8 +4262,12 @@ mod tests {
             let mc =
                 mc.with_dpsw_object(DprcId::ROOT, ghost, &"ghost".into(), detail_with_num_ifs(2));
 
-            match prune_switches(&c.plan, &mc, &mc, disruptive()).unwrap() {
-                SwitchPruneOutcome::Pruned { pruned } => assert_eq!(pruned, vec![ghost]),
+            match prune_family(&c.plan, &mc, &mc, disruptive(), Family::Dpsw, |mc, o| {
+                mc.destroy_dpsw(None, o)
+            })
+            .unwrap()
+            {
+                FamilyPruneOutcome::Pruned { pruned, .. } => assert_eq!(pruned, vec![ghost]),
                 other => panic!("expected the ghost dpsw pruned, got {other:?}"),
             }
             let audit = mc.audit();
@@ -4363,8 +4295,12 @@ mod tests {
                 prune: false,
                 ..ConvergeConfig::default()
             };
-            match prune_switches(&c.plan, &mc, &mc, no_prune).unwrap() {
-                SwitchPruneOutcome::ReportOnly { candidates } => {
+            match prune_family(&c.plan, &mc, &mc, no_prune, Family::Dpsw, |mc, o| {
+                mc.destroy_dpsw(None, o)
+            })
+            .unwrap()
+            {
+                FamilyPruneOutcome::ReportOnly { candidates, .. } => {
                     assert_eq!(candidates, vec![ghost]);
                 }
                 other => panic!("expected report-only, got {other:?}"),
@@ -4476,12 +4412,20 @@ mod tests {
                 PruneOutcome::Clean
             ));
             assert!(matches!(
-                prune_demuxes(&c.plan, mc, mc, cfg).unwrap(),
-                DemuxPruneOutcome::Clean
+                prune_family(&c.plan, mc, mc, cfg, Family::Dpdmux, |mc, o| mc
+                    .destroy_dpdmux(None, o))
+                .unwrap(),
+                FamilyPruneOutcome::Clean {
+                    family: Family::Dpdmux
+                }
             ));
             assert!(matches!(
-                prune_switches(&c.plan, mc, mc, cfg).unwrap(),
-                SwitchPruneOutcome::Clean
+                prune_family(&c.plan, mc, mc, cfg, Family::Dpsw, |mc, o| mc
+                    .destroy_dpsw(None, o))
+                .unwrap(),
+                FamilyPruneOutcome::Clean {
+                    family: Family::Dpsw
+                }
             ));
             assert!(matches!(
                 prune_root_dpnis(&c.plan, mc, mc, cfg).unwrap(),
@@ -5265,8 +5209,11 @@ mod tests {
                 ..disruptive()
             };
             assert_eq!(
-                prune_demuxes(&c.plan, &mc, &mc, prune).unwrap(),
-                DemuxPruneOutcome::Pruned {
+                prune_family(&c.plan, &mc, &mc, prune, Family::Dpdmux, |mc, o| mc
+                    .destroy_dpdmux(None, o))
+                .unwrap(),
+                FamilyPruneOutcome::Pruned {
+                    family: Family::Dpdmux,
                     pruned: vec![ghost]
                 }
             );
@@ -5306,8 +5253,11 @@ mod tests {
                 ..ConvergeConfig::default()
             };
             assert_eq!(
-                prune_demuxes(&c.plan, &mc, &mc, no_prune).unwrap(),
-                DemuxPruneOutcome::ReportOnly {
+                prune_family(&c.plan, &mc, &mc, no_prune, Family::Dpdmux, |mc, o| mc
+                    .destroy_dpdmux(None, o))
+                .unwrap(),
+                FamilyPruneOutcome::ReportOnly {
+                    family: Family::Dpdmux,
                     candidates: vec![ghost]
                 }
             );
