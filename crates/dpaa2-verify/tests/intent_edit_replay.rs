@@ -34,6 +34,7 @@ use std::fmt::Write as _;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::intent::Intent;
+use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::matcher::{
     BoardObject, ConfigFacet, MatchObject, MatchVerdict, converge as converge_match, match_board,
 };
@@ -122,14 +123,20 @@ fn project(intent: &Intent) -> BTreeSet<MatchObject> {
     let ports = intent.ports.iter().map(|p| MatchObject {
         family: Family::Dpni,
         name: p.name.clone(),
+        row: 0,
+        container: Container::Root,
         anchor: BTreeSet::from([p.dpmac]),
+        peer: None,
         config: ConfigFacet::Anchored,
         from: p.renamed.clone(),
     });
     let links = intent.links.iter().map(|l| MatchObject {
         family: Family::Dpni,
         name: l.name.clone(),
+        row: 0,
+        container: Container::Root,
         anchor: BTreeSet::new(),
+        peer: None,
         config: ConfigFacet::Link {
             // The matcher facet keys ends by tenant NAME (task 4b.1, unchanged);
             // resolve each `TenantRef` end to the name it stands for.

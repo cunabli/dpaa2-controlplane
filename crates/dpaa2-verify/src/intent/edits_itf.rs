@@ -23,7 +23,9 @@
 //!   cfgN). One flipped tuple diffs every state, so the order is pinned here.
 //!
 //! The model spells `from` and `label` as a bare `str`; `""` decodes to `None`, matching
-//! the neutral `renamed`/`label` slots (`intent_itf.rs` `opt_name` idiom).
+//! the neutral `renamed`/`label` slots (`intent_itf.rs` `opt_name` idiom). `row`,
+//! `container` (`""` ⇒ [`Container::Root`]) and `peer` (`""` ⇒ `None`) decode the same
+//! way and default to row 0, root, unwired when a trace predates them (design D3; matcher-unification).
 
 use std::collections::BTreeSet;
 
@@ -33,6 +35,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::intent::KERNEL;
+use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::matcher::{BoardObject, ConfigFacet, Handle, MatchObject};
 
 use crate::intent::intent_itf::{cname, opt_name};
@@ -98,6 +101,24 @@ fn facet(anchor: &BTreeSet<DpmacId>, config: &Value) -> Result<ConfigFacet, Stri
     }
 }
 
+/// A field a trace frozen before it existed lacks — `None` then, decoded otherwise.
+fn opt_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    v.get(key)
+}
+
+fn row(v: &Value) -> Result<u32, String> {
+    opt_field(v, "row").map_or(Ok(0), num)
+}
+
+fn container(v: &Value) -> Result<Container, String> {
+    let k: Option<TenantName> = opt_field(v, "container").map_or(Ok(None), opt_name)?;
+    Ok(k.map_or(Container::Root, Container::Child))
+}
+
+fn peer(v: &Value) -> Result<Option<ConstructName>, String> {
+    opt_field(v, "peer").map_or(Ok(None), opt_name)
+}
+
 /// One `intent` element (`edits.qnt` `CompiledObject`) as a [`MatchObject`].
 fn intent_obj(v: &Value) -> Result<MatchObject, String> {
     let anchor = anchor(field(v, "anchor")?)?;
@@ -105,7 +126,10 @@ fn intent_obj(v: &Value) -> Result<MatchObject, String> {
     Ok(MatchObject {
         family: family(field(v, "family")?)?,
         name: cname(field(v, "name")?)?,
+        row: row(v)?,
+        container: container(v)?,
         anchor,
+        peer: peer(v)?,
         config,
         from: opt_name(field(v, "from")?)?,
     })
@@ -119,7 +143,9 @@ fn board_obj(v: &Value) -> Result<BoardObject, String> {
         family: family(field(v, "family")?)?,
         handle: Handle::new(num(field(v, "id")?)?),
         label: opt_name(field(v, "label")?)?,
+        container: container(v)?,
         anchor,
+        peer: peer(v)?,
         config,
     })
 }

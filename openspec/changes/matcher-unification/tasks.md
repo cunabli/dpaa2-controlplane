@@ -20,7 +20,7 @@
 
 ## 2. The Rust twin (design D3, replay bond)
 
-- [ ] 2.1 Extend `plan/matcher.rs` to twin the 1.1 relation — container and
+- [x] 2.1 Extend `plan/matcher.rs` to twin the 1.1 relation — container and
   peer in `Observed`/`CompiledObject`, injective scoped label passes, collision
   verdicts — keeping the staged API shape. Verify: `cargo test -p dpaa2-api`
   green.

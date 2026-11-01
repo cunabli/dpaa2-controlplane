@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::matcher::{
     BoardObject, ConfigFacet, MatchObject, MatchVerdict, converge as converge_match,
@@ -68,7 +69,10 @@ fn unanchored(name: &str, far: &str, from: Option<&str>) -> MatchObject {
     MatchObject {
         family: Family::Dpni,
         name: cname(name),
+        row: 0,
+        container: Container::Root,
         anchor: BTreeSet::new(),
+        peer: None,
         config: link(far),
         from: from.map(cname),
     }
@@ -108,7 +112,10 @@ prop_compose! {
             out.insert(MatchObject {
                 family: Family::Dpni,
                 name: cname(nm),
+                row: 0,
+                container: Container::Root,
                 anchor: BTreeSet::from([DpmacId::new(7 + u32::try_from(j).unwrap())]),
+                peer: None,
                 config: ConfigFacet::Anchored,
                 from: None,
             });
