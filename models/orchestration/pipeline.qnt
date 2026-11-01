@@ -301,6 +301,15 @@ module orchestration {
   }
   def wireEnabled: bool = wireEnabledOn(cur)
 
+  // The read-only preview of the switch-port edge (ADR-0023 dual-mode law; bead
+  // dpaa2-controlplane-eim): a pure projection that fires no transition, so a missing
+  // peer is a pending verdict naming the awaited family, never an error.
+  type EdgePreview = WaitsOn(Family) | EdgeResolvable | EdgeConnected
+  pure def previewWire(s: State): EdgePreview =
+    if (s.portWired) EdgeConnected
+    else if (s.status.get(Dpsw) != Converged) WaitsOn(Dpsw)
+    else EdgeResolvable
+
   def anyPassEnabled: bool =
     TABLE_FAMS.exists(f => or {
       execEnabled(f), reconcileEnabled(f), pruneEnabled(f), refuseEnabled(f)
@@ -985,6 +994,44 @@ module orchestration {
       .then(observe)
       .then(admit)
       .expect(verdict == AdmissionRefused and refused.get(Dpcon))
+
+  // Preview face (ADR-0023 dual-mode law; bead dpaa2-controlplane-eim): on a fresh board the
+  // preview projection reports the switch-port edge waiting on its dpsw peer and changes nothing.
+  run previewPendingTest =
+    init
+      .expect(previewWire(cur) == WaitsOn(Dpsw))
+      .then(stutter)
+      .expect(and { previewWire(cur) == WaitsOn(Dpsw), status.get(Dpsw) == Missing, not(portWired) })
+
+  // Converge face (ADR-0023 dual-mode law; bead dpaa2-controlplane-eim): along the
+  // `convergeTest` order the consuming wire is enabled only once its dpsw peer has converged —
+  // creation precedes consumption, so the edge is never consumed unresolved.
+  run convergeConsumesResolvedTest =
+    init
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .expect(previewWire(cur) == WaitsOn(Dpsw) and not(wireEnabled))
+      .then(doCreate(Dprc))
+      .then(doCreate(Dpbp))
+      .then(doCreate(Dpio))
+      .then(doCreate(Dpcon))
+      .then(doCreate(Dpmcp))
+      .then(doCreate(Dpni))
+      .expect(wireEnabled implies status.get(Dpsw) == Converged)
+      .then(doCreate(Dpsw))
+      .expect(and { wireEnabled, previewWire(cur) == EdgeResolvable })
+      .then(doCreate(Dpdmux))
+      .then(doWire)
+      .expect(previewWire(cur) == EdgeConnected)
+
+  // The interlock arm (ADR-0023 dual-mode law; bead dpaa2-controlplane-eim): a consumer
+  // scheduled before its creator is refused by the guard — the model's form of the converge
+  // interlock error.
+  run earlyConsumerRefusedTest =
+    init
+      .then(admit)
+      .expect(verdict == Admitted and status.get(Dpsw) == Missing)
+      .then(doWire.fail())
 
   // Witness (plan-rollback design D2/D9; the rev-3 finding, ADR-0011): a hardware-side drain
   // empties the MC-global bp row while the per-container census pool row still shows headroom —

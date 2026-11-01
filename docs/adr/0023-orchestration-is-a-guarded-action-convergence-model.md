@@ -206,6 +206,69 @@ Confluence — the final census is independent of scheduler order wherever
 guards do not force one — is stated in the model; its check is bounded
 and pairwise, with full treatment deferred behind a revisit trigger.
 
+**A read-only preview completes on any board; converge asserts the
+interlock** (bead `dpaa2-controlplane-eim`). A planned demux or switch
+edge consumes a peer — the consumer's container or root dpni — that an
+earlier pass of the same invocation creates. Each such edge moves through
+three states: UNRESOLVED (the peer is absent from the board), RESOLVABLE
+(an earlier pass created and observed the peer), and CONVERGED (the edge
+is connected; a re-run plans nothing).
+
+```mermaid
+stateDiagram-v2
+    [*] --> UNRESOLVED: peer absent
+    [*] --> RESOLVABLE: peer observed
+    [*] --> CONVERGED: edge observed connected
+    UNRESOLVED --> RESOLVABLE: creator pass creates and observes the peer
+    RESOLVABLE --> CONVERGED: consuming pass connects the edge
+    note right of UNRESOLVED
+        preview: no transition fires, the row renders as a pending verdict
+        converge: unreachable at the consuming pass, else the interlock error
+    end note
+```
+
+The two modes differ only in which transitions fire. The preview (the
+read-only dry run) fires none, so UNRESOLVED is a legitimate preview
+state: the preview completes on any board, a fresh one included, and
+surfaces each unresolved edge as a per-row pending verdict
+(`engine::Pending { waits_on, interlock }`, carried by
+`engine::DemuxVerdict::Pending(Pending)`), never as an error. Converge
+fires every transition in pass order — creation precedes consumption
+within one invocation — so UNRESOLVED at a consuming pass names a creator
+defect, never a wait, and converge raises the row's interlock error
+loudly before any verb of that pass. The interlock is that edge's
+order-as-guards guard; pass order is what makes it hold, and the error is
+what keeps a creator defect unmaskable. The orchestration model pins both
+faces on the switch-port edge (ADR-0002): `previewPendingTest` (the
+preview projection waits on the dpsw peer and fires nothing),
+`convergeConsumesResolvedTest` (the consuming wire is enabled only after
+its peer converges), and `earlyConsumerRefusedTest` (a consumer ahead of
+its creator is refused by the guard, the model's form of the interlock).
+
+The two edge families satisfy the same law at different sites. The demux
+planner resolves peers at plan time, so its preview carries the pending
+rows. The switch planner defers peer resolution to dispatch
+(`resolve_switch_peer -> Result<Result<ObjectRef, Pending>, Error>`, the
+single origin of the shared pending shape), so its preview completes
+already and its interlock error lives at converge dispatch. The demux edge
+is family-internal under the assume-guarantee layering, so the model does
+not carry it; its two faces are pinned by the Rust tests
+`a_fresh_board_prices_the_pending_demux_on_the_bp_row` and
+`converging_demuxes_without_the_creator_passes_errs_loud`.
+
+The normative preview row forms are:
+
+- an unresolved edge: `[hitless] <family> <name> waits on <family> <name>`
+  (for example `waits on dpni up0`, `waits on dprc edge`);
+- a root-fabric dpni the links pass would create for a consumer:
+  `[disruptive] dpni <name> pending create (root fabric consumer)`, one
+  row per pending creation
+  (`dpaa2_api::plan::connect::LinkDryRunAction::CreateRootFabricDpni`),
+  in the Connect class the links headline already carries.
+
+Pending rows never change admission: a pending demux is priced on its
+budget rows exactly as a judged one (V-DPDMUX-3 rev 1).
+
 ## Consequences
 
 - Adding a family to the control plane requires adding its model rows
@@ -262,6 +325,7 @@ and pairwise, with full treatment deferred behind a revisit trigger.
 - openspec change `resource-aware-orchestration` (proposal, design)
 - openspec change `dpsw-typestate` (the occurrence that proved the gap
   class; bead `dpaa2-controlplane-dbf.19`)
+- bead `dpaa2-controlplane-eim` (the preview/converge dual-mode law)
 - ADR-0002 (Quint first), ADR-0008 (level-triggered, no persisted
   state), ADR-0018 (sans-io shell/plan split), ADR-0019 (family model
   patterns), ADR-0003 §7 (grow-only dpio seats), ADR-0024 (the mid-run
