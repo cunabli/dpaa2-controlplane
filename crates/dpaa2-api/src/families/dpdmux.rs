@@ -281,6 +281,16 @@ impl DpdmuxOpt {
     /// Every flag restool names; a bit outside this array rides as a [`RawEscape`].
     pub const MC_VOCABULARY: [Self; 3] =
         [Self::BridgeEn, Self::ClsMaskSupport, Self::AutoMaxFrameLen];
+
+    /// The variant's name, the token the observed-options line renders.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BridgeEn => "BridgeEn",
+            Self::ClsMaskSupport => "ClsMaskSupport",
+            Self::AutoMaxFrameLen => "AutoMaxFrameLen",
+        }
+    }
 }
 
 /// One unnamed option bit, attributed and display-only, never merged into the named
