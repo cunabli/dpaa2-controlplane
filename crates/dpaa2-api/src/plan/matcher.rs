@@ -17,22 +17,33 @@
 //!    port is therefore free; moving it to another dpmac changes the anchor set, so it
 //!    binds nothing here and falls to create+remove — a rewire, not a rename, and the
 //!    anchor wins.
+//!
+//!    **1b. Peer rung** (design D1; matcher-unification). Every still-free unanchored
+//!    [`MatchObject`] with a wired end binds the unused board object of its (family,
+//!    container) observed wired to that same end — the wire is an anchor.
 //! 2. **Label pass 1** (decision 10 rule ii, the swap fix). Every still-free
-//!    unanchored [`MatchObject`] binds the unused same-family board object whose label
-//!    equals its name — EXCEPT a *contested* rename source: a board object labelled by
+//!    unanchored [`MatchObject`] binds the unused board object of its (family,
+//!    container) whose label equals its name; several candidates bind by min handle
+//!    when their configs agree (design D2; matcher-unification) and are deferred when
+//!    they differ — EXCEPT a *contested* rename source: a board object labelled by
 //!    some `renamed.from` whose config disagrees with that exact claimant. The
 //!    exclusion is gated on config (not flat) so the widening self-neutralizes: once a
 //!    converge has carried the labels the exact bind is sound (decision 11
 //!    indiscernibility) and the `from` matches nothing, whereas a flat exclusion would
 //!    oscillate forever.
 //! 3. **Label pass 2** (decision 10, the rename widening). Every still-free unanchored
-//!    [`MatchObject`] carrying `renamed.from` binds the unused object labelled by its
-//!    `from`; these are the rename set (each lowers to a [`crate::plan::Transition::SetLabel`]).
-//! 4. **Leftover rung** (decision 11, indiscernibility). Among the unanchored leftovers
-//!    a family still has: two or more board objects with a compiled object wanting one
-//!    and configs not all interchangeable REFUSES [`Ambiguity`] — a guess could rewire
-//!    hardware; all-equal admits any bijection; a lone candidate binds; the rest
-//!    create/remove.
+//!    [`MatchObject`] carrying `renamed.from` binds the unused object of its (family,
+//!    container) labelled by its `from`; these are the rename set (each lowers to a
+//!    [`crate::plan::Transition::SetLabel`]).
+//! 4. **Leftover rung** (decision 11, indiscernibility; design D5; matcher-unification).
+//!    First the label collisions: a still-free compiled object whose name labels
+//!    several unused rows of its (family, container) binds a row of equal config; rows
+//!    left that still differ in config REFUSE [`Ambiguity`] keyed by that label, rows
+//!    sharing one config bind by min handle. Then the label-blind remainder per
+//!    (family, container): two or more board objects with a compiled object wanting
+//!    one and configs not all interchangeable REFUSES [`Ambiguity`] with no label — a
+//!    guess could rewire hardware; all-equal admits any bijection; a lone candidate
+//!    binds; the rest create/remove.
 //!
 //! The verdict is `{ pairs, renamed, created, removed }` in the construct-name world.
 //! Lowering a pair into actuation — a relabel to [`crate::plan::Transition::SetLabel`] —
@@ -47,6 +58,7 @@ use std::collections::BTreeSet;
 use crate::core::family::Family;
 use crate::core::model::DpmacId;
 use crate::core::types::{ConstructName, TenantName};
+use crate::intent::compiled::Container;
 use crate::intent::{Dataplane, Isolation};
 use crate::plan::Class;
 
@@ -130,14 +142,22 @@ pub enum ConfigFacet {
 /// label), the hardware anchor it derives (decision 9: the wired dpmac set, empty for
 /// an unanchored construct such as a link), its config facet (decision 11), and the
 /// `renamed = { from }` clause the operator declared (decision 10; `None` when absent).
+/// One construct name may derive several rows (a software-fabric forwarder's
+/// per-member dpnis); `row` tells them apart and is never matched on.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct MatchObject {
     /// The object family.
     pub family: Family,
     /// The construct name — its cross-time identity and its label byte-for-byte.
     pub name: ConstructName,
+    /// Which of the construct's rows this is (never matched on).
+    pub row: u32,
+    /// The container the row lives in.
+    pub container: Container,
     /// The wired dpmac anchor set (empty ⇒ unanchored).
     pub anchor: BTreeSet<DpmacId>,
+    /// The key of the end the row is wired to, `None` when unwired (design D1; matcher-unification).
+    pub peer: Option<ConstructName>,
     /// The config-bearing projection (decision 11).
     pub config: ConfigFacet,
     /// The declared `renamed.from`, or `None` — the temporary widening of decision 10.
@@ -158,8 +178,12 @@ pub struct BoardObject {
     pub handle: Handle,
     /// The set-label seam, `None` when drifted or never written.
     pub label: Option<ConstructName>,
+    /// The container the object lives in.
+    pub container: Container,
     /// The hardware-vouched dpmac anchor set (empty ⇒ unanchored).
     pub anchor: BTreeSet<DpmacId>,
+    /// The key of the end the object is observed wired to, `None` when unwired.
+    pub peer: Option<ConstructName>,
     /// The config-bearing projection (decision 11).
     pub config: ConfigFacet,
 }
@@ -175,13 +199,17 @@ pub struct MatchPair {
 }
 
 /// The only ambiguity a match can hit (ADR-0015 decision 11): two or more unanchored
-/// candidates of one family with no label discriminator and configs that are not all
+/// candidates of one (family, container, label) whose configs are not all
 /// interchangeable — a guess that could rewire hardware, so the converge refuses by
 /// name rather than guess (`match.qnt` `MatchRefusal`).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Ambiguity {
     /// The family that refused.
     pub family: Family,
+    /// The container that refused.
+    pub container: Container,
+    /// The label the candidates share, `None` when they carry no label discriminator.
+    pub label: Option<ConstructName>,
 }
 
 /// The plan a successful match yields (`match.qnt` `Plan`): the bindings, the subset
@@ -243,7 +271,7 @@ impl MatchPlan {
 pub enum MatchVerdict {
     /// The re-association succeeded; here is the plan.
     Ok(MatchPlan),
-    /// The re-association refused; here is why, by family.
+    /// The re-association refused; here is why, by (family, container, label).
     Refused(BTreeSet<Ambiguity>),
 }
 
@@ -298,11 +326,45 @@ fn anchor_rung(
     }
 }
 
+fn bind(acc: &mut MatchAcc, c: &MatchObject, handle: Handle) {
+    acc.pairs.insert(MatchPair {
+        compiled: c.clone(),
+        handle,
+    });
+    acc.used.insert(handle);
+}
+
+/// Stage 1b — peer rung (design D1; matcher-unification). Bind each still-free
+/// unanchored compiled object with a wired end to the unused unanchored board object
+/// of its (family, container) observed wired to that end; a wired end holds one
+/// object, so the min-handle tie-break never chooses between two (`match.qnt` `peerRung`).
+fn peer_rung(board: &BTreeSet<BoardObject>, compiled: &BTreeSet<MatchObject>, acc: &mut MatchAcc) {
+    let targets: Vec<&MatchObject> = compiled
+        .iter()
+        .filter(|c| c.anchor.is_empty() && c.peer.is_some() && !is_paired(&acc.pairs, c))
+        .collect();
+    for c in targets {
+        let candidate = pick_min_handle(board.iter().filter(|o| {
+            o.family == c.family
+                && o.container == c.container
+                && o.anchor.is_empty()
+                && o.peer == c.peer
+                && !acc.used.contains(&o.handle)
+        }));
+        if let Some(handle) = candidate {
+            bind(acc, c, handle);
+        }
+    }
+}
+
 /// Stage 2 — label rung pass 1 (decision 10 rule ii). Bind each still-free unanchored
-/// compiled object to the unused unanchored same-family board object whose label
-/// equals its name — EXCEPT a contested rename source (labelled by some `from` AND
-/// config unequal to this claimant). Gating on config, not a flat exclusion, is what
-/// lets the swap self-neutralize (see the module docs and ADR-0015 decision 10).
+/// compiled object to the unused unanchored board object of its (family, container)
+/// whose label equals its name. Interchangeable candidates (one config) bind by min
+/// handle (design D2; matcher-unification); candidates whose configs differ are
+/// deferred to the leftover rung's label collisions — EXCEPT a contested rename source
+/// (labelled by some `from` AND config unequal to this claimant). Gating on config, not
+/// a flat exclusion, is what lets the swap self-neutralize (see the module docs and
+/// ADR-0015 decision 10).
 fn label_pass1(
     board: &BTreeSet<BoardObject>,
     compiled: &BTreeSet<MatchObject>,
@@ -317,27 +379,32 @@ fn label_pass1(
         .filter(|c| c.anchor.is_empty() && !is_paired(&acc.pairs, c))
         .collect();
     for c in targets {
-        let candidate = pick_min_handle(board.iter().filter(|o| {
-            o.family == c.family
-                && o.anchor.is_empty()
-                && o.label.as_ref() == Some(&c.name)
-                && !(o.label.as_ref().is_some_and(|l| exclusions.contains(l))
-                    && o.config != c.config)
-                && !acc.used.contains(&o.handle)
-        }));
-        if let Some(handle) = candidate {
-            acc.pairs.insert(MatchPair {
-                compiled: c.clone(),
-                handle,
-            });
-            acc.used.insert(handle);
+        let candidates: Vec<&BoardObject> = board
+            .iter()
+            .filter(|o| {
+                o.family == c.family
+                    && o.container == c.container
+                    && o.anchor.is_empty()
+                    && o.label.as_ref() == Some(&c.name)
+                    && !(o.label.as_ref().is_some_and(|l| exclusions.contains(l))
+                        && o.config != c.config)
+                    && !acc.used.contains(&o.handle)
+            })
+            .collect();
+        let configs: BTreeSet<&ConfigFacet> = candidates.iter().map(|o| &o.config).collect();
+        if configs.len() > 1 {
+            continue;
+        }
+        if let Some(handle) = pick_min_handle(candidates) {
+            bind(acc, c, handle);
         }
     }
 }
 
 /// Stage 3 — label rung pass 2, the rename widening (decision 10). Bind each
 /// still-free unanchored compiled object carrying `from` to the unused unanchored
-/// board object whose label equals its `from`; record the binding in `renamed`.
+/// board object of its (family, container) whose label equals its `from`; record the
+/// binding in `renamed`.
 fn label_pass2(
     board: &BTreeSet<BoardObject>,
     compiled: &BTreeSet<MatchObject>,
@@ -350,6 +417,7 @@ fn label_pass2(
     for c in targets {
         let candidate = pick_min_handle(board.iter().filter(|o| {
             o.family == c.family
+                && o.container == c.container
                 && o.anchor.is_empty()
                 && o.label == c.from
                 && !acc.used.contains(&o.handle)
@@ -366,56 +434,141 @@ fn label_pass2(
     }
 }
 
-// ---- stage 4: indiscernibility (decision 11) --------------------------------
+// ---- stage 4: indiscernibility (decision 11; design D5; matcher-unification) ----
+
+/// The unanchored compiled objects still unbound (`match.qnt` `leftoverAll`).
+fn leftover_all<'a>(
+    compiled: &'a BTreeSet<MatchObject>,
+    acc: &'a MatchAcc,
+) -> impl Iterator<Item = &'a MatchObject> {
+    compiled
+        .iter()
+        .filter(move |c| c.anchor.is_empty() && !is_paired(&acc.pairs, c))
+}
+
+/// Label collisions: the unused rows of `c`'s (family, container) labelled with its
+/// name, which pass 1 left because their configs differ (`match.qnt` `labelRows`).
+fn label_rows<'a>(
+    board: &'a BTreeSet<BoardObject>,
+    acc: &'a MatchAcc,
+    c: &'a MatchObject,
+) -> impl Iterator<Item = &'a BoardObject> {
+    board.iter().filter(move |o| {
+        o.family == c.family
+            && o.container == c.container
+            && o.anchor.is_empty()
+            && o.label.as_ref() == Some(&c.name)
+            && !acc.used.contains(&o.handle)
+    })
+}
+
+/// Config read-back narrows the collision first: a row of equal config collides on
+/// the full key, so any one of them is sound (`match.qnt` `labelConfigRung`).
+fn label_config_rung(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+    acc: &mut MatchAcc,
+) {
+    let targets: Vec<MatchObject> = leftover_all(compiled, acc).cloned().collect();
+    for c in &targets {
+        let candidate = pick_min_handle(label_rows(board, acc, c).filter(|o| o.config == c.config));
+        if let Some(handle) = candidate {
+            bind(acc, c, handle);
+        }
+    }
+}
+
+/// The rows left differ in config: which one to repair is a guess. Counts the board
+/// rows' configs only (`match.qnt` `labelRefusals`).
+fn label_refusals(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+    acc: &MatchAcc,
+) -> BTreeSet<Ambiguity> {
+    leftover_all(compiled, acc)
+        .filter(|c| {
+            label_rows(board, acc, c)
+                .map(|o| &o.config)
+                .collect::<BTreeSet<_>>()
+                .len()
+                > 1
+        })
+        .map(|c| Ambiguity {
+            family: c.family,
+            container: c.container.clone(),
+            label: Some(c.name.clone()),
+        })
+        .collect()
+}
+
+/// The rows left share one config: interchangeable, bind by min handle (`match.qnt`
+/// `labelFungibleRung`).
+fn label_fungible_rung(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+    acc: &mut MatchAcc,
+) {
+    let targets: Vec<MatchObject> = leftover_all(compiled, acc).cloned().collect();
+    for c in &targets {
+        if let Some(handle) = pick_min_handle(label_rows(board, acc, c)) {
+            bind(acc, c, handle);
+        }
+    }
+}
 
 fn leftover_compiled<'a>(
     compiled: &'a BTreeSet<MatchObject>,
     acc: &'a MatchAcc,
     family: Family,
+    container: &'a Container,
 ) -> impl Iterator<Item = &'a MatchObject> {
-    compiled
-        .iter()
-        .filter(move |c| c.family == family && c.anchor.is_empty() && !is_paired(&acc.pairs, c))
+    leftover_all(compiled, acc).filter(move |c| c.family == family && &c.container == container)
 }
 
 fn leftover_observed<'a>(
     board: &'a BTreeSet<BoardObject>,
     acc: &'a MatchAcc,
     family: Family,
+    container: &'a Container,
 ) -> impl Iterator<Item = &'a BoardObject> {
-    board
-        .iter()
-        .filter(move |o| o.family == family && o.anchor.is_empty() && !acc.used.contains(&o.handle))
+    board.iter().filter(move |o| {
+        o.family == family
+            && &o.container == container
+            && o.anchor.is_empty()
+            && !acc.used.contains(&o.handle)
+    })
 }
 
-/// The families with any unanchored compiled leftover — the only ones a refusal or a
-/// leftover binding can concern (`match.qnt` `leftoverFamilies`).
-fn leftover_families(compiled: &BTreeSet<MatchObject>, acc: &MatchAcc) -> BTreeSet<Family> {
-    compiled
-        .iter()
-        .filter(|c| c.anchor.is_empty() && !is_paired(&acc.pairs, c))
-        .map(|c| c.family)
+/// The (family, container) scopes with any unanchored compiled leftover — the only ones
+/// a refusal or a leftover binding can concern (`match.qnt` `leftoverScopes`).
+fn leftover_scopes(
+    compiled: &BTreeSet<MatchObject>,
+    acc: &MatchAcc,
+) -> BTreeSet<(Family, Container)> {
+    leftover_all(compiled, acc)
+        .map(|c| (c.family, c.container.clone()))
         .collect()
 }
 
 /// Ambiguous (decision 11): two or more leftover board objects with a compiled object
-/// wanting one whose configs are not all interchangeable — a guess could rewire
-/// hardware. All-interchangeable admits any bijection; at most one of each leaves a
-/// single choice (`match.qnt` `ambiguousFamily`).
-fn ambiguous_family(
+/// wanting one whose configs (board AND compiled) are not all interchangeable — a guess
+/// could rewire hardware. All-interchangeable admits any bijection; at most one of each
+/// leaves a single choice (`match.qnt` `ambiguousScope`).
+fn ambiguous_scope(
     board: &BTreeSet<BoardObject>,
     compiled: &BTreeSet<MatchObject>,
     acc: &MatchAcc,
     family: Family,
+    container: &Container,
 ) -> bool {
-    let leftover_compiled: Vec<_> = leftover_compiled(compiled, acc, family).collect();
-    let leftover_observed: Vec<_> = leftover_observed(board, acc, family).collect();
+    let leftover_compiled: Vec<_> = leftover_compiled(compiled, acc, family, container).collect();
+    let leftover_observed: Vec<_> = leftover_observed(board, acc, family, container).collect();
     let configs: BTreeSet<&ConfigFacet> = leftover_compiled
         .iter()
         .map(|c| &c.config)
         .chain(leftover_observed.iter().map(|o| &o.config))
         .collect();
-    // A family is ambiguous only when a compiled construct wants a board object, two
+    // A scope is ambiguous only when a compiled construct wants a board object, two
     // or more of each remain, and their configs are not all interchangeable.
     if leftover_compiled.is_empty() || leftover_observed.is_empty() {
         return false;
@@ -431,44 +584,40 @@ fn ambiguity_refusals(
     compiled: &BTreeSet<MatchObject>,
     acc: &MatchAcc,
 ) -> BTreeSet<Ambiguity> {
-    leftover_families(compiled, acc)
+    leftover_scopes(compiled, acc)
         .into_iter()
-        .filter(|&f| ambiguous_family(board, compiled, acc, f))
-        .map(|family| Ambiguity { family })
+        .filter(|(f, k)| ambiguous_scope(board, compiled, acc, *f, k))
+        .map(|(family, container)| Ambiguity {
+            family,
+            container,
+            label: None,
+        })
         .collect()
 }
 
-/// Stage 4 binding (only when no family is ambiguous): bind each leftover compiled
-/// object greedily to the min-handle unused unanchored same-family board object. Sound
-/// because the family is not ambiguous, so any surviving choice is observably
-/// equivalent (`match.qnt` `leftoverRung`).
+/// Remainder binding (only when no scope is ambiguous): bind each leftover compiled
+/// object greedily to the min-handle unused unanchored board object of its (family,
+/// container). Sound because the scope is not ambiguous, so any surviving choice is
+/// observably equivalent (`match.qnt` `leftoverRung`).
 fn leftover_rung(
     board: &BTreeSet<BoardObject>,
     compiled: &BTreeSet<MatchObject>,
     acc: &mut MatchAcc,
 ) {
-    let targets: Vec<&MatchObject> = compiled
-        .iter()
-        .filter(|c| c.anchor.is_empty() && !is_paired(&acc.pairs, c))
-        .collect();
-    for c in targets {
-        let candidate = pick_min_handle(board.iter().filter(|o| {
-            o.family == c.family && o.anchor.is_empty() && !acc.used.contains(&o.handle)
-        }));
+    let targets: Vec<MatchObject> = leftover_all(compiled, acc).cloned().collect();
+    for c in &targets {
+        let candidate = pick_min_handle(leftover_observed(board, acc, c.family, &c.container));
         if let Some(handle) = candidate {
-            acc.pairs.insert(MatchPair {
-                compiled: c.clone(),
-                handle,
-            });
-            acc.used.insert(handle);
+            bind(acc, c, handle);
         }
     }
 }
 
 /// The matching relation (ADR-0015 decisions 9-11; `match.qnt` `matchRelation`).
 /// Total: [`MatchVerdict::Ok`] with a plan, or [`MatchVerdict::Refused`] with a
-/// non-empty set. Runs the four stages in order; if any family is ambiguous it refuses
-/// before binding leftovers, so a refusing converge computes no plan and mutates nothing.
+/// non-empty set. Runs the stages in order; on an ambiguous label collision or scope it
+/// refuses before binding the rest, so a refusing converge computes no plan and mutates
+/// nothing.
 #[must_use]
 pub fn match_board(
     board: &BTreeSet<BoardObject>,
@@ -477,9 +626,17 @@ pub fn match_board(
     let exclusions = exclusion_set(compiled);
     let mut acc = MatchAcc::default();
     anchor_rung(board, compiled, &mut acc);
+    peer_rung(board, compiled, &mut acc);
     label_pass1(board, compiled, &exclusions, &mut acc);
     label_pass2(board, compiled, &mut acc);
+    label_config_rung(board, compiled, &mut acc);
 
+    let refusals = label_refusals(board, compiled, &acc);
+    if !refusals.is_empty() {
+        return MatchVerdict::Refused(refusals);
+    }
+
+    label_fungible_rung(board, compiled, &mut acc);
     let refusals = ambiguity_refusals(board, compiled, &acc);
     if !refusals.is_empty() {
         return MatchVerdict::Refused(refusals);
@@ -516,7 +673,7 @@ fn max_handle(board: &BTreeSet<BoardObject>) -> u32 {
 }
 
 /// The board after a converge (ADR-0015 decisions 9-10; `observed.qnt` `apply`): a
-/// matched object relabelled to its construct name and its config asserted, an
+/// matched object relabelled to its construct name, its config and wire asserted, an
 /// unmatched compiled object created fresh, an unmatched board object removed. Pure and
 /// total; fresh handles are minted max+1 upward so two creates never collide — the
 /// handle scheme is irrelevant to identity (decision 8), only distinctness matters.
@@ -531,6 +688,7 @@ pub fn apply(board: &BTreeSet<BoardObject>, plan: &MatchPlan) -> BTreeSet<BoardO
             out.insert(BoardObject {
                 label: Some(pair.compiled.name.clone()),
                 config: pair.compiled.config.clone(),
+                peer: pair.compiled.peer.clone(),
                 ..o.clone()
             });
         } else {
@@ -542,7 +700,9 @@ pub fn apply(board: &BTreeSet<BoardObject>, plan: &MatchPlan) -> BTreeSet<BoardO
             family: c.family,
             handle: Handle::new(next),
             label: Some(c.name.clone()),
+            container: c.container.clone(),
             anchor: c.anchor.clone(),
+            peer: c.peer.clone(),
             config: c.config.clone(),
         });
     }
@@ -634,7 +794,9 @@ mod tests {
             family: Family::Dpni,
             handle: Handle::new(handle),
             label: label.map(name),
+            container: Container::Root,
             anchor,
+            peer: None,
             config,
         }
     }
@@ -648,7 +810,10 @@ mod tests {
         MatchObject {
             family: Family::Dpni,
             name: name(name_),
+            row: 0,
+            container: Container::Root,
             anchor,
+            peer: None,
             config,
             from: from.map(name),
         }
@@ -795,7 +960,9 @@ mod tests {
         assert_eq!(
             match_board(&board, &compiled),
             MatchVerdict::Refused(BTreeSet::from([Ambiguity {
-                family: Family::Dpni
+                family: Family::Dpni,
+                container: Container::Root,
+                label: None,
             }]))
         );
         assert_eq!(
@@ -882,7 +1049,9 @@ mod tests {
             family: Family::Dprc,
             handle: Handle::new(handle),
             label: label.map(name),
+            container: Container::Root,
             anchor: BTreeSet::new(),
+            peer: None,
             config,
         }
     }
@@ -891,7 +1060,10 @@ mod tests {
         MatchObject {
             family: Family::Dprc,
             name: name(name_),
+            row: 0,
+            container: Container::Root,
             anchor: BTreeSet::new(),
+            peer: None,
             config,
             from: None,
         }
@@ -916,7 +1088,9 @@ mod tests {
         assert_eq!(
             match_board(&board, &compiled),
             MatchVerdict::Refused(BTreeSet::from([Ambiguity {
-                family: Family::Dprc
+                family: Family::Dprc,
+                container: Container::Root,
+                label: None,
             }]))
         );
 
@@ -1009,6 +1183,142 @@ mod tests {
             converge_class(&added, &pre),
             Class::Disruptive,
             "the create itself is disruptive"
+        );
+    }
+
+    // ---- the collision arms (design D5; matcher-unification) ----
+    // Rows of the construct `fab` in tenant container `t`, one per row of a
+    // software-fabric forwarder, all labelled with the construct name.
+
+    fn fab_row(handle: u32, peer: Option<&str>, variant: &str) -> BoardObject {
+        BoardObject {
+            family: Family::Dpni,
+            handle: Handle::new(handle),
+            label: Some(name("fab")),
+            container: Container::Child(TenantName::from("t")),
+            anchor: BTreeSet::new(),
+            peer: peer.map(name),
+            config: link_config(variant),
+        }
+    }
+
+    fn fab_compiled(row: u32, peer: Option<&str>, variant: &str) -> MatchObject {
+        MatchObject {
+            family: Family::Dpni,
+            name: name("fab"),
+            row,
+            container: Container::Child(TenantName::from("t")),
+            anchor: BTreeSet::new(),
+            peer: peer.map(name),
+            config: link_config(variant),
+            from: None,
+        }
+    }
+
+    fn pair(compiled: MatchObject, handle: u32) -> MatchPair {
+        MatchPair {
+            compiled,
+            handle: Handle::new(handle),
+        }
+    }
+
+    /// peerSelectsTest (`match.qnt`): the peer rung beats the min-handle tie-break. Row
+    /// 2 is wired to member m2, row 1 (the lesser handle) is unwired; the claimant wired
+    /// to m2 takes row 2 and row 1 stays free for the other claim.
+    #[test]
+    fn peer_selects() {
+        let board = BTreeSet::from([fab_row(1, None, "a"), fab_row(2, Some("m2"), "a")]);
+        let compiled = BTreeSet::from([
+            fab_compiled(0, Some("m1"), "a"),
+            fab_compiled(1, Some("m2"), "a"),
+        ]);
+        assert_eq!(
+            plan_of(&board, &compiled).pairs,
+            BTreeSet::from([
+                pair(fab_compiled(1, Some("m2"), "a"), 2),
+                pair(fab_compiled(0, Some("m1"), "a"), 1),
+            ])
+        );
+        let once = converge(&compiled, &board);
+        assert_eq!(converge(&compiled, &once), once);
+        assert!(plan_of(&once, &compiled).renamed.is_empty());
+    }
+
+    /// injectiveTraversalTest (`match.qnt`): two edges, two rows, no shared claim. Each
+    /// row is wired to one member, handles in the opposite order to the rows; each
+    /// claimant takes its own wire and the board is already converged.
+    #[test]
+    fn injective_traversal() {
+        let board = BTreeSet::from([fab_row(1, Some("m2"), "a"), fab_row(2, Some("m1"), "a")]);
+        let compiled = BTreeSet::from([
+            fab_compiled(0, Some("m1"), "a"),
+            fab_compiled(1, Some("m2"), "a"),
+        ]);
+        let plan = plan_of(&board, &compiled);
+        assert_eq!(
+            plan.pairs,
+            BTreeSet::from([
+                pair(fab_compiled(0, Some("m1"), "a"), 2),
+                pair(fab_compiled(1, Some("m2"), "a"), 1),
+            ])
+        );
+        let handles: BTreeSet<Handle> = plan.pairs.iter().map(|p| p.handle).collect();
+        assert_eq!(handles.len(), plan.pairs.len(), "no row bound twice");
+        assert_eq!(converge(&compiled, &board), board);
+    }
+
+    /// collisionConfigKeyTest (`match.qnt`): config read-back narrows a label collision —
+    /// two unwired rows of differing config, two claimants of those configs; each takes
+    /// the row of its config.
+    #[test]
+    fn collision_config_key() {
+        let board = BTreeSet::from([fab_row(1, None, "a"), fab_row(2, None, "b")]);
+        let compiled = BTreeSet::from([fab_compiled(0, None, "b"), fab_compiled(1, None, "a")]);
+        assert_eq!(
+            plan_of(&board, &compiled).pairs,
+            BTreeSet::from([
+                pair(fab_compiled(0, None, "b"), 2),
+                pair(fab_compiled(1, None, "a"), 1),
+            ])
+        );
+        let once = converge(&compiled, &board);
+        assert_eq!(converge(&compiled, &once), once);
+    }
+
+    /// collisionFungibleTest (`match.qnt`; design D2; matcher-unification): two unwired
+    /// rows of one config collide on the full key, so any injective assignment is sound —
+    /// a config edit on the construct binds both, asserting the new config.
+    #[test]
+    fn collision_fungible() {
+        let board = BTreeSet::from([fab_row(1, None, "a"), fab_row(2, None, "a")]);
+        let compiled = BTreeSet::from([fab_compiled(0, None, "b"), fab_compiled(1, None, "b")]);
+        let plan = plan_of(&board, &compiled);
+        assert_eq!(plan.pairs.len(), 2);
+        assert!(plan.created.is_empty() && plan.removed.is_empty());
+        let once = converge(&compiled, &board);
+        assert_eq!(converge(&compiled, &once), once);
+        assert!(plan_of(&once, &compiled).renamed.is_empty());
+    }
+
+    /// collisionRefusesTest (`match.qnt`): two rows of one (family, container, label)
+    /// whose configs differ, one claimant matching neither; repairing either is a guess,
+    /// so the match refuses by name and the converge changes nothing.
+    #[test]
+    fn collision_refuses() {
+        let board = BTreeSet::from([fab_row(1, None, "a"), fab_row(2, None, "b")]);
+        let compiled = BTreeSet::from([fab_compiled(0, None, "c")]);
+        assert_eq!(
+            match_board(&board, &compiled),
+            MatchVerdict::Refused(BTreeSet::from([Ambiguity {
+                family: Family::Dpni,
+                container: Container::Child(TenantName::from("t")),
+                label: Some(name("fab")),
+            }]))
+        );
+        assert_eq!(
+            converge(&compiled, &board),
+            board,
+            "a refusal mutates nothing"
         );
     }
 }
