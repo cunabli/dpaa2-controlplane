@@ -14,7 +14,7 @@
   and co-location perturbations with named witnesses. Verify:
   `pnpm model:all:intent` green and `pnpm model:coverage` counts the new
   witnesses.
-- [ ] 1.3 Commit the chn stage-1 two-run engine test `#[ignore]`d with an
+- [x] 1.3 Commit the chn stage-1 two-run engine test `#[ignore]`d with an
   annotation naming this change and task 4.2 (the un-ignore site). Verify:
   `cargo test --workspace` green with the test ignored; quality floor green.
 

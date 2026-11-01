@@ -3900,7 +3900,7 @@ mod tests {
         use dpaa2_api::intent::refuse::{Compiled, compile};
         use dpaa2_api::intent::{
             Crypto, Dataplane, Fabric, Intent, Isolation, Member, Port, Switching, Tenant,
-            TenantRef,
+            TenantRef, kernel_tenant,
         };
         use dpaa2_api::testkit::ref_inventory;
 
@@ -4421,6 +4421,127 @@ mod tests {
                     .count(),
                 2,
                 "both fabric edges connect: {audit:?}"
+            );
+
+            let (before, created) = (mc.audit().len(), mc.created_cfgs().len());
+            all_ensure_passes(&intent, &c, &mc);
+            assert_eq!(
+                mc.audit().len(),
+                before,
+                "the re-run dispatches nothing: {:?}",
+                mc.audit()
+            );
+            assert_eq!(mc.created_cfgs().len(), created, "no dpni is re-created");
+        }
+
+        /// A kernel-forwarded software fabric with two member tenants: the kernel holds one
+        /// `br`-labelled wire dpni per member peer, so root carries two same-label dpnis (bead
+        /// dpaa2-controlplane-chn).
+        fn two_member_software_fabric_intent() -> Intent {
+            let member = |n: &str| Tenant {
+                name: n.into(),
+                dataplane: Dataplane::UserspacePoll,
+                max_cores: 4,
+                isolation: Isolation::Isolated,
+                renamed: None,
+                priority: None,
+            };
+            let br = Fabric {
+                name: "br".into(),
+                switching: Switching::Software,
+                forwarded_by: KERNEL.into(),
+                members: vec![Member::Tenant("a".into()), Member::Tenant("b".into())],
+                mac_table_size: None,
+                renamed: None,
+            };
+            Intent {
+                tenants: vec![kernel_tenant(16), member("a"), member("b")],
+                fabrics: vec![br],
+                ..Intent::empty()
+            }
+        }
+
+        // Each software-fabric wire pairs a distinct root forwarder row with its member's row,
+        // and the re-run plans nothing (house rule 6 fixpoint; bead dpaa2-controlplane-chn).
+        // FAILS today: run 2 resolves edge 2's root end by first label match to edge 1's row.
+        #[test]
+        #[ignore = "matcher-unification task 4.2 un-ignores this: run 2 fails until link/population resolution routes through the matcher (bead dpaa2-controlplane-chn)"]
+        fn sw_fabric_two_members_pair_distinct_rows_and_rerun_is_a_fixpoint() {
+            let intent = two_member_software_fabric_intent();
+            let c =
+                compile(&intent, &ref_inventory(16)).expect("the software-fabric intent compiles");
+            // Preconditions: two `br` dpnis in root, each the forwarder end of its own wire edge.
+            let root_br: Vec<_> = c
+                .plan
+                .objects
+                .iter()
+                .filter(|o| {
+                    o.key().family == Family::Dpni
+                        && o.container() == &Container::Root
+                        && o.label().as_str() == "br"
+                })
+                .map(|o| o.key().clone())
+                .collect();
+            assert_eq!(
+                root_br.len(),
+                2,
+                "two same-label dpnis in root: {root_br:?}"
+            );
+            let forwarder_ends: Vec<_> = c
+                .plan
+                .edges
+                .iter()
+                .filter_map(dpaa2_api::intent::compiled::Edge::link_edge_dpnis)
+                .map(|(a, _)| a.clone())
+                .collect();
+            assert_eq!(
+                forwarder_ends, root_br,
+                "each root `br` dpni ends its own wire edge"
+            );
+
+            let snapshot = FakeBackend::new().with_inventory(ref_inventory(16));
+            let (refused, _drift, _switches) = plan_admission(&c.plan, &snapshot).unwrap();
+            // Headroom only, the V-ROLLBACK-1 operator staging: draw + 1 free DPL-born rows per pool family.
+            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let mut ordinal = 1000;
+            for (&family, &draw) in &refused.draw.pool {
+                for _ in 0..=draw {
+                    mc = mc.with_pool_object(
+                        DprcId::ROOT,
+                        ObservedPoolObject {
+                            object: ObjectRef::new(family, ordinal),
+                            label: RawLabel::from(""),
+                            plugged: true,
+                            drawn: false,
+                        },
+                    );
+                    ordinal += 1;
+                }
+            }
+            all_ensure_passes(&intent, &c, &mc);
+            // Each member's `br` row is wired to a distinct root `br` row, and back.
+            let mut root_peers = Vec::new();
+            for &id in mc.observe_containers().unwrap().keys() {
+                for r in mc.observe_pool(Some(id), Family::Dpni).unwrap() {
+                    let member = DpniId::new(r.object.ordinal());
+                    let peer = mc
+                        .dprc_get_connection(member)
+                        .unwrap()
+                        .expect("member wired");
+                    assert_eq!(
+                        mc.dprc_get_connection(DpniId::new(peer.ordinal())).unwrap(),
+                        Some(r.object),
+                        "the wire is symmetric"
+                    );
+                    root_peers.push(peer);
+                }
+            }
+            root_peers.sort();
+            root_peers.dedup();
+            assert_eq!(
+                root_peers.len(),
+                2,
+                "two distinct root rows: {root_peers:?}"
             );
 
             let (before, created) = (mc.audit().len(), mc.created_cfgs().len());
