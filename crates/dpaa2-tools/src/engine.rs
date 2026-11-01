@@ -4332,7 +4332,7 @@ mod tests {
         }
 
         /// Runs every ensure pass in `main.rs` order, asserting each converges or prunes nothing.
-        fn all_ensure_passes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
+        pub(super) fn all_ensure_passes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
             let cfg = disruptive();
             let (admission, _drift, _switches) = plan_admission(&c.plan, mc).unwrap();
             assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
@@ -4638,7 +4638,7 @@ mod tests {
                 .expect("the up0 demux is planned")
         }
 
-        fn demux_cfg(c: &Compiled) -> DpdmuxCfg {
+        pub(super) fn demux_cfg(c: &Compiled) -> DpdmuxCfg {
             match demux_obj(c).attributes() {
                 Attributes::Dpdmux { cfg } => *cfg,
                 other => panic!("not a dpdmux: {other:?}"),
@@ -4646,7 +4646,7 @@ mod tests {
         }
 
         /// The planned `(ifx, peer)` pairs resolved against the board, through the pass's own resolver.
-        fn peers(c: &Compiled, mc: &FakeBackend) -> Vec<(u32, ObjectRef)> {
+        pub(super) fn peers(c: &Compiled, mc: &FakeBackend) -> Vec<(u32, ObjectRef)> {
             let children: BTreeMap<ConstructName, DprcId> = mc
                 .observe_containers()
                 .unwrap()
@@ -4665,7 +4665,7 @@ mod tests {
         }
 
         /// A pinned-board read-back of a plugged demux of `cfg` with interfaces `0..=num_ifs` faced per `peers`.
-        fn detail_of(cfg: &DpdmuxCfg, peers: &[(u32, ObjectRef)]) -> DpdmuxDetail {
+        pub(super) fn detail_of(cfg: &DpdmuxCfg, peers: &[(u32, ObjectRef)]) -> DpdmuxDetail {
             let peers: BTreeMap<u32, ObjectRef> = peers.iter().copied().collect();
             DpdmuxDetail {
                 id: Some(DEMUX.ordinal()),
@@ -5256,6 +5256,577 @@ mod tests {
                 vec!["unbind:dpni.99".to_owned(), "destroy:dpni.99".to_owned()],
                 "unbind precedes destroy (ADR-0008 §8), and no connect this pass"
             );
+        }
+    }
+
+    /// The standing conformance matrix (bead dpaa2-controlplane-v8n): every derivable intent
+    /// shape, `derive.rs` dpni origins (port, link side, attach, wire owner, wire member,
+    /// downlink) crossed with tenant placements (root kernel, root restricted-to-kernel, own
+    /// child, holder's child), compiles and runs every `main.rs` ensure pass in order on an
+    /// unseeded fake staged with pool headroom only, converges refusal-free with each planned
+    /// dpni on the board, and re-runs as a fixpoint (house rule 6). A refusal shape refuses
+    /// typed, identically on both runs, with no verb dispatched.
+    ///
+    /// Recorded create-without-prune asymmetries (bead dpaa2-controlplane-v8n): the passes
+    /// create child dpnis inside declared containers, child demuxes, and same-label surplus
+    /// root dpnis, but no prune pass removes a surplus of any of the three, so the matrix
+    /// intentionally asserts no prune symmetry for them; it asserts only that a converged
+    /// board prunes nothing.
+    mod matrix {
+        use dpaa2_api::contract::fake::FakeBackend;
+        use dpaa2_api::core::model::{DpmacId, LinkType, MacAddr, MacMode, ObjectRef};
+        use dpaa2_api::families::pool_lifecycle::RawDriver;
+        use dpaa2_api::intent::refuse::{Compiled, compile};
+        use dpaa2_api::intent::{
+            Crypto, Dataplane, Fabric, Intent, Isolation, Link, Member, Port, SharedUplink,
+            Switching, Tenant, TenantRef, kernel_tenant,
+        };
+        use dpaa2_api::testkit::ref_inventory;
+
+        use super::demuxed::{demux_cfg, detail_of, peers};
+        use super::switched::all_ensure_passes;
+        use super::*;
+
+        fn tenant(
+            name: impl Into<TenantName>,
+            dataplane: Dataplane,
+            isolation: Isolation,
+        ) -> Tenant {
+            Tenant {
+                name: name.into(),
+                dataplane,
+                max_cores: 8,
+                isolation,
+                renamed: None,
+                priority: None,
+            }
+        }
+
+        fn poll(name: impl Into<TenantName>) -> Tenant {
+            tenant(name, Dataplane::UserspacePoll, Isolation::Isolated)
+        }
+
+        /// A public userspace-poll holder a restricted drawer pools.
+        fn holder(name: impl Into<TenantName>) -> Tenant {
+            tenant(name, Dataplane::UserspacePoll, Isolation::Public)
+        }
+
+        /// A restricted drawer: kernel-netlink in root when it pools the kernel, else
+        /// userspace-poll in its holder's child (the dataplane must match the holder).
+        fn drawer(name: impl Into<TenantName>, pool: impl Into<TenantName>) -> Tenant {
+            let pool = pool.into();
+            let dataplane = if pool.is_kernel() {
+                Dataplane::KernelNetlink
+            } else {
+                Dataplane::UserspacePoll
+            };
+            tenant(name, dataplane, Isolation::Restricted { pool })
+        }
+
+        fn port(name: impl Into<ConstructName>, dpmac: u32, owner: impl Into<TenantName>) -> Port {
+            Port {
+                name: name.into(),
+                dpmac: DpmacId::new(dpmac),
+                rate: 10_000,
+                tenant: TenantRef::from_name(owner.into()),
+                mac: None,
+                mac_mode: MacMode::Assert,
+                renamed: None,
+            }
+        }
+
+        fn link(
+            name: impl Into<ConstructName>,
+            a: impl Into<TenantName>,
+            b: impl Into<TenantName>,
+        ) -> Link {
+            Link {
+                name: name.into(),
+                interface_a: TenantRef::from_name(a.into()),
+                interface_b: TenantRef::from_name(b.into()),
+                renamed: None,
+            }
+        }
+
+        fn fabric(
+            name: impl Into<ConstructName>,
+            switching: Switching,
+            by: impl Into<TenantName>,
+            members: Vec<Member>,
+        ) -> Fabric {
+            Fabric {
+                name: name.into(),
+                switching,
+                forwarded_by: by.into(),
+                members,
+                mac_table_size: (switching == Switching::Hardware).then_some(256),
+                renamed: None,
+            }
+        }
+
+        fn shared(
+            name: impl Into<ConstructName>,
+            by: impl Into<TenantName>,
+            uplink: impl Into<ConstructName>,
+            consumers: impl IntoIterator<Item = impl Into<TenantName>>,
+        ) -> SharedUplink {
+            SharedUplink {
+                name: name.into(),
+                steered_by: by.into(),
+                uplink: uplink.into(),
+                consumers: consumers.into_iter().map(Into::into).collect(),
+                renamed: None,
+            }
+        }
+
+        fn t(name: impl Into<TenantName>) -> Member {
+            Member::Tenant(name.into())
+        }
+
+        fn p(name: impl Into<ConstructName>) -> Member {
+            Member::Port(name.into())
+        }
+
+        fn f(name: impl Into<ConstructName>) -> Member {
+            Member::Fabric(name.into())
+        }
+
+        /// The intent corpus, one fixture per shape.
+        ///
+        /// Colliding shapes, any intent placing two same-label dpni rows in one container
+        /// (multi-member software fabrics, co-located restricted tenants carrying one
+        /// construct), are excluded here: they are known-broken until the matcher-unification
+        /// change lands, and matcher-unification task 6.1 adds them as refusal and convergence
+        /// rows. Every fixture below is a single-member or one-tenant-per-container variant.
+        mod shapes {
+            use super::*;
+
+            fn intent(tenants: Vec<Tenant>) -> Intent {
+                Intent {
+                    tenants,
+                    ..Intent::empty()
+                }
+            }
+
+            /// Port origin, root kernel: the kernel terminates `p7`.
+            pub(super) fn port_on_root_kernel() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, KERNEL)],
+                    ..intent(vec![])
+                }
+            }
+
+            /// Port origin, root restricted-to-kernel: the drawer terminates `p7` in root.
+            pub(super) fn port_on_root_restricted() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, "sec")],
+                    ..intent(vec![kernel_tenant(16), drawer("sec", KERNEL)])
+                }
+            }
+
+            /// Port origin, own child: an isolated poll tenant terminates `p7`.
+            pub(super) fn port_on_own_child() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, "vpp")],
+                    ..intent(vec![poll("vpp")])
+                }
+            }
+
+            /// Port origin, holder's child: the holder and its drawer each terminate a port.
+            pub(super) fn port_on_holder_child() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, "pri"), port("p8", 8, "sec")],
+                    ..intent(vec![holder("pri"), drawer("sec", "pri")])
+                }
+            }
+
+            /// Link sides, root kernel to own child.
+            pub(super) fn link_root_kernel_to_child() -> Intent {
+                Intent {
+                    links: vec![link("l0", KERNEL, "vpp")],
+                    ..intent(vec![kernel_tenant(16), poll("vpp")])
+                }
+            }
+
+            /// Link sides, own child to own child.
+            pub(super) fn link_child_to_child() -> Intent {
+                Intent {
+                    links: vec![link("l0", "a", "b")],
+                    ..intent(vec![poll("a"), poll("b")])
+                }
+            }
+
+            /// Link sides, root restricted-to-kernel to own child.
+            pub(super) fn link_root_restricted_to_child() -> Intent {
+                Intent {
+                    links: vec![link("l0", "sec", "vpp")],
+                    ..intent(vec![kernel_tenant(16), drawer("sec", KERNEL), poll("vpp")])
+                }
+            }
+
+            /// Link sides, holder's child to own child.
+            pub(super) fn link_holder_child_to_child() -> Intent {
+                Intent {
+                    links: vec![link("l0", "sec", "vpp")],
+                    ..intent(vec![holder("pri"), drawer("sec", "pri"), poll("vpp")])
+                }
+            }
+
+            /// Attach origin, own child: the V-DPSW-5 hardware fabric over the kernel's `uplink`.
+            pub(super) fn attach_own_child() -> Intent {
+                let lan = fabric(
+                    "lan",
+                    Switching::Hardware,
+                    KERNEL,
+                    vec![p("uplink"), t("edge")],
+                );
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan],
+                    ..intent(vec![poll("edge")])
+                }
+            }
+
+            /// Attach origin, root kernel, no demux edge: the kernel is a member of its own
+            /// hardware fabric (the bead dpaa2-controlplane-6pd class).
+            pub(super) fn attach_root_kernel_no_demux() -> Intent {
+                let lan = fabric(
+                    "lan",
+                    Switching::Hardware,
+                    KERNEL,
+                    vec![p("uplink"), t(KERNEL)],
+                );
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan],
+                    ..intent(vec![])
+                }
+            }
+
+            /// Attach origin, root restricted-to-kernel, no demux edge.
+            pub(super) fn attach_root_restricted_no_demux() -> Intent {
+                let lan = fabric(
+                    "lan",
+                    Switching::Hardware,
+                    KERNEL,
+                    vec![p("uplink"), t("sec")],
+                );
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan],
+                    ..intent(vec![kernel_tenant(16), drawer("sec", KERNEL)])
+                }
+            }
+
+            /// Attach origin, holder's child.
+            pub(super) fn attach_holder_child() -> Intent {
+                let lan = fabric(
+                    "lan",
+                    Switching::Hardware,
+                    KERNEL,
+                    vec![p("uplink"), t("sec")],
+                );
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan],
+                    ..intent(vec![holder("pri"), drawer("sec", "pri")])
+                }
+            }
+
+            /// Software fabric, wire owner in root kernel, one member in its own child.
+            pub(super) fn sw_fabric_owner_root_kernel() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, KERNEL, vec![t("vpp")])],
+                    ..intent(vec![kernel_tenant(16), poll("vpp")])
+                }
+            }
+
+            /// Software fabric, wire owner in root restricted-to-kernel.
+            pub(super) fn sw_fabric_owner_root_restricted() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, "sec", vec![t("vpp")])],
+                    ..intent(vec![kernel_tenant(16), drawer("sec", KERNEL), poll("vpp")])
+                }
+            }
+
+            /// Software fabric, wire owner and member each in their own child.
+            pub(super) fn sw_fabric_owner_own_child() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, "vpp", vec![t("a")])],
+                    ..intent(vec![poll("vpp"), poll("a")])
+                }
+            }
+
+            /// Software fabric, wire owner in its holder's child.
+            pub(super) fn sw_fabric_owner_holder_child() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, "sec", vec![t("vpp")])],
+                    ..intent(vec![holder("pri"), drawer("sec", "pri"), poll("vpp")])
+                }
+            }
+
+            /// Software fabric, wire member in root restricted-to-kernel.
+            pub(super) fn sw_fabric_member_root_restricted() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, "vpp", vec![t("sec")])],
+                    ..intent(vec![kernel_tenant(16), drawer("sec", KERNEL), poll("vpp")])
+                }
+            }
+
+            /// Software fabric, wire member in its holder's child.
+            pub(super) fn sw_fabric_member_holder_child() -> Intent {
+                Intent {
+                    fabrics: vec![fabric("br", Switching::Software, KERNEL, vec![t("sec")])],
+                    ..intent(vec![kernel_tenant(16), holder("pri"), drawer("sec", "pri")])
+                }
+            }
+
+            /// Chain: a child-forwarded software fabric lists a hardware fabric, so its forwarder
+            /// attaches through the chained interface.
+            pub(super) fn chain_sw_lists_hw() -> Intent {
+                let lan = fabric("lan", Switching::Hardware, KERNEL, vec![p("uplink")]);
+                let br = fabric("br", Switching::Software, "vpp", vec![t("a"), f("lan")]);
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan, br],
+                    ..intent(vec![poll("vpp"), poll("a")])
+                }
+            }
+
+            /// Chain: a hardware fabric lists a kernel-forwarded software fabric, so the kernel
+            /// attaches in root through the member interface (Attach root, no demux edge).
+            pub(super) fn chain_hw_lists_sw() -> Intent {
+                let lan = fabric(
+                    "lan",
+                    Switching::Hardware,
+                    KERNEL,
+                    vec![p("uplink"), f("br")],
+                );
+                let br = fabric("br", Switching::Software, KERNEL, vec![t("vpp")]);
+                Intent {
+                    ports: vec![port("uplink", 7, KERNEL)],
+                    fabrics: vec![lan, br],
+                    ..intent(vec![poll("vpp")])
+                }
+            }
+
+            /// Downlink origin, root kernel and own child: the R1 kernel-steered shared uplink.
+            pub(super) fn shared_uplink_kernel_steered() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, KERNEL)],
+                    shared_uplinks: vec![shared("wan", KERNEL, "p7", [KERNEL, "remote"])],
+                    ..intent(vec![poll("remote")])
+                }
+            }
+
+            /// Downlink origin, root restricted-to-kernel.
+            pub(super) fn shared_uplink_root_restricted_consumer() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, KERNEL)],
+                    shared_uplinks: vec![shared("wan", KERNEL, "p7", ["sec", "remote"])],
+                    ..intent(vec![drawer("sec", KERNEL), poll("remote")])
+                }
+            }
+
+            /// Downlink origin, holder's child.
+            pub(super) fn shared_uplink_holder_child_consumer() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, KERNEL)],
+                    shared_uplinks: vec![shared("wan", KERNEL, "p7", ["sec", "remote"])],
+                    ..intent(vec![holder("pri"), drawer("sec", "pri"), poll("remote")])
+                }
+            }
+
+            /// Downlink origin, own children, under a DPDK-claimed demux in the steering child.
+            pub(super) fn shared_uplink_child_steered() -> Intent {
+                Intent {
+                    ports: vec![port("p7", 7, "vpp")],
+                    shared_uplinks: vec![shared("wan", "vpp", "p7", ["vpp", "remote"])],
+                    ..intent(vec![poll("vpp"), poll("remote")])
+                }
+            }
+
+            /// Crypto: a dpseci has no executor, so the run refuses before any verb.
+            pub(super) fn crypto_refused() -> Intent {
+                Intent {
+                    crypto: vec![Crypto {
+                        tenant: "scratch".into(),
+                        flows: 4,
+                    }],
+                    ..intent(vec![poll("scratch")])
+                }
+            }
+        }
+
+        /// The board `main.rs` would compile against, with the kernel completed the same way.
+        fn compiled(mut intent: Intent) -> (Intent, Compiled) {
+            crate::complete_kernel(&mut intent, 16);
+            let c = compile(&intent, &ref_inventory(16)).expect("the shape compiles");
+            (intent, c)
+        }
+
+        /// An unseeded fake staged with headroom only, the V-ROLLBACK-1 operator staging:
+        /// draw + 1 free DPL-born rows per pool family, beside the inventory's DPC-born dpmacs
+        /// (the dispatch table's `NoCreate` row, which no pass creates).
+        fn with_headroom(c: &Compiled) -> FakeBackend {
+            let snapshot = FakeBackend::new().with_inventory(ref_inventory(16));
+            let (admission, _drift, _switches) = plan_admission(&c.plan, &snapshot).unwrap();
+            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            for &id in ref_inventory(16).dpmacs.keys() {
+                let last = u8::try_from(id.into_inner()).unwrap();
+                mc = mc.with_dpmac(id, LinkType::Phy, MacAddr::new([0x02, 0, 0, 0, 0, last]));
+            }
+            let mut ordinal = 1000;
+            for (&family, &draw) in &admission.draw.pool {
+                for _ in 0..=draw {
+                    let row = ObservedPoolObject {
+                        object: ObjectRef::new(family, ordinal),
+                        label: RawLabel::from(""),
+                        plugged: true,
+                        drawn: false,
+                    };
+                    mc = mc.with_pool_object(DprcId::ROOT, row);
+                    ordinal += 1;
+                }
+            }
+            mc
+        }
+
+        /// The board scope of a planned container: root, or the child dprc carrying its label.
+        fn scope_of(mc: &FakeBackend, container: &Container) -> Option<DprcId> {
+            let Container::Child(name) = container else {
+                return None;
+            };
+            let found = mc
+                .observe_containers()
+                .unwrap()
+                .into_iter()
+                .find_map(|(id, cont)| (cont.label.as_str() == name.as_str()).then_some(id));
+            Some(found.unwrap_or_else(|| panic!("no container for {name}")))
+        }
+
+        /// Every planned dpni stands on the board in its planned container, by label.
+        fn assert_every_dpni_reified(c: &Compiled, mc: &FakeBackend) {
+            for o in c
+                .plan
+                .objects
+                .iter()
+                .filter(|o| o.key().family == Family::Dpni)
+            {
+                let scope = scope_of(mc, o.container());
+                let rows = mc.observe_pool(scope, Family::Dpni).unwrap();
+                assert!(
+                    rows.iter().any(|r| r.label.as_str() == o.label().as_str()),
+                    "planned {:?} is not on the board: {rows:?}",
+                    o.key()
+                );
+            }
+        }
+
+        /// Scripts the board-only read-backs the fake never synthesizes, exactly as the first run
+        /// dispatched them: each VFIO-bound child, and each created demux's detail.
+        fn with_board_only_read_backs(c: &Compiled, mut mc: FakeBackend) -> FakeBackend {
+            let audit = mc.audit();
+            let ids: Vec<DprcId> = mc.observe_containers().unwrap().keys().copied().collect();
+            for id in ids {
+                if audit.contains(&format!("vfio_bind:{id}")) {
+                    mc = mc.with_bound_dprc(id, RawDriver::from("vfio-fsl-mc"));
+                }
+            }
+            if let Some(demux) = c
+                .plan
+                .objects
+                .iter()
+                .find(|o| o.key().family == Family::Dpdmux)
+            {
+                let created = mc
+                    .observe_pool(scope_of(&mc, demux.container()), Family::Dpdmux)
+                    .unwrap()
+                    .into_iter()
+                    .find(|r| r.label.as_str() == demux.label().as_str())
+                    .expect("the demux is created")
+                    .object;
+                let read_back = detail_of(&demux_cfg(c), &peers(c, &mc));
+                mc = mc.with_dpdmux_detail(created, read_back);
+            }
+            mc
+        }
+
+        /// The convergence row: refusal-free on run 1, every dpni reified, nothing on run 2.
+        fn converges_twice(intent: Intent) {
+            let (intent, c) = compiled(intent);
+            reify_guard(&c.plan).expect("every construct has an executor");
+            let mc = with_headroom(&c);
+            all_ensure_passes(&intent, &c, &mc);
+            assert_every_dpni_reified(&c, &mc);
+
+            let mc = with_board_only_read_backs(&c, mc);
+            let (before, created) = (mc.audit().len(), mc.created_cfgs().len());
+            reify_guard(&c.plan).expect("every construct has an executor");
+            all_ensure_passes(&intent, &c, &mc);
+            assert_eq!(
+                mc.audit().len(),
+                before,
+                "the re-run dispatches nothing: {:?}",
+                mc.audit()
+            );
+            assert_eq!(mc.created_cfgs().len(), created, "no dpni is re-created");
+        }
+
+        /// The refusal row: the same typed refusal on both runs, before any verb.
+        fn refuses_twice(intent: Intent) -> ReifyRefusal {
+            let (_intent, c) = compiled(intent);
+            let mc = with_headroom(&c);
+            let first = reify_guard(&c.plan).expect_err("the shape refuses typed");
+            let second = reify_guard(&c.plan).expect_err("the shape refuses typed");
+            assert_eq!(first, second, "the refusal is identical across runs");
+            assert!(mc.audit().is_empty(), "no verb reached the board");
+            first
+        }
+
+        macro_rules! converges {
+            ($($shape:ident),* $(,)?) => {
+                $(
+                    #[test]
+                    fn $shape() {
+                        converges_twice(shapes::$shape());
+                    }
+                )*
+            };
+        }
+
+        converges! {
+            port_on_root_kernel,
+            port_on_root_restricted,
+            port_on_own_child,
+            port_on_holder_child,
+            link_root_kernel_to_child,
+            link_child_to_child,
+            link_root_restricted_to_child,
+            link_holder_child_to_child,
+            attach_own_child,
+            attach_root_kernel_no_demux,
+            attach_root_restricted_no_demux,
+            attach_holder_child,
+            sw_fabric_owner_root_kernel,
+            sw_fabric_owner_root_restricted,
+            sw_fabric_owner_own_child,
+            sw_fabric_owner_holder_child,
+            sw_fabric_member_root_restricted,
+            sw_fabric_member_holder_child,
+            chain_sw_lists_hw,
+            chain_hw_lists_sw,
+            shared_uplink_kernel_steered,
+            shared_uplink_root_restricted_consumer,
+            shared_uplink_holder_child_consumer,
+            shared_uplink_child_steered,
+        }
+
+        #[test]
+        fn crypto_refused() {
+            let refusal = refuses_twice(shapes::crypto_refused());
+            assert_eq!(refusal.family, Family::Dpseci);
+            assert_eq!(refusal.trigger, "crypto-provisioning change (ADR-0023 D10)");
         }
     }
 }
