@@ -53,12 +53,13 @@ use dpaa2_api::plan::dpsw::{
     cfg_from_attributes, observed_face_of, plan_cfg_drift, plan_interposition,
     plan_switched_domain,
 };
+use dpaa2_api::plan::matcher::pair_link_ends;
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::{Class, Plan, RebuildRefusal, Transition};
 use dpaa2_mc::{
-    default_dpio_cfg, dispatch_child_population, dispatch_pool_deltas, plan_child_population,
-    vfio_handoff,
+    default_dpio_cfg, dispatch_child_population, dispatch_pool_deltas, observe_link_census,
+    plan_child_population, vfio_handoff,
 };
 
 /// The root pool drift value types now live in [`dpaa2_api::plan::pool`]; re-exported so the
@@ -2256,6 +2257,7 @@ fn link_observe_scope(id: DprcId) -> Option<DprcId> {
 struct LinkPoolCache<'m, M: McControl> {
     mc: &'m M,
     rows: RefCell<BTreeMap<Option<DprcId>, Vec<ObservedPoolObject>>>,
+    ends: RefCell<Option<BTreeMap<ObjectKey, ObjectRef>>>,
 }
 
 impl<'m, M: McControl> LinkPoolCache<'m, M> {
@@ -2263,7 +2265,24 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
         Self {
             mc,
             rows: RefCell::new(BTreeMap::new()),
+            ends: RefCell::new(None),
         }
+    }
+
+    /// Every planned link end's observed row, resolved once per pass through [`pair_link_ends`] so
+    /// the edges share one injective pairing (design D5; matcher-unification).
+    fn link_ends(
+        &self,
+        plan: &CompiledPlan,
+        children: &BTreeMap<ConstructName, DprcId>,
+    ) -> Result<BTreeMap<ObjectKey, ObjectRef>, Error> {
+        if let Some(ends) = self.ends.borrow().as_ref() {
+            return Ok(ends.clone());
+        }
+        let census = observe_link_census(self.mc, plan, children, |scope| self.dpni_rows(scope))?;
+        let ends = pair_link_ends(plan, &census);
+        *self.ends.borrow_mut() = Some(ends.clone());
+        Ok(ends)
     }
 
     /// The dpni pool rows for `scope`, observed once then served from the cache for the rest of the
@@ -2281,12 +2300,14 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
     /// freshly minted end would otherwise be absent from a later edge's resolution.
     fn invalidate(&self, scope: Option<DprcId>) {
         self.rows.borrow_mut().remove(&scope);
+        self.ends.borrow_mut().take();
     }
 }
 
 /// Resolves one dpni↔dpni edge's two ends from the compiled plan and the board
-/// (cross-dprc-links design D2): looks up both planned ends, reads each container's dpni rows
-/// once, and hands the census to [`link_edge_plan`], the single home of the end judgment.
+/// (cross-dprc-links design D2): looks up both planned ends, takes the rows the pass's one
+/// [`pair_link_ends`] pairing gave them (design D5; matcher-unification), and hands them to
+/// [`link_edge_plan`], the single home of the end judgment.
 fn resolve_link_edge<'a, M: McControl>(
     cache: &LinkPoolCache<'_, M>,
     plan: &'a CompiledPlan,
@@ -2313,19 +2334,11 @@ fn resolve_link_edge<'a, M: McControl>(
     ) else {
         return Ok(LinkEdgePlan::Skip);
     };
-
-    let a_rows = cache.dpni_rows(link_observe_scope(a_id))?;
-    let b_rows_read;
-    let b_rows = if a_id == b_id {
-        &a_rows
-    } else {
-        b_rows_read = cache.dpni_rows(link_observe_scope(b_id))?;
-        &b_rows_read
-    };
+    let ends = cache.link_ends(plan, children)?;
     Ok(link_edge_plan(
         label,
-        (a_id, a_cfg, &a_rows),
-        (b_id, b_cfg, b_rows),
+        (a_id, a_cfg, ends.get(a_key).copied()),
+        (b_id, b_cfg, ends.get(b_key).copied()),
     ))
 }
 
@@ -3131,22 +3144,12 @@ mod tests {
             compile(&intent, &ref_inventory(16)).expect("the link intent compiles")
         }
 
-        // root↔root: the kernel end plus a restricted-to-kernel tenant (its dataplane must match the
-        // kernel holder), so both link-end dpnis land in dprc.1 sharing the link-name label.
-        fn compiled_root_root() -> Compiled {
-            let secondary = Tenant {
-                name: "sec".into(),
-                dataplane: Dataplane::KernelNetlink,
-                max_cores: 16,
-                isolation: Isolation::Restricted {
-                    pool: "kernel".into(),
-                },
-                renamed: None,
-                priority: None,
-            };
+        // root↔child: the kernel end in dprc.1 and an isolated tenant's end in its own child (two
+        // tenants sharing one container refuse at compile; design D4; matcher-unification).
+        fn compiled_root_child() -> Compiled {
             compiled(
-                vec![kernel_tenant(16), secondary],
-                link(TenantRef::Kernel, TenantRef::from_name("sec".into())),
+                vec![kernel_tenant(16), isolated("neta".into())],
+                link(TenantRef::Kernel, TenantRef::from_name("neta".into())),
             )
         }
 
@@ -3189,39 +3192,42 @@ mod tests {
         }
 
         #[test]
-        fn root_to_root_creates_connects_plugs_and_is_idempotent() {
-            // The headline: an empty board wires a root↔root link — two root dpnis created,
-            // connected at the ancestor, both plugged — and a second pass actuates nothing.
-            let compiled = compiled_root_root();
+        fn root_end_creates_connects_plugs_and_is_idempotent() {
+            // The headline: a root↔child link with its child end resident — the root dpni created,
+            // connected at the ancestor, plugged — and a second pass actuates nothing.
+            let compiled = compiled_root_child();
             let mc = FakeBackend::new();
+            let (_child, child_end) = seed_child_end(&mc, "neta");
 
             assert_eq!(
                 converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).unwrap(),
                 LinkOutcome::Converged
             );
             let ends = link_rows(&mc, None);
-            assert_eq!(ends.len(), 2, "both root link dpnis created");
+            assert_eq!(ends.len(), 1, "the root link dpni created");
             assert_eq!(
                 connection(&mc, ends[0]),
-                Some(ends[1]),
+                Some(child_end),
                 "wired to each other"
             );
             assert_eq!(
-                connection(&mc, ends[1]),
+                connection(&mc, child_end),
                 Some(ends[0]),
                 "symmetric endpoint"
             );
             assert!(
-                plugged_ref(&mc, ends[0]) && plugged_ref(&mc, ends[1]),
-                "both ends plugged after the connect"
+                plugged_ref(&mc, ends[0]),
+                "the root end plugged after the connect"
             );
 
-            // Idempotent re-run: no third dpni, no re-connect.
+            // Idempotent re-run: no second root dpni, no re-connect.
+            let audit = mc.audit().len();
             assert_eq!(
                 converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).unwrap(),
                 LinkOutcome::Converged
             );
-            assert_eq!(link_rows(&mc, None).len(), 2, "no third root dpni");
+            assert_eq!(link_rows(&mc, None).len(), 1, "no second root dpni");
+            assert_eq!(mc.audit().len(), audit, "the re-run actuates nothing");
         }
 
         #[test]
@@ -3279,10 +3285,11 @@ mod tests {
 
         #[test]
         fn below_disruptive_is_refused_and_changes_nothing() {
-            // A root↔root link needs two creates, so the headline is Disruptive; a Hitless allow
-            // refuses and nothing is created.
-            let compiled = compiled_root_root();
+            // A root↔child link needs its root end created, so the headline is Disruptive; a
+            // Hitless allow refuses and nothing is created.
+            let compiled = compiled_root_child();
             let mc = FakeBackend::new();
+            seed_child_end(&mc, "neta");
             assert_eq!(
                 converge_links(&compiled.plan, &mc, link_cfg(Class::Hitless)).unwrap(),
                 LinkOutcome::DisruptionRefused {
@@ -3300,10 +3307,10 @@ mod tests {
         fn an_end_held_by_another_peer_is_a_rewire_refusal() {
             // DPRC-I5: a root end already wired to a foreign peer is a typed rewire refusal, and the
             // pass changes nothing — no silent reconnect.
-            let compiled = compiled_root_root();
+            let compiled = compiled_root_child();
             let mc = FakeBackend::new();
             let a = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
-            let _b = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
+            seed_child_end(&mc, "neta");
             let foreign = mc
                 .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
                 .unwrap();
@@ -3327,11 +3334,12 @@ mod tests {
 
         #[test]
         fn a_mixed_edge_foreign_held_end_refuses_before_any_create() {
-            // PASS2-F1: one root end exists under the link label wired to a foreign peer, its peer
-            // not yet created — the mixed edge refuses before the missing dpni is minted (DPRC-I5).
-            let compiled = compiled_root_root();
+            // PASS2-F1: the child end exists under the link label wired to a foreign peer, its root
+            // peer not yet created — the mixed edge refuses before the missing dpni is minted (DPRC-I5).
+            let compiled = compiled_root_child();
             let mc = FakeBackend::new();
-            let a = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
+            let (_child, a) = seed_child_end(&mc, "neta");
+            let a = DpniId::new(a.ordinal());
             let foreign = mc
                 .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
                 .unwrap();

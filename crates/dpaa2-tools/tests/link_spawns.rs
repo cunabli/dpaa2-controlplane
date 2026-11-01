@@ -8,6 +8,8 @@
 //! `observe_pool` 3 — resolve + two plug checks, `dprc_get_connection` 3 — two dispatch reads + one
 //! read-back). AFTER the pass cache it costs 3 (`observe_containers` 1, `observe_pool` 1 — the
 //! single resolve read, `dprc_get_connection` 1 — the kept post-dispatch read-back): ~7 → ~3/link.
+//! Those counts were taken on a root↔root link, a shape now refused at compile (design D4;
+//! matcher-unification); the test drives the root↔child link instead, itemized at the assertion.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -39,25 +41,24 @@ use dpaa2_tools::engine::{self, ConvergeConfig};
 
 const LINK: &str = "l0";
 
-// A root↔root link (the `link_faces.rs` idiom): the kernel end plus a restricted-to-kernel tenant,
-// so both link-end dpnis land in dprc.1 sharing the link-name label.
+// A root↔child link (the `link_faces.rs` idiom): the kernel end in dprc.1 and an isolated tenant's
+// end in its own child (two tenants sharing one container refuse at compile; design D4;
+// matcher-unification).
 fn compiled_root_link() -> Compiled {
-    let secondary = Tenant {
-        name: "sec".into(),
-        dataplane: Dataplane::KernelNetlink,
+    let neta = Tenant {
+        name: "neta".into(),
+        dataplane: Dataplane::UserspacePoll,
         max_cores: 16,
-        isolation: Isolation::Restricted {
-            pool: "kernel".into(),
-        },
+        isolation: Isolation::Isolated,
         renamed: None,
         priority: None,
     };
     let intent = Intent {
-        tenants: vec![kernel_tenant(16), secondary],
+        tenants: vec![kernel_tenant(16), neta],
         links: vec![Link {
             name: LINK.into(),
             interface_a: TenantRef::Kernel,
-            interface_b: TenantRef::from_name("sec".into()),
+            interface_b: TenantRef::from_name("neta".into()),
             renamed: None,
         }],
         ..Intent::empty()
@@ -290,13 +291,26 @@ impl McControl for SpawnCounter {
 }
 
 #[test]
-fn converge_links_spends_three_spawns_per_link() {
-    // A one-link empty board: both root ends are created, connected, and plugged this pass. BEFORE
-    // the pass cache the pass cost 7 spawns; the cache cuts the redundant resolve/plug reads and the
-    // duplicated connection reads, leaving the single resolve read, the kept post-dispatch read-back,
-    // and the one per-pass observe_containers (link-hardening task 5.1, S27).
+fn converge_links_spends_seven_spawns_per_root_child_link() {
+    // A one-link board with its child end resident: the root end is created, connected, and plugged
+    // this pass. The pass cache still reads each container's rows once (link-hardening task 5.1,
+    // S27): observe_containers 1, observe_pool 2 (root and child), dprc_get_connection 4 — the
+    // child row's wire for the peer rung (design D5; matcher-unification), the lone-end held check,
+    // the dispatch re-read of the resident end, and the post-dispatch read-back.
     let compiled = compiled_root_link();
     let mc = SpawnCounter::new();
+    // The child end as population leaves it, seeded through the uncounted inner fake.
+    let child = mc
+        .inner
+        .dprc_create(
+            DprcId::ROOT,
+            dprc::Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
+        .unwrap();
+    mc.inner
+        .create_dpni_in(child, &DpniCfg::defaults(), &ConstructName::from(LINK))
+        .unwrap();
     let outcome = engine::converge_links(&compiled.plan, &mc, disruptive()).unwrap();
     assert!(
         matches!(outcome, engine::LinkOutcome::Converged),
@@ -304,8 +318,8 @@ fn converge_links_spends_three_spawns_per_link() {
     );
     assert_eq!(
         mc.spawns(),
-        3,
-        "one-link pass spawns: observe_pool={}, dprc_get_connection={}, observe_containers={} (was 7 before the pass cache)",
+        7,
+        "one-link pass spawns: observe_pool={}, dprc_get_connection={}, observe_containers={}",
         mc.pool.get(),
         mc.conn.get(),
         mc.containers.get(),

@@ -5,9 +5,10 @@
 
 use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::core::model::{DprcId, MacMode, ObjectRef};
+use dpaa2_api::core::model::{DpniId, DprcId, MacMode, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
+use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::pool_lifecycle::RawDriver;
 use dpaa2_api::intent::refuse::{Compiled, compile};
 use dpaa2_api::intent::{
@@ -21,30 +22,37 @@ use dpaa2_tools::render;
 
 const LINK: &str = "l0";
 
-// A root↔root link: the kernel end plus a restricted-to-kernel tenant (dataplane matched to the
-// kernel holder), so both link-end dpnis land in dprc.1 sharing the link-name label.
+// A root↔child link: the kernel end in dprc.1 and an isolated tenant's end in its own child (two
+// tenants sharing one container refuse at compile; design D4; matcher-unification).
 fn compiled_root_link() -> Compiled {
-    let secondary = Tenant {
-        name: "sec".into(),
-        dataplane: Dataplane::KernelNetlink,
+    let neta = Tenant {
+        name: "neta".into(),
+        dataplane: Dataplane::UserspacePoll,
         max_cores: 16,
-        isolation: Isolation::Restricted {
-            pool: "kernel".into(),
-        },
+        isolation: Isolation::Isolated,
         renamed: None,
         priority: None,
     };
     let intent = Intent {
-        tenants: vec![kernel_tenant(16), secondary],
+        tenants: vec![kernel_tenant(16), neta],
         links: vec![Link {
             name: LINK.into(),
             interface_a: TenantRef::Kernel,
-            interface_b: TenantRef::from_name("sec".into()),
+            interface_b: TenantRef::from_name("neta".into()),
             renamed: None,
         }],
         ..Intent::empty()
     };
     compile(&intent, &ref_inventory(16)).expect("the root link intent compiles")
+}
+
+// The child end as population leaves it: neta's container observed, its link dpni resident.
+fn seed_child_end(mc: &FakeBackend) -> DpniId {
+    let child = mc
+        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .unwrap();
+    mc.create_dpni_in(child, &DpniCfg::defaults(), &link_label())
+        .unwrap()
 }
 
 fn disruptive() -> ConvergeConfig {
@@ -60,22 +68,23 @@ fn link_label() -> ConstructName {
 
 #[test]
 fn dry_run_shows_a_fresh_link_connect_with_provenance() {
-    // An empty board: both root ends are to be created, so a fresh connect is planned, rendered
-    // with its Disruptive class and the link-edge provenance tree.
+    // The child end is resident and the root end is to be created, so a fresh connect is planned,
+    // rendered with its Disruptive class and the link-edge provenance tree.
     let compiled = compiled_root_link();
     let mc = FakeBackend::new();
+    seed_child_end(&mc);
     let links = engine::plan_links(&compiled.plan, &mc).unwrap();
     insta::assert_snapshot!(render::render_links(&compiled.plan, &links));
 }
 
 #[test]
 fn dry_run_shows_a_held_end_refusal() {
-    // Two root link dpnis exist, but one is wired to a foreign peer: the dry-run renders the typed
-    // held-end refusal (DPRC-I5), the exact line ensure would refuse on.
+    // Both link dpnis exist, but the root end is wired to a foreign peer: the dry-run renders the
+    // typed held-end refusal (DPRC-I5), the exact line ensure would refuse on.
     let compiled = compiled_root_link();
     let mc = FakeBackend::new();
     let a = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
-    let _b = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
+    let _b = seed_child_end(&mc);
     let foreign = mc
         .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
         .unwrap();
@@ -95,7 +104,7 @@ fn dry_run_shows_a_b_side_held_end_refusal() {
     let compiled = compiled_root_link();
     let mc = FakeBackend::new();
     let _a = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
-    let b = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
+    let b = seed_child_end(&mc);
     let foreign = mc
         .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
         .unwrap();
@@ -115,7 +124,7 @@ fn converge_links_refuses_a_foreign_held_b_end() {
     let compiled = compiled_root_link();
     let mc = FakeBackend::new();
     let _a = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
-    let b = mc.create_dpni(&link_label(), &DpniCfg::defaults()).unwrap();
+    let b = seed_child_end(&mc);
     let foreign = mc
         .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
         .unwrap();
@@ -138,6 +147,7 @@ fn status_detail_shows_a_converged_link_from_dprc_get_connection() {
     // dprc_get_connection and renders the row.
     let compiled = compiled_root_link();
     let mc = FakeBackend::new();
+    seed_child_end(&mc);
     engine::converge_links(&compiled.plan, &mc, disruptive()).unwrap();
     let rows = engine::link_rows(&compiled.plan, &mc).unwrap();
     insta::assert_snapshot!(render::render_link_detail(&rows, &[]));

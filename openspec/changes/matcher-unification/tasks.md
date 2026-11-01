@@ -46,7 +46,7 @@
 
 ## 4. The links step — the chn carrier (design D5 rows 3, 4, 8, 9)
 
-- [ ] 4.1 Route `connect.rs::link_edge_plan` end resolution and
+- [x] 4.1 Route `connect.rs::link_edge_plan` end resolution and
   `populate.rs::planned_link_peer` through the matcher verdict (peer rung +
   injective claim); single definition site, no pass-local label scan remains in
   either. Verify: `cargo test -p dpaa2-api -p dpaa2-mc` green.
