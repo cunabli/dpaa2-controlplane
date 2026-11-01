@@ -499,16 +499,20 @@ pub enum LinkDryRunAction {
     Pending,
     /// An end is held by a different peer than planned (DPRC-I5).
     Held(WireHeldRefusal),
+    /// A root dpni a demux or dpsw faces is absent, so the link pass creates it; a fresh
+    /// downlink or member connect follows it (dpdmux-typestate design D9; bead dpaa2-controlplane-eim).
+    CreateRootFabricDpni,
 }
 
 impl LinkDryRunAction {
-    /// The action's disruption class (ADR-0015 decision 12): a fresh connect brings a traffic
-    /// path up, so it is [`Class::Disruptive`]; everything else changes nothing — a held refusal
-    /// is refused before the gate (DPRC-I5) — so it is [`Class::Hitless`].
+    /// The action's disruption class (ADR-0015 decision 12): a fresh connect, or a root fabric
+    /// dpni whose connect follows, brings a traffic path up, so it is [`Class::Disruptive`];
+    /// everything else changes nothing — a held refusal is refused before the gate (DPRC-I5) —
+    /// so it is [`Class::Hitless`].
     #[must_use]
     pub fn class(&self) -> Class {
         match self {
-            Self::Connect => Class::Disruptive,
+            Self::Connect | Self::CreateRootFabricDpni => Class::Disruptive,
             Self::Converged | Self::Pending | Self::Held(_) => Class::Hitless,
         }
     }

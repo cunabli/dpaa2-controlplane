@@ -105,6 +105,7 @@ const DPDMUX: Disposition = Disposition::Execute {
 #[must_use]
 pub fn disposition(attrs: &Attributes) -> Disposition {
     match attrs {
+        // dprtc.0 also rides `Unsized`, but it is board-born and no pool pass visits it (bead dpaa2-controlplane-v8n).
         Attributes::Unsized => POOL,
         Attributes::Dpni { .. } => DPNI,
         Attributes::Dpsw { .. } => DPSW,
