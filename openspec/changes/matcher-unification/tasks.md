@@ -33,11 +33,16 @@
 
 ## 3. Compile refusals (design D4, RC rows)
 
-- [ ] 3.1 The co-located same-construct refusal in the refuse set, named per
-  the intent-compiler delta, covering Attach, WireMember, Downlink, and Link
-  carriers across co-located tenants; the forwarder's own multiplicity and the
-  same-container link multiset stay compiling. Verify: refusal unit tests over
-  the eight audited collision shapes — four refuse, lawful shapes compile.
+- [x] 3.1 The co-located same-construct refusal in the refuse set, named per
+  the intent-compiler delta: one uniform rule — per construct, dpni rows
+  (wire-owner rows included) group by owning tenant's container; two or more
+  tenants in one group refuse. Covers Attach, WireMember, Downlink, and Link
+  carriers across co-located tenants, the holder↔drawer hairpin link, and the
+  member co-located with its own forwarder; the forwarder's own multiplicity
+  stays compiling. Verify: refusal unit tests over the audited shapes — five
+  refuse (rows 5, 7, 10 both forms, 12), three compile (rows 6, 8, 11), and
+  the single-tenant self-link refuses as `LinkSelfLoop` alone (row 4
+  impossible by construction).
 
 ## 4. The links step — the chn carrier (design D5 rows 3, 4, 8, 9)
 

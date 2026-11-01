@@ -63,7 +63,15 @@ See proposal.md for motivation. The constraints that shape the approach:
   into the label (composite/URN/compressed forms) stores what the board already
   shows: a cache that goes stale on rewire or config change and then needs an
   arbitration rule against the structure it mirrors; the 15-byte `set-label` cap
-  (ADR-0015 d13) and operator readability both bind.
+  (ADR-0015 d13) and operator readability both bind. Owner-qualified labels
+  (`construct@tenant`) are rejected on the same grounds even though the owner
+  is non-derivable under co-location: they fund only the co-located rows this
+  change refuses at compile while retiring no ladder rung (WireOwner rows
+  share one owner, so row 8 keeps the multiset; rows 14–16 are
+  operator-written duplicates regardless of format), they push identity into
+  the least-authoritative observable (anchor-above-label, ADR-0015 d9), and
+  they buy a two-dimension rename/migration arbitration matrix plus a
+  fleet-wide joint name-length budget.
 - No in-code proof system (Verus, kani) in this change — see decision D7.
 - The #10 portal transport is untouched; this change runs beside it.
 
@@ -130,15 +138,25 @@ quint); no Apalache marking is added.
   software-fabric self-member refusal): nothing in the intent vocabulary needs
   two tenants in one container carrying one construct's rows, no shape converges
   correctly today, and a compile refusal makes the invalid topology
-  unrepresentable instead of matched heroically. This covers table rows 5, 7,
-  10, 12.
+  unrepresentable instead of matched heroically. The rule is uniform: per
+  construct, every dpni row maps to its owning tenant's container (the
+  forwarder's wire-owner rows included); a (construct, container) group held
+  by two or more tenants refuses, naming the construct and the tenants. This
+  covers table rows 4, 5, 7, 10, 12 — the two-tenant same-container link
+  (co-location leaves ownership board-unobservable: container, label, and
+  peer coincide; the hairpin topology is recovered structurally by un-pooling
+  the drawer, row 3) and the member co-located with its own forwarder (the
+  owner row and the member row share container and label, wired to each
+  other).
 - **Environment-made duplicates refuse at match**: duplicate-label dprc, dpsw,
   or dpdmux rows take the ambiguity verdict (today: silent, and for dprc two
   sites disagree on which row wins). Refusal names the rows; the operator
   resolves what the board cannot disambiguate. Rows 14, 15, 16.
-- **Single-tenant multiplicity assigns injectively** (WireOwner, row 8; the
-  same-container link multiset, row 4): equal config by construction, the peer
-  rung decides once wired.
+- **Single-tenant multiplicity assigns injectively** (WireOwner, row 8): equal
+  config by construction, the peer rung decides once wired. The same-container
+  link has no lawful instance: a single tenant's self-link refuses as
+  `LinkSelfLoop`, and the two-tenant form is the row-5 compile refusal — row 4
+  is impossible by construction.
 - **Empty-label rows stay exempt** (DPL/foreign), matching the prune census
   posture.
 
@@ -155,13 +173,13 @@ impossible by construction · **F** fungible, assign injectively within the run 
 | 1 | dpni, Port, root (kernel-terminated) | A | I |
 | 2 | dpni, Port, child | C > L (A confirms) | I |
 | 3 | dpni, Link end, ends in distinct containers | C > L > P | I |
-| 4 | dpni, Link end, both ends one container | C > L, multiset of two | F |
+| 4 | dpni, Link end, both ends one container | — (single tenant: `LinkSelfLoop`; two tenants: row 5) | I |
 | 5 | dpni, Link, co-located holders | — | RC |
 | 6 | dpni, Attach (hw fabric), tenant alone | C > L > S | I |
 | 7 | dpni, Attach, co-located tenants | — | RC |
 | 8 | dpni, WireOwner, forwarder container | C > L > P > K | F |
 | 9 | dpni, WireMember, member alone | C > L > P | I |
-| 10 | dpni, WireMember, co-located members | — | RC |
+| 10 | dpni, WireMember, co-located members or a member co-located with its forwarder | — | RC |
 | 11 | dpni, Downlink, consumer alone | C > L > S | I |
 | 12 | dpni, Downlink, co-located consumers | — | RC |
 | 13 | dpni, undeclared root (prune census) | L membership, multiset-safe | n/a |
