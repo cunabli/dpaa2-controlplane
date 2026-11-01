@@ -781,6 +781,12 @@ fn constructs_sorted(v: &Value) -> Result<Vec<ConstructName>, String> {
     Ok(s.into_iter().collect())
 }
 
+fn tenants_sorted(v: &Value) -> Result<Vec<TenantName>, String> {
+    // A model `Set[str]` payload, sorted as the Rust compiler's `BTreeSet` emits it.
+    let s: BTreeSet<TenantName> = set_items(v)?.iter().map(tname).collect::<Result<_, _>>()?;
+    Ok(s.into_iter().collect())
+}
+
 fn ints_list(v: &Value) -> Result<Vec<i64>, String> {
     list_items(v)?.iter().map(int64).collect()
 }
@@ -807,6 +813,10 @@ fn refusal(v: &Value) -> Result<Refusal, String> {
         "SelfMember" => Refusal::SelfMember {
             fabric: cname(field(p, "fabric")?)?,
             member: member(field(p, "member")?)?,
+        },
+        "CoLocatedConstruct" => Refusal::CoLocatedConstruct {
+            construct: cname(field(p, "construct")?)?,
+            tenants: tenants_sorted(field(p, "tenants")?)?,
         },
         "Unanchored" => Refusal::Unanchored {
             port: cname(field(p, "port")?)?,
