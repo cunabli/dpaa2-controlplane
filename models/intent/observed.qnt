@@ -65,10 +65,17 @@ module intent_observed {
   // (decision 11), and the `renamed = { from }` clause the operator declared
   // (decision 10; "" when absent — the raw layer's `from` convention,
   // intent/intent_raw.qnt, carried here per construct rather than as a side map).
+  // `row` tells apart the N rows one construct name derives (a software-fabric
+  // forwarder's per-member dpnis); it is never matched on. `container` is the
+  // dprc the row lives in ("" the root). `peer` is the key of the end the row is
+  // wired to ("" unwired) — the wire the peer rung binds by (design D1; matcher-unification).
   type CompiledObject = {
     family: Family,
     name: str,
+    row: int,
+    container: str,
     anchor: Set[int],
+    peer: str,
     config: int,
     from: str,
   }
@@ -77,12 +84,15 @@ module intent_observed {
   // opaque MC handle (never identity — see the honesty block); `label` is the
   // set-label seam ("" = drift, never-written, or wiped by a firmware reset);
   // `anchor` is hardware-vouched (the dpmac set the dpni is wired to, empty for
-  // an unanchored object); `config` the abstract facet the matcher compares.
+  // an unanchored object); `config` the abstract facet the matcher compares;
+  // `container` and `peer` read back as on CompiledObject.
   type Observed = {
     family: Family,
     id: int,
     label: str,
+    container: str,
     anchor: Set[int],
+    peer: str,
     config: int,
   }
 
@@ -94,10 +104,11 @@ module intent_observed {
   type MatchPair = { compiled: CompiledObject, id: int }
 
   // The only ambiguity a match can hit (ADR-0015 decision 11): two or more
-  // unanchored candidates of one family with no label discriminator and configs
-  // that are not all interchangeable — a guess that could rewire hardware, so the
-  // converge refuses by name rather than guess.
-  type MatchRefusal = Ambiguous({ family: Family })
+  // unanchored candidates of one (family, container, label) whose configs are
+  // not all interchangeable — a guess that could rewire hardware, so the
+  // converge refuses by name rather than guess. `label` is "" when the
+  // candidates carry no label discriminator.
+  type MatchRefusal = Ambiguous({ family: Family, container: str, label: str })
 
   // The plan a successful match yields: the bindings, the subset of them that
   // consumed a rename widening (decision 10 pass 2 — the self-neutralization law
@@ -117,7 +128,8 @@ module intent_observed {
 
   // ---- board lookups ----
 
-  pure val NO_OBJ: Observed = { family: Dpni, id: -1, label: "", anchor: Set(), config: -1 }
+  pure val NO_OBJ: Observed =
+    { family: Dpni, id: -1, label: "", container: "", anchor: Set(), peer: "", config: -1 }
 
   // The object bearing an id, or NO_OBJ when absent (every matched id exists, so
   // the sentinel is only a totality guard).
@@ -136,7 +148,8 @@ module intent_observed {
 
   // ---- apply: the board after a converge (ADR-0015 decisions 9-10) ----
 
-  // A matched object relabelled to its construct name and its config asserted;
+  // A matched object relabelled to its construct name, its config asserted and
+  // its wire asserted to the intended peer;
   // an unmatched compiled object created fresh; an unmatched board object
   // removed. Pure and total. Fresh ids are minted max+1 upward over BOTH the
   // surviving board and the ids already handed out this converge (folding the
@@ -148,6 +161,8 @@ module intent_observed {
       plan.pairs.fold(Map(), (m, p) => m.put(p.id, p.compiled.name))
     val relabelCfg: int -> int =
       plan.pairs.fold(Map(), (m, p) => m.put(p.id, p.compiled.config))
+    val rewirePeer: int -> str =
+      plan.pairs.fold(Map(), (m, p) => m.put(p.id, p.compiled.peer))
     val matchedIds = plan.pairs.map(p => p.id)
     // Survivors: matched objects relabelled + config-asserted; removed dropped;
     // an unmatched-but-unremoved object cannot exist (removed == all unmatched).
@@ -156,14 +171,15 @@ module intent_observed {
       .map(o =>
         if (matchedIds.contains(o.id))
           o.with("label", relabelName.get(o.id)).with("config", relabelCfg.get(o.id))
+            .with("peer", rewirePeer.get(o.id))
         else o)
     // Fresh objects for the created set, ids max+1 upward.
     val base = maxId(board) + 1
     val fresh = plan.created.fold({ next: base, set: Set() }, (acc, c) =>
       { next: acc.next + 1,
         set: acc.set.union(Set({
-          family: c.family, id: acc.next, label: c.name,
-          anchor: c.anchor, config: c.config })) })
+          family: c.family, id: acc.next, label: c.name, container: c.container,
+          anchor: c.anchor, peer: c.peer, config: c.config })) })
     survivors.union(fresh.set)
 
   // ---- disruption classing (ADR-0015 decision 12) ----

@@ -70,7 +70,7 @@ module intent_edits {
 
   pure def intentNames(i: Set[CompiledObject]): Set[str] = i.map(c => c.name)
   pure def compiledByName(i: Set[CompiledObject], nm: str): CompiledObject =
-    i.fold({ family: Dpni, name: "", anchor: Set(), config: -1, from: "" },
+    i.fold({ family: Dpni, name: "", row: 0, container: "", anchor: Set(), peer: "", config: -1, from: "" },
       (acc, c) => if (c.name == nm) c else acc)
   pure def dropName(i: Set[CompiledObject], nm: str): Set[CompiledObject] = i.filter(c => c.name != nm)
 
@@ -100,7 +100,7 @@ module intent_edits {
       not(intentNames(intent).contains(nm)),
       an == Set() or not(intent.exists(c => c.anchor == an)),
       intent.size() < 3,
-      intent' = intent.union(Set({ family: Dpni, name: nm, anchor: an, config: cfg, from: "" })),
+      intent' = intent.union(Set({ family: Dpni, name: nm, row: 0, container: "", anchor: an, peer: "", config: cfg, from: "" })),
       touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
     }
   }
@@ -141,7 +141,7 @@ module intent_edits {
       old != new,
       val c = compiledByName(intent, old)
       intent' = dropName(intent, old)
-        .union(Set({ family: c.family, name: new, anchor: c.anchor, config: c.config, from: old })),
+        .union(Set(c.with("name", new).with("from", old))),
       touched' = Set(old, new), preBoard' = board, phase' = "converge", board' = board,
     }
   }
@@ -160,8 +160,8 @@ module intent_edits {
       val c1 = compiledByName(intent, n1)
       val c2 = compiledByName(intent, n2)
       intent' = dropName(dropName(intent, n1), n2).union(Set(
-        { family: c1.family, name: n2, anchor: c1.anchor, config: c1.config, from: n1 },
-        { family: c2.family, name: n1, anchor: c2.anchor, config: c2.config, from: n2 })),
+        c1.with("name", n2).with("from", n1),
+        c2.with("name", n1).with("from", n2))),
       touched' = Set(n1, n2), preBoard' = board, phase' = "converge", board' = board,
     }
   }

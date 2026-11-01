@@ -2,7 +2,7 @@
 
 ## 1. The model leads (design D3)
 
-- [ ] 1.1 Extend `models/intent/observed.qnt` and `match.qnt`: object identity
+- [x] 1.1 Extend `models/intent/observed.qnt` and `match.qnt`: object identity
   distinct from name (N rows per construct), container on both sides, the peer
   rung beside the anchor rung, label passes scoped to (family, container) and
   injective through `acc.used`, ambiguity keyed per (family, container, label),

@@ -17,9 +17,15 @@
 //      changes the anchor, so it binds NOTHING here and falls to create+remove —
 //      a rewire, not a rename, and the anchor wins (decision 9, recorded so it
 //      is not read later as a bug).
+//   1b. Peer rung (design D1; matcher-unification — the wire as an anchor). Every
+//      still-free unanchored compiled object with a wired end binds to the unused
+//      unanchored board object of its (family, container) observed wired to that
+//      same end.
 //   2. Label rung pass 1 (decision 10 rule (ii), the swap fix). Every still-free
 //      unanchored compiled object binds to the unused unanchored board object of
-//      the same family whose label equals its name — EXCEPT a CONTESTED rename
+//      its (family, container) whose label equals its name; several candidates
+//      bind by min id when their configs agree (design D2; matcher-unification)
+//      and are deferred when they differ — EXCEPT a CONTESTED rename
 //      source: a board object whose label is named by some `from` clause AND
 //      whose config disagrees with the exact claimant. Deferring the contested
 //      source to pass 2 is what stops the swap `wan0<->e0` from binding new-e0 to
@@ -29,16 +35,22 @@
 //      `from` matches nothing (see labelPass1 for the full argument).
 //   3. Label rung pass 2 (decision 10, the rename widening). Every still-free
 //      unanchored compiled object carrying `from` binds to the unused unanchored
-//      board object whose label equals its `from`. These bindings are the
+//      board object of its (family, container) whose label equals its `from`.
+//      These bindings are the
 //      `renamed` set — self-neutralization watches it go empty once the board
 //      carries the new labels.
-//   4. Leftover rung (decision 11, indiscernibility). Among the unanchored
-//      compiled and unused unanchored board objects a family still has: if two or
-//      more board objects remain with a compiled object wanting one and their
-//      configs are not all interchangeable, REFUSE Ambiguous(family) — a guess
-//      could rewire hardware. Otherwise bind greedily (all-interchangeable ->
-//      any bijection is sound; a lone candidate -> the single choice), leftover
-//      compiled create, leftover board remove.
+//   4. Leftover rung (decision 11, indiscernibility; design D5 (matcher-unification) collision
+//      policies). First the label collisions: a still-free compiled object whose
+//      name labels several unused rows of its (family, container) binds a row of
+//      equal config; if the rows left still differ in config, REFUSE
+//      Ambiguous(family, container, label), otherwise they are interchangeable
+//      and bind by min id. Then the label-blind remainder per (family,
+//      container): if two or more board objects remain with a compiled object
+//      wanting one and their configs are not all interchangeable, REFUSE
+//      Ambiguous(family, container, "") — a guess could rewire hardware.
+//      Otherwise bind greedily (all-interchangeable -> any bijection is sound; a
+//      lone candidate -> the single choice), leftover compiled create, leftover
+//      board remove.
 //
 // Named invariants (the four families, each citing its decision):
 //   frameLaw (decision 12) — an edit touching only construct c perturbs no
@@ -103,9 +115,26 @@ module intent_match {
       else { pairs: acc.pairs.union(Set({ compiled: c, id: i })),
              renamed: acc.renamed, used: acc.used.union(Set(i)) })
 
+  // Stage 1b — peer rung (design D1; matcher-unification). Bind each still-free
+  // unanchored compiled object with a wired end to the unused unanchored board
+  // object of its (family, container) observed wired to that end; a wired end
+  // holds one object, so the min-id tie-break never chooses between two.
+  pure def peerRung(board: ObservedBoard, compiled: Set[CompiledObject], acc0: MatchAcc): MatchAcc =
+    compiled.filter(c => c.anchor == Set() and c.peer != "" and not(isPaired(acc0.pairs, c))).fold(acc0, (acc, c) =>
+      val cand = board.filter(o =>
+        o.family == c.family and o.container == c.container and o.anchor == Set()
+          and o.peer == c.peer and not(acc.used.contains(o.id)))
+      val i = pickMinId(cand)
+      if (i == -1) acc
+      else { pairs: acc.pairs.union(Set({ compiled: c, id: i })),
+             renamed: acc.renamed, used: acc.used.union(Set(i)) })
+
   // Stage 2 — label rung pass 1. Bind each still-free unanchored compiled object
-  // to the unused unanchored same-family board object whose label equals its
-  // name — EXCEPT a CONTESTED rename source: a board object whose label is named
+  // to the unused unanchored board object of its (family, container) whose label
+  // equals its name. Interchangeable candidates (one config) bind by min id,
+  // claimed through acc.used (design D2; matcher-unification); candidates whose
+  // configs differ are deferred to the leftover rung's label collisions —
+  // EXCEPT a CONTESTED rename source: a board object whose label is named
   // by some `from` clause AND whose config disagrees with the exact claimant.
   //
   // The exclusion is conditional on config for a reason ADR-0015 decisions 10 and
@@ -123,22 +152,23 @@ module intent_match {
   pure def labelPass1(board: ObservedBoard, compiled: Set[CompiledObject], exclusions: Set[str], acc0: MatchAcc): MatchAcc =
     compiled.filter(c => c.anchor == Set() and not(isPaired(acc0.pairs, c))).fold(acc0, (acc, c) =>
       val cand = board.filter(o =>
-        o.family == c.family and o.anchor == Set()
+        o.family == c.family and o.container == c.container and o.anchor == Set()
           and o.label == c.name
           and not(exclusions.contains(o.label) and o.config != c.config)
           and not(acc.used.contains(o.id)))
       val i = pickMinId(cand)
-      if (i == -1) acc
+      if (i == -1 or cand.map(o => o.config).size() > 1) acc
       else { pairs: acc.pairs.union(Set({ compiled: c, id: i })),
              renamed: acc.renamed, used: acc.used.union(Set(i)) })
 
   // Stage 3 — label rung pass 2, the rename widening. Bind each still-free
   // unanchored compiled object carrying `from` to the unused unanchored board
-  // object whose label equals its `from`; record the binding in `renamed`.
+  // object of its (family, container) whose label equals its `from`; record the
+  // binding in `renamed`.
   pure def labelPass2(board: ObservedBoard, compiled: Set[CompiledObject], acc0: MatchAcc): MatchAcc =
     compiled.filter(c => c.anchor == Set() and c.from != "" and not(isPaired(acc0.pairs, c))).fold(acc0, (acc, c) =>
       val cand = board.filter(o =>
-        o.family == c.family and o.anchor == Set()
+        o.family == c.family and o.container == c.container and o.anchor == Set()
           and o.label == c.from and not(acc.used.contains(o.id)))
       val i = pickMinId(cand)
       if (i == -1) acc
@@ -146,29 +176,63 @@ module intent_match {
         { pairs: acc.pairs.union(Set(pr)),
           renamed: acc.renamed.union(Set(pr)), used: acc.used.union(Set(i)) })
 
-  // ---- stage 4: indiscernibility (ADR-0015 decision 11) ----
+  // ---- stage 4: indiscernibility (ADR-0015 decision 11; design D5; matcher-unification) ----
 
-  // The unanchored compiled objects and unused unanchored board objects a family
-  // still has after the label rungs.
-  pure def leftoverCompiled(compiled: Set[CompiledObject], acc: MatchAcc, f: Family): Set[CompiledObject] =
-    compiled.filter(c => c.family == f and c.anchor == Set() and not(isPaired(acc.pairs, c)))
-  pure def leftoverObserved(board: ObservedBoard, acc: MatchAcc, f: Family): ObservedBoard =
-    board.filter(o => o.family == f and o.anchor == Set() and not(acc.used.contains(o.id)))
+  pure def leftoverAll(compiled: Set[CompiledObject], acc: MatchAcc): Set[CompiledObject] =
+    compiled.filter(c => c.anchor == Set() and not(isPaired(acc.pairs, c)))
 
-  // The families with any unanchored compiled leftover — the only ones a refusal
-  // or a leftover binding can concern.
-  pure def leftoverFamilies(compiled: Set[CompiledObject], acc: MatchAcc): Set[Family] =
-    compiled.filter(c => c.anchor == Set() and not(isPaired(acc.pairs, c))).map(c => c.family)
+  pure def bindMin(acc: MatchAcc, c: CompiledObject, cand: ObservedBoard): MatchAcc =
+    val i = pickMinId(cand)
+    if (i == -1) acc
+    else { pairs: acc.pairs.union(Set({ compiled: c, id: i })),
+           renamed: acc.renamed, used: acc.used.union(Set(i)) }
 
-  // Ambiguous (decision 11): a family whose leftover cannot be resolved without a
+  // -- label collisions: the unused rows of c's (family, container) labelled
+  //    with its name, which pass 1 left because their configs differ.
+  pure def labelRows(board: ObservedBoard, acc: MatchAcc, c: CompiledObject): ObservedBoard =
+    board.filter(o =>
+      o.family == c.family and o.container == c.container and o.anchor == Set()
+        and o.label == c.name and not(acc.used.contains(o.id)))
+
+  // Config read-back narrows the collision first: a row of equal config
+  // collides on the full key, so any one of them is sound.
+  pure def labelConfigRung(board: ObservedBoard, compiled: Set[CompiledObject], acc0: MatchAcc): MatchAcc =
+    leftoverAll(compiled, acc0).fold(acc0, (acc, c) =>
+      bindMin(acc, c, labelRows(board, acc, c).filter(o => o.config == c.config)))
+
+  // The rows left differ in config: which one to repair is a guess.
+  pure def labelRefusals(board: ObservedBoard, compiled: Set[CompiledObject], acc: MatchAcc): Set[MatchRefusal] =
+    leftoverAll(compiled, acc)
+      .filter(c => labelRows(board, acc, c).map(o => o.config).size() > 1)
+      .map(c => Ambiguous({ family: c.family, container: c.container, label: c.name }))
+
+  // The rows left share one config: interchangeable, bind by min id.
+  pure def labelFungibleRung(board: ObservedBoard, compiled: Set[CompiledObject], acc0: MatchAcc): MatchAcc =
+    leftoverAll(compiled, acc0).fold(acc0, (acc, c) => bindMin(acc, c, labelRows(board, acc, c)))
+
+  // -- the label-blind remainder, per (family, container).
+
+  // The unanchored compiled objects and unused unanchored board objects a
+  // (family, container) still has after the label collisions.
+  pure def leftoverCompiled(compiled: Set[CompiledObject], acc: MatchAcc, f: Family, k: str): Set[CompiledObject] =
+    leftoverAll(compiled, acc).filter(c => c.family == f and c.container == k)
+  pure def leftoverObserved(board: ObservedBoard, acc: MatchAcc, f: Family, k: str): ObservedBoard =
+    board.filter(o => o.family == f and o.container == k and o.anchor == Set() and not(acc.used.contains(o.id)))
+
+  // The (family, container) scopes with any unanchored compiled leftover — the
+  // only ones a refusal or a leftover binding can concern.
+  pure def leftoverScopes(compiled: Set[CompiledObject], acc: MatchAcc): Set[(Family, str)] =
+    leftoverAll(compiled, acc).map(c => (c.family, c.container))
+
+  // Ambiguous (decision 11): a scope whose leftover cannot be resolved without a
   // guess that could rewire hardware — two or more leftover board objects with a
   // compiled object wanting one, whose configs are not all interchangeable. When
   // every leftover config (board AND compiled) is equal, any bijection is
   // observably equivalent, so it is sound, not a guess; when at most one board
   // object and one compiled object remain, there is a single choice, no guess.
-  pure def ambiguousFamily(board: ObservedBoard, compiled: Set[CompiledObject], acc: MatchAcc, f: Family): bool =
-    val lc = leftoverCompiled(compiled, acc, f)
-    val lo = leftoverObserved(board, acc, f)
+  pure def ambiguousScope(board: ObservedBoard, compiled: Set[CompiledObject], acc: MatchAcc, f: Family, k: str): bool =
+    val lc = leftoverCompiled(compiled, acc, f, k)
+    val lo = leftoverObserved(board, acc, f, k)
     val cfgs = lc.map(c => c.config).union(lo.map(o => o.config))
     and {
       lc != Set(),
@@ -178,40 +242,42 @@ module intent_match {
     }
 
   pure def ambiguityRefusals(board: ObservedBoard, compiled: Set[CompiledObject], acc: MatchAcc): Set[MatchRefusal] =
-    leftoverFamilies(compiled, acc)
-      .filter(f => ambiguousFamily(board, compiled, acc, f))
-      .map(f => Ambiguous({ family: f }))
+    leftoverScopes(compiled, acc)
+      .filter(s => ambiguousScope(board, compiled, acc, s._1, s._2))
+      .map(s => Ambiguous({ family: s._1, container: s._2, label: "" }))
 
-  // Stage 4 binding (only when no family is ambiguous): bind each leftover
-  // compiled object greedily to the min-id unused unanchored same-family board
-  // object. Sound because the family is not ambiguous (all-interchangeable or a
-  // single candidate), so any surviving choice is observably equivalent.
+  // Remainder binding (only when no scope is ambiguous): bind each leftover
+  // compiled object greedily to the min-id unused unanchored board object of its
+  // (family, container). Sound because the scope is not ambiguous
+  // (all-interchangeable or a single candidate), so any surviving choice is
+  // observably equivalent.
   pure def leftoverRung(board: ObservedBoard, compiled: Set[CompiledObject], acc0: MatchAcc): MatchAcc =
-    compiled.filter(c => c.anchor == Set() and not(isPaired(acc0.pairs, c))).fold(acc0, (acc, c) =>
-      val cand = board.filter(o =>
-        o.family == c.family and o.anchor == Set() and not(acc.used.contains(o.id)))
-      val i = pickMinId(cand)
-      if (i == -1) acc
-      else { pairs: acc.pairs.union(Set({ compiled: c, id: i })),
-             renamed: acc.renamed, used: acc.used.union(Set(i)) })
+    leftoverAll(compiled, acc0).fold(acc0, (acc, c) =>
+      bindMin(acc, c, leftoverObserved(board, acc, c.family, c.container)))
 
   // ---- the matching relation ----
 
-  // Total: MatchOk(plan) or MatchRefused(non-empty set). Runs the four stages;
-  // if any family is ambiguous it refuses before binding leftovers, so a refusing
-  // converge computes no plan and (via converge) mutates nothing.
+  // Total: MatchOk(plan) or MatchRefused(non-empty set). Runs the stages; on an
+  // ambiguous label collision or scope it refuses before binding the rest, so a
+  // refusing converge computes no plan and (via converge) mutates nothing.
   pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): Verdict =
     val exclusions = exclusionSet(compiled)
     val a1 = anchorRung(board, compiled, EMPTY_ACC)
-    val a2 = labelPass1(board, compiled, exclusions, a1)
+    val a1b = peerRung(board, compiled, a1)
+    val a2 = labelPass1(board, compiled, exclusions, a1b)
     val a3 = labelPass2(board, compiled, a2)
-    val refs = ambiguityRefusals(board, compiled, a3)
-    if (refs != Set()) MatchRefused(refs)
+    val a3k = labelConfigRung(board, compiled, a3)
+    val lrefs = labelRefusals(board, compiled, a3k)
+    if (lrefs != Set()) MatchRefused(lrefs)
     else
-      val a4 = leftoverRung(board, compiled, a3)
-      val created = compiled.filter(c => not(isPaired(a4.pairs, c)))
-      val removed = boardIds(board).exclude(a4.used)
-      MatchOk({ pairs: a4.pairs, renamed: a4.renamed, created: created, removed: removed })
+      val a3f = labelFungibleRung(board, compiled, a3k)
+      val refs = ambiguityRefusals(board, compiled, a3f)
+      if (refs != Set()) MatchRefused(refs)
+      else
+        val a4 = leftoverRung(board, compiled, a3f)
+        val created = compiled.filter(c => not(isPaired(a4.pairs, c)))
+        val removed = boardIds(board).exclude(a4.used)
+        MatchOk({ pairs: a4.pairs, renamed: a4.renamed, created: created, removed: removed })
 
   // ---- converge: match then apply (a refused converge mutates nothing) ----
 
@@ -261,10 +327,11 @@ module intent_match {
   // ---- directed runs (pnpm model:test; task 6.4 witnesses) ----
 
   // A board object and a compiled construct, at the grain the ladder matches.
+  // Root-placed, unwired, single-row shapes.
   pure def observedObj(family: Family, id: int, label: str, anchor: Set[int], config: int): Observed =
-    { family: family, id: id, label: label, anchor: anchor, config: config }
+    { family: family, id: id, label: label, container: "", anchor: anchor, peer: "", config: config }
   pure def compiledObj(family: Family, name: str, anchor: Set[int], config: int, fromName: str): CompiledObject =
-    { family: family, name: name, anchor: anchor, config: config, from: fromName }
+    { family: family, name: name, row: 0, container: "", anchor: anchor, peer: "", config: config, from: fromName }
 
   // The plan of a successful match, or a sentinel empty plan on refusal (only the
   // ambiguity run reads the refused arm, through matchRelation directly).
@@ -370,7 +437,7 @@ module intent_match {
       compiledObj(Dpni, "l2", Set(), 1, ""))
     all {
       match matchRelation(board, compiled) {
-        | MatchRefused(rs) => rs == Set(Ambiguous({ family: Dpni }))
+        | MatchRefused(rs) => rs == Set(Ambiguous({ family: Dpni, container: "", label: "" }))
         | MatchOk(_) => false
       },
       converge(compiled, board) == board,       // refusal mutates nothing
@@ -445,6 +512,6 @@ module intent_match {
   // ETH_IFS and intent/refuse.qnt REFUSALS_USE).
   pure val MATCH_USE: Set[Verdict] = Set(
     MatchOk({ pairs: Set(), renamed: Set(), created: Set(), removed: Set() }),
-    MatchRefused(Set(Ambiguous({ family: Dpni }))))
+    MatchRefused(Set(Ambiguous({ family: Dpni, container: "", label: "" }))))
   pure val CLASS_USE: Set[Class] = Set(Hitless, Boundary, Disruptive)
 }
