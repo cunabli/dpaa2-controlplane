@@ -41,12 +41,13 @@ use dpaa2_api::families::dpio::derived_seats;
 use dpaa2_api::families::dprc::VfioBind;
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::pool_lifecycle::{
-    CustodyScope, PoolCensus, PoolFamily, RawDriver, ShrinkBelowDraw, census_of,
-    derived_requirement, drift_disposition,
+    CustodyScope, ObservedPoolObject, PoolCensus, PoolFamily, RawDriver, ShrinkBelowDraw,
+    census_of, derived_requirement, drift_disposition,
 };
 use dpaa2_api::intent::compiled::{Attributes, CompiledPlan, Container, ObjectKey};
 use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_api::plan::dpseci::{ObservedSig, census_delta, observed_sig_of, sig_census, sig_of};
+use dpaa2_api::plan::matcher::{LinkCensus, link_claimable, link_containers, pair_link_ends};
 use dpaa2_api::plan::populate::{ChildDpseci, ChildPlan, DpseciCensus, PlannedChildDpni};
 
 use crate::pool::{default_dpio_cfg, dispatch_pool_deltas};
@@ -107,13 +108,45 @@ fn planned_peer(plan: &CompiledPlan, key: &ObjectKey) -> Option<ObjectRef> {
     })
 }
 
-/// The MC id of a child dpni's dpni↔dpni link peer, resolved by observing the peer's own
-/// container (cross-dprc-links design D2; mc-backend spec requirement 3): find the link edge
-/// holding `key`, take the peer end's [`ObjectKey`], and read its container's dpni rows for the
-/// one carrying the peer's planned label (link-end dpnis carry the link name as their label;
-/// a self-loop is refused at intent, so the two ends never share a container). The peer lives
-/// in [`Container::Root`] (observed with `None`) or a [`Container::Child`] whose [`DprcId`]
-/// comes from `children`, the observed label→id map.
+/// The link census of the board (design D5; matcher-unification): the dpni rows of every observed
+/// container holding a planned link end, read through `rows_of`, and the connection of each row
+/// carrying a planned link label. The
+/// shell owns the reads; [`pair_link_ends`] owns the pairing of ends to rows.
+///
+/// # Errors
+/// Propagates the first [`Error`] a read raises.
+pub fn observe_link_census<M: McControl>(
+    mc: &M,
+    plan: &CompiledPlan,
+    children: &BTreeMap<ConstructName, DprcId>,
+    rows_of: impl Fn(Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error>,
+) -> Result<LinkCensus, Error> {
+    let mut census = LinkCensus::default();
+    for container in link_containers(plan) {
+        let scope = match &container {
+            Container::Root => None,
+            Container::Child(tenant) => match children.get(&ConstructName::from(tenant)) {
+                Some(&id) => Some(id),
+                None => continue,
+            },
+        };
+        let rows = rows_of(scope)?;
+        for r in link_claimable(plan, &container, &rows) {
+            if let Some(peer) = mc.dprc_get_connection(DpniId::new(r.object.ordinal()))? {
+                census.wiring.insert(r.object, peer);
+            }
+        }
+        census.rows.insert(container, rows);
+    }
+    Ok(census)
+}
+
+/// The MC id of a child dpni's dpni↔dpni link peer (cross-dprc-links design D2; mc-backend spec
+/// requirement 3): find the link edge holding `key`, take the peer end's [`ObjectKey`], and take
+/// the row [`pair_link_ends`] pairs it with — the row wired to this end first, else a free row carrying
+/// the link label, each row claimed once (design D5; matcher-unification). The peer lives in
+/// [`Container::Root`] or a [`Container::Child`] whose [`DprcId`] comes from `children`, the
+/// observed label→id map.
 ///
 /// `None` when the dpni carries no link edge, or when the peer is not yet resolvable this pass
 /// — its container not observed yet, or its dpni not created yet. An unresolvable peer leaves
@@ -138,22 +171,13 @@ fn planned_link_peer<M: McControl>(
             }
         })
     });
-    let Some(peer) = peer_key.and_then(|k| plan.objects.iter().find(|o| o.key() == k)) else {
+    let Some(peer) = peer_key else {
         return Ok(None);
     };
-    let rows = match peer.container() {
-        Container::Root => mc.observe_pool(None, Family::Dpni)?,
-        Container::Child(tenant) => {
-            let Some(&id) = children.get(&ConstructName::from(tenant)) else {
-                return Ok(None);
-            };
-            mc.observe_pool(Some(id), Family::Dpni)?
-        }
-    };
-    Ok(rows
-        .iter()
-        .find(|r| r.label.as_str() == peer.label().as_str())
-        .map(|r| ObjectRef::new(Family::Dpni, r.object.ordinal())))
+    let census = observe_link_census(mc, plan, children, |scope| {
+        mc.observe_pool(scope, Family::Dpni)
+    })?;
+    Ok(pair_link_ends(plan, &census).get(peer).copied())
 }
 
 /// The compiled dpseci create blocks for one container (dpseci-typestate design D9): the
@@ -1053,6 +1077,80 @@ mod tests {
             "present and endpoint-equal"
         );
         assert!(!link2.needs_connect(), "idempotent: no second connect");
+    }
+
+    /// A member's peer among the forwarder's same-label root rows is the row wired to it, else
+    /// a free one — never a row wired to another member (design D5; matcher-unification; bead
+    /// dpaa2-controlplane-chn).
+    #[test]
+    fn child_link_peer_picks_the_root_row_wired_to_it() {
+        let member = |name: TenantName| Tenant {
+            name,
+            dataplane: Dataplane::UserspacePoll,
+            max_cores: 4,
+            isolation: Isolation::Isolated,
+            renamed: None,
+            priority: None,
+        };
+        let intent = Intent {
+            tenants: vec![
+                dpaa2_api::intent::kernel_tenant(16),
+                member("a".into()),
+                member("b".into()),
+            ],
+            fabrics: vec![dpaa2_api::intent::Fabric {
+                name: "br".into(),
+                switching: dpaa2_api::intent::Switching::Software,
+                forwarded_by: "kernel".into(),
+                members: vec![
+                    dpaa2_api::intent::Member::Tenant("a".into()),
+                    dpaa2_api::intent::Member::Tenant("b".into()),
+                ],
+                mac_table_size: None,
+                renamed: None,
+            }],
+            ..Intent::empty()
+        };
+        let compiled = compile(&intent, &ref_inventory(16)).expect("compiles");
+        let (child_a, child_b) = (DprcId::new(2), DprcId::new(3));
+        let children = BTreeMap::from([
+            (ConstructName::from("a"), child_a),
+            (ConstructName::from("b"), child_b),
+        ]);
+        let (label, cfg) = (
+            ConstructName::from("br"),
+            dpaa2_api::families::dpni::DpniCfg::defaults(),
+        );
+        let mc = FakeBackend::new();
+        let low = mc.create_dpni(&label, &cfg).expect("root row");
+        let high = mc.create_dpni(&label, &cfg).expect("root row");
+        let b_row = mc.create_dpni_in(child_b, &cfg, &label).expect("b's row");
+        mc.dprc_connect(
+            DprcId::ROOT,
+            low,
+            ObjectRef::new(Family::Dpni, b_row.into_inner()),
+        )
+        .expect("wire b");
+        mc.dprc_connect(
+            DprcId::ROOT,
+            b_row,
+            ObjectRef::new(Family::Dpni, low.into_inner()),
+        )
+        .expect("wire b back");
+
+        let key = compiled
+            .plan
+            .objects
+            .iter()
+            .find(|o| o.container() == &Container::Child("a".into()) && o.label() == &label)
+            .expect("a's wire row")
+            .key()
+            .clone();
+        assert_eq!(
+            planned_link_peer(&mc, &compiled.plan, &key, &children).expect("resolve"),
+            Some(ObjectRef::new(Family::Dpni, high.into_inner())),
+            "the lower root row is b's; a takes the free one"
+        );
     }
 
     #[test]
