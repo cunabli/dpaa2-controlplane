@@ -152,6 +152,14 @@ be written *before* provisioning so udev caught the netdev-add event. Two errors
    /sys/class/net/eth1`). The interface is admin-down at that point in boot (before
    `network-pre.target`), so the kernel accepts the rename.
 
+**Scope of inheritance.** The DPNI inherits the DPMAC's MAC on the **direct**
+dpni↔dpmac edge only (DPMAC-I2). A downlink DPNI behind a dpdmux does not inherit: the
+shared-uplink construct has no MAC slot for a downlink DPNI, so nothing can state the
+relation, and an absent MAC means the MC-assigned address is accepted as observation,
+never drift (ADR-0013 §2). A downlink MAC override joins the vocabulary when a consumer
+drives it, the VEPA precedent's revisit trigger: a knob with no driving consumer is
+unwitnessable (ADR-0013 §10; design D5 (dpdmux-typestate)).
+
 **Board-confirmed chain (2026-07-05):** `Probed interface eth1` → `wrote link file …
 name=wan0` (matching `d0:63:b4:04:96:25`) → `applying stable name via udev from=eth1
 to=wan0` → `dpni.1 wan0: renamed from eth1` → networkd brings the 25G link up with DHCP.

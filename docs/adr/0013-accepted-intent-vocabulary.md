@@ -53,7 +53,7 @@ schema = 1
 ### 2. The constructs
 
 Field names are those of `models/intent/types.qnt` and the scenario `.toml`
-files. Five declarative constructs plus the additive override channel.
+files. Six declarative constructs plus the additive override channel.
 
 **`[tenant.<name>]`** — a consumer of hardware capacity, a network dataplane in a
 container. Anchors to a DPRC. The name lives in the table key: identity is
@@ -157,6 +157,26 @@ tenant = "router"
 flows = 2
 ```
 
+**`[shared_uplink.<name>]`** — one physical port shared by consumer tenants
+through a demux (dpdmux.md; design D5 (dpdmux-typestate)). Derives one dpdmux
+owned by the steering tenant: the `uplink` port's dpmac faces interface 0 (no
+dpni terminates it), and each consumer, in list order, gets one dpni on
+interface 1..N. Two knobs only — `steered_by` (a declared tenant or the
+reserved kernel) and `consumers` (tenant names), plus the `uplink` port
+reference. Every other value is derived (§4), so a `method`, `regime`, or
+`num_ifs` key is an unknown field. VEB (`BRIDGE_EN`) is pinned; VEPA has no
+spelling (§10). A consumer entry is a tenant name and carries no MAC slot, so a
+downlink dpni's MAC is never stated: it does not inherit the dpmac MAC
+(ADR-0001 C2), and the MC-assigned address stands as observation, never drift.
+The name lives in the table key and shares the port/link/fabric namespace.
+
+```toml
+[shared_uplink.wan]
+steered_by = "kernel"
+uplink = "p7"
+consumers = ["kernel", "remote"]
+```
+
 **`[extra.<tenant>]`** — the additive raise-only override channel (design D5; ADR-0003).
 Each per-tenant table carries `family = count` pairs. Every derived count is a
 *request*; a per-(tenant, family) extra adds its `count` on top, so the
@@ -253,6 +273,20 @@ ADR-0012; this record prices by reference:
   V-DPSW-4 rev 1, ctrl_if/max_fdbs refusals kernel-source-read): `num_ifs` =
   interface count, `max_fdbs` =
   `num_ifs`, PER_FDB flooding and broadcast, control interface enabled.
+- **dpdmux**: one per `[shared_uplink.<name>]` (design D5 (dpdmux-typestate)),
+  each value with its provenance rule: `num_ifs` = consumer count, uplink =
+  interface 0 (DPDMUX-I8), `default_if` = 0, `manip` NONE, VEB pinned,
+  `custom_key_size` never sent (the API-6.11 gate, DPDMUX-I6), `max_*` left to
+  the MC defaults. The method comes from the steering-owner matrix (DPDMUX-I1),
+  read off the steering tenant's `dataplane`: kernel-netlink is the kernel evb
+  driver and takes MAC (its row is NONE/MAC/C_VLAN/C_VLAN_MAC); userspace-poll
+  is the DPDK flow API and takes CUSTOM, its only method. Restool is never an
+  owner (DPDMUX-I2), so an inoperable pairing has no spelling. Companion: a
+  kernel-steered dpdmux draws 1 dpmcp in the dpdmux's own container; a
+  DPDK-steered one draws none (DPDMUX-I5). The `ls-addmux` root-container dpmcp
+  is a recorded defect, not a rule (DPDMUX-I6). Kernel evb is the witnessed
+  convergence target; the DPDK-steered face compiles but stays unwitnessed until
+  the consumer-rig machinery lands (roadmap #10/#13).
 - **dprc**: one child DPRC in Root per non-kernel tenant that owns one (an
   isolated tenant or a public holder), restool-default options (Spawn, Alloc,
   ObjCreate, IrqCfg).
@@ -713,6 +747,9 @@ Each entry keeps the question as posed and records the decision.
 - **The worker-table measurement trigger** — an NXP-citeable per-worker figure
   or a traffic-bearing board suite replaces the declared 25G row with a
   measured model.
+- **VEPA and the downlink MAC override** (design D5 (dpdmux-typestate)) — a
+  shared uplink pins VEB and gives a downlink dpni no MAC slot. Either knob
+  joins the vocabulary when a consumer drives it, not before.
 - **YANG/gNMI northbound** (ADR-0005 §5) — if intent expression outgrows this
   tool, gNMI over OpenConfig-style paths is the pre-identified candidate; the
   construct vocabulary is designed to survive that translation. No northbound

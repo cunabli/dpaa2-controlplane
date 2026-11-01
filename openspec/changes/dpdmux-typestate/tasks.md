@@ -29,6 +29,8 @@
       teardown conservative destroy-only (design D3). Verify: existing
       frozen connection-surface traces replay unchanged; new edge
       actions simulate; no disconnect action exists for the downlink.
+      [superseded: the uplink row is severed-witness, not destroy-only —
+      clean disconnect per V-DPDMUX-3 rev 1, task 9.1 (dpdmux-typestate)]
 - [x] 2.3 Amend `models/families/dpmac.qnt` (design D4): the mux-fed
       peer variant in the observation alphabet feeding the arbitration
       judgment; MAC inheritance scoped to the direct dpni↔dpmac edge.
@@ -165,7 +167,7 @@
 
 ## 10. Docs close-out
 
-- [ ] 10.1 Land the ADR amendments (ADR-0013 shared-uplink vocabulary,
+- [x] 10.1 Land the ADR amendments (ADR-0013 shared-uplink vocabulary,
       ADR-0022 rows with their settled policy, the ADR-0001 C2
       inheritance scoping — atemporal prose throughout), sync
       `docs/ROADMAP.md` row #12, CHANGELOG via cliff, and run the
