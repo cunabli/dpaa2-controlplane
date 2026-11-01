@@ -4500,7 +4500,7 @@ mod tests {
         /// A kernel-forwarded software fabric with two member tenants: the kernel holds one
         /// `br`-labelled wire dpni per member peer, so root carries two same-label dpnis (bead
         /// dpaa2-controlplane-chn).
-        fn two_member_software_fabric_intent() -> Intent {
+        pub(super) fn two_member_software_fabric_intent() -> Intent {
             let member = |n: &str| Tenant {
                 name: n.into(),
                 dataplane: Dataplane::UserspacePoll,
@@ -4526,9 +4526,7 @@ mod tests {
 
         // Each software-fabric wire pairs a distinct root forwarder row with its member's row,
         // and the re-run plans nothing (house rule 6 fixpoint; bead dpaa2-controlplane-chn).
-        // FAILS today: run 2 resolves edge 2's root end by first label match to edge 1's row.
         #[test]
-        #[ignore = "matcher-unification task 4.2 un-ignores this: run 2 fails until link/population resolution routes through the matcher (bead dpaa2-controlplane-chn)"]
         fn sw_fabric_two_members_pair_distinct_rows_and_rerun_is_a_fixpoint() {
             let intent = two_member_software_fabric_intent();
             let c =
@@ -4607,6 +4605,8 @@ mod tests {
                 "two distinct root rows: {root_peers:?}"
             );
 
+            // The fake never synthesizes the VFIO bind read-back; script it as run 1 dispatched it.
+            let mc = super::matrix::with_board_only_read_backs(&c, mc);
             let (before, created) = (mc.audit().len(), mc.created_cfgs().len());
             all_ensure_passes(&intent, &c, &mc);
             assert_eq!(
@@ -5821,7 +5821,7 @@ mod tests {
 
         /// Scripts the board-only read-backs the fake never synthesizes, exactly as the first run
         /// dispatched them: each VFIO-bound child, and each created demux's detail.
-        fn with_board_only_read_backs(c: &Compiled, mut mc: FakeBackend) -> FakeBackend {
+        pub(super) fn with_board_only_read_backs(c: &Compiled, mut mc: FakeBackend) -> FakeBackend {
             let audit = mc.audit();
             let ids: Vec<DprcId> = mc.observe_containers().unwrap().keys().copied().collect();
             for id in ids {
@@ -5916,6 +5916,164 @@ mod tests {
             shared_uplink_root_restricted_consumer,
             shared_uplink_holder_child_consumer,
             shared_uplink_child_steered,
+        }
+
+        /// Each link end's row as the links pass resolves it, edge by edge.
+        fn links_pass_pairing(c: &Compiled, mc: &FakeBackend) -> BTreeMap<ObjectKey, ObjectRef> {
+            let children: BTreeMap<ConstructName, DprcId> = mc
+                .observe_containers()
+                .unwrap()
+                .iter()
+                .map(|(&id, cont)| (cont.label.clone(), id))
+                .collect();
+            let cache = LinkPoolCache::new(mc);
+            let mut pass = BTreeMap::new();
+            for (a_key, b_key) in c
+                .plan
+                .edges
+                .iter()
+                .filter_map(dpaa2_api::intent::compiled::Edge::link_edge_dpnis)
+            {
+                let LinkEdgePlan::Wire { a, b } =
+                    resolve_link_edge(&cache, &c.plan, a_key, b_key, &children).unwrap()
+                else {
+                    panic!("both ends resolve on this fixture");
+                };
+                for (key, slot) in [(a_key, a), (b_key, b)] {
+                    if let LinkSlot::Have(end) = slot {
+                        pass.insert(
+                            key.clone(),
+                            ObjectRef::new(Family::Dpni, end.dpni.into_inner()),
+                        );
+                    }
+                }
+            }
+            pass
+        }
+
+        /// The root dpni rows as the relation reads them: label, wire, and the one config facet a
+        /// pool row carries (no config read-back).
+        fn root_board(mc: &FakeBackend) -> BTreeSet<dpaa2_api::plan::matcher::BoardObject> {
+            use dpaa2_api::plan::matcher::{BoardObject, ConfigFacet, Handle};
+            mc.observe_pool(None, Family::Dpni)
+                .unwrap()
+                .into_iter()
+                .map(|r| BoardObject {
+                    family: Family::Dpni,
+                    handle: Handle::new(r.object.ordinal()),
+                    label: Some(ConstructName::from(r.label.as_str())),
+                    container: Container::Root,
+                    anchor: BTreeSet::new(),
+                    peer: mc
+                        .dprc_get_connection(DpniId::new(r.object.ordinal()))
+                        .unwrap()
+                        .map(|o| ConstructName::from(o.to_string())),
+                    config: ConfigFacet::Anchored,
+                })
+                .collect()
+        }
+
+        /// The links-pass conformance twin (design D6 item 3; matcher-unification): over a root
+        /// holding two `br` rows where the higher handle is wired to member `a`, the pass's
+        /// pairing of each root end equals `match_board`'s verdict restricted to (dpni, root),
+        /// re-derived from the board rows and their wires (house rule 6). A first-label-match
+        /// pairing differs on this fixture, so it would fail the twin. Pool rows carry no config
+        /// read-back, so the family's rows are interchangeable (D5 row 8) and no refusal arm
+        /// applies here.
+        #[test]
+        fn links_pass_pairing_is_the_relation_restricted() {
+            use dpaa2_api::plan::matcher::{ConfigFacet, MatchObject, MatchVerdict, match_board};
+            let c = compile(
+                &super::switched::two_member_software_fabric_intent(),
+                &ref_inventory(16),
+            )
+            .expect("the software-fabric intent compiles");
+            let mc = FakeBackend::new();
+            let (label, cfg) = (
+                ConstructName::from("br"),
+                dpaa2_api::families::dpni::DpniCfg::defaults(),
+            );
+            let member_row = |tenant: &str| {
+                let child = mc
+                    .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from(tenant))
+                    .unwrap();
+                let id = mc.create_dpni_in(child, &cfg, &label).unwrap();
+                ObjectRef::new(Family::Dpni, id.into_inner())
+            };
+            let members = BTreeMap::from([
+                (TenantName::from("a"), member_row("a")),
+                (TenantName::from("b"), member_row("b")),
+            ]);
+            let low = mc.create_dpni(&label, &cfg).unwrap();
+            let high = mc.create_dpni(&label, &cfg).unwrap();
+            let high_ref = ObjectRef::new(Family::Dpni, high.into_inner());
+            mc.dprc_connect(CONNECT_ANCESTOR, high, members[&TenantName::from("a")])
+                .unwrap();
+            mc.dprc_connect(
+                CONNECT_ANCESTOR,
+                DpniId::new(members[&TenantName::from("a")].ordinal()),
+                high_ref,
+            )
+            .unwrap();
+
+            let pass = links_pass_pairing(&c, &mc);
+
+            // The relation: match_board over the root dpni rows and the root link ends, each end
+            // keyed to the member row its edge wires.
+            let key_of = |o: ObjectRef| ConstructName::from(o.to_string());
+            let board = root_board(&mc);
+            let root_ends: Vec<(ObjectKey, TenantName)> = c
+                .plan
+                .edges
+                .iter()
+                .filter_map(dpaa2_api::intent::compiled::Edge::link_edge_dpnis)
+                .map(|(a, b)| (a.clone(), b.tenant.clone()))
+                .collect();
+            let compiled: BTreeSet<MatchObject> = (0u32..)
+                .zip(&root_ends)
+                .map(|(row, (_, member))| MatchObject {
+                    family: Family::Dpni,
+                    name: label.clone(),
+                    row,
+                    container: Container::Root,
+                    anchor: BTreeSet::new(),
+                    peer: Some(key_of(members[member])),
+                    config: ConfigFacet::Anchored,
+                    from: None,
+                })
+                .collect();
+            let MatchVerdict::Ok(verdict) = match_board(&board, &compiled) else {
+                panic!("interchangeable rows never refuse");
+            };
+            let relation: BTreeMap<ObjectKey, ObjectRef> = verdict
+                .pairs
+                .iter()
+                .map(|p| {
+                    let (key, _) = &root_ends[usize::try_from(p.compiled.row).unwrap()];
+                    (
+                        key.clone(),
+                        ObjectRef::new(Family::Dpni, p.handle.into_inner()),
+                    )
+                })
+                .collect();
+            assert!(verdict.created.is_empty() && verdict.removed.is_empty());
+
+            let pass_root: BTreeMap<ObjectKey, ObjectRef> = root_ends
+                .iter()
+                .map(|(key, _)| (key.clone(), pass[key]))
+                .collect();
+            assert_eq!(
+                pass_root, relation,
+                "the pass pairs as the relation does, row for row"
+            );
+            let first_label: BTreeMap<ObjectKey, ObjectRef> = root_ends
+                .iter()
+                .map(|(key, _)| (key.clone(), ObjectRef::new(Family::Dpni, low.into_inner())))
+                .collect();
+            assert_ne!(
+                first_label, relation,
+                "a first-label-match pairing fails the twin"
+            );
         }
 
         #[test]

@@ -50,7 +50,7 @@
   `populate.rs::planned_link_peer` through the matcher verdict (peer rung +
   injective claim); single definition site, no pass-local label scan remains in
   either. Verify: `cargo test -p dpaa2-api -p dpaa2-mc` green.
-- [ ] 4.2 Un-ignore the chn two-run test; it passes: two members pair to
+- [x] 4.2 Un-ignore the chn two-run test; it passes: two members pair to
   distinct rows, re-run plans nothing. Conformance twin for the links pass per
   the mbt-harness delta (pairing re-derived against `match_board`). Verify:
   `cargo test --workspace` green; close bead dpaa2-controlplane-chn — gate
