@@ -1062,17 +1062,20 @@ pub struct DemuxWork<'a> {
     pub class: Class,
 }
 
-/// The root-resident consumer dpnis of every planned demux: each dpni a dpdmux downlink edge
-/// faces ([`switch_edges`], the edge set [`plan_demuxes`] resolves) that the plan places in
-/// [`Container::Root`] — a kernel consumer's downlink, which no port edge or link end carries,
-/// so [`converge_links`] creates it before the demux pass connects it (dpdmux-typestate design D9).
-fn root_demux_consumers(plan: &CompiledPlan) -> Vec<&PlannedObject> {
+/// The root-resident dpnis every planned demux or dpsw faces: each dpni a dpdmux downlink or
+/// dpsw member edge faces ([`switch_edges`], the edge set [`plan_demuxes`] and
+/// [`resolve_switch_peer`] resolve) that the plan places in [`Container::Root`] — a kernel
+/// consumer's downlink or a kernel fabric member's host port, which no port edge or link end
+/// carries, so [`converge_links`] creates it before the demux and switch passes connect it
+/// (dpdmux-typestate design D9; bead dpaa2-controlplane-6pd).
+fn root_fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
     let mut consumers = Vec::new();
-    for mux in plan
-        .objects
-        .iter()
-        .filter(|o| matches!(o.attributes(), Attributes::Dpdmux { .. }))
-    {
+    for mux in plan.objects.iter().filter(|o| {
+        matches!(
+            o.attributes(),
+            Attributes::Dpdmux { .. } | Attributes::Dpsw { .. }
+        )
+    }) {
         for (_, far) in switch_edges(plan, mux.key()) {
             if let AttachPoint::Object { key, .. } = far
                 && let Some(obj) = plan.objects.iter().find(|o| o.key() == &key)
@@ -2379,9 +2382,9 @@ fn plug_root_link_end<M: McControl>(
     Ok(())
 }
 
-/// Whether any root demux consumer reads back absent or unplugged — the pre-pass twin of
-/// [`materialize_demux_consumers`], judged from the cached root rows.
-fn demux_consumers_pending<M: McControl>(
+/// Whether any root demux consumer or dpsw member reads back absent or unplugged — the pre-pass
+/// twin of [`materialize_root_fabric_dpnis`], judged from the cached root rows.
+fn root_fabric_dpnis_pending<M: McControl>(
     cache: &LinkPoolCache<'_, M>,
     consumers: &[&PlannedObject],
 ) -> Result<bool, Error> {
@@ -2393,13 +2396,13 @@ fn demux_consumers_pending<M: McControl>(
     }))
 }
 
-/// Creates and plugs each absent root demux consumer through the root link-end create and plug
-/// ([`materialize_link_end`], [`plug_root_link_end`]); a present one is plugged only when its
-/// cached row reads unplugged (dpdmux-typestate design D9).
+/// Creates and plugs each absent root demux consumer or dpsw member through the root link-end
+/// create and plug ([`materialize_link_end`], [`plug_root_link_end`]); a present one is plugged
+/// only when its cached row reads unplugged (dpdmux-typestate design D9).
 ///
 /// # Errors
 /// Propagates a backend create/assign error.
-fn materialize_demux_consumers<M: McControl>(
+fn materialize_root_fabric_dpnis<M: McControl>(
     mc: &M,
     cache: &LinkPoolCache<'_, M>,
     consumers: Vec<&PlannedObject>,
@@ -2517,8 +2520,8 @@ fn dispatch_link_edge<M: McControl>(
 ///   by construction, and the plug-check judges from the cached row — so the dispatch arm re-reads
 ///   neither the connection nor the plug state of an end the pass already knows (S27). An
 ///   already-wired edge connects nothing (idempotence in [`plan_wire`]).
-/// - Creates and plugs each absent root demux consumer (`root_demux_consumers`) through the
-///   same root-end create and plug, so the demux pass finds its downlink dpni
+/// - Creates and plugs each absent root demux consumer or dpsw member (`root_fabric_dpnis`)
+///   through the same root-end create and plug, so the demux and switch passes find their dpni
 ///   (dpdmux-typestate design D9); a present one is only plugged when it reads back unplugged.
 /// - Judges convergence by re-reading each actuated edge's connection; a miss is an
 ///   [`Error::Backend`] (the [`converge_population`] read-back precedent).
@@ -2542,7 +2545,7 @@ pub fn converge_links<M: McControl>(
         .iter()
         .filter_map(dpaa2_api::intent::compiled::Edge::link_edge_dpnis)
         .collect();
-    let consumers = root_demux_consumers(plan);
+    let consumers = root_fabric_dpnis(plan);
     if edges.is_empty() && consumers.is_empty() {
         return Ok(LinkOutcome::Converged);
     }
@@ -2611,8 +2614,8 @@ pub fn converge_links<M: McControl>(
             LinkEdgePlan::Skip => verdicts.push(EdgeVerdict::Deferred),
         }
     }
-    if demux_consumers_pending(&cache, &consumers)? {
-        // A consumer to create or plug means a fresh downlink connect follows it (dpdmux-typestate design D9).
+    if root_fabric_dpnis_pending(&cache, &consumers)? {
+        // A root fabric dpni to create or plug means a fresh downlink or member connect follows it (dpdmux-typestate design D9).
         headline = headline.max(LinkDryRunAction::Connect.class());
     }
     if !held.is_empty() {
@@ -2635,7 +2638,7 @@ pub fn converge_links<M: McControl>(
             actuated.push(edge);
         }
     }
-    materialize_demux_consumers(mc, &cache, consumers)?;
+    materialize_root_fabric_dpnis(mc, &cache, consumers)?;
     for (dpni, peer) in actuated {
         if mc.dprc_get_connection(dpni)? != Some(peer) {
             return Err(Error::Backend(format!(
@@ -4297,6 +4300,138 @@ mod tests {
 
             // The switched plan names only reifiable constructs (dpni/dprc/dpsw/companions).
             assert!(reify_guard(&compiled_switched().plan).is_ok());
+        }
+
+        /// The kernel as a member of its own hardware fabric: its host-port dpni is a root dpni
+        /// that only the `lan.ifN<->dpni` edge carries (bead dpaa2-controlplane-6pd).
+        fn kernel_member_intent() -> Intent {
+            let uplink = Port {
+                name: "uplink".into(),
+                dpmac: DpmacId::new(7),
+                rate: 10_000,
+                tenant: TenantRef::Kernel,
+                mac: None,
+                mac_mode: MacMode::Assert,
+                renamed: None,
+            };
+            let lan = Fabric {
+                name: "lan".into(),
+                switching: Switching::Hardware,
+                forwarded_by: KERNEL.into(),
+                members: vec![Member::Port("uplink".into()), Member::Tenant(KERNEL.into())],
+                mac_table_size: Some(256),
+                renamed: None,
+            };
+            let mut intent = Intent {
+                ports: vec![uplink],
+                fabrics: vec![lan],
+                ..Intent::empty()
+            };
+            crate::complete_kernel(&mut intent, 16);
+            intent
+        }
+
+        /// Runs every ensure pass in `main.rs` order, asserting each converges or prunes nothing.
+        fn all_ensure_passes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
+            let cfg = disruptive();
+            let (admission, _drift, _switches) = plan_admission(&c.plan, mc).unwrap();
+            assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
+            let grown = converge_pools(&c.plan, mc, cfg, PoolPass::Grow).unwrap();
+            assert!(matches!(grown, PoolOutcome::Converged), "{grown:?}");
+            let desired = c.desired_topology_root(intent);
+            assert_eq!(ensure(&desired, mc, mc, cfg).unwrap(), Outcome::Converged);
+            assert_eq!(
+                converge_containers(&c.plan, mc, cfg).unwrap(),
+                ContainerOutcome::Converged
+            );
+            assert_eq!(
+                converge_population(&c.plan, mc, mc, cfg).unwrap(),
+                PopulationOutcome::Converged
+            );
+            assert_eq!(
+                converge_links(&c.plan, mc, cfg).unwrap(),
+                LinkOutcome::Converged
+            );
+            assert_eq!(
+                converge_switches(&c.plan, mc, mc, cfg).unwrap(),
+                SwitchOutcome::Converged
+            );
+            assert_eq!(
+                converge_demuxes(&c.plan, mc, mc, cfg).unwrap(),
+                DemuxOutcome::Converged
+            );
+            assert!(matches!(
+                prune_containers(&c.plan, mc, mc, cfg).unwrap(),
+                PruneOutcome::Clean
+            ));
+            assert!(matches!(
+                prune_demuxes(&c.plan, mc, mc, cfg).unwrap(),
+                DemuxPruneOutcome::Clean
+            ));
+            assert!(matches!(
+                prune_switches(&c.plan, mc, mc, cfg).unwrap(),
+                SwitchPruneOutcome::Clean
+            ));
+            assert!(matches!(
+                prune_root_dpnis(&c.plan, mc, mc, cfg).unwrap(),
+                RootDpniPruneOutcome::Clean
+            ));
+            let shrunk = converge_pools(&c.plan, mc, cfg, PoolPass::Shrink).unwrap();
+            assert!(matches!(shrunk, PoolOutcome::Converged), "{shrunk:?}");
+        }
+
+        // A kernel member of a kernel-forwarded hardware fabric converges on an unseeded fake: a
+        // pass creates its root host-port dpni before the switch pass resolves it, and the
+        // re-run plans nothing (house rule 6 fixpoint; bead dpaa2-controlplane-6pd).
+        #[test]
+        fn hw_fabric_kernel_member_converges_end_to_end_on_a_fresh_board() {
+            let intent = kernel_member_intent();
+            let c =
+                compile(&intent, &ref_inventory(16)).expect("the kernel-member intent compiles");
+            let snapshot = FakeBackend::new().with_inventory(ref_inventory(16));
+            let (refused, _drift, _switches) = plan_admission(&c.plan, &snapshot).unwrap();
+            // Headroom only, the V-ROLLBACK-1 operator staging: draw + 1 free DPL-born rows per pool family.
+            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let mut ordinal = 1000;
+            for (&family, &draw) in &refused.draw.pool {
+                for _ in 0..=draw {
+                    mc = mc.with_pool_object(
+                        DprcId::ROOT,
+                        ObservedPoolObject {
+                            object: ObjectRef::new(family, ordinal),
+                            label: RawLabel::from(""),
+                            plugged: true,
+                            drawn: false,
+                        },
+                    );
+                    ordinal += 1;
+                }
+            }
+            all_ensure_passes(&intent, &c, &mc);
+            let dpnis = mc.observe_pool(None, Family::Dpni).unwrap();
+            assert!(
+                dpnis.iter().any(|r| r.label.as_str() == "lan" && r.plugged),
+                "the kernel's host-port dpni is created and plugged: {dpnis:?}"
+            );
+            let audit = mc.audit();
+            assert_eq!(
+                audit
+                    .iter()
+                    .filter(|e| e.starts_with("connect_switch_port:"))
+                    .count(),
+                2,
+                "both fabric edges connect: {audit:?}"
+            );
+
+            let (before, created) = (mc.audit().len(), mc.created_cfgs().len());
+            all_ensure_passes(&intent, &c, &mc);
+            assert_eq!(
+                mc.audit().len(),
+                before,
+                "the re-run dispatches nothing: {:?}",
+                mc.audit()
+            );
+            assert_eq!(mc.created_cfgs().len(), created, "no dpni is re-created");
         }
     }
 
