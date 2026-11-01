@@ -1,0 +1,52 @@
+# Synthesis: dpdmux-typestate epic review (change-judge)
+
+Span 0f29796..898b278. Four passes ingested. Dropped: zero findings contradicted board outcomes, the autosquashed trail, or the eleven protected decisions — all passes honored grounding. Dedups: PASS1-F2=PASS4-F4 (spec-delta edge law), PASS2-F1=PASS4-F2 (COVERAGE I5 cell), PASS1-F3=bead chn (confirmed by Passes 2+3). No finding survives as iso-violation, twin-drift, or leak.
+
+## 1. Merged findings ledger (most severe first)
+
+| # | Finding (merged IDs) | Site | Severity | Final disposition |
+|---|---|---|---|---|
+| 1 | VERDICTS.json missing V-DPDMUX-4 entry; ledger_lint red (PASS1-F1) | models/board/VERDICTS.json vs models/board/README.md:117 | breaks-a-claim | **FIXED-IN-REVIEW** under fix-and-amend: entry added (steps 8/8, source_hash fnv1a64 of the as-sat script at evidence rev 018a621, hook/archive null per V-DPSW-5 precedent), ledger_lint 2/2 green, fixup committed awaiting user autosquash. No bead. Root cause (2a5f170 banked README status without the index; seal ran a suite subset) drives the rule-amendment nomination (§4). |
+| 2 | Spec deltas still state the pre-9.1 edge law: "uplink SHALL start destroy-only … upgraded only if" (PASS1-F2=PASS4-F4) | specs/reconciler/spec.md:37-40; specs/formal-models/spec.md:73-76 | breaks-a-claim at archive | confirmed-fix-worthy → bead B1; superseded by 51443b8 (9.1 severed-witness upgrade, V-DPDMUX-3 rev 1). MUST land before /opsx:archive. Retires 2 of 13 validate warnings. |
+| 3 | COVERAGE I5 cell still "open … settles at the discovery sitting" though the sitting ran (PASS2-F1=PASS4-F2) | models/COVERAGE.md:162 | misleads-a-reader | confirmed-fix-worthy → bead B1. Judge call (i): write BOTH evidence lines — create draws zero mcp + bp 63→62 (V-DPDMUX-3 rev 1, ADR-0011 2-mcp portal burn excluded from the capacity face) AND bind-face mcp 203→183 matching draw{dpmcp:1} (V-DPDMUX-4 rev 1). |
+| 4 | proposal.md:78-82 claims "Discovery settles … unknown 2" — discovery deliberately did not probe it (PASS4-F1) | proposal.md:78-82 | misleads-a-reader | confirmed-fix-worthy → bead B1. Judge call (iv): bracketed supersession note on the proposal bullet ONLY (design.md does not repeat the claim). |
+| 5 | baseline unknown-register entry 2 carries no disposition while siblings 1/6 do (PASS4-F3) | docs/baseline/dpdmux.md:294-297 | misleads-a-reader | confirmed-fix-worthy → bead B1: one sentence, "deferred, unwitnessable on this transport, ioctl-portal trigger (design D8; COVERAGE DPDMUX-I3)". |
+| 6 | Same-label cross-container row resolution takes first match (PASS1-F3, sharpened by Pass 3) | crates/dpaa2-api/src/plan/connect.rs:695-699 | carries-cost | recorded-acceptable as NEW work — already exactly bead **chn**; fold there, no new bead, no widening (same-container arm :680-693 correct). |
+| 7 | prune_demuxes/prune_switches near-identical family members (PASS3-F1) | engine.rs:1418-1466 vs :1331-1379 (+outcome enums) | carries-cost | confirmed-fix-worthy → bead B2. Judge call (iii): fold the dpsw/dpdmux twins; absorb prune_root_dpnis only if it fits without a mode flag — assess in-flight. |
+| 8 | DpdmuxOpt rendered via `format!("{f:?}")` instead of a `name()` const (PASS3-F2) | render.rs:1321 vs :1349 | carries-cost | confirmed-fix-worthy → rider on bead B2. |
+| 9 | recording.rs design-D3 comment silent on the ADR-0022 accepted gap (PASS1-F4, carry 2) | recording.rs:321 | misleads-a-reader | confirmed-fix-worthy → bead B3 (comment-ride ledger). |
+| 10 | dpmac.qnt run comment lists edges that no longer "wait for their own change" (PASS2-F2) | models/families/dpmac.qnt:647-651 | misleads-a-reader | confirmed-fix-worthy → bead B3; only dpci still waits. |
+| 11 | dpdmux.qnt MuxRefusal "sum-for-sum" comment imprecise (PASS2-F3) | models/families/dpdmux.qnt:89-91 | misleads-a-reader (low) | confirmed-fix-worthy → bead B3; comment-amend, not model narrowing. |
+
+**Five pre-logged carries — final dispositions:**
+1. Audit beads: 6pd confirmed, scope matches sealed shape. v8n confirmed + RESCOPE: widen its intent-shape corpus to include an Attach-origin root consumer with no demux edge, so the standing gate catches the 6pd class. chn confirmed exact (row 6). ovn confirmed open, unchanged.
+2. recording.rs breadcrumb: fix-worthy as a ride (row 9, bead B3), not standalone.
+3. Bare refs: recorded-acceptable under open bead 9ig; RESCOPE 9ig to add board_artifacts.rs:225 beside :193 and ADR-0013:531/:664.
+4. Step-0 truncated capture: recorded-acceptable — README.md:117 records "7 of the 8 captures" with cause; that ledger row is where #10 looks. No bead.
+5. Long-requirement warnings (13): recorded-acceptable, cosmetic; the 2 that row-2's amendment retires come free; do not split the other 11.
+
+**Other judge calls:** Pass 3 OQ1 (repo-root cd for generated hook-bearing suites): recorded-acceptable, no bead — identical to the prior-review-judged V-TRAF-1 generator posture; reopening needs a new failure. Pass 2(c) unfrozen model runs: recorded-acceptable — the twin-sufficiency convention is stated (dpdmux.qnt:98-103), COVERAGE.md:165 records which three are frozen, and the V2/V3 disconnect transitions have no Rust replay target by design (protected decision 4). No bead.
+
+## 2. Core-promise verdict: YES
+
+- **Invalid demux topology unrepresentable — YES.** Matrix: Steering::KernelEvb(KernelMethod) has no Custom, DpdkFlow method-free, no restool owner variant, compile_fail doctest (families/dpdmux.rs:137-147); derivation refuses undeclared tenants (refuse/shared_uplink.rs:28-33); classify-refusal exhaustive both sides (dpdmux.qnt:574-582 ↔ dpdmux_replay.rs:315-330, :593-611). Edge law: MuxStep has no disconnect variant (plan/dpdmux.rs:83-127, :517), UplinkHeld typed+frozen, dpni-on-uplink refused at compile (ADR-0009). custom_key_size unreachable-true from intent and dropped at the shim (restool.rs:4138).
+- **Idempotent convergence in the board-proven order with honest faces — YES.** One recipe companion → create → uplink → downlinks → plug-last (plan/dpdmux.rs:236-291), board-proven at V-DPDMUX-4 rev 1 with hitless re-run and byte-clean teardown; dry-run and ensure consume the same plan_demuxes authority (main.rs:309 = engine.rs:1249); display render-only; prune complete with absence re-observed. One recorded exception, filed and protected: fresh-board dry-run exits nonzero before the demux story (bead eim).
+- **Admission priced on both regimes and the global bp row — YES.** Kernel 1 dpmcp in the demux's own container (derive.rs:696, :1954), DPDK zero (:1929, :1984); GLOBAL_ROW_OF Dpdmux→Dpbp citing V-DPDMUX-3 rev 1's 63→62 (admission.rs:41-45); aged-board live-free fixtures per the b4c rule (admission.rs:372-390, :460-473); board ledger bp 63→59→62 matches draws.
+
+## 3. ADR-0002 verdict: YES
+
+- **Structural isomorphism — YES.** Matrix twinned; edge rows clause-for-clause (legalPorts ↔ legal_ports; edgeDestroyOnly ↔ :111-113; parity-pinned :1112-1136); census face dpsw-shaped incl. blanked-line-poisons-face; severed-witness upgrade present on ALL THREE sides — model (connect.qnt:62-64, main.qnt:848-853, dpmac.qnt:652-661), Rust (connect.rs:99-102), twins (link_replay.rs:408-441). The single one-sided transition (model disconnectEdgeAt, no Rust verb) is the ADR-0022/17y.27 ruling, not drift.
+- **Rule 6 genuinely self-applying — YES.** Fixpoints at four layers (families/dpdmux.rs:593, plan/dpdmux.rs:660, dpdmux_replay.rs:359-364, admission_oracle.rs:142-152); verdicts re-derived never structure-trusted (dpdmux_replay.rs:431-491); the three edge-refusal traces trace-reached (:245-284) with face census closed (:496-530); all 9 world-mutating runs frozen and directory-pinned; orchestration row check_pair-covered incl. the global-bp verdict. Core-machine gaps enumerated in COVERAGE.md:165 under the stated convention — recorded, not latent.
+
+## 4. Follow-up work, judge calls, rule amendment
+
+**Beads for a just-in-time openspec change (review changes nothing itself):**
+
+- **B1 — "dpdmux-typestate pre-archive doc settle"** (P2, gates /opsx:archive). Why: four doc sites still speak the pre-9.1/pre-sitting state; two become false main-spec SHALLs at archive. Scope: rows 2-5. Acceptance: `grep -nE 'start destroy-only' openspec/changes/dpdmux-typestate/specs/` empty; `grep -n 'settles at the discovery sitting' models/COVERAGE.md` empty; `grep -n 'ioctl' docs/baseline/dpdmux.md` hits in entry 2; `openspec validate dpdmux-typestate` valid, 11 warnings.
+- **B2 — "fold the prune family; name DpdmuxOpt"** (P3). Why: third near-identical ~90-line prune member + twin outcome enums; a Debug derive carries an operator-facing token. Scope: generic prune over Family + destroy closure for the dpsw/dpdmux twins (prune_root_dpnis absorbed only if no mode flag needed); DpdmuxOpt::name() at render.rs:1321. Acceptance: cargo test -p dpaa2-tools green, engine.rs:4881 audit passes, snapshots unchanged, per-family rationale survives as call-site comments.
+- **B3 — "comment-ride ledger: three stale anchors"** (P3, rides next code change per file — comment-density lint refuses comment-only diffs). Scope: recording.rs:321 (ADR-0022 accepted-gap + re-home trigger), dpmac.qnt:647-651 (only dpci waits), dpdmux.qnt:89-91 (variant-for-variant + deliberate Drift-payload narrowing). Acceptance: the three greps from rows 9-11.
+- **Rescopes of filed beads (no duplicates):** v8n — widen the conformance-gate corpus to span an Attach-origin root consumer with no demux edge; riders hold. 9ig — add board_artifacts.rs:225. 6pd, chn, ovn, eim — confirmed as filed, unchanged.
+
+**v8n scope judgment:** as filed, v8n's unseeded-fake double-reify gate catches 6pd only if its intent corpus includes the Attach-origin root shape (hence the widening); it would NOT have caught chn — the fake never produces same-label fabric rows, so chn's two-run engine test stays chn's own first step. With the widening, v8n covers the fixture-masking class; no separate rule needed there.
+
+**The one rule-amendment nomination (PASS1-F1 root cause):** a bank commit (2a5f170) changed the models/board/README.md ledger status to passed without the VERDICTS.json index entry, and the seal's suite subset skipped ledger_lint — the gate existed and still let the defect through. Nominate: run `cargo test -p dpaa2-verify --test ledger_lint` as a repo-tracked pre-commit/pre-seal check whenever models/board/README.md or models/board/VERDICTS.json is staged (githooks, matching the repo-tracked-config posture). Cheap, mechanical, exactly blocks the class.
