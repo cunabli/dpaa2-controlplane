@@ -403,6 +403,11 @@ materialises for such a reference stays owned by the split materialisation trigg
   → declare it or fix the member list.
 - `SelfMember` — a fabric member resolves to the fabric's own owner → remove
   the self-reference.
+- `CoLocatedConstruct` — one construct's dpni rows (link ends, fabric
+  attachments or wire ends, downlinks) held by two or more tenants in one
+  container, so the board cannot tell whose row is whose (design D4;
+  matcher-unification) → un-pool one tenant so each holds its rows in its own
+  container.
 
 *Port anchor (design D2; ADR-0003 §3; ADR-0001 §4)*
 - `Unanchored` — the port's dpmac is not in the inventory → pick a dpmac the

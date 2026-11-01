@@ -478,7 +478,7 @@ fn ordinal_where(list: &[Origin], pred: impl Fn(&Origin) -> bool) -> u32 {
         .map_or(0, |i| u32::try_from(i + 1).unwrap_or(0))
 }
 
-fn terminated_port_names(intent: &Intent, name: &TenantName) -> BTreeSet<ConstructName> {
+pub(crate) fn terminated_port_names(intent: &Intent, name: &TenantName) -> BTreeSet<ConstructName> {
     terminated_ports(intent, name)
         .iter()
         .map(|p| p.name.clone())
@@ -501,7 +501,7 @@ fn origin_construct(o: &Origin) -> ConstructName {
 }
 
 /// The construct names of a tenant's dpnis (`derive.qnt` `dpniConstructs`).
-fn dpni_constructs(intent: &Intent, name: &TenantName) -> BTreeSet<ConstructName> {
+pub(crate) fn dpni_constructs(intent: &Intent, name: &TenantName) -> BTreeSet<ConstructName> {
     origin_list(intent, name)
         .iter()
         .map(origin_construct)
@@ -755,7 +755,7 @@ fn link_names_kernel(intent: &Intent) -> bool {
 /// `"kernel"` wrinkle) but its kernel is materialised by the tools shell's
 /// `complete_kernel`, NOT here, so this pure derivation stays link-triggered and
 /// input-faithful. The model twin `derive.qnt` `effectiveTenants` carries the same split.
-fn effective_tenants(intent: &Intent, inv: &Inventory) -> Vec<Tenant> {
+pub(crate) fn effective_tenants(intent: &Intent, inv: &Inventory) -> Vec<Tenant> {
     let mut v = intent.tenants.clone();
     if link_names_kernel(intent) && !kernel_declared(intent) {
         v.push(kernel_tenant(i64::from(inv.cpus)));

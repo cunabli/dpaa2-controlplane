@@ -1,13 +1,17 @@
 //! Per-tenant refusal validators: undeclared-tenant resolution, userspace-poll
-//! sizing, dataplane pricing, isolation/pooling, and the reserved-kernel
-//! declaration parity twin (ADR-0018 "Refusals split by construct").
+//! sizing, dataplane pricing, isolation/pooling, construct co-location, and the
+//! reserved-kernel declaration parity twin (ADR-0018 "Refusals split by construct").
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::inventory::Inventory;
-use crate::core::types::TenantName;
+use crate::core::types::{ConstructName, TenantName};
 use crate::families::dpni::NumQueues;
-use crate::intent::derive::{has_pricing, kernel_cores, terminated_ports, thread_count};
+use crate::intent::compiled::Container;
+use crate::intent::derive::{
+    dpni_constructs, effective_tenants, has_pricing, kernel_cores, terminated_port_names,
+    terminated_ports, thread_count,
+};
 use crate::intent::{Dataplane, Intent, Tenant, TenantRef, kernel_tenant};
 
 use super::{Referrer, Refusal};
@@ -208,5 +212,29 @@ pub(super) fn kernel_declared_refusals(intent: &Intent, out: &mut BTreeSet<Refus
         .any(|t| t.name.is_kernel() && *t != kernel_tenant(t.max_cores))
     {
         out.insert(Refusal::KernelDeclared);
+    }
+}
+
+/// One construct's dpni rows held by two or more tenants in one container
+/// (`refuse.qnt` `coLocatedRefusals`; design D4; matcher-unification). Port rows are
+/// left out; every other row groups by (construct, owning tenant's container), so a
+/// forwarder's own per-member wire rows stay lawful while a co-located member refuses.
+pub(super) fn co_located_refusals(intent: &Intent, inv: &Inventory, out: &mut BTreeSet<Refusal>) {
+    let mut held: BTreeMap<(ConstructName, Container), BTreeSet<TenantName>> = BTreeMap::new();
+    for c in effective_tenants(intent, inv) {
+        let ports = terminated_port_names(intent, &c.name);
+        for k in dpni_constructs(intent, &c.name).difference(&ports) {
+            held.entry((k.clone(), c.container()))
+                .or_default()
+                .insert(c.name.clone());
+        }
+    }
+    for ((construct, _), tenants) in held {
+        if tenants.len() > 1 {
+            out.insert(Refusal::CoLocatedConstruct {
+                construct,
+                tenants: tenants.into_iter().collect(),
+            });
+        }
     }
 }

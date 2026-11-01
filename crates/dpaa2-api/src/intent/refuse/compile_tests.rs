@@ -241,6 +241,156 @@ fn refuse_self_member() {
     );
 }
 
+// ---- co-located same-construct rows (design D4; matcher-unification) ----
+//
+// Holder `h` is public; `a` and `b` pool it, so all three land in `Child(h)`.
+// Each test names its identity-key table row (design D5; matcher-unification).
+
+fn pooled(extra: &[Tenant]) -> Vec<Tenant> {
+    let mut v = vec![
+        kernel_tenant(16),
+        tenant("h", Dataplane::UserspacePoll, 16, Isolation::Public),
+        tenant("a", Dataplane::UserspacePoll, 16, restricted("h")),
+        tenant("b", Dataplane::UserspacePoll, 16, restricted("h")),
+    ];
+    v.extend_from_slice(extra);
+    v
+}
+
+fn fabric(key: &str, switching: Switching, forwarded_by: &str, members: &[&str]) -> Fabric {
+    Fabric {
+        name: key.into(),
+        switching,
+        forwarded_by: forwarded_by.into(),
+        members: members
+            .iter()
+            .map(|m| Member::Tenant((*m).into()))
+            .collect(),
+        mac_table_size: None,
+        renamed: None,
+    }
+}
+
+fn uplink_consumed_by(consumers: &[&str]) -> Intent {
+    Intent {
+        tenants: pooled(&[]),
+        ports: vec![port("p7", 7, 10_000, "kernel")],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: "kernel".into(),
+            uplink: "p7".into(),
+            consumers: consumers.iter().map(|c| (*c).into()).collect(),
+            renamed: None,
+        }],
+        ..Intent::empty()
+    }
+}
+
+fn co_located(key: &str, tenants: &[&str]) -> BTreeSet<Refusal> {
+    BTreeSet::from([Refusal::CoLocatedConstruct {
+        construct: key.into(),
+        tenants: tenants.iter().map(|t| (*t).into()).collect(),
+    }])
+}
+
+/// Row 4: the single-tenant self-link refuses as `LinkSelfLoop` alone.
+#[test]
+fn self_link_refuses_as_self_loop_alone() {
+    let intent = Intent {
+        tenants: pooled(&[]),
+        links: vec![link("wire", "a", "a")],
+        ..Intent::empty()
+    };
+    assert_eq!(
+        err(&intent, &ref_inv()),
+        BTreeSet::from([Refusal::LinkSelfLoop {
+            link: "wire".into()
+        }])
+    );
+}
+
+/// Row 5: a link between a holder and its drawer refuses.
+#[test]
+fn refuse_co_located_link_holders() {
+    let intent = Intent {
+        tenants: pooled(&[]),
+        links: vec![link("wire", "h", "a")],
+        ..Intent::empty()
+    };
+    assert_eq!(err(&intent, &ref_inv()), co_located("wire", &["a", "h"]));
+}
+
+/// Row 6: one tenant attaching a hardware fabric from a shared container compiles.
+#[test]
+fn hw_fabric_attach_alone_compiles() {
+    let intent = Intent {
+        tenants: pooled(&[]),
+        fabrics: vec![fabric("lan", Switching::Hardware, "kernel", &["a"])],
+        ..Intent::empty()
+    };
+    ok(&intent, &ref_inv());
+}
+
+/// Row 7: two pooled tenants attaching one hardware fabric refuse.
+#[test]
+fn refuse_co_located_hw_fabric_attach() {
+    let intent = Intent {
+        tenants: pooled(&[]),
+        fabrics: vec![fabric("lan", Switching::Hardware, "kernel", &["a", "b"])],
+        ..Intent::empty()
+    };
+    assert_eq!(err(&intent, &ref_inv()), co_located("lan", &["a", "b"]));
+}
+
+/// Row 8: the forwarder's one wire-owner row per member compiles.
+#[test]
+fn forwarder_wire_owner_multiplicity_compiles() {
+    let intent = Intent {
+        tenants: vec![poll("fw"), poll("m1"), poll("m2")],
+        fabrics: vec![fabric("br", Switching::Software, "fw", &["m1", "m2"])],
+        ..Intent::empty()
+    };
+    let c = ok(&intent, &ref_inv());
+    assert_eq!(count_fam(&c, "fw", Family::Dpni), 2);
+}
+
+/// Row 10: two pooled members of one software fabric refuse.
+#[test]
+fn refuse_co_located_wire_members() {
+    let intent = Intent {
+        tenants: pooled(&[poll("fw")]),
+        fabrics: vec![fabric("br", Switching::Software, "fw", &["a", "b"])],
+        ..Intent::empty()
+    };
+    assert_eq!(err(&intent, &ref_inv()), co_located("br", &["a", "b"]));
+}
+
+/// Row 10, second form: a member pooled into its own forwarder's container refuses.
+#[test]
+fn refuse_member_co_located_with_forwarder() {
+    let intent = Intent {
+        tenants: pooled(&[]),
+        fabrics: vec![fabric("br", Switching::Software, "h", &["a"])],
+        ..Intent::empty()
+    };
+    assert_eq!(err(&intent, &ref_inv()), co_located("br", &["a", "h"]));
+}
+
+/// Row 11: one consumer of a shared uplink in a shared container compiles.
+#[test]
+fn downlink_consumer_alone_compiles() {
+    ok(&uplink_consumed_by(&["a"]), &ref_inv());
+}
+
+/// Row 12: two pooled consumers of one shared uplink refuse.
+#[test]
+fn refuse_co_located_downlink_consumers() {
+    assert_eq!(
+        err(&uplink_consumed_by(&["a", "b"]), &ref_inv()),
+        co_located("up0", &["a", "b"])
+    );
+}
+
 #[test]
 fn refuse_unanchored() {
     let intent = Intent {

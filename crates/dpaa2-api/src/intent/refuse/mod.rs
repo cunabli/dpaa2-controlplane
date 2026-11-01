@@ -107,6 +107,15 @@ pub enum Refusal {
         /// The self-referencing member.
         member: Member,
     },
+    /// One construct's dpni rows held by two or more tenants in one container
+    /// (`refuse.qnt` `coLocatedRefusals`; design D4; matcher-unification): the board
+    /// cannot tell which co-located tenant owns which row.
+    CoLocatedConstruct {
+        /// The construct.
+        construct: ConstructName,
+        /// The co-located tenants, sorted.
+        tenants: Vec<TenantName>,
+    },
     /// The port's dpmac is not in the inventory.
     Unanchored {
         /// The port.
@@ -433,10 +442,11 @@ pub enum Refusal {
 /// §5 spelling, aliased to the model's anchor names in the lint). `Refusal` is
 /// payload-carrying, so it cannot be iterated like [`crate::core::family::ALL_FAMILIES`]; this
 /// list stands in, kept honest by the exhaustive `match` in [`Refusal::name`].
-pub const REFUSAL_VARIANTS: [&str; 37] = [
+pub const REFUSAL_VARIANTS: [&str; 38] = [
     "TenantAbsent",
     "MemberUnresolved",
     "SelfMember",
+    "CoLocatedConstruct",
     "Unanchored",
     "Reserved",
     "Foreign",
@@ -485,6 +495,7 @@ impl Refusal {
             Self::TenantAbsent { .. } => "TenantAbsent",
             Self::MemberUnresolved { .. } => "MemberUnresolved",
             Self::SelfMember { .. } => "SelfMember",
+            Self::CoLocatedConstruct { .. } => "CoLocatedConstruct",
             Self::Unanchored { .. } => "Unanchored",
             Self::Reserved { .. } => "Reserved",
             Self::Foreign { .. } => "Foreign",
@@ -796,6 +807,7 @@ fn refusals(intent: &Intent, inv: &Inventory, counts: &BTreeMap<Family, i64>) ->
     tenant::tenant_absent_refusals(intent, &mut out);
     fabric::member_unresolved_refusals(intent, &mut out);
     fabric::self_member_refusals(intent, &mut out);
+    tenant::co_located_refusals(intent, inv, &mut out);
     port::anchor_refusals(intent, inv, &mut out);
     port::double_claimed_refusals(intent, &mut out);
     fabric::fabric_rules_refusals(intent, &mut out);
