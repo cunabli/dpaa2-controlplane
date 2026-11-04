@@ -10,7 +10,8 @@
 //! within a container, and every row observed on a claimed wire to the claimant of that
 //! wire (the peer rung). [`converge_match`] must then reproduce the model's frozen board
 //! up to handle renaming (a refused verdict must leave the board as it stood). At each
-//! synced state the identity laws hold, plus injectivity (`edits.qnt` `identityLaws`).
+//! synced state the identity laws hold, plus injectivity (`edits.qnt` `identityLaws`); a
+//! re-match may refuse only while the board carries a singleton-family duplicate.
 //!
 //! Handles are compared out (ADR-0015 decision 8; design D2; matcher-unification): any
 //! sound bijection over interchangeable rows is the relation, and the model folds its
@@ -22,6 +23,7 @@
 
 use std::collections::BTreeSet;
 
+use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::intent::compiled::Container;
@@ -32,7 +34,12 @@ use dpaa2_api::plan::matcher::{
 use dpaa2_verify::intent::edits_itf::{EditState, Phase, parse_edits_trace};
 
 /// Every committed composite-key trace under `models/traces/intent/`.
-const TRACES: &[&str] = &["editsKeySweep1", "editsKeySweep2", "editsKeySweep3"];
+const TRACES: &[&str] = &[
+    "editsKeySweep1",
+    "editsKeySweep2",
+    "editsKeySweep3",
+    "editsDupSweep1",
+];
 
 fn load(file: &str) -> String {
     let path = format!(
@@ -133,6 +140,22 @@ fn observables(board: &BTreeSet<BoardObject>) -> Vec<Observables> {
     v
 }
 
+/// Two board rows of one dprc, dpsw, or dpdmux share a (container, label): the
+/// environment-made duplicate the match refuses (`edits.qnt` `boardDuplicate`;
+/// design D4; matcher-unification).
+fn board_duplicate(board: &BTreeSet<BoardObject>) -> bool {
+    board.iter().any(|a| {
+        [Family::Dprc, Family::Dpsw, Family::Dpdmux].contains(&a.family)
+            && board.iter().any(|b| {
+                a.handle != b.handle
+                    && a.family == b.family
+                    && a.container == b.container
+                    && a.label == b.label
+                    && a.label.is_some()
+            })
+    })
+}
+
 /// The identity laws at a synced state, the verdict re-derived on the decoded state.
 fn assert_laws(file: &str, i: usize, s: &EditState) {
     let once = converge_match(&s.intent, &s.board);
@@ -157,7 +180,10 @@ fn assert_laws(file: &str, i: usize, s: &EditState) {
                 panic!("{file} state {i}: matchInjective: {e}");
             }
         }
-        MatchVerdict::Refused(rs) => panic!("{file} state {i}: re-match refused: {rs:?}"),
+        MatchVerdict::Refused(rs) => assert!(
+            board_duplicate(&once),
+            "{file} state {i}: re-match refused off a duplicate: {rs:?}"
+        ),
     }
 }
 

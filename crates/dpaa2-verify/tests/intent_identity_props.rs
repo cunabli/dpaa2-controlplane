@@ -546,4 +546,43 @@ proptest! {
             }
         }
     }
+
+    /// The duplicate arm (`match.qnt` `duplicateRefusals`; design D4; matcher-unification),
+    /// re-derived from the board: one claimant of a dprc, dpsw, or dpdmux construct over
+    /// 1..=3 rows of its label in one container, configs drawn freely. Two or more rows
+    /// refuse by (family, container, label) whatever their configs and the converge
+    /// changes nothing; a lone row binds.
+    #[test]
+    fn singleton_duplicates_refuse_whatever_config(
+        construct in a_name(),
+        family in prop::sample::select(vec![Family::Dprc, Family::Dpsw, Family::Dpdmux]),
+        fars in prop::collection::vec(0u8..2, 1..=3),
+        claim in 0u8..2,
+    ) {
+        let construct = cname(&construct);
+        let k = tenant_container("t");
+        let far = |v: u8| format!("cfg{v}");
+        let board: BTreeSet<BoardObject> = fars
+            .iter()
+            .zip(1u32..)
+            .map(|(v, h)| BoardObject { family, ..board_row(h, Some(&construct), &k, None, &far(*v)) })
+            .collect();
+        let compiled = BTreeSet::from([MatchObject {
+            family,
+            ..sibling(&construct, 0, &k, None, &far(claim))
+        }]);
+
+        match (match_board(&board, &compiled), board.len()) {
+            (MatchVerdict::Ok(plan), 1) => prop_assert_eq!(plan.pairs.len(), 1),
+            (MatchVerdict::Refused(rs), n) if n > 1 => {
+                prop_assert_eq!(rs, BTreeSet::from([Ambiguity {
+                    family,
+                    container: k.clone(),
+                    label: Some(construct.clone()),
+                }]));
+                prop_assert_eq!(converge_match(&compiled, &board), board);
+            }
+            (verdict, n) => prop_assert!(false, "{} rows gave {:?}", n, verdict),
+        }
+    }
 }
