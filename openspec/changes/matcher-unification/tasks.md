@@ -63,7 +63,7 @@
   duplicate-label dpsw/dpdmux rows surface the ambiguity refusal. Verify:
   conformance twins per pass; directed engine tests on duplicate-label
   fixtures.
-- [ ] 5.2 Container resolution unified: `plan_consumer_convergence` and the
+- [x] 5.2 Container resolution unified: `plan_consumer_convergence` and the
   engine `children` maps take one verdict; a duplicate-label dprc fixture
   refuses identically at every site (today they disagree). Verify: directed
   test proves both sites return the same named refusal.

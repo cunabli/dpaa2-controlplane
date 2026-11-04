@@ -44,16 +44,18 @@ use dpaa2_api::plan::dpdmux::{
     plan_shared_uplink,
 };
 use dpaa2_api::plan::dprc::{
-    Attribution, ConsumerConvergence, ContainerPlan, ContainerStep, ContainerVerdict, PruneBucket,
-    PruneItem, Verb, attribute_refusal, derive_consumer_containers, plan_consumer_convergence,
-    plan_prune, verdict,
+    Attribution, ConsumerConvergence, ContainerPlan, ContainerStep, ContainerVerdict,
+    ObservedContainer, PruneBucket, PruneItem, Verb, attribute_refusal, derive_consumer_containers,
+    plan_consumer_convergence, plan_prune, verdict,
 };
 use dpaa2_api::plan::dpsw::{
     DriftRepair, InterposeStep, Interposition, SWITCH_CREATE_CLASS, SwitchPlan, SwitchStep,
     cfg_from_attributes, observed_face_of, plan_cfg_drift, plan_interposition,
     plan_switched_domain,
 };
-use dpaa2_api::plan::matcher::{DuplicateRows, pair_fabric_dpnis, pair_link_ends, pair_singletons};
+use dpaa2_api::plan::matcher::{
+    DuplicateRows, pair_fabric_dpnis, pair_link_ends, pair_singletons, pair_tenant_containers,
+};
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::{Class, Plan, RebuildRefusal, Transition};
@@ -246,7 +248,7 @@ pub fn converge_containers<M: McControl>(
 ) -> Result<ContainerOutcome, Error> {
     // Read: re-observe the root's child containers (DPRC-I6).
     let observed = mc.observe_containers()?;
-    let convergences = plan_consumer_convergence(plan, &observed);
+    let convergences = plan_consumer_convergence(plan, &observed).map_err(ambiguity_refusal)?;
     if convergences.iter().all(|c| c.plan.is_converged()) {
         return Ok(ContainerOutcome::Converged);
     }
@@ -319,7 +321,7 @@ pub fn plan_containers<M: McControl>(
     mc: &M,
 ) -> Result<Vec<ConsumerConvergence>, Error> {
     let observed = mc.observe_containers()?;
-    Ok(plan_consumer_convergence(plan, &observed))
+    plan_consumer_convergence(plan, &observed).map_err(ambiguity_refusal)
 }
 
 /// Classifies every observed root child container against the declared consumers and
@@ -1051,11 +1053,7 @@ pub fn converge_switches<M: McControl, K: KernelControl>(
         });
     }
 
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     let cache = LinkPoolCache::new(mc);
     for w in work {
         match w.verdict {
@@ -1193,11 +1191,7 @@ pub fn plan_demuxes<'a, M: McControl>(
         return Ok(Vec::new());
     }
 
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     let declared = root_declared(plan);
     let cache = LinkPoolCache::new(mc);
     let mut work = Vec::new();
@@ -1695,11 +1689,7 @@ fn pending_demux_creates<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<i6
     if demuxes.is_empty() {
         return Ok(0);
     }
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     let mut pending = 0;
     for obj in demuxes {
         let present = match link_container_id(obj.container(), &children) {
@@ -2077,17 +2067,11 @@ pub fn plan_population<M: McControl, K: KernelControl>(
     let declared = root_declared(plan);
     // The observed children by label, so a child dpni's link peer resolves against the peer's
     // own container's id (cross-dprc-links design D2).
-    let children: BTreeMap<ConstructName, DprcId> = observed
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &observed)?;
     let mut plans = Vec::new();
     for tenant in child_tenants(plan) {
         let label = ConstructName::from(&tenant);
-        let Some((&id, _)) = observed
-            .iter()
-            .find(|(_, c)| c.label.as_str() == label.as_str())
-        else {
+        let Some(&id) = children.get(&label) else {
             continue;
         };
         let container = Container::Child(tenant);
@@ -2198,11 +2182,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
     let declared = root_declared(plan);
     // The observed children by label, so a post-rebind re-plan resolves each child's id and any
     // cross-container link peer (cross-dprc-links design D2).
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     for cp in &plans {
         if !cp.is_converged() {
             let pop = dispatch_child_population(mc, cp, &declared)?;
@@ -2261,6 +2241,15 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         }
     }
     Ok(PopulationOutcome::Converged)
+}
+
+/// Each planned tenant's observed container id, the one verdict every pass resolves a
+/// tenant through (design D5; matcher-unification; row 14); a duplicate label refuses.
+fn children_of(
+    plan: &CompiledPlan,
+    observed: &BTreeMap<DprcId, ObservedContainer>,
+) -> Result<BTreeMap<ConstructName, DprcId>, Error> {
+    pair_tenant_containers(plan, observed).map_err(ambiguity_refusal)
 }
 
 /// The MC container id a planned [`Container`] resolves to, or `None` when a child container is
@@ -2629,10 +2618,7 @@ pub fn converge_links<M: McControl>(
         return Ok(LinkOutcome::Converged);
     }
     let observed = mc.observe_containers()?;
-    let children: BTreeMap<ConstructName, DprcId> = observed
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &observed)?;
 
     // Resolve first (reads only), so the held refusal and the gate are judged before any mutation.
     // One pool read per container feeds every edge's resolution through the pass cache (S27).
@@ -2755,11 +2741,7 @@ pub struct LinkDryRun {
 /// # Errors
 /// Propagates a backend read failure.
 pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkDryRun>, Error> {
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     // Read-only, so one pool read per container serves every edge's resolution (S27).
     let cache = LinkPoolCache::new(mc);
     let mut out = Vec::new();
@@ -2851,11 +2833,7 @@ fn link_slot_ref(slot: &LinkSlot<'_>) -> Option<ObjectRef> {
 /// # Errors
 /// Propagates a backend read failure.
 pub fn link_rows<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkRow>, Error> {
-    let children: BTreeMap<ConstructName, DprcId> = mc
-        .observe_containers()?
-        .iter()
-        .map(|(&id, c)| (c.label.clone(), id))
-        .collect();
+    let children = children_of(plan, &mc.observe_containers()?)?;
     // Read-only, so one pool read per container serves every edge's resolution (S27).
     let cache = LinkPoolCache::new(mc);
     let mut out = Vec::new();
@@ -3252,6 +3230,59 @@ mod tests {
                 .create_dpni_in(child, &DpniCfg::defaults(), &link_label())
                 .expect("seed child link dpni");
             (child, ObjectRef::new(Family::Dpni, id.into_inner()))
+        }
+
+        /// D5 row 14 (design D4; matcher-unification): two child containers labelled `neta`
+        /// make the container pass and the passes keyed on the children map refuse with one
+        /// named refusal, and nothing is dispatched.
+        #[test]
+        fn duplicate_label_container_refuses_identically_at_every_site() {
+            let compiled = compiled_root_child();
+            let mc = FakeBackend::new();
+            let label = ConstructName::from("neta");
+            let a = mc
+                .dprc_create(DprcId::ROOT, Options::DEFAULT, &label)
+                .unwrap();
+            let b = mc
+                .dprc_create(DprcId::ROOT, Options::DEFAULT, &label)
+                .unwrap();
+            let before = mc.audit().len();
+
+            let text = |r: Result<(), Error>| match r {
+                Err(Error::Config(text)) => text,
+                other => panic!("a duplicate refuses at match: {other:?}"),
+            };
+            let containers = text(plan_containers(&compiled.plan, &mc).map(drop));
+            assert!(
+                containers.contains("dprc `neta`")
+                    && containers.contains(&format!(
+                        "dprc.{}, dprc.{}",
+                        a.into_inner(),
+                        b.into_inner()
+                    )),
+                "the refusal names both rows: {containers}"
+            );
+            assert_eq!(
+                text(plan_population(&compiled.plan, &mc, &mc).map(drop)),
+                containers
+            );
+            assert_eq!(text(plan_links(&compiled.plan, &mc).map(drop)), containers);
+            assert_eq!(
+                text(
+                    converge_containers(&compiled.plan, &mc, link_cfg(Class::Disruptive)).map(drop)
+                ),
+                containers
+            );
+            assert_eq!(
+                text(converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).map(drop)),
+                containers
+            );
+            assert_eq!(
+                mc.audit().len(),
+                before,
+                "nothing dispatched: {:?}",
+                mc.audit()
+            );
         }
 
         #[test]
