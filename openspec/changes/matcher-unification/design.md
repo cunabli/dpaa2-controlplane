@@ -151,7 +151,11 @@ quint); no Apalache marking is added.
 - **Environment-made duplicates refuse at match**: duplicate-label dprc, dpsw,
   or dpdmux rows take the ambiguity verdict (today: silent, and for dprc two
   sites disagree on which row wins). Refusal names the rows; the operator
-  resolves what the board cannot disambiguate. Rows 14, 15, 16.
+  resolves what the board cannot disambiguate. Rows 14, 15, 16. These families
+  hold one row per construct by construction, so a (family, container, label)
+  duplicate is environment-made whatever the config read-back says: equal-config
+  duplicates refuse identically — the fungible arm is reserved for the rows D5
+  marks F, never reached by a singleton-by-construction family.
 - **Single-tenant multiplicity assigns injectively** (WireOwner, row 8): equal
   config by construction, the peer rung decides once wired. The same-container
   link has no lawful instance: a single tenant's self-link refuses as
@@ -175,21 +179,27 @@ impossible by construction · **F** fungible, assign injectively within the run 
 | 3 | dpni, Link end, ends in distinct containers | C > L > P | I |
 | 4 | dpni, Link end, both ends one container | — (single tenant: `LinkSelfLoop`; two tenants: row 5) | I |
 | 5 | dpni, Link, co-located holders | — | RC |
-| 6 | dpni, Attach (hw fabric), tenant alone | C > L > S | I |
+| 6 | dpni, Attach (hw fabric), tenant alone | C > L (S at dispatch) | I |
 | 7 | dpni, Attach, co-located tenants | — | RC |
 | 8 | dpni, WireOwner, forwarder container | C > L > P > K | F |
 | 9 | dpni, WireMember, member alone | C > L > P | I |
 | 10 | dpni, WireMember, co-located members or a member co-located with its forwarder | — | RC |
-| 11 | dpni, Downlink, consumer alone | C > L > S | I |
+| 11 | dpni, Downlink, consumer alone | C > L (S at dispatch) | I |
 | 12 | dpni, Downlink, co-located consumers | — | RC |
 | 13 | dpni, undeclared root (prune census) | L membership, multiset-safe | n/a |
 | 14 | dprc, tenant container | L; board duplicate | RM |
-| 15 | dpsw, root | C > L > K; board duplicate | RM |
-| 16 | dpdmux, steering tenant's container | C > L > K; board duplicate | RM |
+| 15 | dpsw, root | C > L; board duplicate (K never arbitrates) | RM |
+| 16 | dpdmux, steering tenant's container | C > L; board duplicate (K never arbitrates) | RM |
 | 17 | dpmac | hardware id | I |
 | 18 | dpbp/dpio/dpcon/dpmcp pool rows | count census (never matched) | F |
 | 19 | dpseci, child | C > L > K signature multiset | F / refuse-unobservable |
 | 20 | dprtc, root singleton | — | I |
+
+The S dimension is not a matcher rung: the switch or demux port index is not
+board-observable from the dpni side (`dprc_get_connection` returns the peer
+object with no interface index), so rows 6 and 11 resolve C > L under the
+injective claim — unique under policy I — and the port index stays a
+dispatch-time structural input.
 
 Deviating sites today (all converge on the matcher through this change): rows
 3/8/9 (`link_edge_plan`, `planned_link_peer`), rows 6/11 (`resolve_switch_peer`,

@@ -58,7 +58,7 @@
 
 ## 5. Switch, demux, and container sites (design D5 rows 6, 11, 14, 15, 16)
 
-- [ ] 5.1 `resolve_switch_peer`, `plan_switches`, `plan_demuxes`, and the
+- [x] 5.1 `resolve_switch_peer`, `plan_switches`, `plan_demuxes`, and the
   `root_fabric_dpnis` pending/materialize pair resolve through the matcher;
   duplicate-label dpsw/dpdmux rows surface the ambiguity refusal. Verify:
   conformance twins per pass; directed engine tests on duplicate-label
