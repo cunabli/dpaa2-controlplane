@@ -74,7 +74,7 @@
 
 ## 6. The door locks (design D6)
 
-- [ ] 6.1 Collision corpus in the standing conformance matrix: the audited
+- [x] 6.1 Collision corpus in the standing conformance matrix: the audited
   collision shapes as refusal rows, the WireOwner shape as a convergence row
   (coordinates with bead v8n's matrix — extend, don't fork). Verify: matrix
   green; removing the 4.1 peer rung locally fails the WireOwner row.

@@ -5887,11 +5887,12 @@ mod tests {
 
         /// The intent corpus, one fixture per shape.
         ///
-        /// Colliding shapes, any intent placing two same-label dpni rows in one container
-        /// (multi-member software fabrics, co-located restricted tenants carrying one
-        /// construct), are excluded here: they are known-broken until the matcher-unification
-        /// change lands, and matcher-unification task 6.1 adds them as refusal and convergence
-        /// rows. Every fixture below is a single-member or one-tenant-per-container variant.
+        /// The collision shapes (design D5 table; matcher-unification): the `WireOwner` row
+        /// (row 8; design D5; matcher-unification) converges here as `sw_fabric_owner_two_members`.
+        /// The co-located shapes (rows 5, 7, 10, 12; design D5; matcher-unification) refuse at
+        /// compile, before this matrix's `compile`, and are pinned by `intent::refuse::compile_tests`: `refuse_co_located_link_holders`,
+        /// `refuse_co_located_hw_fabric_attach`, `refuse_co_located_wire_members`,
+        /// `refuse_member_co_located_with_forwarder`, `refuse_co_located_downlink_consumers`.
         mod shapes {
             use super::*;
 
@@ -6032,6 +6033,20 @@ mod tests {
                 Intent {
                     fabrics: vec![fabric("br", Switching::Software, KERNEL, vec![t("vpp")])],
                     ..intent(vec![kernel_tenant(16), poll("vpp")])
+                }
+            }
+
+            /// Software fabric, wire owner in root kernel holding one same-label row per member
+            /// (D5 row 8; design D2; matcher-unification): the peer rung pairs each row.
+            pub(super) fn sw_fabric_owner_two_members() -> Intent {
+                Intent {
+                    fabrics: vec![fabric(
+                        "br",
+                        Switching::Software,
+                        KERNEL,
+                        vec![t("a"), t("b")],
+                    )],
+                    ..intent(vec![kernel_tenant(16), poll("a"), poll("b")])
                 }
             }
 
@@ -6278,6 +6293,130 @@ mod tests {
             first
         }
 
+        /// The perturbed convergence row (design D6 point 4; matcher-unification): run 1,
+        /// then `perturb` makes a board where the identity assumption does not hold, then run
+        /// 2 must converge and dispatch nothing.
+        fn converges_after(intent: Intent, perturb: fn(&Compiled, FakeBackend) -> FakeBackend) {
+            let (intent, c) = compiled(intent);
+            let mc = with_headroom(&c);
+            all_ensure_passes(&intent, &c, &mc);
+            let mc = perturb(&c, with_board_only_read_backs(&c, mc));
+            let before = mc.audit().len();
+            all_ensure_passes(&intent, &c, &mc);
+            assert_eq!(
+                mc.audit()[before..],
+                [] as [String; 0],
+                "the perturbed re-run dispatches nothing"
+            );
+        }
+
+        /// The first refusal the ensure passes return, in `main.rs` order.
+        fn first_refusal(intent: &Intent, c: &Compiled, mc: &FakeBackend) -> String {
+            let cfg = ConvergeConfig {
+                allow: Class::Disruptive,
+                prune: true,
+                ..ConvergeConfig::default()
+            };
+            let desired = c.desired_topology_root(intent);
+            let passes: [&dyn Fn() -> Result<(), Error>; 8] = [
+                &|| plan_admission(&c.plan, mc).map(drop),
+                &|| converge_pools(&c.plan, mc, cfg, PoolPass::Grow).map(drop),
+                &|| ensure(&desired, mc, mc, cfg).map(drop),
+                &|| converge_containers(&c.plan, mc, cfg).map(drop),
+                &|| converge_population(&c.plan, mc, mc, cfg).map(drop),
+                &|| converge_links(&c.plan, mc, cfg).map(drop),
+                &|| converge_switches(&c.plan, mc, mc, cfg).map(drop),
+                &|| converge_demuxes(&c.plan, mc, mc, cfg).map(drop),
+            ];
+            for pass in passes {
+                match pass() {
+                    Ok(()) => {}
+                    Err(Error::Config(text)) => return text,
+                    Err(other) => panic!("a refusal at match is a config refusal: {other:?}"),
+                }
+            }
+            panic!("no pass refused the perturbed board")
+        }
+
+        /// The perturbed refusal row (design D4; matcher-unification): run 1, then `perturb`
+        /// leaves an environment-made duplicate, then both re-runs return the same named
+        /// refusal and nothing is dispatched after the perturbation.
+        fn refuses_after(
+            intent: Intent,
+            perturb: fn(&Compiled, FakeBackend) -> FakeBackend,
+        ) -> String {
+            let (intent, c) = compiled(intent);
+            let mc = with_headroom(&c);
+            all_ensure_passes(&intent, &c, &mc);
+            let mc = perturb(&c, with_board_only_read_backs(&c, mc));
+            let before = mc.audit().len();
+            let first = first_refusal(&intent, &c, &mc);
+            assert_eq!(
+                first,
+                first_refusal(&intent, &c, &mc),
+                "one refusal across runs"
+            );
+            assert_eq!(
+                mc.audit()[before..],
+                [] as [String; 0],
+                "nothing dispatched after the perturbation"
+            );
+            first
+        }
+
+        /// Swaps which root `br` row each member's row is wired to, so the wires disagree
+        /// with handle order and only the peer rung pairs them.
+        fn swap_root_wires(_c: &Compiled, mc: FakeBackend) -> FakeBackend {
+            let rows: Vec<DpniId> = mc
+                .observe_pool(None, Family::Dpni)
+                .unwrap()
+                .into_iter()
+                .filter(|r| r.label.as_str() == "br")
+                .map(|r| DpniId::new(r.object.ordinal()))
+                .collect();
+            let [low, high] = rows[..] else {
+                panic!("two root br rows: {rows:?}");
+            };
+            let peer = |d| mc.dprc_get_connection(d).unwrap().expect("a wired br row");
+            let (low_peer, high_peer) = (peer(low), peer(high));
+            for d in [low, high] {
+                mc.dprc_disconnect(CONNECT_ANCESTOR, d).unwrap();
+            }
+            mc.dprc_connect(CONNECT_ANCESTOR, low, high_peer).unwrap();
+            mc.dprc_connect(CONNECT_ANCESTOR, high, low_peer).unwrap();
+            mc
+        }
+
+        fn duplicate_vpp_container(_c: &Compiled, mc: FakeBackend) -> FakeBackend {
+            mc.dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("vpp"))
+                .unwrap();
+            mc
+        }
+
+        fn duplicate_root_dpsw(c: &Compiled, mc: FakeBackend) -> FakeBackend {
+            let dpsw = planned_root_dpsws(&c.plan)[0];
+            let cfg = cfg_from_attributes(dpsw.attributes()).unwrap();
+            mc.create_dpsw_in(None, &cfg, dpsw.label()).unwrap();
+            mc
+        }
+
+        fn duplicate_demux(c: &Compiled, mc: FakeBackend) -> FakeBackend {
+            let demux = c
+                .plan
+                .objects
+                .iter()
+                .find(|o| o.key().family == Family::Dpdmux)
+                .expect("a planned demux");
+            let scope = scope_of(&mc, demux.container()).unwrap_or(DprcId::ROOT);
+            let row = ObservedPoolObject {
+                object: ObjectRef::new(Family::Dpdmux, 9_999),
+                label: RawLabel::from(demux.label().as_str()),
+                plugged: true,
+                drawn: false,
+            };
+            mc.with_pool_object(scope, row)
+        }
+
         macro_rules! converges {
             ($($shape:ident),* $(,)?) => {
                 $(
@@ -6303,6 +6442,7 @@ mod tests {
             attach_root_restricted_no_demux,
             attach_holder_child,
             sw_fabric_owner_root_kernel,
+            sw_fabric_owner_two_members,
             sw_fabric_owner_root_restricted,
             sw_fabric_owner_own_child,
             sw_fabric_owner_holder_child,
@@ -6479,6 +6619,33 @@ mod tests {
             let refusal = refuses_twice(shapes::crypto_refused());
             assert_eq!(refusal.family, Family::Dpseci);
             assert_eq!(refusal.trigger, "crypto-provisioning change (ADR-0023 D10)");
+        }
+
+        // D5 row 8 on a board whose wires disagree with handle order (design D6; matcher-unification).
+        #[test]
+        fn sw_fabric_owner_two_members_rewired() {
+            converges_after(shapes::sw_fabric_owner_two_members(), swap_root_wires);
+        }
+
+        // D5 row 14: a second container carrying the tenant label (design D4; matcher-unification).
+        #[test]
+        fn dprc_duplicate() {
+            let text = refuses_after(shapes::port_on_own_child(), duplicate_vpp_container);
+            assert!(text.contains("dprc `vpp`"), "{text}");
+        }
+
+        // D5 row 15: a second root dpsw carrying the fabric label (design D4; matcher-unification).
+        #[test]
+        fn dpsw_duplicate() {
+            let text = refuses_after(shapes::attach_own_child(), duplicate_root_dpsw);
+            assert!(text.contains("dpsw `lan`"), "{text}");
+        }
+
+        // D5 row 16: a second dpdmux carrying the shared uplink's label (design D4; matcher-unification).
+        #[test]
+        fn dpdmux_duplicate() {
+            let text = refuses_after(shapes::shared_uplink_kernel_steered(), duplicate_demux);
+            assert!(text.contains("dpdmux `wan`"), "{text}");
         }
     }
 }
