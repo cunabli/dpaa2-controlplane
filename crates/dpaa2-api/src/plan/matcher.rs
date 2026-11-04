@@ -59,12 +59,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::family::Family;
-use crate::core::model::{DpmacId, ObjectRef};
+use crate::core::model::{DpmacId, DprcId, ObjectRef};
 use crate::core::types::{ConstructName, TenantName};
 use crate::families::pool_lifecycle::ObservedPoolObject;
-use crate::intent::compiled::{CompiledPlan, Container, Edge, ObjectKey, PlannedObject};
+use crate::intent::compiled::{
+    Attributes, CompiledPlan, Container, Edge, ObjectKey, PlannedObject,
+};
 use crate::intent::{Dataplane, Isolation};
 use crate::plan::Class;
+use crate::plan::dprc::ObservedContainer;
 
 /// The opaque MC handle addressing one board object — `family.N` (ADR-0010),
 /// abstracted from any one family so a dpsw or dprc board object bolts on later
@@ -952,6 +955,38 @@ pub fn pair_singletons(
             })
             .collect()),
     }
+}
+
+/// The observed child container of each planned tenant container:
+/// [`pair_singletons`] over the root's observed children, so every pass resolving a
+/// tenant takes this one verdict (design D5; matcher-unification; row 14).
+///
+/// # Errors
+/// The [`DuplicateRows`] the match refused: a tenant label carried by two containers.
+pub fn pair_tenant_containers(
+    plan: &CompiledPlan,
+    observed: &BTreeMap<DprcId, ObservedContainer>,
+) -> Result<BTreeMap<ConstructName, DprcId>, DuplicateRows> {
+    let labels: Vec<&ConstructName> = plan
+        .objects
+        .iter()
+        .filter(|o| matches!(o.attributes(), Attributes::Dprc { .. }))
+        .map(PlannedObject::label)
+        .collect();
+    let rows: Vec<ObservedPoolObject> = observed
+        .iter()
+        .map(|(id, c)| ObservedPoolObject {
+            object: ObjectRef::new(Family::Dprc, id.into_inner()),
+            label: c.label.as_str().into(),
+            plugged: true,
+            drawn: false,
+        })
+        .collect();
+    let paired = pair_singletons(Family::Dprc, &Container::Root, &labels, &rows)?;
+    Ok(paired
+        .into_iter()
+        .map(|(tenant, row)| (tenant, DprcId::new(row.ordinal())))
+        .collect())
 }
 
 // ---- apply + converge (observed.qnt apply/converge) -------------------------

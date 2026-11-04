@@ -53,6 +53,7 @@ use crate::intent::compiled::{
     Attributes, CompiledPlan, Container as Placement, PlannedObject, ProvenanceKey,
 };
 use crate::plan::Class;
+use crate::plan::matcher::{DuplicateRows, pair_tenant_containers};
 
 /// The child-DPRC option mask derived from a [`PlannedObject`]'s
 /// [`Attributes::Dprc`] permission set (`compiled::dprc_default_options`).
@@ -730,19 +731,23 @@ pub struct ConsumerConvergence {
 /// the observation is re-queried, never a `sync`-assumed state).
 ///
 /// The single seam the imperative shell drives: it projects the consumers via
-/// [`derive_consumer_containers`] (container-only — the child DPRC alone), matches each
-/// to its observed container by name-keyed label, and pairs the create-only
+/// [`derive_consumer_containers`] (container-only — the child DPRC alone), takes each
+/// one's observed container from [`pair_tenant_containers`], and pairs the create-only
 /// [`plan_consumer_container`] plan with the [`verdict`]. Because every plan is projected
 /// from the `Family::Dprc` object alone, no companion-population step is representable —
 /// the companion/dpni sizing is realized by the pool and population passes, never this
 /// path (carry-forward decision, bead cd3.8).
-#[must_use]
+///
+/// # Errors
+/// The [`DuplicateRows`] [`pair_tenant_containers`] refused: a tenant label carried by
+/// two observed containers (design D5; matcher-unification; row 14).
 pub fn plan_consumer_convergence(
     compiled: &CompiledPlan,
     observed: &BTreeMap<DprcId, ObservedContainer>,
-) -> Vec<ConsumerConvergence> {
+) -> Result<Vec<ConsumerConvergence>, DuplicateRows> {
     let derived = derive_consumer_containers(compiled);
-    compiled
+    let paired = pair_tenant_containers(compiled, observed)?;
+    Ok(compiled
         .objects
         .iter()
         .filter_map(|object| {
@@ -750,17 +755,14 @@ pub fn plan_consumer_convergence(
                 return None;
             }
             let container = derived.get(&object.key().tenant)?.clone();
-            // Match the observed container by its name-keyed label (ADR-0015 decisions
-            // 9+13); the id domain is the MC's, so identity rides on the label, not the
-            // ordinal (`derive_consumer_containers` keys intent by name).
-            let seen = observed.values().find(|c| c.label == container.label);
+            let seen = paired.get(&container.label).and_then(|id| observed.get(id));
             Some(ConsumerConvergence {
                 container,
                 plan: plan_consumer_container(object, seen),
                 verdict: verdict(object, seen),
             })
         })
-        .collect()
+        .collect())
 }
 
 // ---- undeclared-consumer prune (reconciler spec) ----
@@ -958,6 +960,7 @@ mod tests {
     //! tests, plus the parity of [`predict_eviction`] with the task-2.1 typestate.
 
     use super::*;
+    use crate::core::family::Family;
     use crate::families::dprc::{Container, Parent, Teardown, VfioBind};
     use crate::intent::{Dataplane, Isolation, Tenant};
 
@@ -1431,7 +1434,7 @@ mod tests {
         let object = consumer_dprc();
         let plan = plan_with(object.clone());
 
-        let empty = plan_consumer_convergence(&plan, &BTreeMap::new());
+        let empty = plan_consumer_convergence(&plan, &BTreeMap::new()).unwrap();
         assert_eq!(empty.len(), 1);
         assert_eq!(
             empty[0].plan.steps,
@@ -1448,10 +1451,31 @@ mod tests {
         assert_eq!(empty[0].container.provenance, object.provenance().clone());
 
         let present = BTreeMap::from([(DprcId::new(2), observed(&object))]);
-        let converged = plan_consumer_convergence(&plan, &present);
+        let converged = plan_consumer_convergence(&plan, &present).unwrap();
         assert_eq!(converged.len(), 1);
         assert!(converged[0].plan.is_converged());
         assert_eq!(converged[0].verdict, ContainerVerdict::Converged);
+    }
+
+    /// D5 row 14 (design D4; matcher-unification): two observed containers carrying one
+    /// tenant label refuse with the verdict [`pair_tenant_containers`] renders, naming both.
+    #[test]
+    fn duplicate_label_container_refuses() {
+        let object = consumer_dprc();
+        let plan = plan_with(object.clone());
+        let twins = BTreeMap::from([
+            (DprcId::new(2), observed(&object)),
+            (DprcId::new(3), observed(&object)),
+        ]);
+        let refusal = plan_consumer_convergence(&plan, &twins).expect_err("a duplicate refuses");
+        assert_eq!(Err(refusal.clone()), pair_tenant_containers(&plan, &twins));
+        assert_eq!(
+            refusal[0].1,
+            vec![
+                ObjectRef::new(Family::Dprc, 2),
+                ObjectRef::new(Family::Dprc, 3)
+            ]
+        );
     }
 
     #[test]
