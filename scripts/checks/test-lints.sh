@@ -120,6 +120,23 @@ if ! STRING_SLOTS_ALLOW="$tmp/allow.txt" sh "$checks/string-slots.sh" >/dev/null
 fi
 rm crates/x/src/s.rs
 
+# --- label-lookups -----------------------------------------------------------
+printf 'fn f() {\n    rows.iter().find(|r| r.label == key);\n}\n' > crates/x/src/l.rs
+if sh "$checks/label-lookups.sh" >/dev/null; then
+  fail "label-lookups missed a find(label scan"
+fi
+
+printf 'crates/x/src/l.rs:rows.iter().find(|r| r.label == key)\n' > "$tmp/allow.txt"
+if ! LABEL_LOOKUPS_ALLOW="$tmp/allow.txt" sh "$checks/label-lookups.sh" >/dev/null; then
+  fail "label-lookups ignored its allowlist"
+fi
+
+printf '#[cfg(test)]\nmod tests {\n    fn f() {\n        rows.iter().find(|r| r.label == key);\n    }\n}\n' > crates/x/src/l.rs
+if ! sh "$checks/label-lookups.sh" >/dev/null; then
+  fail "label-lookups flagged a test-module scan"
+fi
+rm crates/x/src/l.rs
+
 # --- CHANGELOG guard ---------------------------------------------------------
 # The guard lives inline in pre-commit-lints.sh; staging CHANGELOG.md must make
 # that entry point fail with its cliff-owned message.

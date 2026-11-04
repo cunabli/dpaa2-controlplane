@@ -78,10 +78,12 @@
   collision shapes as refusal rows, the WireOwner shape as a convergence row
   (coordinates with bead v8n's matrix — extend, don't fork). Verify: matrix
   green; removing the 4.1 peer rung locally fails the WireOwner row.
-- [ ] 6.2 Quality-floor lint banning label-lookup resolution outside
+- [x] 6.2 Quality-floor lint banning label-lookup resolution outside
   `plan/matcher.rs`, landing after 5.x so the tree is already clean. Verify:
   `scripts/checks/quality-floor.sh` green on the tree; a planted
-  `find(label`-style scan in a pass fails it.
+  `find(label`-style scan in a pass fails it. (Landing the lint surfaced the
+  one site 4.1 under-enumerated — `populate.rs::plan_child_population` — which
+  migrated through the pairing projections before the lint wired in.)
 - [ ] 6.3 Docs settle: ADR-0015 amendment (composite key, peer rung,
   fungibility contract, collision policies — atemporal form), the D7
   Verus/kani revisit note where ambivalent findings live, ROADMAP entry.
