@@ -67,7 +67,7 @@
   engine `children` maps take one verdict; a duplicate-label dprc fixture
   refuses identically at every site (today they disagree). Verify: directed
   test proves both sites return the same named refusal.
-- [ ] 5.3 Settle the design open question: prune membership censuses (row 13)
+- [x] 5.3 Settle the design open question: prune membership censuses (row 13)
   route through the matcher or keep `label_membership`, decided with 5.1/5.2
   evidence and recorded in design.md. Verify: decision recorded; affected
   tests green either way.

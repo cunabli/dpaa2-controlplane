@@ -195,6 +195,16 @@ impossible by construction · **F** fungible, assign injectively within the run 
 | 19 | dpseci, child | C > L > K signature multiset | F / refuse-unobservable |
 | 20 | dprtc, root singleton | — | I |
 
+Row 13 keeps `label_membership` and never routes through the matcher: the
+prune census asks whether any declared construct covers an observed row — a
+membership test over the declared set, not an attribution — so it names no
+single row to act on and there is no pick to get wrong. Pairing it instead
+would turn unpaired surplus rows of a declared label (the lawful fungible
+multiset, row 8) into prune candidates, trading multiset safety for a
+destructive misfire. The quality-floor lint (D6) bans first-match resolution
+scans, not membership tests; `plan_prune`'s declared-label census is the named
+exemption.
+
 The S dimension is not a matcher rung: the switch or demux port index is not
 board-observable from the dpni side (`dprc_get_connection` returns the peer
 object with no interface index), so rows 6 and 11 resolve C > L under the
@@ -277,6 +287,7 @@ first-match behavior for exactly that family (the seams are per-pass).
 
 ## Open Questions
 
-- Whether the prune membership censuses (row 13) route through the matcher or
-  keep `label_membership`: multiset-safe today, no known defect; decide at step
-  5 with the evidence of the switch/demux migration in hand.
+None standing. The row-13 question (prune membership censuses) is settled
+under D5: `label_membership` stays, as a membership test the matcher's
+attribution semantics would make less safe, and the D6 lint exempts it by
+name.
