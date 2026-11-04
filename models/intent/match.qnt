@@ -9,6 +9,9 @@
 //
 // THE TWO-PASS ALGORITHM (ADR-0015 decisions 9-11), in order, each stage
 // binding only objects the earlier stages left free:
+//   0. Duplicate refusal (design D4; matcher-unification). A dprc, dpsw, or
+//      dpdmux construct whose (family, container, label) labels two or more
+//      board rows REFUSES Ambiguous before any rung binds, configs unread.
 //   1. Anchor rung (decision 9, anchor-first). Every anchored compiled object
 //      (anchor != empty) binds to the board object of the same family whose
 //      anchor set is equal — hardware vouches for the identity, so no label and
@@ -255,12 +258,26 @@ module intent_match {
     leftoverAll(compiled, acc0).fold(acc0, (acc, c) =>
       bindMin(acc, c, leftoverObserved(board, acc, c.family, c.container)))
 
+  // -- singleton-by-construction families (design D4; matcher-unification): a
+  //    dprc, dpsw, or dpdmux construct holds one row, so two or more rows of
+  //    its (family, container, label) are environment-made and refuse whatever
+  //    their configs say; no fungible or min-id arm ever sees them.
+  pure val SINGLETON_FAMILIES: Set[Family] = Set(Dprc, Dpsw, Dpdmux)
+
+  pure def duplicateRefusals(board: ObservedBoard, compiled: Set[CompiledObject]): Set[MatchRefusal] =
+    compiled
+      .filter(c => SINGLETON_FAMILIES.contains(c.family) and board.filter(o =>
+        o.family == c.family and o.container == c.container and o.label == c.name).size() > 1)
+      .map(c => Ambiguous({ family: c.family, container: c.container, label: c.name }))
+
   // ---- the matching relation ----
 
   // Total: MatchOk(plan) or MatchRefused(non-empty set). Runs the stages; on an
   // ambiguous label collision or scope it refuses before binding the rest, so a
   // refusing converge computes no plan and (via converge) mutates nothing.
   pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): Verdict =
+    val drefs = duplicateRefusals(board, compiled)
+    if (drefs != Set()) MatchRefused(drefs) else
     val exclusions = exclusionSet(compiled)
     val a1 = anchorRung(board, compiled, EMPTY_ACC)
     val a1b = peerRung(board, compiled, a1)
@@ -595,6 +612,20 @@ module intent_match {
       matchRelation(board, compiled)
         == MatchRefused(Set(Ambiguous({ family: Dpni, container: "t", label: "fab" }))),
       converge(compiled, board) == board,
+    }
+
+  // -- a board duplicate of a singleton family refuses even at equal config
+  //    (design D4; matcher-unification): two root dpsw rows labelled "sw0" with
+  //    one config, one claimant; the dpni twin of this shape binds by min id
+  //    (collisionFungibleTest), the dpsw one refuses and changes nothing.
+  run duplicateSingletonRefusesTest =
+    val board = Set(observedObj(Dpsw, 1, "sw0", Set(), 0), observedObj(Dpsw, 2, "sw0", Set(), 0))
+    val compiled = Set(compiledObj(Dpsw, "sw0", Set(), 0, ""))
+    all {
+      matchRelation(board, compiled)
+        == MatchRefused(Set(Ambiguous({ family: Dpsw, container: "", label: "sw0" }))),
+      converge(compiled, board) == board,
+      planOf(Set(observedObj(Dpsw, 1, "sw0", Set(), 0)), compiled).pairs.size() == 1,
     }
 
   // A value use for every sum-type constructor in this module's imported unions

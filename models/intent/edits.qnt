@@ -30,6 +30,11 @@
 // apply to every row of the construct. A board row's wire may drift
 // (driftPeer, wiped or swapped with a sibling's) so the wire disagrees with the
 // handle order and the peer rung decides (design D1; matcher-unification).
+// A construct may also be a dpsw, which holds one row by construction; the board
+// may grow an environment-made duplicate of such a row (duplicateRow). The match
+// refuses while it stands, so the only perturbation then is the operator removing
+// a duplicate (resolveDuplicate), and renameSelfNeutralizes is owed only on a
+// board carrying none (design D4; matcher-unification).
 //
 // Rename edits keep the input rule-(i)-clean (ADR-0015 decision 10, parsed at
 // task 6.3): a plain Rename replaces old with new, so the old name is gone (no
@@ -53,7 +58,7 @@
 // arm in the sweep;
 // exactly as intent/alphabet.qnt records wForeignAnchor.
 module intent_edits {
-  import types.* from "../core/types"            // Family (Dpni)
+  import types.* from "../core/types"            // Family (Dpni, Dpsw)
   import intent_observed.* from "./observed"     // CompiledObject, Observed, ObservedBoard, ...
   import intent_match.* from "./match"           // matchRelation, converge, the four laws
 
@@ -108,14 +113,16 @@ module intent_edits {
   // assumes anchors are unique (decision 9) — so the alphabet never mints one.
   action addConstruct = {
     nondet nm = ALL_NAMES.oneOf()
+    nondet fam = Set(Dpni, Dpsw).oneOf()
     nondet an = ANCHORS.oneOf()
     nondet cfg = CONFIGS.oneOf()
     all {
       phase == "perturb",
       not(intentNames(intent).contains(nm)),
+      fam == Dpni or an == Set(),
       an == Set() or not(intent.exists(c => c.anchor == an)),
       intent.size() < 3,
-      intent' = intent.union(Set({ family: Dpni, name: nm, row: 0, container: "", anchor: an, peer: "", config: cfg, from: "" })),
+      intent' = intent.union(Set({ family: fam, name: nm, row: 0, container: "", anchor: an, peer: "", config: cfg, from: "" })),
       touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
     }
   }
@@ -185,7 +192,7 @@ module intent_edits {
     nondet pr = PEERS.oneOf()
     all {
       phase == "perturb",
-      intent.exists(c => c.name == nm and c.anchor == Set()),
+      intent.exists(c => c.name == nm and c.anchor == Set() and c.family == Dpni),
       pr == "" or not(intent.exists(c => c.peer == pr)),
       intent.size() < 4,
       val rows = intent.filter(c => c.name == nm)
@@ -245,6 +252,37 @@ module intent_edits {
     }
   }
 
+  // Copy one labelled singleton-family board row under a fresh handle: a
+  // duplicate the environment made (hand-run restool, a DPL reload). The cone is
+  // its label; the converge refuses and leaves the board as it stands.
+  action duplicateRow = {
+    nondet o = board.filter(o => SINGLETON_FAMILIES.contains(o.family) and o.label != "").oneOf()
+    all {
+      phase == "perturb",
+      board' = board.union(Set(o.with("id", maxId(board) + 1))),
+      touched' = Set(o.label), preBoard' = board, phase' = "converge",
+      intent' = intent,
+    }
+  }
+
+  // Two board rows of one singleton family share a (container, label).
+  pure def boardDuplicate(b: ObservedBoard): bool =
+    b.exists(x => b.exists(y => x.id != y.id and SINGLETON_FAMILIES.contains(x.family)
+      and x.family == y.family and x.container == y.container and x.label == y.label and x.label != ""))
+
+  // The operator removes one row of a duplicate the refusal named; the cone is
+  // its label.
+  action resolveDuplicate = {
+    nondet o = board.filter(o => board.exists(p => p.id != o.id and SINGLETON_FAMILIES.contains(o.family)
+      and p.family == o.family and p.container == o.container and p.label == o.label)).oneOf()
+    all {
+      phase == "perturb",
+      board' = board.exclude(Set(o)),
+      touched' = Set(o.label), preBoard' = board, phase' = "converge",
+      intent' = intent,
+    }
+  }
+
   // ---- convergence (guard phase == "converge"): apply the plan, back to synced ----
 
   action convergeStep = all {
@@ -255,8 +293,14 @@ module intent_edits {
   }
 
   action step = any {
-    addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs,
-    addSibling, colocateConstruct, driftLabel, driftPeer, convergeStep,
+    all {
+      not(boardDuplicate(board)),
+      any {
+        addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs,
+        addSibling, colocateConstruct, driftLabel, driftPeer, duplicateRow,
+      },
+    },
+    resolveDuplicate, convergeStep,
   }
 
   // ---- the rung: the four identity laws over every synced state ----
@@ -264,7 +308,7 @@ module intent_edits {
   val identityLaws = (phase == "perturb") implies and {
     convergeIdempotent(intent, board),
     frameLaw(preBoard, board, touched),
-    renameSelfNeutralizes(intent, board),
+    boardDuplicate(board) or renameSelfNeutralizes(intent, board),
     matchInjective(intent, board),
   }
 
@@ -306,6 +350,8 @@ module intent_edits {
     board.exists(o => o.label != ""
       and intent.exists(c => c.name == o.label and c.container == o.container)
       and not(intent.exists(c => c.name == o.label and c.container == o.container and c.peer == o.peer)))
+  // A claimed singleton-family label sits on two board rows: the match refuses.
+  val wBoardDuplicate = duplicateRefusals(board, intent) != Set()
   // The board carries a name no intent construct claims yet, or vice versa — a
   // create/remove is pending (a disruptive converge is reachable).
   val wPendingCreate =
