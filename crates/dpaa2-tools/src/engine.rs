@@ -53,7 +53,7 @@ use dpaa2_api::plan::dpsw::{
     cfg_from_attributes, observed_face_of, plan_cfg_drift, plan_interposition,
     plan_switched_domain,
 };
-use dpaa2_api::plan::matcher::pair_link_ends;
+use dpaa2_api::plan::matcher::{DuplicateRows, pair_fabric_dpnis, pair_link_ends, pair_singletons};
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::{Class, Plan, RebuildRefusal, Transition};
@@ -774,14 +774,41 @@ fn container_pending(container: &Container, interlock: String) -> Pending {
     }
 }
 
+/// The refusal for a dprc, dpsw, or dpdmux label the board carries on two or more rows
+/// (design D4; matcher-unification): the match names the rows and the pass acts on none of
+/// them, so the operator resolves what the board cannot disambiguate.
+fn ambiguity_refusal(refusals: DuplicateRows) -> Error {
+    let named: Vec<String> = refusals
+        .into_iter()
+        .map(|(a, rows)| {
+            let container = match &a.container {
+                Container::Root => KERNEL.to_owned(),
+                Container::Child(tenant) => tenant.to_string(),
+            };
+            let label = a.label.as_ref().map_or("", ConstructName::as_str);
+            let rows: Vec<String> = rows.iter().map(ToString::to_string).collect();
+            format!(
+                "{} `{label}` in `{container}` is carried by rows {}",
+                a.family,
+                rows.join(", ")
+            )
+        })
+        .collect();
+    Error::Config(format!(
+        "ambiguous board rows, resolve the duplicate: {}",
+        named.join("; ")
+    ))
+}
+
 /// Resolves one planned switch-edge endpoint to the MC [`ObjectRef`] a `connect_switch_port`
 /// peer renders (dpsw-typestate task 6.4): a bare dpmac is addressed directly; a member dpni is
-/// resolved by its construct label in its container — the dpni the population/link passes already
-/// created by the time this runs (member dpnis exist by then). A dpni that cannot be resolved yet
-/// is the typed [`Pending`] row (bead dpaa2-controlplane-eim), never a silently-skipped edge.
+/// resolved to the row the pass's one fabric pairing gave it (design D5; matcher-unification) —
+/// the dpni the population/link passes already created by the time this runs. A dpni that cannot
+/// be resolved yet is the typed [`Pending`] row (bead dpaa2-controlplane-eim), never a
+/// silently-skipped edge.
 fn resolve_switch_peer<M: McControl>(
     plan: &CompiledPlan,
-    mc: &M,
+    cache: &LinkPoolCache<'_, M>,
     children: &BTreeMap<ConstructName, DprcId>,
     endpoint: &AttachPoint,
 ) -> Result<Result<ObjectRef, Pending>, Error> {
@@ -801,16 +828,12 @@ fn resolve_switch_peer<M: McControl>(
         .iter()
         .find(|o| o.key() == key)
         .ok_or_else(|| Error::Backend(format!("planned peer {key} is not in the plan")))?;
-    let Some(id) = link_container_id(member.container(), children) else {
+    if link_container_id(member.container(), children).is_none() {
         let interlock = format!("planned peer {key}'s container is not observed yet");
         return Ok(Err(container_pending(member.container(), interlock)));
-    };
-    let row = mc
-        .observe_pool(link_observe_scope(id), Family::Dpni)?
-        .into_iter()
-        .find(|r| r.label.as_str() == member.label().as_str());
-    Ok(match row {
-        Some(row) => Ok(ObjectRef::new(Family::Dpni, row.object.ordinal())),
+    }
+    Ok(match cache.fabric_dpnis(plan, children)?.get(key) {
+        Some(&row) => Ok(row),
         None => Err(Pending {
             family: Family::Dpni,
             waits_on: member.label().clone(),
@@ -862,6 +885,7 @@ fn dpni_facing_uplink<M: McControl>(mc: &M, dpmac: DpmacId) -> Result<Option<Dpn
 fn dispatch_switch_create<M: McControl>(
     plan: &CompiledPlan,
     mc: &M,
+    cache: &LinkPoolCache<'_, M>,
     children: &BTreeMap<ConstructName, DprcId>,
     obj: &PlannedObject,
 ) -> Result<(), Error> {
@@ -869,7 +893,7 @@ fn dispatch_switch_create<M: McControl>(
     let mut ports = Vec::with_capacity(edges.len());
     for (ifx, endpoint) in &edges {
         let peer =
-            resolve_switch_peer(plan, mc, children, endpoint)?.map_err(Pending::interlock)?;
+            resolve_switch_peer(plan, cache, children, endpoint)?.map_err(Pending::interlock)?;
         ports.push((*ifx, peer));
     }
     let steps = match plan_switched_domain(obj.label().clone(), obj.attributes(), &ports)? {
@@ -955,17 +979,17 @@ pub fn plan_switches<'a, M: McControl>(
     // mutation (the converge_links shape). Presence is observed by label — a root dpsw pool row
     // bearing the construct name (the status.rs `dpsw_details` seam's approach).
     let observed = mc.observe_pool(None, Family::Dpsw)?;
+    let labels: Vec<&ConstructName> = dpsws.iter().map(|o| o.label()).collect();
+    let present = pair_singletons(Family::Dpsw, &Container::Root, &labels, &observed)
+        .map_err(ambiguity_refusal)?;
     let mut work = Vec::new();
     for obj in dpsws {
         let desired = cfg_from_attributes(obj.attributes())?;
-        let (verdict, class) = match observed
-            .iter()
-            .find(|r| r.label.as_str() == obj.label().as_str())
-        {
+        let (verdict, class) = match present.get(obj.label()) {
             None => (SwitchVerdict::Create, SWITCH_CREATE_CLASS),
-            Some(row) => {
-                let face = observed_face_of(&mc.observe_dpsw(DprcId::ROOT, row.object)?);
-                let repair = plan_cfg_drift(&desired, row.object, &face);
+            Some(&row) => {
+                let face = observed_face_of(&mc.observe_dpsw(DprcId::ROOT, row)?);
+                let repair = plan_cfg_drift(&desired, row, &face);
                 let verdict = match &repair {
                     DriftRepair::Converged => SwitchVerdict::Converged,
                     DriftRepair::Recreate { destroy } => {
@@ -1032,18 +1056,19 @@ pub fn converge_switches<M: McControl, K: KernelControl>(
         .iter()
         .map(|(&id, c)| (c.label.clone(), id))
         .collect();
+    let cache = LinkPoolCache::new(mc);
     for w in work {
         match w.verdict {
             SwitchVerdict::Converged => {}
             SwitchVerdict::Create => {
-                dispatch_switch_create(plan, mc, &children, w.obj)?;
+                dispatch_switch_create(plan, mc, &cache, &children, w.obj)?;
             }
             SwitchVerdict::Recreate { destroy } => {
                 // Drift is a destroy-and-recreate: unbind the kernel face, destroy (the verb
                 // re-observes absence), then recreate (ADR-0008 §8; `docs/baseline/dpsw.md`).
                 kernel.unbind_current(&destroy)?;
                 mc.destroy_dpsw(None, &destroy)?;
-                dispatch_switch_create(plan, mc, &children, w.obj)?;
+                dispatch_switch_create(plan, mc, &cache, &children, w.obj)?;
             }
         }
     }
@@ -1116,6 +1141,15 @@ pub struct DemuxWork<'a> {
 /// carries, so [`converge_links`] creates it before the demux and switch passes connect it
 /// (dpdmux-typestate design D9; bead dpaa2-controlplane-6pd).
 fn root_fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
+    fabric_dpnis(plan)
+        .into_iter()
+        .filter(|o| o.container() == &Container::Root)
+        .collect()
+}
+
+/// Every dpni a planned demux or dpsw faces, in any container — the ends
+/// [`LinkPoolCache::fabric_dpnis`] pairs.
+fn fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
     let mut consumers = Vec::new();
     for mux in plan.objects.iter().filter(|o| {
         matches!(
@@ -1127,7 +1161,6 @@ fn root_fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
             if let AttachPoint::Object { key, .. } = far
                 && let Some(obj) = plan.objects.iter().find(|o| o.key() == &key)
                 && matches!(obj.attributes(), Attributes::Dpni { .. })
-                && obj.container() == &Container::Root
             {
                 consumers.push(obj);
             }
@@ -1166,6 +1199,7 @@ pub fn plan_demuxes<'a, M: McControl>(
         .map(|(&id, c)| (c.label.clone(), id))
         .collect();
     let declared = root_declared(plan);
+    let cache = LinkPoolCache::new(mc);
     let mut work = Vec::new();
     for (obj, cfg) in demuxes {
         let pending = |p| DemuxWork {
@@ -1186,7 +1220,7 @@ pub fn plan_demuxes<'a, M: McControl>(
         let mut edges = Vec::new();
         let mut waits = None;
         for (ifx, endpoint) in switch_edges(plan, obj.key()) {
-            match resolve_switch_peer(plan, mc, &children, &endpoint)? {
+            match resolve_switch_peer(plan, &cache, &children, &endpoint)? {
                 Ok(peer) => edges.push((ifx, peer)),
                 Err(p) => {
                     waits = Some(p);
@@ -1203,10 +1237,10 @@ pub fn plan_demuxes<'a, M: McControl>(
         let companion_present = census_of(&mc.observe_pool(scope, Family::Dpmcp)?, &declared)
             .managed()
             >= derived_requirement(plan, obj.container(), PoolFamily::Dpmcp);
-        let row = mc
-            .observe_pool(scope, Family::Dpdmux)?
-            .into_iter()
-            .find(|r| r.label.as_str() == obj.label().as_str());
+        let rows = mc.observe_pool(scope, Family::Dpdmux)?;
+        let row = pair_singletons(Family::Dpdmux, obj.container(), &[obj.label()], &rows)
+            .map_err(ambiguity_refusal)?
+            .remove(obj.label());
         let verdict = match row {
             None => DemuxVerdict::Judged {
                 present: None,
@@ -1219,9 +1253,9 @@ pub fn plan_demuxes<'a, M: McControl>(
                     None,
                 ),
             },
-            Some(row) => match demux_face_of(&mc.observe_dpdmux(container, row.object)?) {
+            Some(row) => match demux_face_of(&mc.observe_dpdmux(container, row)?) {
                 DemuxFace::Observed(observed) => DemuxVerdict::Judged {
-                    present: Some(row.object),
+                    present: Some(row),
                     plan: plan_shared_uplink(
                         obj.label(),
                         container,
@@ -2258,6 +2292,7 @@ struct LinkPoolCache<'m, M: McControl> {
     mc: &'m M,
     rows: RefCell<BTreeMap<Option<DprcId>, Vec<ObservedPoolObject>>>,
     ends: RefCell<Option<BTreeMap<ObjectKey, ObjectRef>>>,
+    fabric: RefCell<Option<BTreeMap<ObjectKey, ObjectRef>>>,
 }
 
 impl<'m, M: McControl> LinkPoolCache<'m, M> {
@@ -2266,7 +2301,36 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
             mc,
             rows: RefCell::new(BTreeMap::new()),
             ends: RefCell::new(None),
+            fabric: RefCell::new(None),
         }
+    }
+
+    /// Every fabric-facing dpni's observed row, resolved once per pass through
+    /// [`pair_fabric_dpnis`] so the switch and demux edges share one injective pairing
+    /// (design D5; matcher-unification).
+    fn fabric_dpnis(
+        &self,
+        plan: &CompiledPlan,
+        children: &BTreeMap<ConstructName, DprcId>,
+    ) -> Result<BTreeMap<ObjectKey, ObjectRef>, Error> {
+        if let Some(fabric) = self.fabric.borrow().as_ref() {
+            return Ok(fabric.clone());
+        }
+        let ends = fabric_dpnis(plan);
+        let mut rows = BTreeMap::new();
+        for end in &ends {
+            if let Some(id) = link_container_id(end.container(), children)
+                && !rows.contains_key(end.container())
+            {
+                rows.insert(
+                    end.container().clone(),
+                    self.dpni_rows(link_observe_scope(id))?,
+                );
+            }
+        }
+        let fabric = pair_fabric_dpnis(&ends, &rows);
+        *self.fabric.borrow_mut() = Some(fabric.clone());
+        Ok(fabric)
     }
 
     /// Every planned link end's observed row, resolved once per pass through [`pair_link_ends`] so
@@ -2301,6 +2365,7 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
     fn invalidate(&self, scope: Option<DprcId>) {
         self.rows.borrow_mut().remove(&scope);
         self.ends.borrow_mut().take();
+        self.fabric.borrow_mut().take();
     }
 }
 
@@ -2399,13 +2464,16 @@ fn plug_root_link_end<M: McControl>(
 /// twin of [`materialize_root_fabric_dpnis`], judged from the cached root rows.
 fn root_fabric_dpnis_pending<M: McControl>(
     cache: &LinkPoolCache<'_, M>,
+    plan: &CompiledPlan,
+    children: &BTreeMap<ConstructName, DprcId>,
     consumers: &[&PlannedObject],
 ) -> Result<bool, Error> {
+    let paired = cache.fabric_dpnis(plan, children)?;
     let root_rows = cache.dpni_rows(None)?;
     Ok(consumers.iter().any(|o| {
-        !root_rows
-            .iter()
-            .any(|r| r.label.as_str() == o.label().as_str() && r.plugged)
+        !paired
+            .get(o.key())
+            .is_some_and(|&row| root_rows.iter().any(|r| r.object == row && r.plugged))
     }))
 }
 
@@ -2418,22 +2486,20 @@ fn root_fabric_dpnis_pending<M: McControl>(
 fn materialize_root_fabric_dpnis<M: McControl>(
     mc: &M,
     cache: &LinkPoolCache<'_, M>,
+    plan: &CompiledPlan,
+    children: &BTreeMap<ConstructName, DprcId>,
     consumers: Vec<&PlannedObject>,
 ) -> Result<(), Error> {
     for obj in consumers {
         let Attributes::Dpni { cfg: dpni_cfg } = obj.attributes() else {
             continue;
         };
-        let present = cache
-            .dpni_rows(None)?
-            .iter()
-            .find(|r| r.label.as_str() == obj.label().as_str())
-            .map(|r| {
-                LinkSlot::Have(WireEnd {
-                    dpni: DpniId::new(r.object.ordinal()),
-                    container: DprcId::ROOT,
-                })
-            });
+        let present = cache.fabric_dpnis(plan, children)?.get(obj.key()).map(|r| {
+            LinkSlot::Have(WireEnd {
+                dpni: DpniId::new(r.ordinal()),
+                container: DprcId::ROOT,
+            })
+        });
         let fresh = present.is_none();
         let slot = present.unwrap_or(LinkSlot::CreateRoot {
             label: obj.label(),
@@ -2627,7 +2693,7 @@ pub fn converge_links<M: McControl>(
             LinkEdgePlan::Skip => verdicts.push(EdgeVerdict::Deferred),
         }
     }
-    if root_fabric_dpnis_pending(&cache, &consumers)? {
+    if root_fabric_dpnis_pending(&cache, plan, &children, &consumers)? {
         // A root fabric dpni to create or plug means a fresh downlink or member connect follows it (dpdmux-typestate design D9).
         headline = headline.max(LinkDryRunAction::Connect.class());
     }
@@ -2651,7 +2717,7 @@ pub fn converge_links<M: McControl>(
             actuated.push(edge);
         }
     }
-    materialize_root_fabric_dpnis(mc, &cache, consumers)?;
+    materialize_root_fabric_dpnis(mc, &cache, plan, &children, consumers)?;
     for (dpni, peer) in actuated {
         if mc.dprc_get_connection(dpni)? != Some(peer) {
             return Err(Error::Backend(format!(
@@ -2725,12 +2791,9 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
     }
     let consumers = root_fabric_dpnis(plan);
     if !consumers.is_empty() {
-        let root_rows = cache.dpni_rows(None)?;
+        let paired = cache.fabric_dpnis(plan, &children)?;
         for obj in consumers {
-            if !root_rows
-                .iter()
-                .any(|r| r.label.as_str() == obj.label().as_str())
-            {
+            if !paired.contains_key(obj.key()) {
                 out.push(LinkDryRun {
                     a: obj.key().clone(),
                     b: obj.key().clone(),
@@ -4034,6 +4097,101 @@ mod tests {
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
+        /// The switch-pass conformance twin (design D6 item 3; matcher-unification; D5 rows
+        /// 6, 15): after a converge beside a foreign root dpsw, each member dpni the switch
+        /// faces resolves as `match_board` restricted to (dpni, container) pairs it, and the
+        /// dpsw the pass judges present is the one the relation pairs over the root dpsw rows.
+        #[test]
+        fn switch_pass_resolution_is_the_relation_restricted() {
+            use dpaa2_api::plan::matcher::{
+                BoardObject, ConfigFacet, Handle, MatchObject, MatchVerdict, match_board,
+            };
+            let c = compiled_switched();
+            let mc = with_populated_members(&c);
+            let lan = planned_root_dpsws(&c.plan)[0];
+            let cfg = cfg_from_attributes(lan.attributes()).unwrap();
+            mc.create_dpsw_in(None, &cfg, &ConstructName::from("other"))
+                .unwrap();
+            converge_switches(&c.plan, &mc, &mc, disruptive()).unwrap();
+
+            let fabric = super::demuxed::fabric_pass(&c, &mc);
+            assert_eq!(fabric.len(), 1, "the edge member resolves: {fabric:?}");
+            assert_eq!(fabric, super::demuxed::fabric_relation(&c, &mc));
+
+            let board: BTreeSet<BoardObject> = mc
+                .observe_pool(None, Family::Dpsw)
+                .unwrap()
+                .into_iter()
+                .map(|r| BoardObject {
+                    family: Family::Dpsw,
+                    handle: Handle::new(r.object.ordinal()),
+                    label: Some(ConstructName::from(r.label.as_str())),
+                    container: Container::Root,
+                    anchor: BTreeSet::new(),
+                    peer: None,
+                    config: ConfigFacet::Anchored,
+                })
+                .collect();
+            let compiled = BTreeSet::from([MatchObject {
+                family: Family::Dpsw,
+                name: lan.label().clone(),
+                row: 0,
+                container: Container::Root,
+                anchor: BTreeSet::new(),
+                peer: None,
+                config: ConfigFacet::Anchored,
+                from: None,
+            }]);
+            let MatchVerdict::Ok(verdict) = match_board(&board, &compiled) else {
+                panic!("a lone lan row never refuses");
+            };
+            assert_eq!(
+                verdict.pairs.len(),
+                1,
+                "the relation pairs the created dpsw"
+            );
+            let work = plan_switches(&c.plan, &mc).unwrap();
+            assert!(
+                matches!(
+                    work[..],
+                    [SwitchWork {
+                        verdict: SwitchVerdict::Converged,
+                        ..
+                    }]
+                ),
+                "the pass judges the paired row present"
+            );
+        }
+
+        /// D5 row 15 (design D4; matcher-unification): two root dpsw rows labelled `lan` with
+        /// one config refuse at match naming both rows, and the pass dispatches nothing.
+        #[test]
+        fn duplicate_label_dpsws_refuse_naming_both_rows() {
+            let c = compiled_switched();
+            let mc = with_populated_members(&c);
+            let lan = planned_root_dpsws(&c.plan)[0];
+            let cfg = cfg_from_attributes(lan.attributes()).unwrap();
+            let a = mc.create_dpsw_in(None, &cfg, lan.label()).unwrap();
+            let b = mc.create_dpsw_in(None, &cfg, lan.label()).unwrap();
+            let before = mc.audit().len();
+
+            let Err(Error::Config(text)) = plan_switches(&c.plan, &mc) else {
+                panic!("a duplicate label refuses at match");
+            };
+            assert!(
+                text.contains("dpsw `lan`") && text.contains(&format!("{a}, {b}")),
+                "the refusal names both rows: {text}"
+            );
+            assert!(converge_switches(&c.plan, &mc, &mc, disruptive()).is_err());
+            assert!(
+                !mc.audit()[before..]
+                    .iter()
+                    .any(|e| e.starts_with("create_dpsw:") || e.starts_with("connect_switch_port:")),
+                "nothing dispatched: {:?}",
+                mc.audit()
+            );
+        }
+
         #[test]
         fn create_orders_create_then_connects_then_plug() {
             let c = compiled_switched();
@@ -4716,12 +4874,13 @@ mod tests {
                 .iter()
                 .map(|(&id, cont)| (cont.label.clone(), id))
                 .collect();
+            let cache = LinkPoolCache::new(mc);
             switch_edges(&c.plan, demux_obj(c).key())
                 .iter()
                 .map(|(ifx, far)| {
                     (
                         *ifx,
-                        resolve_switch_peer(&c.plan, mc, &children, far)
+                        resolve_switch_peer(&c.plan, &cache, &children, far)
                             .unwrap()
                             .unwrap(),
                     )
@@ -4852,6 +5011,214 @@ mod tests {
             let mut inv = ref_inventory(16);
             inv.ceilings.insert(Family::Dpbp, Ceiling::Counted(free));
             FakeBackend::new().with_inventory(inv)
+        }
+
+        fn observed_children(mc: &FakeBackend) -> BTreeMap<ConstructName, DprcId> {
+            mc.observe_containers()
+                .unwrap()
+                .iter()
+                .map(|(&id, cont)| (cont.label.clone(), id))
+                .collect()
+        }
+
+        /// Each fabric-facing dpni's row as the switch and demux passes resolve it, edge by edge.
+        pub(super) fn fabric_pass(
+            c: &Compiled,
+            mc: &FakeBackend,
+        ) -> BTreeMap<ObjectKey, ObjectRef> {
+            let children = observed_children(mc);
+            let cache = LinkPoolCache::new(mc);
+            let mut pass = BTreeMap::new();
+            for mux in c.plan.objects.iter().filter(|o| {
+                matches!(
+                    o.attributes(),
+                    Attributes::Dpdmux { .. } | Attributes::Dpsw { .. }
+                )
+            }) {
+                for (_, far) in switch_edges(&c.plan, mux.key()) {
+                    if let AttachPoint::Object { key, .. } = &far
+                        && let Ok(Ok(row)) = resolve_switch_peer(&c.plan, &cache, &children, &far)
+                    {
+                        pass.insert(key.clone(), row);
+                    }
+                }
+            }
+            pass
+        }
+
+        /// The same rows re-derived from `match_board` restricted to (dpni, container): every
+        /// dpni row of each container holding a fabric end, against the ends planned there.
+        pub(super) fn fabric_relation(
+            c: &Compiled,
+            mc: &FakeBackend,
+        ) -> BTreeMap<ObjectKey, ObjectRef> {
+            use dpaa2_api::plan::matcher::{
+                BoardObject, ConfigFacet, Handle, MatchObject, MatchVerdict, match_board,
+            };
+            let children = observed_children(mc);
+            let ends = fabric_dpnis(&c.plan);
+            let mut relation = BTreeMap::new();
+            let containers: BTreeSet<&Container> = ends.iter().map(|e| e.container()).collect();
+            for container in containers {
+                let Some(id) = link_container_id(container, &children) else {
+                    continue;
+                };
+                let board: BTreeSet<BoardObject> = mc
+                    .observe_pool(link_observe_scope(id), Family::Dpni)
+                    .unwrap()
+                    .into_iter()
+                    .map(|r| BoardObject {
+                        family: Family::Dpni,
+                        handle: Handle::new(r.object.ordinal()),
+                        label: Some(ConstructName::from(r.label.as_str())),
+                        container: container.clone(),
+                        anchor: BTreeSet::new(),
+                        peer: None,
+                        config: ConfigFacet::Anchored,
+                    })
+                    .collect();
+                let here: Vec<&&PlannedObject> =
+                    ends.iter().filter(|e| e.container() == container).collect();
+                let compiled: BTreeSet<MatchObject> = (0u32..)
+                    .zip(&here)
+                    .map(|(row, end)| MatchObject {
+                        family: Family::Dpni,
+                        name: end.label().clone(),
+                        row,
+                        container: container.clone(),
+                        anchor: BTreeSet::new(),
+                        peer: None,
+                        config: ConfigFacet::Anchored,
+                        from: None,
+                    })
+                    .collect();
+                let MatchVerdict::Ok(verdict) = match_board(&board, &compiled) else {
+                    panic!("pool rows carry one facet, so a lone label never refuses");
+                };
+                for p in verdict.pairs {
+                    let end = here[usize::try_from(p.compiled.row).unwrap()];
+                    relation.insert(
+                        end.key().clone(),
+                        ObjectRef::new(Family::Dpni, p.handle.into_inner()),
+                    );
+                }
+            }
+            relation
+        }
+
+        /// The dpdmux row `match_board` pairs with `up0` over every root dpdmux row.
+        fn demux_relation(mc: &FakeBackend) -> Option<ObjectRef> {
+            use dpaa2_api::plan::matcher::{
+                BoardObject, ConfigFacet, Handle, MatchObject, MatchVerdict, match_board,
+            };
+            let board: BTreeSet<BoardObject> = mc
+                .observe_pool(None, Family::Dpdmux)
+                .unwrap()
+                .into_iter()
+                .map(|r| BoardObject {
+                    family: Family::Dpdmux,
+                    handle: Handle::new(r.object.ordinal()),
+                    label: Some(ConstructName::from(r.label.as_str())),
+                    container: Container::Root,
+                    anchor: BTreeSet::new(),
+                    peer: None,
+                    config: ConfigFacet::Anchored,
+                })
+                .collect();
+            let compiled = BTreeSet::from([MatchObject {
+                family: Family::Dpdmux,
+                name: ConstructName::from("up0"),
+                row: 0,
+                container: Container::Root,
+                anchor: BTreeSet::new(),
+                peer: None,
+                config: ConfigFacet::Anchored,
+                from: None,
+            }]);
+            let MatchVerdict::Ok(verdict) = match_board(&board, &compiled) else {
+                panic!("a lone up0 row never refuses");
+            };
+            verdict
+                .pairs
+                .first()
+                .map(|p| ObjectRef::new(Family::Dpdmux, p.handle.into_inner()))
+        }
+
+        /// The demux-pass conformance twin (design D6 item 3; matcher-unification; D5 rows
+        /// 11, 16): beside a foreign root dpdmux row of lower handle, the pass's present demux
+        /// and each consumer dpni it faces equal `match_board`'s verdict restricted to the
+        /// family and container, re-derived from the board rows (house rule 6).
+        #[test]
+        fn demux_pass_resolution_is_the_relation_restricted() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
+            let peers = peers(&c, &mc);
+            let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers)).with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: ObjectRef::new(Family::Dpdmux, 1),
+                    label: RawLabel::from("other"),
+                    plugged: true,
+                    drawn: false,
+                },
+            );
+
+            let fabric = fabric_pass(&c, &mc);
+            assert_eq!(fabric.len(), 2, "both consumer dpnis resolve: {fabric:?}");
+            assert_eq!(fabric, fabric_relation(&c, &mc));
+            let cache = LinkPoolCache::new(&mc);
+            let consumers = root_fabric_dpnis(&c.plan);
+            assert!(
+                !root_fabric_dpnis_pending(&cache, &c.plan, &observed_children(&mc), &consumers)
+                    .unwrap(),
+                "the root consumer pairs with its plugged row"
+            );
+            let work = plan_demuxes(&c.plan, &mc).unwrap();
+            let [
+                DemuxWork {
+                    verdict: DemuxVerdict::Judged { present, .. },
+                    ..
+                },
+            ] = &work[..]
+            else {
+                panic!("the lone demux is judged");
+            };
+            assert_eq!(*present, demux_relation(&mc));
+            assert_eq!(*present, Some(DEMUX));
+        }
+
+        /// D5 row 16 (design D4; matcher-unification): two root dpdmux rows labelled `up0`
+        /// refuse at match naming both rows, whatever their configs, and the pass dispatches
+        /// nothing.
+        #[test]
+        fn duplicate_label_demuxes_refuse_naming_both_rows() {
+            let c = compiled_shared();
+            let mc = with_consumers(&c);
+            converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
+            let peers = peers(&c, &mc);
+            let twin = ObjectRef::new(Family::Dpdmux, 951);
+            let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers))
+                .with_pool_object(
+                    DprcId::ROOT,
+                    ObservedPoolObject {
+                        object: twin,
+                        label: RawLabel::from("up0"),
+                        plugged: true,
+                        drawn: false,
+                    },
+                )
+                .with_dpdmux_detail(twin, detail_of(&demux_cfg(&c), &peers));
+
+            let Err(Error::Config(text)) = plan_demuxes(&c.plan, &mc) else {
+                panic!("a duplicate label refuses at match");
+            };
+            assert!(
+                text.contains("dpdmux `up0`") && text.contains("dpdmux.950, dpdmux.951"),
+                "the refusal names both rows: {text}"
+            );
+            assert!(converge_demuxes(&c.plan, &mc, &mc, disruptive()).is_err());
+            assert!(mutations(&mc).is_empty(), "{:?}", mc.audit());
         }
 
         // Fresh board, consumers unobserved: plan_demuxes previews the demux pending, admission still prices it on the bp row (V-DPDMUX-3 rev 1).
