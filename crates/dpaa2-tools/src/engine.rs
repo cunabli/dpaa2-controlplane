@@ -6066,6 +6066,20 @@ mod tests {
                 }
             }
 
+            /// Software fabric, wire owner in its own child holding one same-label row per
+            /// member (row 8; design D5; matcher-unification): the population pass pairs each.
+            pub(super) fn sw_fabric_owner_own_child_two_members() -> Intent {
+                Intent {
+                    fabrics: vec![fabric(
+                        "br",
+                        Switching::Software,
+                        "vpp",
+                        vec![t("a"), t("b")],
+                    )],
+                    ..intent(vec![poll("vpp"), poll("a"), poll("b")])
+                }
+            }
+
             /// Software fabric, wire owner in its holder's child.
             pub(super) fn sw_fabric_owner_holder_child() -> Intent {
                 Intent {
@@ -6364,18 +6378,24 @@ mod tests {
             first
         }
 
-        /// Swaps which root `br` row each member's row is wired to, so the wires disagree
+        /// Swaps which forwarder `br` row each member's row is wired to, so the wires disagree
         /// with handle order and only the peer rung pairs them.
-        fn swap_root_wires(_c: &Compiled, mc: FakeBackend) -> FakeBackend {
-            let rows: Vec<DpniId> = mc
-                .observe_pool(None, Family::Dpni)
-                .unwrap()
-                .into_iter()
-                .filter(|r| r.label.as_str() == "br")
-                .map(|r| DpniId::new(r.object.ordinal()))
-                .collect();
+        fn swap_br_wires(_c: &Compiled, mc: FakeBackend) -> FakeBackend {
+            let scopes =
+                std::iter::once(None).chain(mc.observe_containers().unwrap().into_keys().map(Some));
+            let rows: Vec<DpniId> = scopes
+                .map(|scope| {
+                    mc.observe_pool(scope, Family::Dpni)
+                        .unwrap()
+                        .into_iter()
+                        .filter(|r| r.label.as_str() == "br")
+                        .map(|r| DpniId::new(r.object.ordinal()))
+                        .collect::<Vec<_>>()
+                })
+                .find(|rows| rows.len() == 2)
+                .expect("one container holds the forwarder's two br rows");
             let [low, high] = rows[..] else {
-                panic!("two root br rows: {rows:?}");
+                unreachable!("two rows found");
             };
             let peer = |d| mc.dprc_get_connection(d).unwrap().expect("a wired br row");
             let (low_peer, high_peer) = (peer(low), peer(high));
@@ -6445,6 +6465,7 @@ mod tests {
             sw_fabric_owner_two_members,
             sw_fabric_owner_root_restricted,
             sw_fabric_owner_own_child,
+            sw_fabric_owner_own_child_two_members,
             sw_fabric_owner_holder_child,
             sw_fabric_member_root_restricted,
             sw_fabric_member_holder_child,
@@ -6624,7 +6645,16 @@ mod tests {
         // D5 row 8 on a board whose wires disagree with handle order (design D6; matcher-unification).
         #[test]
         fn sw_fabric_owner_two_members_rewired() {
-            converges_after(shapes::sw_fabric_owner_two_members(), swap_root_wires);
+            converges_after(shapes::sw_fabric_owner_two_members(), swap_br_wires);
+        }
+
+        // D5 row 8 in the forwarder's own child, wires against handle order (design D6; matcher-unification).
+        #[test]
+        fn sw_fabric_owner_own_child_two_members_rewired() {
+            converges_after(
+                shapes::sw_fabric_owner_own_child_two_members(),
+                swap_br_wires,
+            );
         }
 
         // D5 row 14: a second container carrying the tenant label (design D4; matcher-unification).
