@@ -44,10 +44,12 @@ use dpaa2_api::families::pool_lifecycle::{
     CustodyScope, ObservedPoolObject, PoolCensus, PoolFamily, RawDriver, ShrinkBelowDraw,
     census_of, derived_requirement, drift_disposition,
 };
-use dpaa2_api::intent::compiled::{Attributes, CompiledPlan, Container, ObjectKey};
+use dpaa2_api::intent::compiled::{Attributes, CompiledPlan, Container, ObjectKey, PlannedObject};
 use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_api::plan::dpseci::{ObservedSig, census_delta, observed_sig_of, sig_census, sig_of};
-use dpaa2_api::plan::matcher::{LinkCensus, link_claimable, link_containers, pair_link_ends};
+use dpaa2_api::plan::matcher::{
+    LinkCensus, link_claimable, link_containers, pair_fabric_dpnis, pair_link_ends,
+};
 use dpaa2_api::plan::populate::{ChildDpseci, ChildPlan, DpseciCensus, PlannedChildDpni};
 
 use crate::pool::{default_dpio_cfg, dispatch_pool_deltas};
@@ -266,12 +268,37 @@ pub fn plan_child_population<M: McControl, K: KernelControl>(
 ) -> Result<ChildPlan, Error> {
     // dpni arity IS the plan's per-port dpni count for this container (never a constant).
     let dpni_rows = mc.observe_pool(Some(child), Family::Dpni)?;
-    let mut dpnis = Vec::new();
-    for obj in plan
+    let planned: Vec<&PlannedObject> = plan
         .objects
         .iter()
         .filter(|o| o.container() == container && o.key().family == Family::Dpni)
-    {
+        .collect();
+    // Each planned dpni's observed row through the matcher (design D5; matcher-unification):
+    // a link end through the link pairing, any other dpni through the label pass, each row once.
+    let link_ends: BTreeSet<&ObjectKey> = plan
+        .edges
+        .iter()
+        .filter_map(|e| e.link_edge_dpnis())
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    let (ends, others): (Vec<&PlannedObject>, Vec<&PlannedObject>) =
+        planned.iter().partition(|o| link_ends.contains(o.key()));
+    let mut rows = if ends.is_empty() {
+        BTreeMap::new()
+    } else {
+        let mut scopes = children.clone();
+        scopes.insert(label.clone(), child);
+        let census = observe_link_census(mc, plan, &scopes, |scope| {
+            mc.observe_pool(scope, Family::Dpni)
+        })?;
+        pair_link_ends(plan, &census)
+    };
+    rows.extend(pair_fabric_dpnis(
+        &others,
+        &BTreeMap::from([(container.clone(), dpni_rows)]),
+    ));
+    let mut dpnis = Vec::new();
+    for obj in planned {
         let Attributes::Dpni { cfg } = obj.attributes() else {
             continue;
         };
@@ -279,10 +306,7 @@ pub fn plan_child_population<M: McControl, K: KernelControl>(
             Some(dpmac) => Some(dpmac),
             None => planned_link_peer(mc, plan, obj.key(), children)?,
         };
-        let observed = dpni_rows
-            .iter()
-            .find(|r| r.label.as_str() == obj.label().as_str())
-            .map(|r| DpniId::new(r.object.ordinal()));
+        let observed = rows.get(obj.key()).map(|r| DpniId::new(r.ordinal()));
         let connected = match observed {
             Some(id) => mc.dprc_get_connection(id)? == peer,
             None => false,
