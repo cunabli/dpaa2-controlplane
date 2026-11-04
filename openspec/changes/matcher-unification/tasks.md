@@ -84,7 +84,7 @@
   `find(label`-style scan in a pass fails it. (Landing the lint surfaced the
   one site 4.1 under-enumerated — `populate.rs::plan_child_population` — which
   migrated through the pairing projections before the lint wired in.)
-- [ ] 6.3 Docs settle: ADR-0015 amendment (composite key, peer rung,
+- [x] 6.3 Docs settle: ADR-0015 amendment (composite key, peer rung,
   fungibility contract, collision policies — atemporal form), the D7
   Verus/kani revisit note where ambivalent findings live, ROADMAP entry.
   Verify: docs build; ADR cites spec/bead IDs only, no commit hashes.

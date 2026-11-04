@@ -2,7 +2,8 @@
 
 - **Status:** Accepted — 2026-09-05; amended 2026-09-05 with the
   identity-across-time contract; amended 2026-09-22 with the
-  companion-custody narrowing.
+  companion-custody narrowing; amended 2026-11-04 with the composite
+  identity key and the collision policies.
 - **Date:** 2026-09-05
 - **Supersedes / relates to:** ADR-0010 (object ids are reused, names
   are not identities — this record carries its taxonomy forward);
@@ -10,7 +11,8 @@
   refusal posture decision 11 holds), §6 INTENT_I5
   (`keysAreIdentities`); ADR-0005 (the stateless posture the identity
   ladder preserves); ADR-0001 §3 (the dpmac anchor the ladder leans
-  on); OpenSpec change `intent-layer`;
+  on); OpenSpec changes `intent-layer` and `matcher-unification`
+  (beads dpaa2-controlplane-chn, dpaa2-controlplane-v8n);
   `crates/dpaa2-api/src/compiled.rs` (the label seam)
 
 ## Context
@@ -127,7 +129,9 @@ and the board already carries objects from the last converge. Decisions
    renaming a construct legitimately renumbers its siblings. Identity
    across time is not the ordinal; it is the matching relation of
    decision 9.
-9. **The identity ladder — anchor first, hardware label second.** The
+9. *Generalized by decision 15: a wired peer is an anchor too, and the
+   label rung scopes to (family, container).* **The identity ladder —
+   anchor first, hardware label second.** The
    reconciler re-associates an edited intent to standing objects by a
    two-rung matching relation, both rungs stateless.
    - **Anchor-first.** A construct anchored in hardware takes its
@@ -182,7 +186,9 @@ and the board already carries objects from the last converge. Decisions
     edit: naive pass-1 label matching would bind new-`eth0` to
     old-`eth0`'s object and "repair" its attributes disruptively instead
     of emitting the two relabels the operator meant.
-11. **Indiscernible candidates match arbitrarily; ambiguity refuses.**
+11. *Narrowed by decision 17: for dprc, dpsw, and dpdmux a label carried
+    by two board rows refuses even at equal config.* **Indiscernible
+    candidates match arbitrarily; ambiguity refuses.**
     When two unanchored candidates are byte-identical in config, either
     assignment is observably equivalent, so an arbitrary match is sound —
     it is not a guess. When their configs differ and no discriminator
@@ -236,6 +242,65 @@ and the board already carries objects from the last converge. Decisions
     so it is custody bookkeeping — which construct answers for the
     object — not an allocation input; one provider per pool keeps that
     bookkeeping single-owner.
+15. **Identity is a composite key of board observables, per construct
+    row.** One construct name may derive several rows — a software-fabric
+    forwarder owns one wire-owner dpni per member, all labelled with the
+    fabric name — so the matcher binds rows, not names. Each row
+    re-associates by its key in precedence order: **anchor or wired peer >
+    container > label > config read-back.** The wired peer is decision 9's
+    anchor generalized: the end a row is connected to is hardware-vouched,
+    so a peer rung binds wired rows before any label pass, and on an
+    unwired board the order collapses to container > label > config. The
+    label passes scope to (family, container) and claim injectively — no
+    board row binds two compiled rows, and no compiled row binds two board
+    rows. The switch or demux port index is not a rung: no dpni-side read
+    shows which port faces the dpni, so the index stays a structural input
+    judged at dispatch, and the fabric-facing rows it would key are unique
+    by construction.
+16. **Indistinguishable rows are interchangeable.** When the full key
+    collides — rows of one construct in one container, equal config,
+    unwired — any injective assignment that is deterministic within the run
+    (least handle first) is correct, and the first connect promotes the
+    chosen pairing into an observable peer anchor. This is a published
+    contract that extends ADR-0010's disclaimer: a consumer bet on the
+    ordinal of an object the control plane has not yet wired is outside the
+    contract. The truly fungible pool families (dpio, dpbp, dpcon, dpmcp)
+    stay count censuses and never enter the matcher (decision 14).
+17. **Every collision shape takes a settled policy; none is a silent
+    pick.**
+    - **Refuse at compile** — a (construct, container) group of rows held
+      by two or more tenants: co-located link holders, hardware-fabric
+      attaches, wire members, a member co-located with its own forwarder,
+      and downlink consumers. Co-location collapses the key — container,
+      label, and peer coincide — so ownership is board-unobservable; the
+      refusal names the construct and the tenants. A single tenant's
+      self-link is `LinkSelfLoop`, so a same-container link has no lawful
+      instance.
+    - **Refuse at match** — dprc, dpsw, and dpdmux hold one row per
+      construct by construction, so two or more board rows of one
+      (family, container, label) are environment-made. The match refuses
+      naming the rows, whatever their config read-back says — config never
+      arbitrates for these families — and no pass acts on either candidate;
+      the operator resolves what the board cannot.
+    - **Assign injectively** — a single tenant's multiplicity, the
+      wire-owner rows, carries equal config by construction: the peer rung
+      decides once the rows are wired, decision 16 before.
+    - **Exempt** — empty-label rows (DPL-born or foreign) never enter
+      resolution.
+
+    The rename pass is bounded, not guarded: a `renamed.from` naming a
+    label carried by duplicate singleton-family rows binds the least
+    handle, because the match-time refusal keys on the construct's own
+    name. The model and the Rust twin agree on this bound.
+18. **One definition site resolves rows.** Every engine pass resolves rows
+    through the Rust twin of `models/intent/match.qnt`
+    (`crates/dpaa2-api/src/plan/matcher.rs`), never through a pass-local
+    label scan; the quality-floor `label-lookups` lint bans the scan
+    elsewhere. Two censuses test membership rather than attribute rows and
+    stay outside the matcher: the undeclared-container prune census
+    (pairing it would turn lawful fungible surplus into prune candidates)
+    and the dpseci signature census (a multiset collected for its
+    assign-or-refuse judgment).
 
 ## Consequences
 
@@ -249,6 +314,11 @@ and the board already carries objects from the last converge. Decisions
 - External consumers get a documented obligation to hold and, once the
   export lands, to reconcile their N text against read-back — rather than
   an N-invariance promise the firmware would break.
+- Resolution drift is mechanically caught: a new label-lookup site fails
+  the quality floor, a model↔twin divergence fails the replay bond, and a
+  collision shape that stops converging or refusing fails the standing
+  conformance matrix (bead dpaa2-controlplane-v8n), whose rows include
+  boards where the identity assumption does not hold.
 
 ## Revisit triggers
 
@@ -276,6 +346,14 @@ and the board already carries objects from the last converge. Decisions
   method bites. The Rust pairing/property twin runs the same relation on
   real strings as the lint — the same division of labor as `NAME_RANK`
   versus `str::cmp`. Revisit if a field identity bug escapes both.
+- **In-code proof is a recorded option, not a dependency.** Verus
+  (SMT-checked Rust) would remove model↔twin drift by construction but
+  costs invasive annotations through the trait-heavy generic code, a
+  pinned toolchain, and team ramp, to protect a property the
+  `label-lookups` lint, the replay bond, and the conformance matrix
+  already pin; kani (bounded MIR model checking) is the lighter
+  candidate. Revisit when a model↔code divergence class survives the lint
+  and the bond.
 - **MC firmware behavior the model assumes but cannot prove** —
   `set-label` atomicity, and id reuse across a destroy/create (ADR-0010)
   — has no model that checks it; its only check is board evidence through
