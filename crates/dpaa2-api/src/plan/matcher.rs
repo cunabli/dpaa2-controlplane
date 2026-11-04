@@ -11,6 +11,9 @@
 //! producer — no I/O, no serde (design D10; restool-baseline) — running the same four-stage relation the
 //! model checks, on real [`ConstructName`]s and [`DpmacId`] anchor sets:
 //!
+//! 0. **Duplicate refusal** (design D4; matcher-unification). A dprc, dpsw, or dpdmux
+//!    construct whose (family, container, label) labels two or more board objects
+//!    refuses [`Ambiguity`] before any rung binds, configs unread.
 //! 1. **Anchor rung** (decision 9, anchor-first). Every anchored [`MatchObject`] binds
 //!    the same-family [`BoardObject`] whose anchor set is equal; label and `renamed`
 //!    are ignored, because the hardware vouches for the identity. Renaming an anchored
@@ -614,6 +617,39 @@ fn leftover_rung(
     }
 }
 
+/// The families that hold one row per construct by construction (`match.qnt`
+/// `SINGLETON_FAMILIES`; design D4; matcher-unification).
+const SINGLETON_FAMILIES: [Family; 3] = [Family::Dprc, Family::Dpsw, Family::Dpdmux];
+
+/// Stage 0 — a singleton-family construct whose (family, container, label) labels two
+/// or more board rows refuses, configs unread: the duplicate is environment-made
+/// (design D4; matcher-unification; `match.qnt` `duplicateRefusals`).
+fn duplicate_refusals(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+) -> BTreeSet<Ambiguity> {
+    compiled
+        .iter()
+        .filter(|c| {
+            SINGLETON_FAMILIES.contains(&c.family)
+                && board
+                    .iter()
+                    .filter(|o| {
+                        o.family == c.family
+                            && o.container == c.container
+                            && o.label.as_ref() == Some(&c.name)
+                    })
+                    .count()
+                    > 1
+        })
+        .map(|c| Ambiguity {
+            family: c.family,
+            container: c.container.clone(),
+            label: Some(c.name.clone()),
+        })
+        .collect()
+}
+
 /// The matching relation (ADR-0015 decisions 9-11; `match.qnt` `matchRelation`).
 /// Total: [`MatchVerdict::Ok`] with a plan, or [`MatchVerdict::Refused`] with a
 /// non-empty set. Runs the stages in order; on an ambiguous label collision or scope it
@@ -624,6 +660,10 @@ pub fn match_board(
     board: &BTreeSet<BoardObject>,
     compiled: &BTreeSet<MatchObject>,
 ) -> MatchVerdict {
+    let refusals = duplicate_refusals(board, compiled);
+    if !refusals.is_empty() {
+        return MatchVerdict::Refused(refusals);
+    }
     let exclusions = exclusion_set(compiled);
     let mut acc = MatchAcc::default();
     anchor_rung(board, compiled, &mut acc);
@@ -820,6 +860,98 @@ pub fn pair_link_ends(plan: &CompiledPlan, census: &LinkCensus) -> BTreeMap<Obje
             label_only.get(far.key()).copied()
         }
     })
+}
+
+/// The observed row of each fabric-facing dpni (design D5; matcher-unification; rows 6,
+/// 11): the label pass over the rows of its container, each row claimed once. The port
+/// index is not observable from the dpni side, so it is judged at dispatch. An end with no
+/// entry is absent from the board, or its container is not in `rows`.
+#[must_use]
+pub fn pair_fabric_dpnis(
+    ends: &[&PlannedObject],
+    rows: &BTreeMap<Container, Vec<ObservedPoolObject>>,
+) -> BTreeMap<ObjectKey, ObjectRef> {
+    let mut out = BTreeMap::new();
+    for (container, rows) in rows {
+        let here: BTreeMap<&ObjectKey, &PlannedObject> = ends
+            .iter()
+            .filter(|end| end.container() == container)
+            .map(|end| (end.key(), *end))
+            .collect();
+        let claims: Vec<_> = here.values().map(|end| (end.label(), None)).collect();
+        for (key, row) in here
+            .keys()
+            .zip(claim_rows(container, &claims, rows, &BTreeMap::new()))
+        {
+            if let Some(row) = row {
+                out.insert((*key).clone(), row);
+            }
+        }
+    }
+    out
+}
+
+/// Each [`Ambiguity`] a singleton-family match refused, beside the rows carrying its label.
+pub type DuplicateRows = Vec<(Ambiguity, Vec<ObjectRef>)>;
+
+/// The observed row of each planned dprc, dpsw, or dpdmux construct of `family` in
+/// `container` (design D5; matcher-unification; rows 15, 16): [`match_board`] over the rows
+/// carrying a planned label. A label on two or more rows refuses with the rows it names,
+/// whatever their configs; an absent construct has no entry.
+///
+/// # Errors
+/// The [`DuplicateRows`] the match refused.
+pub fn pair_singletons(
+    family: Family,
+    container: &Container,
+    labels: &[&ConstructName],
+    rows: &[ObservedPoolObject],
+) -> Result<BTreeMap<ConstructName, ObjectRef>, DuplicateRows> {
+    let board: BTreeSet<BoardObject> = rows
+        .iter()
+        .filter(|r| labels.iter().any(|l| l.as_str() == r.label.as_str()))
+        .map(|r| BoardObject {
+            family,
+            handle: Handle::new(r.object.ordinal()),
+            label: Some(ConstructName::from(r.label.as_str())),
+            container: container.clone(),
+            anchor: BTreeSet::new(),
+            peer: None,
+            config: ConfigFacet::Anchored,
+        })
+        .collect();
+    let compiled: BTreeSet<MatchObject> = labels
+        .iter()
+        .map(|l| MatchObject {
+            family,
+            name: (*l).clone(),
+            row: 0,
+            container: container.clone(),
+            anchor: BTreeSet::new(),
+            peer: None,
+            config: ConfigFacet::Anchored,
+            from: None,
+        })
+        .collect();
+    let object = |handle: Handle| ObjectRef::new(family, handle.into_inner());
+    match match_board(&board, &compiled) {
+        MatchVerdict::Ok(plan) => Ok(plan
+            .pairs
+            .into_iter()
+            .map(|p| (p.compiled.name, object(p.handle)))
+            .collect()),
+        MatchVerdict::Refused(refusals) => Err(refusals
+            .into_iter()
+            .map(|a| {
+                let named = board
+                    .iter()
+                    .filter(|o| o.label == a.label)
+                    .map(|o| object(o.handle))
+                    .collect();
+                (a, named)
+            })
+            .collect()),
+    }
 }
 
 // ---- apply + converge (observed.qnt apply/converge) -------------------------
@@ -1482,6 +1614,34 @@ mod tests {
         );
     }
 
+    /// duplicateSingletonRefusesTest (`match.qnt`; design D4; matcher-unification): two
+    /// dpsw rows of one label, container, and config refuse where the dpni shape binds.
+    #[test]
+    fn duplicate_singleton_refuses() {
+        let dpsw = |handle| BoardObject {
+            family: Family::Dpsw,
+            ..fab_row(handle, None, "a")
+        };
+        let board = BTreeSet::from([dpsw(1), dpsw(2)]);
+        let compiled = BTreeSet::from([MatchObject {
+            family: Family::Dpsw,
+            ..fab_compiled(0, None, "a")
+        }]);
+        assert_eq!(
+            match_board(&board, &compiled),
+            MatchVerdict::Refused(BTreeSet::from([Ambiguity {
+                family: Family::Dpsw,
+                container: Container::Child(TenantName::from("t")),
+                label: Some(name("fab")),
+            }]))
+        );
+        assert_eq!(converge(&compiled, &board), board);
+        assert_eq!(
+            plan_of(&BTreeSet::from([dpsw(1)]), &compiled).pairs.len(),
+            1
+        );
+    }
+
     // ---- the link-end projection (design D5; matcher-unification) ----
 
     fn pool_row(ordinal: u32, label: &str) -> ObservedPoolObject {
@@ -1495,6 +1655,40 @@ mod tests {
 
     fn dpni(ordinal: u32) -> ObjectRef {
         ObjectRef::new(Family::Dpni, ordinal)
+    }
+
+    /// Rows 15, 16 (design D5; matcher-unification): a planned dpsw label on one row pairs
+    /// with it, an absent one has no entry, and a label on two rows refuses naming both.
+    #[test]
+    fn singletons_pair_once_and_refuse_duplicates() {
+        let dpsw = |ordinal, tag| ObservedPoolObject {
+            object: ObjectRef::new(Family::Dpsw, ordinal),
+            ..pool_row(ordinal, tag)
+        };
+        let (sw0, sw1) = (name("sw0"), name("sw1"));
+        let rows = [dpsw(0, "sw0"), dpsw(1, "other")];
+        assert_eq!(
+            pair_singletons(Family::Dpsw, &Container::Root, &[&sw0, &sw1], &rows),
+            Ok(BTreeMap::from([(
+                sw0.clone(),
+                ObjectRef::new(Family::Dpsw, 0)
+            )]))
+        );
+        let rows = [dpsw(0, "sw0"), dpsw(3, "sw0")];
+        assert_eq!(
+            pair_singletons(Family::Dpsw, &Container::Root, &[&sw0], &rows),
+            Err(vec![(
+                Ambiguity {
+                    family: Family::Dpsw,
+                    container: Container::Root,
+                    label: Some(sw0.clone()),
+                },
+                vec![
+                    ObjectRef::new(Family::Dpsw, 0),
+                    ObjectRef::new(Family::Dpsw, 3)
+                ],
+            )])
+        );
     }
 
     fn claims_of(
