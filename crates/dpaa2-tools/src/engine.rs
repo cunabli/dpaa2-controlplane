@@ -4805,6 +4805,13 @@ mod tests {
                 mc.audit()
             );
             assert_eq!(mc.created_cfgs().len(), created, "no dpni is re-created");
+            let rows = plan_links(&c.plan, &mc).expect("the dry-run plans the converged board");
+            assert!(
+                !rows
+                    .iter()
+                    .any(|r| matches!(r.action, LinkDryRunAction::Held(_))),
+                "the dry-run refuses no link: {rows:?}"
+            );
         }
     }
 
