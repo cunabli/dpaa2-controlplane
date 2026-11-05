@@ -55,7 +55,9 @@
 // is covered by ambiguityRefusesTest (intent/match.qnt) — a recorded unknown,
 // and so is the label-collision refusal (collisionRefusesTest): siblings carry
 // equal configs by construction, so their collisions always take the fungible
-// arm in the sweep;
+// arm in the sweep; and so is the labelConfigRung narrowing arm
+// (collisionConfigKeyTest): it binds a claimant to the colliding row of its own
+// config, a shape the sweep's equal-config siblings never present;
 // exactly as intent/alphabet.qnt records wForeignAnchor.
 module intent_edits {
   import types.* from "../core/types"            // Family (Dpni, Dpsw)

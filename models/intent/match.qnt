@@ -632,6 +632,39 @@ module intent_match {
       planOf(Set(observedObj(Dpsw, 1, "sw0", Set(), 0)), compiled).pairs.size() == 1,
     }
 
+  // -- fungible rung (design D5; matcher-unification): three rows of configs
+  //    {0, 0, 1}, claimants of configs {1, 2}. Pass 1 defers both (mixed
+  //    configs); the config rung binds the config-1 claimant to row 3; the
+  //    rows left share config 0, so the other claimant binds the min id and
+  //    the surplus row is removed.
+  run labelFungibleRungTest =
+    val board = Set(fabRow(1, "", 0), fabRow(2, "", 0), fabRow(3, "", 1))
+    val compiled = Set(fabCompiled(0, "", 1), fabCompiled(1, "", 2))
+    val plan = planOf(board, compiled)
+    all {
+      plan.pairs == Set(
+        { compiled: fabCompiled(0, "", 1), id: 3 },
+        { compiled: fabCompiled(1, "", 2), id: 1 }),
+      plan.removed == Set(2),
+      plan.created == Set(),
+    }
+
+  // -- the rename pass is bounded, not guarded (ADR-0015 d17): "new" renamed
+  //    from "old" over two dpsw rows labelled "old". Stage 0 keys on the
+  //    construct's name, so it stays silent; pass 2 binds the least handle and
+  //    the surplus row is removed.
+  run renameBoundTest =
+    val board = Set(observedObj(Dpsw, 1, "old", Set(), 0), observedObj(Dpsw, 2, "old", Set(), 0))
+    val compiled = Set(compiledObj(Dpsw, "new", Set(), 0, "old"))
+    val plan = planOf(board, compiled)
+    all {
+      duplicateRefusals(board, compiled) == Set(),
+      plan.renamed == Set({ compiled: compiledObj(Dpsw, "new", Set(), 0, "old"), id: 1 }),
+      plan.pairs == plan.renamed,
+      plan.removed == Set(2),
+      converge(compiled, board) == Set(observedObj(Dpsw, 1, "new", Set(), 0)),
+    }
+
   // A value use for every sum-type constructor in this module's imported unions
   // that is only value-constructed here (QNT404 guard; see intent/types.qnt
   // ETH_IFS and intent/refuse.qnt REFUSALS_USE).
