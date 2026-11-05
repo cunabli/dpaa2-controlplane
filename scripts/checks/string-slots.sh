@@ -20,6 +20,7 @@ else
 crates/dpaa2-api/src/core/inventory.rs:fn judge_label(label: &str, declared: &BTreeSet<ConstructName>) -> Availability {
 crates/dpaa2-api/src/plan/matcher.rs:fn tenant_compiled(name_: &str, config: ConfigFacet) -> MatchObject {
 crates/dpaa2-api/src/plan/matcher.rs:name_: &str,
+crates/dpaa2-api/src/plan/matcher.rs:fn pool_row(ordinal: u32, label: &str) -> ObservedPoolObject {
 crates/dpaa2-api/src/intent/refuse/compile_tests.rs:fn knl(name: &str) -> Tenant {
 crates/dpaa2-api/src/intent/refuse/compile_tests.rs:fn link(name: &str, a: &str, b: &str) -> Link {
 crates/dpaa2-api/src/intent/refuse/compile_tests.rs:fn poll(name: &str) -> Tenant {
