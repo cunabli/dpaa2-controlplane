@@ -494,6 +494,38 @@ edit alphabet (design D3; matcher-unification) are reached too: `wSiblingPresent
   sweep's equal-config siblings never present that shape, so it is covered by
   `collisionConfigKeyTest` (`match.qnt`).
 
+## Matcher rung → witness ledger (bead dpaa2-controlplane-a9a)
+
+Every stage of `match.qnt`'s `matchRelation` and its arms, mapped to what witnesses
+it: a directed `run` in `match.qnt`, a Rust `twin` test in
+`crates/dpaa2-api/src/plan/matcher.rs`, a frozen `trace` under
+`models/traces/intent/`, a `sweep` witness of `edits.qnt`, or a `honesty` entry in
+`edits.qnt`'s DELIBERATELY DIRECTED-ONLY block. Linted by R17: a stage with no row,
+a row naming no stage, or a witness that does not exist fails in CI. The replay's
+verdict arms (plan, renamed plan, refusal, synced re-match plan and refusal) are
+reach-asserted over the frozen traces by `key_traces_reach_every_verdict_arm`
+(`intent_key_replay.rs`); every converge refusal there is a stage-0 duplicate
+(`editsDupSweep1`), the label and ambiguity refusals being directed-only.
+
+| Rung | Arm | Witnesses |
+|------|-----|-----------|
+| duplicateRefusals | stage 0: a singleton-family duplicate refuses before any rung binds | `run:duplicateSingletonRefusesTest` `twin:duplicate_singleton_refuses` `sweep:wBoardDuplicate` `trace:editsDupSweep1` |
+| exclusionSet | pass-1 contested rename source, deferred to pass 2 | `run:swapCorrectTest` `twin:swap_correct` `sweep:wSwapPresent` |
+| anchorRung | the anchor binds whatever the name | `run:anchorRenameFreeTest` `twin:anchored_rename_free` `sweep:wAnchoredPresent` |
+| anchorRung | a moved anchor falls to create + remove | `run:rewireIsDisruptiveTest` `twin:rewire_is_disruptive` |
+| peerRung | the wire beats the min-handle tie-break | `run:peerSelectsTest` `twin:peer_selects` `sweep:wPeerDrift` |
+| peerRung | each claimant takes its own wire, injectively | `run:injectiveTraversalTest` `twin:injective_traversal` `sweep:wWiredSiblings` |
+| labelPass1 | one-config candidates bind by min handle | `run:collisionFungibleTest` `twin:collision_fungible` `sweep:wBoardSiblings` |
+| labelPass1 | mixed-config candidates defer | `run:collisionConfigKeyTest` `twin:collision_config_key` |
+| labelPass2 | the rename widening binds and records `renamed` | `run:plainRenameBoundaryTest` `twin:plain_rename_boundary` `sweep:wRenamePresent` |
+| labelPass2 | bounded: the least handle of a duplicated source | `run:renameBoundTest` `twin:rename_pass_binds_least_handle` |
+| labelConfigRung | a colliding row of the claimant's own config binds | `run:collisionConfigKeyTest` `twin:collision_config_key` `honesty:labelConfigRung` |
+| labelRefusals | colliding rows still differing in config refuse | `run:collisionRefusesTest` `twin:collision_refuses` `honesty:collisionRefusesTest` |
+| labelFungibleRung | colliding rows left of one config bind by min handle | `run:labelFungibleRungTest` `twin:label_fungible_rung_binds_min_handle` |
+| ambiguityRefusals | a label-blind scope of mixed configs refuses | `run:ambiguityRefusesTest` `twin:ambiguity_refuses` `honesty:ambiguityRefusesTest` |
+| leftoverRung | an interchangeable label-blind remainder binds | `run:indiscernibleArbitraryTest` `twin:indiscernible_arbitrary` |
+| leftoverRung | a lone drifted label repairs | `run:driftRepairTest` `twin:drift_repair_hitless` `sweep:wDriftPresent` |
+
 ## dpni create-surface invariants (dpni-typestate task 1.1)
 
 The `dpni-typestate` change's create-option surface laws

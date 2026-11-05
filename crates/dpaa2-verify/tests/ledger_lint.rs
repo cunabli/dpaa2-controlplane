@@ -92,8 +92,10 @@ fn the_four_ledgers_agree() {
 /// its three raw-surface laws, and the scenario file set are the truth;
 /// `alphabet.qnt`'s witnesses, `COVERAGE.md`'s intent, identity-laws and
 /// raw-surface-laws sections, ADR-0013 §5/§6/§7, the `dpaa2_api` `Warning` list
-/// and lowercase `Family::as_str` names, and the `.qnt`/`.toml` pairing are
-/// copies that drift, so a disagreement fails here (ADR-0014, ADR-0002 §2).
+/// and lowercase `Family::as_str` names, the `.qnt`/`.toml` pairing, and the R17
+/// matcher rung → witness ledger (each `match.qnt` stage to a live run, twin,
+/// trace, sweep witness, or honesty entry) are copies that drift, so a
+/// disagreement fails here (ADR-0014, ADR-0002 §2).
 #[test]
 fn the_intent_copies_agree() {
     let root = repo_root();
@@ -104,6 +106,8 @@ fn the_intent_copies_agree() {
     let alphabet = read(&root, "models/intent/alphabet.qnt");
     let invariants = read(&root, "models/intent/invariants.qnt");
     let match_qnt = read(&root, "models/intent/match.qnt");
+    let edits_qnt = read(&root, "models/intent/edits.qnt");
+    let matcher_rs = read(&root, "crates/dpaa2-api/src/plan/matcher.rs");
     let coverage = read(&root, "models/COVERAGE.md");
     let adr = read(&root, "docs/adr/0013-accepted-intent-vocabulary.md");
 
@@ -124,6 +128,15 @@ fn the_intent_copies_agree() {
         }
     }
 
+    // The frozen trace stems the R17 rung ledger may name as witnesses.
+    let edits_trace_stems: Vec<String> = std::fs::read_dir(root.join("models/traces/intent"))
+        .expect("models/traces/intent")
+        .filter_map(|e| {
+            let name = e.expect("entry").file_name().into_string().ok()?;
+            name.strip_suffix(".itf.json").map(str::to_owned)
+        })
+        .collect();
+
     // The Rust domain copies: the `dpaa2_api::intent::refuse::Refusal` name list, the
     // `dpaa2_api::core::family::Family` variant set, the `dpaa2_api::intent::refuse::Warning` name list, and
     // the lowercase `Family::as_str` family names (ADR-0014 R14).
@@ -143,10 +156,13 @@ fn the_intent_copies_agree() {
         &alphabet,
         &invariants,
         &match_qnt,
+        &edits_qnt,
+        &matcher_rs,
         &coverage,
         &adr,
         &qnt_stems,
         &toml_stems,
+        &edits_trace_stems,
         &dpaa2_api::intent::refuse::REFUSAL_VARIANTS,
         &rust_families,
         &dpaa2_api::intent::refuse::WARNING_VARIANTS,

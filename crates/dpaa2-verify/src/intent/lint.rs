@@ -1,4 +1,4 @@
-//! Intent-layer copy lint (R11–R16): the `models/intent/` model is the source
+//! Intent-layer copy lint (R11–R17): the `models/intent/` model is the source
 //! of truth (ADR-0002 §2), and every ADR/COVERAGE enumeration that restates it
 //! — a witness list, a ledger narrative, an ADR section, a Rust domain enum —
 //! is a linted copy (ADR-0014), cross-checked here so a drift fails in CI. Split
@@ -23,7 +23,9 @@ use crate::board::ledger::split_row;
 // FAMILY_NAMES mapping. R15 ties `match.qnt`'s five identity-across-time laws to
 // the COVERAGE identity-laws table (task 6.4), so a renamed or dropped law fails
 // in CI, not review; R16 ties intent_raw.qnt's three raw-surface laws to the
-// COVERAGE raw-surface-laws table the same way. Parsing is pure over `&str`; the
+// COVERAGE raw-surface-laws table the same way. R17 ties each stage of `match.qnt`'s
+// `matchRelation` to a witness row of the COVERAGE rung ledger (bead
+// dpaa2-controlplane-a9a). Parsing is pure over `&str`; the
 // scenario file set arrives as two stem lists and the Rust variant sets as name
 // lists the harness reads.
 
@@ -672,7 +674,123 @@ fn r16_raw_laws(intent_raw_qnt: &str, coverage_md: &str, out: &mut Vec<String>) 
     }
 }
 
-/// Runs the intent-layer cross-checks (R11–R16) over the `models/intent/` and
+/// The stages of `match.qnt`'s `matchRelation`, in order: each `val <v> = <stage>(…)`
+/// line of its body names one rung or refusal arm of the ladder (`exclusionSet`
+/// included, the pass-1 contested-source input). The body is the source of truth, so
+/// a stage added to the ladder is a ledger row owed.
+fn parse_match_rungs(match_qnt: &str) -> Vec<String> {
+    match_qnt
+        .lines()
+        .skip_while(|l| !l.trim_start().starts_with("pure def matchRelation("))
+        .skip(1)
+        .take_while(|l| !l.trim_start().starts_with("pure def "))
+        .filter_map(|l| {
+            let rhs = l.trim_start().strip_prefix("val ")?.split_once(" = ")?.1;
+            let (stage, args) = rhs.trim_end().split_once('(')?;
+            let whole_call = args
+                .strip_suffix(')')
+                .is_some_and(|a| !a.contains(['(', ')']));
+            (whole_call && stage.chars().all(|c| c.is_ascii_alphanumeric()))
+                .then(|| stage.to_owned())
+        })
+        .collect()
+}
+
+/// The rows of the COVERAGE rung → witness ledger: the first cell (a `match.qnt`
+/// stage, lowercase-led ascii-alphanumeric, so the header and separator drop out)
+/// and every backticked `kind:name` witness of the third cell.
+fn parse_rung_ledger(section: &str) -> Vec<(String, Vec<String>)> {
+    section
+        .lines()
+        .filter_map(|l| {
+            let cells = split_row(l);
+            let rung = cells.first()?;
+            let ok = rung.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && rung.chars().all(|c| c.is_ascii_alphanumeric());
+            let witnesses = cells
+                .get(2)?
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect();
+            ok.then(|| (rung.clone(), witnesses))
+        })
+        .collect()
+}
+
+/// Whether one `kind:name` ledger witness exists: a directed `run` in `match.qnt`,
+/// a Rust `twin` test in the matcher, a frozen `trace` stem, a `sweep` witness val of
+/// `edits.qnt`, or a name its DELIBERATELY DIRECTED-ONLY `honesty` block records.
+fn witness_exists(
+    witness: &str,
+    match_qnt: &str,
+    edits_qnt: &str,
+    matcher_rs: &str,
+    trace_stems: &[String],
+) -> bool {
+    let honesty = || {
+        edits_qnt
+            .lines()
+            .skip_while(|l| !l.contains("DELIBERATELY DIRECTED-ONLY"))
+            .take_while(|l| l.trim_start().starts_with("//"))
+            .flat_map(|l| l.split(|c: char| !c.is_ascii_alphanumeric()))
+            .any(|w| Some(w) == witness.strip_prefix("honesty:"))
+    };
+    match witness.split_once(':') {
+        Some(("run", n)) => match_qnt.contains(&format!("run {n} =")),
+        Some(("twin", n)) => matcher_rs.contains(&format!("fn {n}(")),
+        Some(("trace", n)) => trace_stems.iter().any(|s| s == n),
+        Some(("sweep", n)) => edits_qnt.contains(&format!("val {n} =")),
+        Some(("honesty", _)) => honesty(),
+        _ => false,
+    }
+}
+
+/// R17: every stage of `match.qnt`'s ladder has a witness (bead
+/// dpaa2-controlplane-a9a). Each [`parse_match_rungs`] stage owes at least one row of
+/// COVERAGE.md's "Matcher rung → witness ledger", every row names a model stage and
+/// at least one witness, and every witness resolves by [`witness_exists`] — so a rung
+/// whose directed run or twin is deleted, or a new rung shipped bare, fails in CI.
+fn r17_rung_witnesses(
+    match_qnt: &str,
+    edits_qnt: &str,
+    matcher_rs: &str,
+    trace_stems: &[String],
+    coverage_md: &str,
+    out: &mut Vec<String>,
+) {
+    let model = parse_match_rungs(match_qnt);
+    let rows = parse_rung_ledger(&md_section(coverage_md, "## Matcher rung → witness ledger"));
+    for rung in &model {
+        if !rows.iter().any(|(r, _)| r == rung) {
+            out.push(format!(
+                "R17 rung ledger: match.qnt stage `{rung}` has no row in COVERAGE.md's rung ledger"
+            ));
+        }
+    }
+    for (rung, witnesses) in &rows {
+        if !model.iter().any(|m| m == rung) {
+            out.push(format!(
+                "R17 rung ledger: COVERAGE.md's rung ledger lists `{rung}`, absent from matchRelation's stages"
+            ));
+        }
+        if witnesses.is_empty() {
+            out.push(format!(
+                "R17 rung ledger: the `{rung}` row names no witness"
+            ));
+        }
+        for w in witnesses {
+            if !witness_exists(w, match_qnt, edits_qnt, matcher_rs, trace_stems) {
+                out.push(format!(
+                    "R17 rung ledger: the `{rung}` row's witness `{w}` does not exist"
+                ));
+            }
+        }
+    }
+}
+
+/// Runs the intent-layer cross-checks (R11–R17) over the `models/intent/` and
 /// `models/core/` copies and returns one finding per drift; an empty vector is
 /// the green verdict. Distinct from [`crate::board::ledger::lint`] because it reads a different
 /// document set (the model files, ADR-0013, and the `dpaa2_api` domain enums,
@@ -686,10 +804,13 @@ pub fn intent_lint(
     alphabet_qnt: &str,
     invariants_qnt: &str,
     match_qnt: &str,
+    edits_qnt: &str,
+    matcher_rs: &str,
     coverage_md: &str,
     adr_md: &str,
     scenario_qnt_stems: &[String],
     scenario_toml_stems: &[String],
+    edits_trace_stems: &[String],
     rust_refusals: &[&str],
     rust_families: &[&str],
     rust_warnings: &[&str],
@@ -711,6 +832,14 @@ pub fn intent_lint(
     );
     r15_identity_laws(match_qnt, coverage_md, &mut out);
     r16_raw_laws(intent_raw_qnt, coverage_md, &mut out);
+    r17_rung_witnesses(
+        match_qnt,
+        edits_qnt,
+        matcher_rs,
+        edits_trace_stems,
+        coverage_md,
+        &mut out,
+    );
     out
 }
 
@@ -1151,6 +1280,82 @@ Identity laws of `match.qnt`, linted by R15.
                 .any(|m| m.contains("match.qnt law `swapCorrect` has no row")),
             "{out:?}"
         );
+    }
+
+    // --- matcher rung → witness ledger (R17) ---
+
+    /// A `match.qnt` slice: a two-stage `matchRelation` plus a non-stage helper
+    /// call (`boardIds(…).exclude(…)`) the parser must not fold in, and the
+    /// directed run one row names.
+    const RUNGS_QNT: &str = "\
+  pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): Verdict =
+    val drefs = duplicateRefusals(board, compiled)
+    val a1 = anchorRung(board, compiled, EMPTY_ACC)
+    val removed = boardIds(board).exclude(a1.used)
+    MatchOk(a1)
+  pure def converge(compiled: Set[CompiledObject], board: ObservedBoard): ObservedBoard = board
+  run anchorRenameFreeTest = all { true }";
+    const RUNGS_EDITS: &str = "\
+// DELIBERATELY DIRECTED-ONLY: the ambiguity refusal is covered by ambiguityRefusesTest.
+module intent_edits {
+  val wBoardDuplicate = true
+}";
+    const RUNGS_RS: &str = "    fn anchored_rename_free() {}";
+    const COV_RUNGS: &str = "\
+## Matcher rung → witness ledger (bead dpaa2-controlplane-a9a)
+
+| Rung | Arm | Witnesses |
+|------|-----|-----------|
+| duplicateRefusals | stage 0 | `sweep:wBoardDuplicate` `trace:editsDupSweep1` `honesty:ambiguityRefusesTest` |
+| anchorRung | anchor binds | `run:anchorRenameFreeTest` `twin:anchored_rename_free` |
+";
+
+    fn r17(match_qnt: &str, edits_qnt: &str, coverage_md: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let stems = vec!["editsDupSweep1".to_owned()];
+        r17_rung_witnesses(
+            match_qnt,
+            edits_qnt,
+            RUNGS_RS,
+            &stems,
+            coverage_md,
+            &mut out,
+        );
+        out
+    }
+
+    #[test]
+    fn parse_match_rungs_reads_the_stage_calls_only() {
+        assert_eq!(
+            parse_match_rungs(RUNGS_QNT),
+            vec!["duplicateRefusals", "anchorRung"]
+        );
+    }
+
+    #[test]
+    fn r17_passes_when_every_stage_has_a_live_witness() {
+        let out = r17(RUNGS_QNT, RUNGS_EDITS, COV_RUNGS);
+        assert!(out.is_empty(), "{out:?}");
+    }
+
+    #[test]
+    fn r17_flags_a_dropped_row_and_dead_witnesses() {
+        // The anchorRung row goes; the trace and honesty witnesses lose their target.
+        let cov_bad = COV_RUNGS
+            .replace(
+                "| anchorRung | anchor binds | `run:anchorRenameFreeTest` `twin:anchored_rename_free` |\n",
+                "",
+            )
+            .replace("editsDupSweep1", "editsDupSweep9");
+        let edits_bad = RUNGS_EDITS.replace("ambiguityRefusesTest", "somethingElse");
+        let out = r17(RUNGS_QNT, &edits_bad, &cov_bad);
+        for needle in [
+            "stage `anchorRung` has no row",
+            "witness `trace:editsDupSweep9` does not exist",
+            "witness `honesty:ambiguityRefusesTest` does not exist",
+        ] {
+            assert!(out.iter().any(|m| m.contains(needle)), "{needle}: {out:?}");
+        }
     }
 
     // --- intent-layer raw-surface laws + Rust warning/family-name copies (R16, R14) ---

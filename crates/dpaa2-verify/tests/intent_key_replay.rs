@@ -265,3 +265,36 @@ fn key_traces_reach_the_grown_key() {
         "no trace reaches a singleton duplicate"
     );
 }
+
+/// Every verdict arm `key_traces_replay_green` accepts is exercised by some frozen
+/// window, so a re-freeze that loses an arm fails here rather than replaying vacuously
+/// (bead dpaa2-controlplane-a9a): at a converge window a plan, a plan through the
+/// rename pass (`match.qnt` `labelPass2`), and a refusal; at a synced state a re-match
+/// plan and a re-match refusal on a standing duplicate.
+#[test]
+fn key_traces_reach_every_verdict_arm() {
+    let (mut plan, mut renamed, mut refused, mut synced_plan, mut synced_refused) =
+        (false, false, false, false, false);
+    for file in TRACES {
+        let states = parse_edits_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let judged =
+            states.len() - usize::from(states.last().map(|s| s.phase) == Some(Phase::Converge));
+        for s in &states[..judged] {
+            let verdict = match_board(&s.board, &s.intent);
+            let ok = matches!(verdict, MatchVerdict::Ok(_));
+            if s.phase == Phase::Perturb {
+                synced_plan |= ok;
+                synced_refused |= !ok;
+                continue;
+            }
+            plan |= ok;
+            refused |= !ok;
+            renamed |= matches!(verdict, MatchVerdict::Ok(p) if !p.renamed.is_empty());
+        }
+    }
+    assert!(plan, "no converge window binds a plan");
+    assert!(renamed, "no converge window binds through the rename pass");
+    assert!(refused, "no converge window refuses");
+    assert!(synced_plan, "no synced state re-matches to a plan");
+    assert!(synced_refused, "no synced state re-match refuses");
+}
