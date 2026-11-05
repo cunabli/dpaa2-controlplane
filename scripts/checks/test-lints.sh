@@ -121,20 +121,23 @@ fi
 rm crates/x/src/s.rs
 
 # --- label-lookups -----------------------------------------------------------
-printf 'fn f() {\n    rows.iter().find(|r| r.label == key);\n}\n' > crates/x/src/l.rs
-if sh "$checks/label-lookups.sh" >/dev/null; then
-  fail "label-lookups missed a find(label scan"
-fi
-
+# ll_case <pass|fail> <allowlist> <l.rs body> <message>; /dev/null is an empty
+# allowlist (the real one names files absent here, so it would fail as stale).
+ll_case() {
+  printf '%b' "$3" > crates/x/src/l.rs
+  if LABEL_LOOKUPS_ALLOW="$2" sh "$checks/label-lookups.sh" >/dev/null; then got=pass; else got=fail; fi
+  [ "$got" = "$1" ] || fail "$4"
+}
+scan='    rows.iter().find(|r| r.label == key);\n'
 printf 'crates/x/src/l.rs:rows.iter().find(|r| r.label == key)\n' > "$tmp/allow.txt"
-if ! LABEL_LOOKUPS_ALLOW="$tmp/allow.txt" sh "$checks/label-lookups.sh" >/dev/null; then
-  fail "label-lookups ignored its allowlist"
-fi
-
-printf '#[cfg(test)]\nmod tests {\n    fn f() {\n        rows.iter().find(|r| r.label == key);\n    }\n}\n' > crates/x/src/l.rs
-if ! sh "$checks/label-lookups.sh" >/dev/null; then
-  fail "label-lookups flagged a test-module scan"
-fi
+ll_case fail /dev/null "fn f() {\n$scan}\n" "label-lookups missed a find(label scan"
+ll_case fail /dev/null 'fn f() {\n    rows.iter().rfind(|r| r.label == key);\n}\n' "label-lookups missed an rfind(label scan"
+ll_case pass "$tmp/allow.txt" "fn f() {\n$scan}\n" "label-lookups ignored its allowlist"
+ll_case fail "$tmp/allow.txt" "fn f() {\n$scan$scan}\n" "label-lookups let an allowlist entry cover two lines"
+ll_case fail "$tmp/allow.txt" 'fn f() {}\n' "label-lookups kept a stale allowlist entry"
+ll_case pass /dev/null "#[cfg(test)]\nmod tests {\n    fn f() {\n$scan    }\n}\n" "label-lookups flagged a test-module scan"
+# A brace inside a test-module literal must not hold the skip open past it.
+ll_case fail /dev/null "#[cfg(test)]\nmod tests {\n    let s = \"{\";\n}\n\nfn g() {\n$scan}\n" "label-lookups skipped production code after a test module"
 rm crates/x/src/l.rs
 
 # --- CHANGELOG guard ---------------------------------------------------------
