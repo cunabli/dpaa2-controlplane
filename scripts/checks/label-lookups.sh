@@ -79,9 +79,10 @@ find crates -path '*/src/*' -name '*.rs' ! -path '*/tests/*' \
       /labeled\(/ { print F ":" NR ":" $0 }
     ' "$f"
   done |
-  awk -v allow="$allow" '
+  ALLOW="$allow" awk '
+    # ENVIRON, not -v: awk -v would expand a backslash escape inside an entry.
     BEGIN {
-      na = split(allow, lines, "\n")
+      na = split(ENVIRON["ALLOW"], lines, "\n")
       for (idx = 1; idx <= na; idx++) {
         a = lines[idx]
         if (a == "" || substr(a, 1, 1) == "#") continue

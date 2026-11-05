@@ -20,6 +20,7 @@ run sh "$here/shell-sanity.sh"
 run sh "$here/shellcheck-suite.sh"
 run sh "$here/label-lookups.sh"
 run sh "$here/string-slots.sh"
+run sh "$here/gate-coverage.sh"
 run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings

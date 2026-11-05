@@ -69,55 +69,42 @@ fi
 rm -rf openspec
 
 # --- comment-density ---------------------------------------------------------
-printf '// only a comment\n// and another\n' > crates/x/src/c.rs
-git add crates/x/src/c.rs
-if sh "$checks/comment-density.sh" --staged >/dev/null; then
-  fail "comment-density passed a comment-only diff"
-fi
-git reset -q
-
-printf 'fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n// one note\n' > crates/x/src/c.rs
-git add crates/x/src/c.rs
-if ! sh "$checks/comment-density.sh" --staged >/dev/null; then
-  fail "comment-density failed a normal diff"
-fi
-git reset -q
-
+# cd_case <pass|fail> <c.rs body> <message>: stage c.rs and run the staged lint.
+cd_case() {
+  printf '%b' "$2" > crates/x/src/c.rs
+  git add crates/x/src/c.rs
+  if sh "$checks/comment-density.sh" --staged >/dev/null; then got=pass; else got=fail; fi
+  git reset -q
+  [ "$got" = "$1" ] || fail "$3"
+}
+code4='fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n'
+cd_case fail '// only a comment\n// and another\n' "comment-density passed a comment-only diff"
+cd_case pass "$code4// one note\n" "comment-density failed a normal diff"
 # grace: 1 comment over 8 code is under the 3-line floor, so it passes.
-printf 'fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\nfn e() {}\nfn f() {}\nfn g() {}\nfn h() {}\n// one note\n' > crates/x/src/c.rs
-git add crates/x/src/c.rs
-if ! sh "$checks/comment-density.sh" --staged >/dev/null; then
-  fail "comment-density failed 1 comment over 8 code (within the 3-line grace)"
-fi
-git reset -q
-
+cd_case pass "$code4${code4}// one note\n" "comment-density failed 1 comment over 8 code (within the 3-line grace)"
 # boundary: 4 comments over 10 code trips both >3 and >10%.
-printf 'fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\nfn e() {}\nfn f() {}\nfn g() {}\nfn h() {}\nfn i() {}\nfn j() {}\n// one\n// two\n// three\n// four\n' > crates/x/src/c.rs
-git add crates/x/src/c.rs
-if sh "$checks/comment-density.sh" --staged >/dev/null; then
-  fail "comment-density passed 4 comments over 10 code (>3 and >10%)"
-fi
-git reset -q
-
+cd_case fail "$code4${code4}fn i() {}\nfn j() {}\n// one\n// two\n// three\n// four\n" "comment-density passed 4 comments over 10 code (>3 and >10%)"
 # grace: 3 comments over 40 code stays at the 3-line floor, so it passes.
-{ i=0; while [ "$i" -lt 40 ]; do printf 'fn f%d() {}\n' "$i"; i=$((i + 1)); done; printf '// one\n// two\n// three\n'; } > crates/x/src/c.rs
-git add crates/x/src/c.rs
-if ! sh "$checks/comment-density.sh" --staged >/dev/null; then
-  fail "comment-density failed 3 comments over 40 code (at the 3-line floor)"
-fi
-git reset -q
+code40=$(i=0; while [ "$i" -lt 40 ]; do printf 'fn f%d() {}\\n' "$i"; i=$((i + 1)); done)
+cd_case pass "$code40// one\n// two\n// three\n" "comment-density failed 3 comments over 40 code (at the 3-line floor)"
 rm crates/x/src/c.rs
 
 # --- string-slots ------------------------------------------------------------
-printf 'struct S {\n    name: String,\n}\n' > crates/x/src/s.rs
-if sh "$checks/string-slots.sh" >/dev/null; then
-  fail "string-slots missed a bare name: String"
-fi
-
+# ss_case <pass|fail> <allowlist> <s.rs body> <message>; /dev/null is an empty
+# allowlist (the real one names files absent here, so it would fail as stale).
+ss_case() {
+  printf '%b' "$3" > crates/x/src/s.rs
+  if STRING_SLOTS_ALLOW="$2" sh "$checks/string-slots.sh" >/dev/null; then got=pass; else got=fail; fi
+  [ "$got" = "$1" ] || fail "$4"
+}
+slot='struct S {\n    name: String,\n}\n'
 printf 'crates/x/src/s.rs:name: String\n' > "$tmp/allow.txt"
-if ! STRING_SLOTS_ALLOW="$tmp/allow.txt" sh "$checks/string-slots.sh" >/dev/null; then
-  fail "string-slots ignored its allowlist"
-fi
+ss_case fail /dev/null "$slot" "string-slots missed a bare name: String"
+ss_case pass "$tmp/allow.txt" "$slot" "string-slots ignored its allowlist"
+ss_case fail "$tmp/allow.txt" "$slot$slot" "string-slots let an allowlist entry cover two lines"
+ss_case fail "$tmp/allow.txt" 'fn f() {}\n' "string-slots kept a stale allowlist entry"
+printf '2x crates/x/src/s.rs:name: String\n' > "$tmp/allow.txt"
+ss_case pass "$tmp/allow.txt" "$slot$slot" "string-slots ignored a 2x count prefix"
 rm crates/x/src/s.rs
 
 # --- label-lookups -----------------------------------------------------------
@@ -177,6 +164,14 @@ leak_case pass crates/x/src/leak.rs '// doc 192.0.2.1 and 2001:db8::1 are exampl
 leak_case pass crates/x/src/leak.rs '// ordinary prose with nothing to leak' "leak-scan flagged plain text"
 # The suite's own fixtures carry test IPs/MACs/brands; scripts/checks/ is skipped.
 leak_case pass scripts/checks/fixture.sh '// 01:23:45:67:89:ab 10.0.0.1 clearfog' "leak-scan scanned a scripts/checks/ fixture"
+
+# --- gate-coverage -----------------------------------------------------------
+# An allowlisted script passes; a planted orphan, on neither floor nor allowlist, fails.
+: > scripts/checks/quality-floor.sh
+sh "$checks/gate-coverage.sh" >/dev/null || fail "gate-coverage flagged an allowlisted script"
+: > scripts/checks/zz-orphan.sh
+sh "$checks/gate-coverage.sh" >/dev/null && fail "gate-coverage missed an orphan check script"
+rm scripts/checks/quality-floor.sh scripts/checks/zz-orphan.sh
 
 # --- offload tripwire --------------------------------------------------------
 # The hook resolves the repo from its own location, so exercise it with paths

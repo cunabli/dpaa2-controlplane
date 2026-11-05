@@ -5,7 +5,11 @@
 # typed as String, Option<String>, or &str. Known current hits live in the
 # inline allowlist below (one `file:line-fragment` per line) as the backlog;
 # anything new fails the check. The self-test points STRING_SLOTS_ALLOW at a
-# fixture allowlist to exercise the mechanism.
+# fixture allowlist to exercise the mechanism. Each entry suppresses exactly one
+# hit unless it carries an `Nx ` count prefix (`2x file:fragment` suppresses
+# two); a stale entry or a copy past the count fails. The first matching entry
+# takes the hit, so an entry must not be a prefix of a later one. Lines starting
+# with # are reasons, not entries.
 #
 # Limitation: skips paths containing /tests/, but cannot see #[cfg(test)] or
 # `mod tests` blocks inside a source file — those hits still fire.
@@ -40,15 +44,13 @@ crates/dpaa2-verify/src/board/generate.rs:let common = |name: &str| -> Option<St
 crates/dpaa2-verify/src/board/generate.rs:let lying = |name: &str| -> Option<String> {
 crates/dpaa2-verify/src/board/generate.rs:let other = |name: &str| -> Option<String> {
 crates/dpaa2-verify/src/board/generate.rs:let pass = |name: &str| -> Option<String> {
-crates/dpaa2-verify/src/board/generate.rs:let results = |name: &str| -> Option<String> {
+2x crates/dpaa2-verify/src/board/generate.rs:let results = |name: &str| -> Option<String> {
 crates/dpaa2-verify/src/board/generate.rs:name: &str,
 crates/dpaa2-verify/src/itf.rs:pub(crate) fn field<'a>(v: &'a Value, name: &str) -> Result<&'a Value, String> {
 crates/dpaa2-verify/src/itf.rs:pub(crate) fn state_var<'a>(state: &'a Value, name: &str) -> Result<&'a Value, String> {
 crates/dpaa2-verify/src/intent/lint.rs:fn model_spelling(adr_name: &str) -> &str {
 crates/dpaa2-verify/src/board/ledger.rs:label: &str,
-crates/dpaa2-verify/src/intent/lint.rs:let name: String = rest
-crates/dpaa2-verify/src/intent/lint.rs:let name: String = rest.chars().take_while(|&c| c != '*' && c != ' ').collect();
-crates/dpaa2-verify/src/intent/lint.rs:let name: String = rest.chars().take_while(|&c| c != '`').collect();
+4x crates/dpaa2-verify/src/intent/lint.rs:let name: String = rest
 crates/dpaa2-verify/src/intent/lint.rs:let name: String = seg
 crates/dpaa2-verify/src/intent/lint.rs:let name: String = tail
 crates/dpaa2-verify/src/main.rs:fn maybe_upsert(args: &DiffArgs, v: &Verdict, label: &str) -> Result<String, String> {
@@ -68,8 +70,8 @@ crates/dpaa2-verify/src/board/verdict.rs:pub fn upsert(index: &mut Index, suite:
 crates/dpaa2-verify/src/board/snapshot.rs:pub label: String,
 crates/dpaa2-verify/src/board/snapshot.rs:label: String::new(),
 # FitStep/FitReport.label, ProbeStep/ProbeRecord.label = free prose step description, unbounded text.
-crates/dpaa2-verify/src/board/fitcheck.rs:pub label: String,
-crates/dpaa2-verify/src/board/driver.rs:pub label: String,
+2x crates/dpaa2-verify/src/board/fitcheck.rs:pub label: String,
+2x crates/dpaa2-verify/src/board/driver.rs:pub label: String,
 ALLOW
 )
 fi
@@ -77,21 +79,30 @@ fi
 grep -rnE '(name|label|alias)[a-z_]*[[:space:]]*:[[:space:]]*(String|Option<String>|&str)' \
      crates/*/src --include='*.rs' 2>/dev/null |
   grep -v '/tests/' |
-  awk -v allow="$allow" '
+  ALLOW="$allow" awk '
+    # ENVIRON, not -v: awk -v would expand a backslash escape inside an entry.
     BEGIN {
-      na = split(allow, lines, "\n")
+      na = split(ENVIRON["ALLOW"], lines, "\n")
       for (idx = 1; idx <= na; idx++) {
         a = lines[idx]
-        if (a == "") continue
-        i = index(a, ":"); nk++; af[nk] = substr(a, 1, i-1); ag[nk] = substr(a, i+1)
+        if (a == "" || a ~ /^#/) continue
+        nk++; want[nk] = 1
+        if (match(a, /^[0-9]+x /)) { want[nk] = substr(a, 1, RLENGTH - 2) + 0; a = substr(a, RLENGTH + 1) }
+        i = index(a, ":"); af[nk] = substr(a, 1, i-1); ag[nk] = substr(a, i+1)
       }
     }
     {
       i = index($0, ":"); file = substr($0, 1, i-1); rest = substr($0, i+1)
       j = index(rest, ":"); content = substr(rest, j+1)
       for (m = 1; m <= nk; m++)
-        if (af[m] == file && index(content, ag[m]) > 0) { next }
+        if (af[m] == file && index(content, ag[m]) > 0) { hits[m]++; next }
       print; n++
     }
-    END { exit (n > 0) ? 1 : 0 }
+    END {
+      for (m = 1; m <= nk; m++)
+        if (hits[m] + 0 != want[m]) {
+          print "allowlist entry matched " hits[m] + 0 " lines, want " want[m] ": " af[m] ":" ag[m]; n++
+        }
+      exit (n > 0) ? 1 : 0
+    }
   '
