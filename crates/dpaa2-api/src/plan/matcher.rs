@@ -1681,6 +1681,58 @@ mod tests {
         );
     }
 
+    /// labelFungibleRungTest (`match.qnt`; design D5; matcher-unification): rows of
+    /// configs {a, a, b}, claimants of configs {b, c}. The config rung binds the b
+    /// claimant to row 3; the rows left share config a, so the c claimant binds the min
+    /// handle and the surplus row is removed.
+    #[test]
+    fn label_fungible_rung_binds_min_handle() {
+        let board = BTreeSet::from([
+            fab_row(1, None, "a"),
+            fab_row(2, None, "a"),
+            fab_row(3, None, "b"),
+        ]);
+        let compiled = BTreeSet::from([fab_compiled(0, None, "b"), fab_compiled(1, None, "c")]);
+        let plan = plan_of(&board, &compiled);
+        assert_eq!(
+            plan.pairs,
+            BTreeSet::from([
+                pair(fab_compiled(0, None, "b"), 3),
+                pair(fab_compiled(1, None, "c"), 1),
+            ])
+        );
+        assert_eq!(plan.removed, BTreeSet::from([Handle::new(2)]));
+        assert!(plan.created.is_empty());
+    }
+
+    /// renameBoundTest (`match.qnt`; ADR-0015 d17): `new` renamed from `old` over two
+    /// dpsw rows labelled `old`. Stage 0 keys on the construct's name and stays silent;
+    /// pass 2 binds the least handle and the surplus row is removed.
+    #[test]
+    fn rename_pass_binds_least_handle() {
+        let dpsw = |handle| BoardObject {
+            family: Family::Dpsw,
+            ..observed(handle, Some("old"), BTreeSet::new(), link_config("a"))
+        };
+        let board = BTreeSet::from([dpsw(1), dpsw(2)]);
+        let claimant = MatchObject {
+            family: Family::Dpsw,
+            ..compiled("new", BTreeSet::new(), link_config("a"), Some("old"))
+        };
+        let compiled = BTreeSet::from([claimant.clone()]);
+        let plan = plan_of(&board, &compiled);
+        assert_eq!(plan.renamed, BTreeSet::from([pair(claimant, 1)]));
+        assert_eq!(plan.pairs, plan.renamed);
+        assert_eq!(plan.removed, BTreeSet::from([Handle::new(2)]));
+        assert_eq!(
+            converge(&compiled, &board),
+            BTreeSet::from([BoardObject {
+                label: Some(name("new")),
+                ..dpsw(1)
+            }])
+        );
+    }
+
     // ---- the link-end projection (design D5; matcher-unification) ----
 
     fn pool_row(ordinal: u32, label: &str) -> ObservedPoolObject {
