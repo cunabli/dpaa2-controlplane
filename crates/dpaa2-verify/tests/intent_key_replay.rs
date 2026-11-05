@@ -227,7 +227,8 @@ fn key_traces_replay_green() {
 
 /// The traces reach the grown key: some intent owns sibling rows, some row is wired,
 /// some row lives in a tenant container, and some row's wire drifted from every row of
-/// its construct (`edits.qnt` `wPeerDrift`) — so the leg is not vacuous.
+/// its construct (`edits.qnt` `wPeerDrift`), and some board carries a singleton
+/// duplicate (`edits.qnt` `wBoardDuplicate`) — so the leg is not vacuous.
 #[test]
 fn key_traces_reach_the_grown_key() {
     let states: Vec<EditState> = TRACES
@@ -259,4 +260,8 @@ fn key_traces_reach_the_grown_key() {
     assert!(drifted, "no trace reaches a drifted wire");
     assert!(wired, "no trace reaches a wired row");
     assert!(tenant, "no trace reaches a tenant container");
+    assert!(
+        states.iter().any(|s| board_duplicate(&s.board)),
+        "no trace reaches a singleton duplicate"
+    );
 }
