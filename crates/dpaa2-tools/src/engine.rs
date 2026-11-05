@@ -5759,7 +5759,10 @@ mod tests {
     /// child, holder's child), compiles and runs every `main.rs` ensure pass in order on an
     /// unseeded fake staged with pool headroom only, converges refusal-free with each planned
     /// dpni on the board, and re-runs as a fixpoint (house rule 6). A refusal shape refuses
-    /// typed, identically on both runs, with no verb dispatched.
+    /// typed, identically on both runs, with no verb dispatched. The perturbed-board runners
+    /// `converges_after` and `refuses_after` perturb a converged board between runs, so the
+    /// matrix also covers boards where the identity assumption does not hold
+    /// (design D6 point 4; matcher-unification).
     ///
     /// Recorded create-without-prune asymmetries (bead dpaa2-controlplane-v8n): the passes
     /// create child dpnis inside declared containers, child demuxes, and same-label surplus

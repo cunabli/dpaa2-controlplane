@@ -80,8 +80,7 @@ See proposal.md for motivation. The constraints that shape the approach:
 ### D1 — Identity is a composite key of board observables, per construct row
 
 Resolution is a lookup on the key tuple, evaluated in precedence order:
-**anchor/peer wire > container > label > config read-back** (with the switch or
-demux port index as the structural rung where the construct faces one). On a
+**anchor/peer wire > container > label > config read-back**. On a
 fresh board the order collapses to container > label > config; the wire becomes
 the stable discriminator from the first connect on. This is ADR-0015 decision 9
 ("anchor first, hardware label second") generalized: the wired peer *is* an
@@ -102,8 +101,8 @@ When the full key collides — rows of one construct in one container, identical
 config, unwired — the remaining choice is semantically arbitrary: any injective,
 within-run-stable assignment is correct, and the first connect promotes the
 chosen pairing into an observable anchor. This is a published contract, not a
-discovered fact: ADR-0010 already disclaims consumer bets on the ordinals of
-objects the control plane has not yet wired (a VPP allowlist or udev rule keyed
+discovered fact: it extends ADR-0010's disclaimer to consumer bets on the
+ordinals of objects the control plane has not yet wired (a VPP allowlist or udev rule keyed
 on `dpni.N` before the fabric converges is outside the contract). Truly fungible
 *families* (the dpio/dpbp/dpcon/dpmcp pools) remain count censuses and never
 enter the matcher; for every other family, fungibility is only this degenerate
@@ -118,8 +117,10 @@ collision tail.
 - A **peer rung** lands after the anchor rung. The **label pass scopes to
   (family, container) and claims injectively** through the existing `acc.used`.
 - The ambiguity verdict keys per (family, container, label) instead of per
-  family; the existing leftover rung carries the fungible-assign and refuse
-  arms. `pickMinId` stays the deterministic tie-break inside a fungible class.
+  family. Singleton-family duplicates refuse at the stage-0 duplicate refusal,
+  before any config is read; the existing leftover rung carries only the
+  fungible-assign arm and the config-differing `Ambiguous` arm. `pickMinId`
+  stays the deterministic tie-break inside a fungible class.
 - Directed runs witness the three arms by name: selection (the peer rung picks
   the wired row over a lower-id free row), traversal (injectivity: two edges,
   two rows, no shared claim), rejection (collision with differing config
@@ -170,7 +171,9 @@ One row per (family, origin, placement) the engine re-associates. Dimensions:
 **A** dpmac anchor · **C** container · **L** label · **P** wired peer ·
 **S** switch/demux port index · **K** config read-back. Policies: **I**
 impossible by construction · **F** fungible, assign injectively within the run ·
-**RC** refuse at compile · **RM** refuse at match.
+**RC** refuse at compile · **RM** refuse at match. In the key order column,
+dimensions are listed in narrowing order within the row's shape; rung
+precedence is D1's.
 
 | # | construct (family, origin, placement) | key order | policy |
 |---|---|---|---|
@@ -202,8 +205,10 @@ single row to act on and there is no pick to get wrong. Pairing it instead
 would turn unpaired surplus rows of a declared label (the lawful fungible
 multiset, row 8) into prune candidates, trading multiset safety for a
 destructive misfire. The quality-floor lint (D6) bans first-match resolution
-scans, not membership tests; `plan_prune`'s declared-label census is the named
-exemption.
+scans, not membership tests. Row 13 never surfaces to that lint; its named
+exemption is `classify_container` (the row-13 membership reasoning applied to
+dprc containers), the declared-label census `plan_prune` runs over the
+undeclared-container prune set, which no D5 row covers.
 
 The S dimension is not a matcher rung: the switch or demux port index is not
 board-observable from the dpni side (`dprc_get_connection` returns the peer
@@ -289,5 +294,6 @@ first-match behavior for exactly that family (the seams are per-pass).
 
 None standing. The row-13 question (prune membership censuses) is settled
 under D5: `label_membership` stays, as a membership test the matcher's
-attribution semantics would make less safe, and the D6 lint exempts it by
-name.
+attribution semantics would make less safe. It never reaches the D6 lint; the
+lint's allowlisted exemptions are `classify_container` and the dpseci signature
+census.

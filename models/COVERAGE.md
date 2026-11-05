@@ -440,7 +440,7 @@ was violated.
 ## Identity-across-time laws (intent-layer task 6.4)
 
 The `intent-layer` change's identity-across-time laws (`models/intent/match.qnt`'s
-two-pass, anchor-first/label-second matcher, ADR-0015 decisions 8-12). They pin
+two-pass, anchor-first/label-second matcher, ADR-0015 decisions 8-12 and 15). They pin
 what the ladder owes as an operator edits a live intent: a rename relabels rather
 than destroys, a rewire is never mistaken for a rename, the board is a fixpoint,
 and no object outside an edit's cone is disturbed above hitless. Each law is
@@ -450,7 +450,10 @@ the matcher's directed law twins (`crates/dpaa2-api/src/matcher.rs`), the proper
 tests over generated real construct names
 (`crates/dpaa2-verify/tests/intent_identity_props.rs`), and the frozen-trace MBT
 replay (`crates/dpaa2-verify/tests/intent_edit_replay.rs`, replaying the three
-committed `editsSweep` traces frozen by `pnpm model:freeze-edits`). The table is
+committed `editsSweep` traces frozen by `pnpm model:freeze-edits`), plus the
+composite-key replay (`crates/dpaa2-verify/tests/intent_key_replay.rs`, replaying
+the committed `editsKeySweep1`-`3` and `editsDupSweep1` traces of the extended
+edit alphabet; design D3, matcher-unification). The table is
 linted by R15 against `match.qnt`'s named law defs both ways — a law the model
 names and the table forgets, or a table name the model does not name, fails in CI
 — the same mechanism R12 applies to the plan invariants.
@@ -461,13 +464,17 @@ names and the table forgets, or a table name the model does not name, fails in C
 | Rename-inert | renameSelfNeutralizes | simulate + property + itf-replay | ADR-0015 decision 10 (rename is told, a single commit) |
 | Fixpoint | convergeIdempotent | simulate + property + itf-replay | ADR-0015 decisions 9-11 (the ladder's fixpoint) |
 | Swap | swapCorrect | simulate (swap action's reachable shape + directed `swapCorrectTest`) + property + itf-replay | ADR-0015 decision 10 (the rename-swap counterexample) |
+| Injective | matchInjective | simulate (directed `injectiveTraversalTest`) + property + itf-replay (`intent_key_replay`) | ADR-0015 decision 15 (the label passes claim injectively); design D3 (matcher-unification) |
 
 Counted sweep (`pnpm model:coverage` third leg: `models/intent/edits.qnt`, seed
-20260905, 16 steps, 2000 samples; run 2026-09-06). No law was violated. Every
-interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1426,
-`wIntentThree` 513, `wBoardTwo` 1426, `wAnchoredPresent` 1856, `wUnanchoredPresent`
-1538, `wRenamePresent` 1641, `wSwapPresent` 549, `wDriftPresent` 1433,
-`wPendingCreate` 1856, `wPendingRemove` 1934.
+20260905, 16 steps, 2000 samples; run 2026-11-05). No law was violated. Every
+interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1339,
+`wIntentThree` 510, `wBoardTwo` 1647, `wAnchoredPresent` 1151, `wUnanchoredPresent`
+1916, `wRenamePresent` 1384, `wSwapPresent` 386, `wDriftPresent` 1195,
+`wPendingCreate` 1151, `wPendingRemove` 1749. The six witnesses of the extended
+edit alphabet (design D3; matcher-unification) are reached too: `wSiblingPresent`
+275, `wWiredSiblings` 35, `wColocatedPresent` 24, `wBoardSiblings` 988,
+`wPeerDrift` 18, `wBoardDuplicate` 744.
 
 - **Ambiguity refusal directed-only (decision 11, a recorded unknown)**: the
   ambiguity refusal needs two unanchored same-family objects drifted with differing
@@ -476,6 +483,16 @@ interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1426
   hitless), so it is unreachable in the sweep and is covered by `ambiguityRefusesTest`
   (`match.qnt`) — a recorded unknown, the same honesty mechanism `wForeignAnchor`
   uses on the intent side.
+- **Label-collision refusal directed-only (design D3; matcher-unification, a
+  recorded unknown)**: siblings of one construct carry equal configs by
+  construction, so their label collisions always take the fungible arm in the
+  sweep; the config-differing refusal is covered by `collisionRefusesTest`
+  (`match.qnt`).
+- **`labelConfigRung` narrowing directed-only (design D3; matcher-unification, a
+  recorded unknown)**: the narrowing arm binds each claimant to the colliding row
+  of its own config, which needs rows of differing config under one label; the
+  sweep's equal-config siblings never present that shape, so it is covered by
+  `collisionConfigKeyTest` (`match.qnt`).
 
 ## dpni create-surface invariants (dpni-typestate task 1.1)
 

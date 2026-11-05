@@ -74,7 +74,9 @@ SHALL additionally: admit more than one observed row per construct name; scope
 the label passes to (family, container) and bind them injectively; rank an
 observed wired peer as a structural anchor beside the dpmac anchor set
 (decision 9 generalized); and render the fungible-assign and refuse verdicts of
-the per-construct collision policy (design D5 table) on the leftover rung. The
+the per-construct collision policy (design D5 table) through the stage-0
+duplicate refusal (singleton families, refused before any config is read) and
+the leftover rung's fungible-assign and config-differing `Ambiguous` arms. The
 label SHALL carry the bare construct name only — one dimension of the identity
 key, never an encoding of the key.
 

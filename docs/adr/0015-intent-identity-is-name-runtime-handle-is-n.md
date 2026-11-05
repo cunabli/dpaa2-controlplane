@@ -296,11 +296,13 @@ and the board already carries objects from the last converge. Decisions
     through the Rust twin of `models/intent/match.qnt`
     (`crates/dpaa2-api/src/plan/matcher.rs`), never through a pass-local
     label scan; the quality-floor `label-lookups` lint bans the scan
-    elsewhere. Two censuses test membership rather than attribute rows and
-    stay outside the matcher: the undeclared-container prune census
-    (pairing it would turn lawful fungible surplus into prune candidates)
-    and the dpseci signature census (a multiset collected for its
-    assign-or-refuse judgment).
+    elsewhere. Three censuses test membership rather than attribute rows and
+    stay outside the matcher: the undeclared-dpni prune census,
+    `label_membership` (pairing it would turn lawful fungible surplus into
+    prune candidates); the undeclared-container prune census,
+    `classify_container` (the same membership reasoning applied to dprc
+    containers, and the lint's allowlisted hit); and the dpseci signature
+    census (a multiset collected for its assign-or-refuse judgment).
 
 ## Consequences
 

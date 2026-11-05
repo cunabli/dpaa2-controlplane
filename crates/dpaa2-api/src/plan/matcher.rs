@@ -112,7 +112,9 @@ impl std::fmt::Display for Handle {
 pub enum ConfigFacet {
     /// An anchored construct's config is never compared — the anchor decides its
     /// identity (decision 9), so this placeholder stands in and two anchored objects
-    /// of a family are trivially interchangeable.
+    /// of a family are trivially interchangeable. It is also the constant facet the
+    /// projections use for families with no config read-back, making rows fungible by
+    /// construction.
     Anchored,
     /// A link, projected to its two tenant-interface ends: parallel links between the
     /// same tenant pair are told apart by where they land, never by name or `renamed`.
@@ -865,8 +867,10 @@ pub fn pair_link_ends(plan: &CompiledPlan, census: &LinkCensus) -> BTreeMap<Obje
     })
 }
 
-/// The observed row of each fabric-facing dpni (design D5; matcher-unification; rows 6,
-/// 11): the label pass over the rows of its container, each row claimed once. The port
+/// The observed row of each planned dpni in `ends`: the generic label pass scoped to the
+/// rows of its container, each row claimed once (injective). Its two consumers are the
+/// switch and demux fabric ends (design D5; matcher-unification; rows 6, 11) and the
+/// population pass's port dpnis (its non-link-end rows). The port
 /// index is not observable from the dpni side, so it is judged at dispatch. An end with no
 /// entry is absent from the board, or its container is not in `rows`.
 #[must_use]

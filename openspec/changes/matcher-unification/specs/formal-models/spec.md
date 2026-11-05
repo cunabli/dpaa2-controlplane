@@ -11,9 +11,11 @@ observed objects and compiled constructs carry a container and an identity
 distinct from the construct name, admitting N rows per name; a peer rung binds
 a row to the construct whose unique wired end it is observed connected to,
 ranked with the anchor rung; the label passes scope to (family, container) and
-bind injectively; and the leftover rung renders the per-construct collision
-policy — any sound bijection over interchangeable rows, a named `Ambiguous`
-refusal otherwise — keyed per (family, container, label). Selection, traversal,
+bind injectively; and the per-construct collision policy is rendered by the
+stage-0 duplicate refusal (singleton families, refused before any config is
+read) and the leftover rung's arms — any sound bijection over interchangeable
+rows, a named `Ambiguous` refusal for rows whose configs differ — keyed per
+(family, container, label). Selection, traversal,
 and rejection SHALL each be witnessed by a named directed run, the perturbation
 alphabet SHALL reach same-construct sibling rows, and the extended relation
 SHALL hold the standing identity laws, including the converge fixpoint, under

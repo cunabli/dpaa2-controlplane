@@ -15,8 +15,9 @@ if [ -n "${LABEL_LOOKUPS_ALLOW:-}" ]; then
   allow=$(cat "$LABEL_LOOKUPS_ALLOW")
 else
   allow=$(cat <<'ALLOW'
-# plan_prune's declared-label membership census: a membership test, not an
-# attribution (design D5 row 13; matcher-unification task 5.3).
+# classify_container, plan_prune's declared-label census over dprc containers:
+# a membership test, not an attribution (the row-13 membership reasoning applied
+# to dprc containers; design D5; matcher-unification task 5.3).
 crates/dpaa2-api/src/plan/dprc.rs:declared.values().any(|c| c.label == observed.label)
 # judge_dpseci's signature census: collects the custody multiset for the
 # assign-or-refuse judgment, a membership collection, not a first-match pick

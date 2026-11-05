@@ -20,7 +20,7 @@ use crate::board::ledger::split_row;
 // restate `refuse.qnt`/`types.qnt` and so are linted copies too (ADR-0014); it
 // also ties `dpaa2_api::intent::refuse::Warning` (WARNING_VARIANTS) to refuse.qnt's
 // `type Warning =` and the lowercase `Family::as_str` names to intent_raw.qnt's
-// FAMILY_NAMES mapping. R15 ties `match.qnt`'s four identity-across-time laws to
+// FAMILY_NAMES mapping. R15 ties `match.qnt`'s five identity-across-time laws to
 // the COVERAGE identity-laws table (task 6.4), so a renamed or dropped law fails
 // in CI, not review; R16 ties intent_raw.qnt's three raw-surface laws to the
 // COVERAGE raw-surface-laws table the same way. Parsing is pure over `&str`; the
@@ -536,14 +536,14 @@ fn r14_rust_copies(
     }
 }
 
-/// The four identity-across-time law names from `match.qnt`'s "Named invariants"
+/// The five identity-across-time law names from `match.qnt`'s "Named invariants"
 /// header block: each `//   <name> (decision …)` line between the `Named invariants`
 /// marker and the `Apalache-marked` footer. Parsing the header block, not the `pure
 /// def … : bool` shape, is deliberate: that shape catches the `isPaired` and
 /// `ambiguousFamily` helper predicates too, and — more to the point — `swapCorrect`
 /// is not a `pure def` at all but a directed `run` (`swapCorrectTest`), since the
 /// swap counterexample rides the sweep as the swap action's reachable shape
-/// (`edits.qnt` header). The header block is the one place all four are named as
+/// (`edits.qnt` header). The header block is the one place all five are named as
 /// identifiers, the same comment-header source of truth [`parse_intent_invariants`]
 /// reads for the plan invariants.
 fn parse_match_laws(match_qnt: &str) -> Vec<String> {
@@ -578,7 +578,7 @@ fn parse_coverage_laws(section: &str) -> Vec<String> {
         .collect()
 }
 
-/// R15: the four identity-across-time laws agree across `match.qnt` (truth) and
+/// R15: the five identity-across-time laws agree across `match.qnt` (truth) and
 /// its COVERAGE copy — the "Identity-across-time laws" table — by name, checked
 /// both ways. A law the model names and the table forgets, or a table name the
 /// model does not name, fails here; the same design-D9 (ADR-0006) mechanism R12 applies to

@@ -55,7 +55,8 @@
 //      lone candidate -> the single choice), leftover compiled create, leftover
 //      board remove.
 //
-// Named invariants (the four families, each citing its decision):
+// Named invariants (the four families, each citing its decision, plus the
+// injectivity law the extended relation owes):
 //   frameLaw (decision 12) — an edit touching only construct c perturbs no
 //     object outside c's cone above hitless; here, byte-identical outside the
 //     cone, ordinal renumbering notwithstanding (decision 8).
@@ -67,6 +68,9 @@
 //   swapCorrect (decision 10) — the wan0<->e0 swap over a board carrying both
 //     labels yields exactly two hitless relabels, cross-bound, never a
 //     create/destroy nor an attribute repair.
+//   matchInjective (decision 15; design D3, matcher-unification) — a match
+//     binds no board row to two compiled rows and no compiled row to two board
+//     rows.
 // Apalache-marked subset: none (simulator-only, corpus-wide seal — see
 //   intent/alphabet.qnt compileLaws and intent/observed.qnt header).
 //
