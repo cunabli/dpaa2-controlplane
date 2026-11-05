@@ -145,10 +145,9 @@ pub fn observe_link_census<M: McControl>(
 
 /// The MC id of a child dpni's dpni↔dpni link peer (cross-dprc-links design D2; mc-backend spec
 /// requirement 3): find the link edge holding `key`, take the peer end's [`ObjectKey`], and take
-/// the row [`pair_link_ends`] pairs it with — the row wired to this end first, else a free row carrying
-/// the link label, each row claimed once (design D5; matcher-unification). The peer lives in
-/// [`Container::Root`] or a [`Container::Child`] whose [`DprcId`] comes from `children`, the
-/// observed label→id map.
+/// the row [`pair_link_ends`] pairs it with in `pairs` — the row wired to this end first, else a
+/// free row carrying the link label, each row claimed once (design D5; matcher-unification). The
+/// caller passes the pass's one pairing, so each link end costs no census of its own.
 ///
 /// `None` when the dpni carries no link edge, or when the peer is not yet resolvable this pass
 /// — its container not observed yet, or its dpni not created yet. An unresolvable peer leaves
@@ -156,12 +155,11 @@ pub fn observe_link_census<M: McControl>(
 /// pass; the level-triggered re-run resolves it next pass. A consequence accepted for this half:
 /// `is_converged()` can read true while the link is still unwired — the link face converges over
 /// successive passes, and the root-reconcile link pass is the backstop (cross-dprc-links design D2).
-fn planned_link_peer<M: McControl>(
-    mc: &M,
+fn planned_link_peer(
     plan: &CompiledPlan,
     key: &ObjectKey,
-    children: &BTreeMap<ConstructName, DprcId>,
-) -> Result<Option<ObjectRef>, Error> {
+    pairs: &BTreeMap<ObjectKey, ObjectRef>,
+) -> Option<ObjectRef> {
     let peer_key = plan.edges.iter().find_map(|e| {
         e.link_edge_dpnis().and_then(|(a, b)| {
             if a == key {
@@ -173,13 +171,7 @@ fn planned_link_peer<M: McControl>(
             }
         })
     });
-    let Some(peer) = peer_key else {
-        return Ok(None);
-    };
-    let census = observe_link_census(mc, plan, children, |scope| {
-        mc.observe_pool(scope, Family::Dpni)
-    })?;
-    Ok(pair_link_ends(plan, &census).get(peer).copied())
+    pairs.get(peer_key?).copied()
 }
 
 /// The compiled dpseci create blocks for one container (dpseci-typestate design D9): the
@@ -304,7 +296,7 @@ pub fn plan_child_population<M: McControl, K: KernelControl>(
         };
         let peer = match planned_peer(plan, obj.key()) {
             Some(dpmac) => Some(dpmac),
-            None => planned_link_peer(mc, plan, obj.key(), children)?,
+            None => planned_link_peer(plan, obj.key(), &rows),
         };
         let observed = rows.get(obj.key()).map(|r| DpniId::new(r.ordinal()));
         let connected = match observed {
@@ -1136,11 +1128,7 @@ mod tests {
             ..Intent::empty()
         };
         let compiled = compile(&intent, &ref_inventory(16)).expect("compiles");
-        let (child_a, child_b) = (DprcId::new(2), DprcId::new(3));
-        let children = BTreeMap::from([
-            (ConstructName::from("a"), child_a),
-            (ConstructName::from("b"), child_b),
-        ]);
+        let child_b = DprcId::new(3);
         let (label, cfg) = (
             ConstructName::from("br"),
             dpaa2_api::families::dpni::DpniCfg::defaults(),
@@ -1170,8 +1158,29 @@ mod tests {
             .expect("a's wire row")
             .key()
             .clone();
+        let rows_of = |scope| mc.observe_pool(scope, Family::Dpni).expect("rows");
+        let census = LinkCensus {
+            rows: BTreeMap::from([
+                (Container::Root, rows_of(None)),
+                (Container::Child("b".into()), rows_of(Some(child_b))),
+            ]),
+            wiring: BTreeMap::from([
+                (
+                    ObjectRef::new(Family::Dpni, low.into_inner()),
+                    ObjectRef::new(Family::Dpni, b_row.into_inner()),
+                ),
+                (
+                    ObjectRef::new(Family::Dpni, b_row.into_inner()),
+                    ObjectRef::new(Family::Dpni, low.into_inner()),
+                ),
+            ]),
+        };
         assert_eq!(
-            planned_link_peer(&mc, &compiled.plan, &key, &children).expect("resolve"),
+            planned_link_peer(
+                &compiled.plan,
+                &key,
+                &pair_link_ends(&compiled.plan, &census)
+            ),
             Some(ObjectRef::new(Family::Dpni, high.into_inner())),
             "the lower root row is b's; a takes the free one"
         );
