@@ -19,7 +19,7 @@
 
 ## 2. Typestate portal handles (D3)
 
-- [ ] 2.1 Implement `Handle<Family, Open>` open-witness handles: open by
+- [x] 2.1 Implement `Handle<Family, Open>` open-witness handles: open by
       family marker, command-by-token at `&mut self`, `!Clone`, explicit
       consuming close returning the MC verdict; verify with unit tests
       against a mock frame carrier.

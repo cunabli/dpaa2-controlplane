@@ -159,7 +159,7 @@ impl Frame {
     /// A ready-to-send command: status READY, token and cmd id little-endian,
     /// flags and params zero (`fsl_mc_cmd.h` `mc_encode_cmd_header`).
     #[must_use]
-    pub fn command(command_id: CommandId, token: u16) -> Self {
+    pub(crate) fn command(command_id: CommandId, token: u16) -> Self {
         let mut bytes = [0u8; FRAME_LEN];
         bytes[HEADER_STATUS] = STATUS_READY;
         bytes[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.to_le_bytes());

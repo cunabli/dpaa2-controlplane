@@ -22,6 +22,7 @@ use std::path::Path;
 
 use crate::frame::{CommandId, FRAME_LEN, Frame, STATUS_OK};
 pub use crate::frame::{McStatus, Token};
+use crate::handle::Carrier;
 
 /// The `RESTOOL_SEND_MC_COMMAND` ioctl request (`restool/common/fsl_mc_ioctl.h`:47,
 /// the request restool sends to a `/dev/dprc.N` node — the legacy `0x4` goes only
@@ -316,6 +317,14 @@ impl McPortal {
         } else {
             Ok(())
         }
+    }
+}
+
+impl Carrier for McPortal {
+    fn carry(&mut self, mut frame: Frame) -> Result<Frame, TransportRefusal> {
+        self.ioctl(&mut frame)
+            .map_err(TransportRefusal::from_ioctl_error)?;
+        Ok(frame)
     }
 }
 
