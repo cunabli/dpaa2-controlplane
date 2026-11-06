@@ -10,15 +10,15 @@ help: the trait `handle::sealed::Sealed` is not implemented for `Forged`
 5 | struct Forged;
   | ^^^^^^^^^^^^^
   = help: the following other types implement trait `handle::sealed::Sealed`:
+            DpdmuxCommand
             DpmacCommand
             DpniCommand
             DprcCommand
             Dpseci
             DpswCommand
+            dpaa2_hal::Dpdmux
             dpaa2_hal::Dpmac
-            dpaa2_hal::Dpni
-            dpaa2_hal::Dprc
-            dpaa2_hal::Dpsw
+          and $N others
 note: required by a bound in `FamilyCommand`
  --> src/core/handle.rs
   |
@@ -26,12 +26,12 @@ note: required by a bound in `FamilyCommand`
   |                          ^^^^^^^^^^^^^^ required by this bound in `FamilyCommand`
   = note: `FamilyCommand` is a "sealed trait", because to implement it you also need to implement `dpaa2_hal::core::handle::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
   = help: the following types implement the trait:
+            dpaa2_hal::Dpdmux
+            dpaa2_hal::DpdmuxCommand
             dpaa2_hal::Dpmac
             dpaa2_hal::DpmacCommand
             dpaa2_hal::Dpni
             dpaa2_hal::DpniCommand
             dpaa2_hal::Dprc
             dpaa2_hal::DprcCommand
-            dpaa2_hal::Dpseci
-            dpaa2_hal::Dpsw
-            dpaa2_hal::DpswCommand
+          and $N others
