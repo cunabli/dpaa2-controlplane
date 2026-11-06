@@ -14,9 +14,11 @@ help: the trait `handle::sealed::Sealed` is not implemented for `Forged`
             DpniCommand
             DprcCommand
             Dpseci
+            DpswCommand
             dpaa2_hal::Dpmac
             dpaa2_hal::Dpni
             dpaa2_hal::Dprc
+            dpaa2_hal::Dpsw
 note: required by a bound in `FamilyCommand`
  --> src/core/handle.rs
   |
@@ -31,3 +33,5 @@ note: required by a bound in `FamilyCommand`
             dpaa2_hal::Dprc
             dpaa2_hal::DprcCommand
             dpaa2_hal::Dpseci
+            dpaa2_hal::Dpsw
+            dpaa2_hal::DpswCommand

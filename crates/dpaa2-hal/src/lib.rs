@@ -32,4 +32,5 @@ pub use families::dprc::{
     ResourceType,
 };
 pub use families::dpseci::Dpseci;
+pub use families::dpsw::{Dpsw, DpswCommand, DpswCounter};
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};
