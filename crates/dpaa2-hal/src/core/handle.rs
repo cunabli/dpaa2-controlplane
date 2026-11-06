@@ -18,7 +18,7 @@ use crate::core::frame::{
 use crate::core::portal::TransportRefusal;
 
 /// `*_CMDID_CLOSE`, the same base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
-const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
+pub(crate) const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
 
 pub(crate) mod sealed {
     pub trait Sealed {}
@@ -121,9 +121,7 @@ impl<F: Family> Handle<F> {
         carrier: &mut impl Carrier,
         command: impl FamilyCommand<Family = F>,
     ) -> Result<Result<ResponseFrame, McStatus>, TransportRefusal> {
-        let mut frame = command.encode();
-        frame.0[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&self.token.0.to_le_bytes());
-        Ok(answer(carrier.carry(frame)?))
+        Ok(answer(carrier.carry(stamped(command, self.token))?))
     }
 
     /// Close the session, consuming the handle, and return the MC's verdict.
@@ -160,6 +158,14 @@ impl<F: Family> Drop for Handle<F> {
                 token: self.token.0,
             });
     }
+}
+
+/// Encode `command` and stamp `token` into its header, the one token-scoped
+/// frame builder.
+pub(crate) fn stamped(command: impl FamilyCommand, token: Token) -> Frame {
+    let mut frame = command.encode();
+    frame.0[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.0.to_le_bytes());
+    frame
 }
 
 /// Split an answered frame on its header status.

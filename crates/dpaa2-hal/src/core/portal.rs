@@ -20,9 +20,10 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-use crate::core::frame::{CommandId, FRAME_LEN, Frame, ResponseFrame, STATUS_OK};
+use crate::core::frame::{FRAME_LEN, Frame, ResponseFrame, STATUS_OK};
 pub use crate::core::frame::{McStatus, Token};
-use crate::core::handle::Carrier;
+use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, stamped};
+use crate::families::dpseci::{COMMAND_ID_GET_API_VERSION, Dpseci, DpseciCommand};
 
 /// The `RESTOOL_SEND_MC_COMMAND` ioctl request (`restool/common/fsl_mc_ioctl.h`:47,
 /// the request restool sends to a `/dev/dprc.N` node — the legacy `0x4` goes only
@@ -45,20 +46,6 @@ const fn ioc(dir: libc::c_ulong, ty: u8, nr: u8, size: usize) -> libc::c_ulong {
         | ((ty as libc::c_ulong) << 8)
         | (nr as libc::c_ulong)
 }
-
-// dpseci command ids = `DPSECI_CMD_V1(id)` = `(id << 4) | 1` (fsl_dpseci_cmd.h),
-// each matched against its `fsl_mc_accepted_cmds[]` row in
-// `docs/baseline/mc-ioctl-policy.md`.
-/// `DPSECI_CMDID_OPEN` — whitelist row 42 (OPEN).
-const COMMAND_ID_OPEN: CommandId = CommandId::v1(0x809);
-/// `DPSECI_CMDID_GET_ATTR` — whitelist row 38 (`GET_ATTR`).
-const COMMAND_ID_GET_ATTR: CommandId = CommandId::v1(0x004);
-/// `DPSECI_CMDID_GET_API_VERSION` — whitelist row 43 (`GET_API_VERSION`).
-const COMMAND_ID_GET_API_VERSION: CommandId = CommandId::v1(0xa09);
-/// `DPSECI_CMDID_GET_TX_QUEUE` — whitelist row 24 (`DPSECI_GET_TX_QUEUE`).
-const COMMAND_ID_GET_TX_QUEUE: CommandId = CommandId::v1(0x197);
-/// `DPSECI_CMDID_CLOSE` — whitelist row 41 (CLOSE).
-const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
 
 /// The closed command vocabulary: exactly the whitelisted dpseci reads this
 /// primitive encodes (`docs/baseline/mc-ioctl-policy.md`, dpseci info row). No
@@ -115,6 +102,18 @@ pub struct ApiVersion {
     pub major: u16,
     /// Minor version.
     pub minor: u16,
+}
+
+impl ApiVersion {
+    /// Decode `struct dpseci_rsp_get_api_version`, the layout every family's
+    /// `*_rsp_get_api_version` shares: le16 major at params 0, minor at 2
+    /// (`restool/mc_v10/fsl_dpseci_cmd.h`).
+    pub(crate) fn from_response(frame: &ResponseFrame) -> Self {
+        Self {
+            major: frame.param_u16(0),
+            minor: frame.param_u16(2),
+        }
+    }
 }
 
 /// One Tx queue's attributes from a `GET_TX_QUEUE` response.
@@ -202,26 +201,24 @@ impl std::error::Error for TransportRefusal {
 }
 
 impl DpseciRead {
-    /// Encode this command into its 64-byte `struct mc_command` frame, mirroring
-    /// the flib encoders in `restool/mc_v10/dpseci.c` (command flags zero, as
-    /// restool sends for these reads).
+    /// Encode this command into its 64-byte `struct mc_command` frame from the
+    /// dpseci family's single wire vocabulary (`Dpseci`, `DpseciCommand`) and
+    /// the generic close.
     fn encode(self) -> Frame {
-        let (command_id, token) = match self {
-            Self::Open { .. } => (COMMAND_ID_OPEN, 0),
-            Self::GetAttributes { token } => (COMMAND_ID_GET_ATTR, token.0),
-            Self::GetApiVersion => (COMMAND_ID_GET_API_VERSION, 0),
-            Self::GetTxQueue { token, .. } => (COMMAND_ID_GET_TX_QUEUE, token.0),
-            Self::Close { token } => (COMMAND_ID_CLOSE, token.0),
-        };
-        let mut frame = Frame::command(command_id, token);
         match self {
-            // struct dpseci_cmd_open: dpseci_id at params byte 0.
-            Self::Open { dpseci_id } => frame.set_param_u32(0, dpseci_id),
-            // struct dpseci_cmd_get_queue: pad[5] then queue at params byte 5.
-            Self::GetTxQueue { queue, .. } => frame.set_param_u8(5, queue),
-            Self::GetAttributes { .. } | Self::GetApiVersion | Self::Close { .. } => {}
+            Self::Open { dpseci_id } => {
+                // struct dpseci_cmd_open: dpseci_id at params byte 0.
+                let mut frame = Frame::command(Dpseci::OPEN, 0);
+                frame.set_param_u32(0, dpseci_id);
+                frame
+            }
+            Self::GetAttributes { token } => stamped(DpseciCommand::GetAttributes, token),
+            Self::GetApiVersion => Frame::command(COMMAND_ID_GET_API_VERSION, 0),
+            Self::GetTxQueue { token, queue } => {
+                stamped(DpseciCommand::GetTxQueue { queue }, token)
+            }
+            Self::Close { token } => Frame::command(COMMAND_ID_CLOSE, token.0),
         }
-        frame
     }
 
     /// Decode the response frame for this command (response layouts in
@@ -237,11 +234,9 @@ impl DpseciRead {
                 num_rx_queues: frame.param_u8(9),
                 options: frame.param_u32(16),
             }),
-            // struct dpseci_rsp_get_api_version: major@0, minor@2.
-            Self::GetApiVersion => ReadResponse::ApiVersion(ApiVersion {
-                major: frame.param_u16(0),
-                minor: frame.param_u16(2),
-            }),
+            Self::GetApiVersion => {
+                ReadResponse::ApiVersion(ApiVersion::from_response(&ResponseFrame(frame.0)))
+            }
             // struct dpseci_rsp_get_tx_queue: pad@0, fqid@4, priority@8.
             Self::GetTxQueue { .. } => ReadResponse::TxQueue(TxQueue {
                 fqid: frame.param_u32(4),
@@ -331,28 +326,44 @@ impl Carrier for McPortal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::{HEADER_STATUS, HEADER_TOKEN, PARAMS, STATUS_READY};
+    use crate::core::frame::{CommandId, HEADER_STATUS, HEADER_TOKEN, PARAMS, STATUS_READY};
+    use crate::core::handle::FamilyCommand;
+
+    // The dpseci ids now come from the family's single wire vocabulary.
+    const COMMAND_ID_OPEN: CommandId = Dpseci::OPEN;
+
+    fn command_id(command: DpseciCommand) -> CommandId {
+        command.encode().command_id()
+    }
+
+    fn get_attr() -> CommandId {
+        command_id(DpseciCommand::GetAttributes)
+    }
+
+    fn get_tx_queue() -> CommandId {
+        command_id(DpseciCommand::GetTxQueue { queue: 0 })
+    }
 
     #[test]
     fn command_ids_are_the_v1_macro_and_match_the_whitelist() {
         // DPSECI_CMD_V1(id) = (id << 4) | 1, and each id is its whitelist row.
         let v1 = |id: u16| (id << 4) | 1;
         assert_eq!(COMMAND_ID_OPEN.raw(), v1(0x809));
-        assert_eq!(COMMAND_ID_GET_ATTR.raw(), v1(0x004));
+        assert_eq!(get_attr().raw(), v1(0x004));
         assert_eq!(COMMAND_ID_GET_API_VERSION.raw(), v1(0xa09));
-        assert_eq!(COMMAND_ID_GET_TX_QUEUE.raw(), v1(0x197));
+        assert_eq!(get_tx_queue().raw(), v1(0x197));
         assert_eq!(COMMAND_ID_CLOSE.raw(), v1(0x800));
         // The literal words the consts carried before CommandId (fsl_dpseci_cmd.h).
         assert_eq!(COMMAND_ID_OPEN.raw(), 0x8091);
-        assert_eq!(COMMAND_ID_GET_ATTR.raw(), 0x0041);
+        assert_eq!(get_attr().raw(), 0x0041);
         assert_eq!(COMMAND_ID_GET_API_VERSION.raw(), 0xa091);
-        assert_eq!(COMMAND_ID_GET_TX_QUEUE.raw(), 0x1971);
+        assert_eq!(get_tx_queue().raw(), 0x1971);
         assert_eq!(COMMAND_ID_CLOSE.raw(), 0x8001);
         // Whitelist match rule `cmdid & mask == value` (mc-ioctl-policy.md).
         assert_eq!(COMMAND_ID_OPEN.raw() & 0xfc00, 0x8000); // row 42 OPEN
-        assert_eq!(COMMAND_ID_GET_ATTR.raw() & 0xfff0, 0x0040); // row 38 GET_ATTR
+        assert_eq!(get_attr().raw() & 0xfff0, 0x0040); // row 38 GET_ATTR
         assert_eq!(COMMAND_ID_GET_API_VERSION.raw() & 0xfc00, 0xa000); // row 43 GET_API_VERSION
-        assert_eq!(COMMAND_ID_GET_TX_QUEUE.raw() & 0xfff0, 0x1970); // row 24 DPSECI_GET_TX_QUEUE
+        assert_eq!(get_tx_queue().raw() & 0xfff0, 0x1970); // row 24 DPSECI_GET_TX_QUEUE
         assert_eq!(COMMAND_ID_CLOSE.raw() & 0xfff0, 0x8000); // row 41 CLOSE
     }
 
@@ -383,7 +394,7 @@ mod tests {
             token: Token(0xABCD),
         }
         .encode();
-        assert_eq!(header(&frame), (STATUS_READY, 0xABCD, COMMAND_ID_GET_ATTR));
+        assert_eq!(header(&frame), (STATUS_READY, 0xABCD, get_attr()));
         assert!(frame.0[PARAMS..].iter().all(|&b| b == 0));
     }
 
@@ -404,10 +415,7 @@ mod tests {
             queue: 7,
         }
         .encode();
-        assert_eq!(
-            header(&frame),
-            (STATUS_READY, 0x11, COMMAND_ID_GET_TX_QUEUE)
-        );
+        assert_eq!(header(&frame), (STATUS_READY, 0x11, get_tx_queue()));
         // Queue sits at params byte 5 (pad[5] then queue).
         assert_eq!(frame.0[PARAMS + 5], 7);
         assert_eq!(frame.0[PARAMS], 0);
@@ -573,7 +581,7 @@ mod tests {
                 DpseciRead::GetAttributes { token } => {
                     proptest::prop_assert_eq!(
                         header(&frame),
-                        (STATUS_READY, token.0, COMMAND_ID_GET_ATTR)
+                        (STATUS_READY, token.0, get_attr())
                     );
                     proptest::prop_assert!(params_zero);
                 }
@@ -587,7 +595,7 @@ mod tests {
                 DpseciRead::GetTxQueue { token, queue } => {
                     proptest::prop_assert_eq!(
                         header(&frame),
-                        (STATUS_READY, token.0, COMMAND_ID_GET_TX_QUEUE)
+                        (STATUS_READY, token.0, get_tx_queue())
                     );
                     proptest::prop_assert_eq!(frame.param_u8(5), queue);
                 }

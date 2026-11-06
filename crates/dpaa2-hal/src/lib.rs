@@ -33,6 +33,6 @@ pub use families::dprc::{
     DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal, ObjectType,
     ResourceType,
 };
-pub use families::dpseci::Dpseci;
+pub use families::dpseci::{Dpseci, DpseciCommand};
 pub use families::dpsw::{Dpsw, DpswCommand, DpswCounter};
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};
