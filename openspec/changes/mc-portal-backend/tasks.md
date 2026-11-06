@@ -35,7 +35,7 @@
 
 ## 3. Per-family command vocabulary (D1)
 
-- [ ] 3.1 Define the sealed per-family command sum pattern and land the
+- [x] 3.1 Define the sealed per-family command sum pattern and land the
       first family's full verb set (create/destroy/open/close/attributes/
       wiring as applicable), every encoder cited to `mc_v10/`; verify
       encode fixtures against the banked capture corpus for that family.

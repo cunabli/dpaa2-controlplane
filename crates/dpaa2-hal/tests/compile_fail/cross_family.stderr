@@ -1,18 +1,13 @@
-error[E0271]: type mismatch resolving `<DprcProbe as FamilyCommand>::Family == Dpseci`
-  --> tests/compile_fail/cross_family.rs:26:37
+error[E0271]: type mismatch resolving `<DpmacCommand as FamilyCommand>::Family == Dprc`
+  --> tests/compile_fail/cross_family.rs:14:37
    |
-26 |     let _ = handle.command(carrier, DprcProbe);
-   |                    -------          ^^^^^^^^^ type mismatch resolving `<DprcProbe as FamilyCommand>::Family == Dpseci`
+14 |     let _ = handle.command(carrier, DpmacCommand::GetAttributes);
+   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpmac`
    |                    |
    |                    required by a bound introduced by this call
    |
-note: expected this to be `Dpseci`
-  --> tests/compile_fail/cross_family.rs:18:19
-   |
-18 |     type Family = Dprc;
-   |                   ^^^^
 note: required by a bound in `Handle::<F>::command`
-  --> src/handle.rs
+  --> src/core/handle.rs
    |
    |     pub fn command(
    |            ------- required by a bound in this associated function

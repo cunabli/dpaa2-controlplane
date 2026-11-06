@@ -346,7 +346,7 @@ fn dpseci_create_args(cfg: &DpseciCfg, container: &str) -> Vec<String> {
 
 /// A dpseci `GET_ATTR` read-back, or the typed this-run unobservable outcome.
 ///
-/// The read rides the `/dev/dprc.N` MC-portal primitive (`dpaa2_hal::portal`, ADR-0021).
+/// The read rides the `/dev/dprc.N` MC-portal primitive (`dpaa2_hal::core::portal`, ADR-0021).
 /// When the portal is unavailable — device node missing, or permission denied on an
 /// unprivileged run — the result is [`Unobservable`](Self::Unobservable), never an error:
 /// convergence reads it as absence of evidence, never as drift
@@ -1490,7 +1490,7 @@ impl<R: Runner> RestoolMc<R> {
 /// census's observed half. The create/destroy convergence verbs are now full [`McControl`]
 /// methods (dpseci-typestate task 3.3), below in the trait impl.
 impl<R: Runner> RestoolMc<R> {
-    /// Reads a dpseci's attributes over the `/dev/dprc.N` MC portal (`dpaa2_hal::portal`,
+    /// Reads a dpseci's attributes over the `/dev/dprc.N` MC portal (`dpaa2_hal::core::portal`,
     /// ADR-0021): Open → `GetAttributes` → Close, returning the typed attributes or the typed
     /// [`DpseciReadout::Unobservable`] when the portal is unavailable this run
     /// (dpseci-typestate task 3.2). `portal` is the container whose `/dev` device node carries

@@ -1,15 +1,15 @@
 error[E0382]: use of moved value: `handle`
-  --> tests/compile_fail/double_close.rs:25:13
+  --> tests/compile_fail/double_close.rs:15:13
    |
-23 | fn close_twice(handle: Handle<Dpseci>, carrier: &mut Portal) {
-   |                ------ move occurs because `handle` has type `Handle<Dpseci>`, which does not implement the `Copy` trait
-24 |     let _ = handle.close(carrier);
+13 | fn close_twice(handle: Handle<Dpmac>, carrier: &mut Portal) {
+   |                ------ move occurs because `handle` has type `Handle<Dpmac>`, which does not implement the `Copy` trait
+14 |     let _ = handle.close(carrier);
    |                    -------------- `handle` moved due to this method call
-25 |     let _ = handle.close(carrier);
+15 |     let _ = handle.close(carrier);
    |             ^^^^^^ value used here after move
    |
 note: `dpaa2_hal::Handle::<F>::close` takes ownership of the receiver `self`, which moves `handle`
-  --> src/handle.rs
+  --> src/core/handle.rs
    |
    |         self,
    |         ^^^^

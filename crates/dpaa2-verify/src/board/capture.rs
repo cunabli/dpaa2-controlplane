@@ -22,7 +22,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
-use dpaa2_hal::portal::SEND_MC_COMMAND;
+use dpaa2_hal::core::portal::SEND_MC_COMMAND;
 
 /// The one ioctl request the tap filters on — `dpaa2-hal`'s pinned
 /// `SEND_MC_COMMAND` (`_IOWR('R', 0xE0, 64)` = `0xc040_52e0`), derived from the

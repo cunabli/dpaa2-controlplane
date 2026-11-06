@@ -1,11 +1,11 @@
 error[E0599]: no method named `clone` found for struct `Handle<F>` in the current scope
-  --> tests/compile_fail/clone_handle.rs:24:20
+  --> tests/compile_fail/clone_handle.rs:14:20
    |
-24 |     let _ = handle.clone();
+14 |     let _ = handle.clone();
    |                    ^^^^^
    |
 help: there is a method `close` with a similar name, but with different arguments
-  --> src/handle.rs
+  --> src/core/handle.rs
    |
    | /     pub fn close(
    | |         self,

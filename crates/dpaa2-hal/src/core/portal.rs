@@ -20,9 +20,9 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-use crate::frame::{CommandId, FRAME_LEN, Frame, ResponseFrame, STATUS_OK};
-pub use crate::frame::{McStatus, Token};
-use crate::handle::Carrier;
+use crate::core::frame::{CommandId, FRAME_LEN, Frame, ResponseFrame, STATUS_OK};
+pub use crate::core::frame::{McStatus, Token};
+use crate::core::handle::Carrier;
 
 /// The `RESTOOL_SEND_MC_COMMAND` ioctl request (`restool/common/fsl_mc_ioctl.h`:47,
 /// the request restool sends to a `/dev/dprc.N` node — the legacy `0x4` goes only
@@ -108,7 +108,7 @@ pub struct DpseciAttributes {
     pub options: u32,
 }
 
-/// The dpseci API version from a `GET_API_VERSION` response.
+/// A family's API version from its `GET_API_VERSION` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ApiVersion {
     /// Major version.
@@ -331,7 +331,7 @@ impl Carrier for McPortal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{HEADER_STATUS, HEADER_TOKEN, PARAMS, STATUS_READY};
+    use crate::core::frame::{HEADER_STATUS, HEADER_TOKEN, PARAMS, STATUS_READY};
 
     #[test]
     fn command_ids_are_the_v1_macro_and_match_the_whitelist() {

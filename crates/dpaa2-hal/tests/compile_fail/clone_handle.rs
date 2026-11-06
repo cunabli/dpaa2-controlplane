@@ -1,6 +1,6 @@
 // Witnesses "Concurrent issue does not compile" (mc-portal-backend design D3).
 
-use dpaa2_hal::{Carrier, Dpseci, FamilyCommand, Frame, Handle, ResponseFrame, TransportRefusal};
+use dpaa2_hal::{Carrier, Dpmac, Frame, Handle, ResponseFrame, TransportRefusal};
 
 struct Portal;
 
@@ -10,17 +10,7 @@ impl Carrier for Portal {
     }
 }
 
-struct Probe;
-
-impl FamilyCommand for Probe {
-    type Family = Dpseci;
-
-    fn encode(self) -> Frame {
-        unimplemented!()
-    }
-}
-
-fn duplicate(handle: Handle<Dpseci>) {
+fn duplicate(handle: Handle<Dpmac>) {
     let _ = handle.clone();
 }
 

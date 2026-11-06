@@ -12,13 +12,15 @@
 use std::marker::PhantomData;
 use std::sync::{Mutex, PoisonError};
 
-use crate::frame::{CommandId, Frame, HEADER_TOKEN, McStatus, ResponseFrame, STATUS_OK, Token};
-use crate::portal::TransportRefusal;
+use crate::core::frame::{
+    CommandId, Frame, HEADER_TOKEN, McStatus, ResponseFrame, STATUS_OK, Token,
+};
+use crate::core::portal::TransportRefusal;
 
 /// `*_CMDID_CLOSE`, the same base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
 const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
 
-mod sealed {
+pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
@@ -30,30 +32,6 @@ pub trait Family: sealed::Sealed {
 
     /// The family's name as a leak audit record carries it.
     const NAME: &'static str;
-}
-
-/// The dpseci family marker.
-#[derive(Debug)]
-pub enum Dpseci {}
-
-impl sealed::Sealed for Dpseci {}
-
-impl Family for Dpseci {
-    /// `DPSECI_CMDID_OPEN` (`restool/mc_v10/fsl_dpseci_cmd.h`).
-    const OPEN: CommandId = CommandId::v1(0x809);
-    const NAME: &'static str = "dpseci";
-}
-
-/// The dprc family marker.
-#[derive(Debug)]
-pub enum Dprc {}
-
-impl sealed::Sealed for Dprc {}
-
-impl Family for Dprc {
-    /// `DPRC_CMDID_OPEN` (`restool/mc_v10/fsl_dprc_cmd.h`).
-    const OPEN: CommandId = CommandId::v1(0x805);
-    const NAME: &'static str = "dprc";
 }
 
 /// A handle dropped while still open: the MC object it named may be left
@@ -93,7 +71,8 @@ pub trait Carrier {
 /// A token-scoped command of one family, encoded without its token: the
 /// [`Handle`] stamps its own. Command frames are only mintable inside this
 /// crate, so the whitelist vocabulary stays closed by construction (ADR-0021).
-pub trait FamilyCommand {
+/// Sealed: only this crate's per-family command sums implement it.
+pub trait FamilyCommand: sealed::Sealed {
     /// The family whose open handle carries this command.
     type Family: Family;
 
@@ -196,7 +175,8 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use crate::frame::{FRAME_LEN, STATUS_READY};
+    use crate::core::frame::{FRAME_LEN, STATUS_READY};
+    use crate::{Dprc, Dpseci};
 
     /// Records every sent frame and answers from a scripted queue.
     #[derive(Default)]
@@ -231,6 +211,8 @@ mod tests {
     /// A test-local dpseci command: `DPSECI_CMDID_GET_TX_QUEUE` with queue at
     /// params byte 5.
     struct GetTxQueue(u8);
+
+    impl sealed::Sealed for GetTxQueue {}
 
     impl FamilyCommand for GetTxQueue {
         type Family = Dpseci;

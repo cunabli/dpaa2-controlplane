@@ -4,9 +4,9 @@
 //! exact firmware this crate was built for, so holding one witnesses that the
 //! assertion ran before any other command.
 
-use crate::frame::{CommandId, Frame, McStatus, ResponseFrame};
-use crate::handle::{Carrier, answer};
-use crate::portal::TransportRefusal;
+use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame};
+use crate::core::handle::{Carrier, answer};
+use crate::core::portal::TransportRefusal;
 
 /// `DPMNG_CMDID_GET_VERSION` = `DPMNG_CMD(0x831)`, whitelist word 0x8311
 /// (`restool/mc_v10/fsl_dpmng_cmd.h`).
@@ -127,7 +127,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use crate::frame::{FRAME_LEN, PARAMS, STATUS_OK, STATUS_READY};
+    use crate::core::frame::{FRAME_LEN, PARAMS, STATUS_OK, STATUS_READY};
 
     /// Records every sent frame and answers from a scripted queue.
     #[derive(Debug, Default)]

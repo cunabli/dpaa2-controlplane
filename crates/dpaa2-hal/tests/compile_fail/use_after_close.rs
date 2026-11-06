@@ -1,6 +1,6 @@
 // Witnesses "Commands require the matching open handle" (mc-portal-backend design D3).
 
-use dpaa2_hal::{Carrier, Dpseci, FamilyCommand, Frame, Handle, ResponseFrame, TransportRefusal};
+use dpaa2_hal::{Carrier, Dpmac, DpmacCommand, Frame, Handle, ResponseFrame, TransportRefusal};
 
 struct Portal;
 
@@ -10,19 +10,9 @@ impl Carrier for Portal {
     }
 }
 
-struct Probe;
-
-impl FamilyCommand for Probe {
-    type Family = Dpseci;
-
-    fn encode(self) -> Frame {
-        unimplemented!()
-    }
-}
-
-fn issue_after_close(mut handle: Handle<Dpseci>, carrier: &mut Portal) {
+fn issue_after_close(mut handle: Handle<Dpmac>, carrier: &mut Portal) {
     let _ = handle.close(carrier);
-    let _ = handle.command(carrier, Probe);
+    let _ = handle.command(carrier, DpmacCommand::GetAttributes);
 }
 
 fn main() {}
