@@ -50,6 +50,12 @@ BOUND = ["--max-steps=20", "--max-samples=200"]
 # design D2/D9). The shipped step stays green at this bound too, so the A/B is clean.
 GLOBAL_BOUND = ["--max-steps=30", "--max-samples=2000"]
 
+# The census handover witness is sparse: about 0.9% of samples hit it, and 200 samples
+# missed it 3 times in 20 (the Models run-19 flake). The expected-red search gets 2000
+# samples, which drops the miss chance to about 6e-9. The green baseline of the pair
+# stays on the shared BOUND because it does not depend on the search finding anything.
+CENSUS_BOUND = ["--max-steps=20", "--max-samples=2000"]
+
 # (label, model, main, invariant, step, expect_green[, bound]). step=None uses the
 # module's default `step`. expect_green True => must report [ok]; False => must
 # report [violation]. bound overrides the shared BOUND for deep-witness lanes.
@@ -76,7 +82,7 @@ CHECKS = [
     ("ORCH-I2 handover live-read in place (baseline)", RETRO, "retro_oracle",
      "handoverSafe", "step", True),
     ("ORCH-I2 handover live-read removed (census)", RETRO, "retro_oracle",
-     "handoverSafe", "stepCensus", False),
+     "handoverSafe", "stepCensus", False, CENSUS_BOUND),
     # plan-rollback: the re-apply-without-re-admission pair (ORCH-I3 restated,
     # plan-rollback design D8). The shipped rollback resets the verdict to Unjudged,
     # so a rolled-back run must be re-admitted before it re-dispatches (green); the
