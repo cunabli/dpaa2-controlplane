@@ -9,12 +9,13 @@
 //! the adapters above (`dpaa2-mc`), never here.
 
 pub mod command;
+pub mod frame;
 pub mod portal;
 pub mod sysfs;
 
 pub use command::CommandName;
+pub use frame::{CommandId, Frame, McStatus, Token};
 pub use portal::{
-    ApiVersion, DpseciAttributes, DpseciRead, McPortal, McStatus, Outcome, ReadResponse, Token,
-    TxQueue,
+    ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TxQueue,
 };
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

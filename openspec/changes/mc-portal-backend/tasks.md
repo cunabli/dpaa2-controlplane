@@ -2,7 +2,7 @@
 
 ## 1. Codec substrate and status mapping (D1, D2, D9)
 
-- [ ] 1.1 Generalize the frame type and header codec in `dpaa2-hal` from the
+- [x] 1.1 Generalize the frame type and header codec in `dpaa2-hal` from the
       dpseci read debut: pure `encode`/`decode` over the 64-byte MC v10
       frame, stack-only, cited to `mc_v10/` lines; verify with unit tests
       and const-asserted offsets passing `cargo test -p dpaa2-hal`.
