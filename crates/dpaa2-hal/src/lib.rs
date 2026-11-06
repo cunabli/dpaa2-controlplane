@@ -24,6 +24,7 @@ pub use crate::core::portal::{
     ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TransportRefusal,
     TxQueue,
 };
+pub use families::dpbp::{Dpbp, DpbpCommand};
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
 pub use families::dpmac::{Dpmac, DpmacCommand, DpmacCounter};
 pub use families::dpni::{Dpni, DpniCommand};
