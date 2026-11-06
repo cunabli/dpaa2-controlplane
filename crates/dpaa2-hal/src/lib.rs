@@ -16,6 +16,7 @@ pub mod sysfs;
 pub use command::CommandName;
 pub use frame::{CommandId, Frame, McStatus, Token};
 pub use portal::{
-    ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TxQueue,
+    ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TransportRefusal,
+    TxQueue,
 };
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

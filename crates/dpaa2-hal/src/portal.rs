@@ -10,9 +10,10 @@
 //!
 //! Policy stays out (ADR-0018): the primitive types three outcomes and judges
 //! none of them. A completed read is [`Outcome::Response`]; an MC refusal is the
-//! header status [`Outcome::Status`]; a transport refusal — the kernel whitelist
-//! `-EACCES`, or `ENOENT`/permission on the device node — is the `io::Error` of
-//! the `Result`. Retry, tolerance, and error mapping belong to `dpaa2-mc`.
+//! header status [`Outcome::Status`]; a transport refusal on the ioctl is the
+//! typed [`TransportRefusal`] (ADR-0004 §6), and a device-node error at open is
+//! the `io::Error` of [`McPortal::open`]. Retry, tolerance, and error mapping
+//! belong to `dpaa2-mc`.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -140,14 +141,63 @@ pub enum ReadResponse {
 }
 
 /// The two outcomes the ioctl can return once it succeeds as a transport. The
-/// third outcome — a transport refusal — is the `Err` of the `io::Result`
-/// [`McPortal::execute`] returns, never a value here.
+/// third outcome — a [`TransportRefusal`] — is the `Err` [`McPortal::execute`]
+/// returns, never a value here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     /// The MC answered `OK`: a decoded response.
     Response(ReadResponse),
     /// The MC answered with a non-OK status (a refusal it judged itself).
     Status(McStatus),
+}
+
+/// A failed ioctl, typed by errno so policy above can tell the kernel whitelist
+/// from the firmware (ADR-0004 §6). Typing only: what each refusal means is
+/// `dpaa2-mc`'s policy.
+#[derive(Debug)]
+pub enum TransportRefusal {
+    /// `EACCES`: the kernel fsl-mc whitelist refused the command before sending it.
+    WhitelistDenied,
+    /// `EBUSY`: the portal was busy.
+    Busy,
+    /// `ETIMEDOUT`: the MC did not answer in time.
+    TimedOut,
+    /// Any other transport error, carried verbatim.
+    Io(io::Error),
+}
+
+impl TransportRefusal {
+    /// Classify the error a failed ioctl returned.
+    fn from_ioctl_error(error: io::Error) -> Self {
+        match error.raw_os_error() {
+            Some(libc::EACCES) => Self::WhitelistDenied,
+            Some(libc::EBUSY) => Self::Busy,
+            Some(libc::ETIMEDOUT) => Self::TimedOut,
+            _ => Self::Io(error),
+        }
+    }
+}
+
+impl core::fmt::Display for TransportRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::WhitelistDenied => f.write_str(
+                "the kernel fsl-mc command whitelist refused the command (EACCES); it never reached the MC",
+            ),
+            Self::Busy => f.write_str("the MC portal is busy (EBUSY)"),
+            Self::TimedOut => f.write_str("the MC did not answer in time (ETIMEDOUT)"),
+            Self::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for TransportRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
 }
 
 impl DpseciRead {
@@ -236,12 +286,14 @@ impl McPortal {
     ///
     /// # Errors
     ///
-    /// Returns the transport refusal as an `io::Error` — the kernel whitelist
-    /// `-EACCES`, or any other ioctl failure. An MC-judged refusal is not an
-    /// error here: it rides back as [`Outcome::Status`].
-    pub fn execute(&self, command: DpseciRead) -> io::Result<Outcome> {
+    /// Returns the [`TransportRefusal`] when the ioctl fails — the kernel
+    /// whitelist `-EACCES`, busy, timeout, or any other transport error. An
+    /// MC-judged refusal is not an error here: it rides back as
+    /// [`Outcome::Status`].
+    pub fn execute(&self, command: DpseciRead) -> Result<Outcome, TransportRefusal> {
         let mut frame = command.encode();
-        self.ioctl(&mut frame)?;
+        self.ioctl(&mut frame)
+            .map_err(TransportRefusal::from_ioctl_error)?;
         Ok(interpret(command, &frame))
     }
 
@@ -446,10 +498,35 @@ mod tests {
 
     #[test]
     fn outcome_three_is_the_transport_error_on_a_missing_node() {
-        // The whitelist -EACCES and a permission/ENOENT on the node share this
-        // path; a missing node exercises it with no board (the live face is
-        // task 5.2, dpseci-typestate).
+        // A device-node error stays the io::Error of open; a missing node
+        // exercises it with no board (the live face is
+        // dpseci-typestate task 5.2).
         let err = McPortal::open("/dev/dprc.nonexistent-fixture").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn outcome_three_types_each_transport_refusal_by_errno() {
+        let classify =
+            |errno| TransportRefusal::from_ioctl_error(io::Error::from_raw_os_error(errno));
+        assert!(matches!(
+            classify(libc::EACCES),
+            TransportRefusal::WhitelistDenied
+        ));
+        assert!(matches!(classify(libc::EBUSY), TransportRefusal::Busy));
+        assert!(matches!(
+            classify(libc::ETIMEDOUT),
+            TransportRefusal::TimedOut
+        ));
+        assert!(matches!(
+            classify(libc::ENOTTY),
+            TransportRefusal::Io(e) if e.raw_os_error() == Some(libc::ENOTTY)
+        ));
+        // The whitelist refusal names its cause, not a firmware status.
+        assert!(
+            TransportRefusal::WhitelistDenied
+                .to_string()
+                .contains("whitelist")
+        );
     }
 }

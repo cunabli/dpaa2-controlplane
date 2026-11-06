@@ -6,7 +6,7 @@
       dpseci read debut: pure `encode`/`decode` over the 64-byte MC v10
       frame, stack-only, cited to `mc_v10/` lines; verify with unit tests
       and const-asserted offsets passing `cargo test -p dpaa2-hal`.
-- [ ] 1.2 Type the three-way outcome split (response / firmware status /
+- [x] 1.2 Type the three-way outcome split (response / firmware status /
       transport refusal) with the whitelist `-EACCES` named distinctly;
       verify with unit tests covering each arm.
 - [ ] 1.3 Land the enumerated MC status → typed refusal mapping as an

@@ -43,6 +43,7 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc as dprc_plan;
 use dpaa2_hal::{
     ApiVersion, DpseciAttributes, DpseciRead, McPortal, McStatus, Outcome, ReadResponse,
+    TransportRefusal,
 };
 
 use crate::parse;
@@ -399,8 +400,8 @@ fn map_dpseci_attributes(attr: DpseciAttributes, version: ApiVersion) -> DpseciO
 }
 
 /// Maps a portal `io::Error` into the shim vocabulary (ADR-0018). Unavailability — a
-/// missing device node (`NotFound`) or a permission-denied open/whitelist `-EACCES`
-/// (`PermissionDenied`) — is the typed [`DpseciReadout::Unobservable`], never an error
+/// missing device node (`NotFound`) or a permission-denied open (`PermissionDenied`;
+/// the ioctl whitelist `-EACCES` arrives typed via [`classify_portal_refusal`]) — is the typed [`DpseciReadout::Unobservable`], never an error
 /// (dpseci-typestate design D5). Any other transport failure is a real [`Error::Backend`].
 fn classify_portal_io(e: &io::Error, ctx: &str) -> Result<DpseciReadout, Error> {
     match e.kind() {
@@ -410,6 +411,22 @@ fn classify_portal_io(e: &io::Error, ctx: &str) -> Result<DpseciReadout, Error> 
             })
         }
         _ => Err(Error::Backend(format!("dpseci MC-portal {ctx}: {e}"))),
+    }
+}
+
+/// Maps a typed ioctl [`TransportRefusal`] the same way (ADR-0004 §6): the whitelist
+/// `-EACCES` is [`DpseciReadout::Unobservable`] (dpseci-typestate design D5), a
+/// [`TransportRefusal::Io`] goes through [`classify_portal_io`], and busy or timeout is a
+/// real [`Error::Backend`].
+fn classify_portal_refusal(refusal: TransportRefusal, ctx: &str) -> Result<DpseciReadout, Error> {
+    match refusal {
+        TransportRefusal::Io(e) => classify_portal_io(&e, ctx),
+        TransportRefusal::WhitelistDenied => Ok(DpseciReadout::Unobservable {
+            reason: format!("dpseci MC-portal unavailable ({ctx}): {refusal}"),
+        }),
+        TransportRefusal::Busy | TransportRefusal::TimedOut => {
+            Err(Error::Backend(format!("dpseci MC-portal {ctx}: {refusal}")))
+        }
     }
 }
 
@@ -442,7 +459,7 @@ pub(crate) fn read_dpseci_over_portal(
         Ok(Outcome::Response(other)) => {
             return Err(Error::Backend(format!("dpseci OPEN: unexpected {other:?}")));
         }
-        Err(e) => return classify_portal_io(&e, "OPEN"),
+        Err(refusal) => return classify_portal_refusal(refusal, "OPEN"),
     };
     let attr = portal.execute(DpseciRead::GetAttributes { token });
     let version = portal.execute(DpseciRead::GetApiVersion);
@@ -456,7 +473,7 @@ pub(crate) fn read_dpseci_over_portal(
                 "dpseci GET_ATTR: unexpected {other:?}"
             )));
         }
-        Err(e) => return classify_portal_io(&e, "GET_ATTR"),
+        Err(refusal) => return classify_portal_refusal(refusal, "GET_ATTR"),
     };
     let version = match version {
         Ok(Outcome::Response(ReadResponse::ApiVersion(v))) => v,
@@ -466,7 +483,7 @@ pub(crate) fn read_dpseci_over_portal(
                 "dpseci GET_API_VERSION: unexpected {other:?}"
             )));
         }
-        Err(e) => return classify_portal_io(&e, "GET_API_VERSION"),
+        Err(refusal) => return classify_portal_refusal(refusal, "GET_API_VERSION"),
     };
     Ok(DpseciReadout::Observed(map_dpseci_attributes(
         attr, version,
