@@ -110,7 +110,9 @@ pub enum McStatus {
 }
 
 impl McStatus {
-    pub(crate) fn from_code(code: u8) -> Self {
+    /// Decodes a STATUS byte; an unlisted code lands in [`McStatus::Unknown`].
+    #[must_use]
+    pub const fn from_code(code: u8) -> Self {
         match code {
             0x1 => Self::Ready,
             0x3 => Self::AuthError,
@@ -124,6 +126,26 @@ impl McStatus {
             0xB => Self::UnsupportedOp,
             0xC => Self::InvalidState,
             other => Self::Unknown(other),
+        }
+    }
+
+    /// The STATUS byte this status carries; the exact inverse of [`McStatus::from_code`]
+    /// (mc-portal-backend design D9).
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Ready => 0x1,
+            Self::AuthError => 0x3,
+            Self::NoPrivilege => 0x4,
+            Self::DmaError => 0x5,
+            Self::ConfigError => 0x6,
+            Self::Timeout => 0x7,
+            Self::NoResource => 0x8,
+            Self::NoMemory => 0x9,
+            Self::Busy => 0xA,
+            Self::UnsupportedOp => 0xB,
+            Self::InvalidState => 0xC,
+            Self::Unknown(raw) => raw,
         }
     }
 }
@@ -232,5 +254,18 @@ mod tests {
         assert_eq!(frame.param_u16(4), 0xbeef);
         assert_eq!(frame.param_u8(9), 0x5a);
         assert_eq!(&frame.0[PARAMS + 4..PARAMS + 8], &[0xef, 0xbe, 0xad, 0xde]);
+    }
+
+    #[test]
+    fn status_code_round_trips_every_byte() {
+        for code in std::iter::once(0x1).chain(0x3..=0xC) {
+            let status = McStatus::from_code(code);
+            assert!(!matches!(status, McStatus::Unknown(_)), "code {code:#x}");
+            assert_eq!(status.code(), code);
+        }
+        for code in [0x0, 0x2, 0x10, 0xFF] {
+            assert_eq!(McStatus::from_code(code), McStatus::Unknown(code));
+            assert_eq!(McStatus::from_code(code).code(), code);
+        }
     }
 }

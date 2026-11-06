@@ -38,8 +38,10 @@ any MC status behind them. **[read]**
 | 0xB | Unsupported operation | ENOTSUPP (524) | 244 |
 | 0xC | Invalid state | ENODEV (19) | 237 |
 
-The same table lives in code as `crates/dpaa2-verify/src/mcstatus.rs`;
-the ledger lint checks every register row below against it.
+The same table lives in code as `crates/dpaa2-verify/src/board/mcstatus.rs`;
+the ledger lint checks every register row below against it. The
+transport's typed copy is `dpaa2-hal`'s `McStatus`
+(`crates/dpaa2-hal/src/frame.rs`), tied to that table by a sweep test.
 
 restool's own argument and usage errors exit 234 (`-EINVAL`) with a
 usage dump and no MC status — a refused create leaves that dump in
@@ -63,7 +65,7 @@ refusal; the lint resolves every citation to `models/board/VERDICTS.json`.
 | 0x8 | No resources | dprtc · create | A second dprtc while the DPL-born dprtc.0 stands (singleton since MC 10.31); `dprc show` byte-identical before and after | MC | V-DPRTC-1 |
 | 0x8 | No resources | dpdbg · create | A second dpdbg while dpdbg.0 stands (root-only singleton) — the same status as the dprtc singleton, hinting at a shared firmware path | MC | V-DPDBG-1 rev 2 |
 | — | — | dprc · assign `--plugged=0`; dprtc · destroy | The object is bound to a kernel driver: restool's client guard refuses with "unbind it first" and `-EBUSY` (exit 240) before any MC command is sent; the object stays plugged and bound | restool | V-LINK-5; V-DPRTC-3 rev 2 |
-| 0x4 | No privilege | dprc · assign `--child` | A sibling-to-sibling move (source and destination are not parent and child), issued with the exact rendering V-DPRC-1 rev 1 used (which exited 255); the object stayed in its source container. This fills the row task 5.9 left as unknown | MC | V-DPRC-6 rev 1 |
+| 0x4 | No privilege | dprc · assign `--child` | A sibling-to-sibling move (source and destination are not parent and child), issued with the exact rendering V-DPRC-1 rev 1 used (which exited 255); the object stayed in its source container. This fills the row verify-foundation task 5.9 left as unknown | MC | V-DPRC-6 rev 1 |
 | 0x4 | No privilege | dprc · assign `--plugged=1` | Plugging an object inside a container locked with `set-locked --locked=1`; the object reads back unplugged. `set-label` on the same object under the same lock is accepted | MC | V-DPRC-3 rev 1 |
 | 0x6 | Configuration error | dprc · create | A child container created under a container made without `DPRC_CFG_OPT_SPAWN_ALLOWED`; the parent stays empty. The option-bit refusal is not No privilege | MC | V-DPRC-2-NOSPAWN-1 rev 1 |
 | 0x8 | No resources | dpbp · create | A dpbp created into a container made without `DPRC_CFG_OPT_ALLOC_ALLOWED`: the container cannot draw the id from its parent's pool, so the option-bit refusal surfaces as a resource shortage | MC | V-DPRC-2-NOALLOC-1 rev 1 |

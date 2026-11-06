@@ -5,7 +5,8 @@
 //! quoted (DPNI-I6, DPMAC-I8). This table is the single machine-readable
 //! copy of that enum so probe plans, generated suites, verdicts, and the
 //! `docs/baseline/mc-status.md` register all name refusals from the same
-//! source.
+//! source. The transport's typed copy is `dpaa2-hal`'s `McStatus`; a sweep
+//! test ties its codes to this table (mc-portal-backend design D9).
 //!
 //! Sources: the code values come from restool's `mc_v10/fsl_mc_cmd.h`
 //! (`enum mc_cmd_status`); the printed names from restool's `restool.c`
@@ -131,5 +132,20 @@ mod tests {
         assert_eq!(exit_code(6), 250); // ENXIO
         assert_eq!(exit_code(16), 240); // EBUSY
         assert_eq!(exit_code(0), 0);
+    }
+
+    #[test]
+    fn every_refusal_row_agrees_with_the_hal_status_enum() {
+        // 0x0 is success: the transport's `interpret` splits it off before any
+        // refusal mapping, so the hal enum has no variant for it.
+        for s in MC_STATUSES.iter().filter(|s| s.code != 0x0) {
+            let status = dpaa2_hal::McStatus::from_code(s.code);
+            assert!(
+                !matches!(status, dpaa2_hal::McStatus::Unknown(_)),
+                "code {:#x}",
+                s.code
+            );
+            assert_eq!(status.code(), s.code);
+        }
     }
 }

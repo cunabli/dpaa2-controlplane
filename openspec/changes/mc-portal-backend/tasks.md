@@ -9,7 +9,7 @@
 - [x] 1.2 Type the three-way outcome split (response / firmware status /
       transport refusal) with the whitelist `-EACCES` named distinctly;
       verify with unit tests covering each arm.
-- [ ] 1.3 Land the enumerated MC status → typed refusal mapping as an
+- [x] 1.3 Land the enumerated MC status → typed refusal mapping as an
       exhaustive match, unknown statuses riding a typed raw escape; sync
       `docs/baseline/mc-status.md` rows; verify the sweep test walks every
       enumerated status and the baseline doc agrees.

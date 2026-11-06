@@ -431,11 +431,12 @@ fn classify_portal_refusal(refusal: TransportRefusal, ctx: &str) -> Result<Dpsec
 }
 
 /// An MC non-OK status on an *open* portal: a real refusal worth surfacing, not
-/// unobservability (dpseci-typestate design D5).
-fn portal_mc_refusal(status: McStatus, ctx: &str) -> Error {
-    Error::Backend(format!(
-        "dpseci {ctx} refused by the MC on an open portal: {status:?}"
-    ))
+/// unobservability (dpseci-typestate design D5). It is the same typed [`Error::McStatus`]
+/// the restool stderr parse yields (ADR-0004 §6, mc-portal-backend design D9).
+fn portal_mc_refusal(status: McStatus) -> Error {
+    Error::McStatus {
+        status: status.code(),
+    }
 }
 
 /// Runs Open → `GetAttributes` → `GetApiVersion` → Close against the MC portal at `path`,
@@ -455,7 +456,7 @@ pub(crate) fn read_dpseci_over_portal(
     };
     let token = match portal.execute(DpseciRead::Open { dpseci_id }) {
         Ok(Outcome::Response(ReadResponse::Opened(t))) => t,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s, "OPEN")),
+        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
         Ok(Outcome::Response(other)) => {
             return Err(Error::Backend(format!("dpseci OPEN: unexpected {other:?}")));
         }
@@ -467,7 +468,7 @@ pub(crate) fn read_dpseci_over_portal(
     let _ = portal.execute(DpseciRead::Close { token });
     let attr = match attr {
         Ok(Outcome::Response(ReadResponse::Attributes(a))) => a,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s, "GET_ATTR")),
+        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
         Ok(Outcome::Response(other)) => {
             return Err(Error::Backend(format!(
                 "dpseci GET_ATTR: unexpected {other:?}"
@@ -477,7 +478,7 @@ pub(crate) fn read_dpseci_over_portal(
     };
     let version = match version {
         Ok(Outcome::Response(ReadResponse::ApiVersion(v))) => v,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s, "GET_API_VERSION")),
+        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
         Ok(Outcome::Response(other)) => {
             return Err(Error::Backend(format!(
                 "dpseci GET_API_VERSION: unexpected {other:?}"
