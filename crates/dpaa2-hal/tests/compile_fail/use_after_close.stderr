@@ -1,0 +1,15 @@
+error[E0382]: borrow of moved value: `handle`
+  --> tests/compile_fail/use_after_close.rs:25:13
+   |
+23 | fn issue_after_close(mut handle: Handle<Dpseci>, carrier: &mut Portal) {
+   |                      ---------- move occurs because `handle` has type `Handle<Dpseci>`, which does not implement the `Copy` trait
+24 |     let _ = handle.close(carrier);
+   |                    -------------- `handle` moved due to this method call
+25 |     let _ = handle.command(carrier, Probe);
+   |             ^^^^^^ value borrowed here after move
+   |
+note: `dpaa2_hal::Handle::<F>::close` takes ownership of the receiver `self`, which moves `handle`
+  --> src/handle.rs
+   |
+   |         self,
+   |         ^^^^

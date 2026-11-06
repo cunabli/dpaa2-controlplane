@@ -16,7 +16,7 @@ pub mod sysfs;
 
 pub use command::CommandName;
 pub use frame::{CommandId, Frame, McStatus, Token};
-pub use handle::{Carrier, Dpseci, Family, FamilyCommand, Handle};
+pub use handle::{Carrier, Dprc, Dpseci, Family, FamilyCommand, Handle};
 pub use portal::{
     ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TransportRefusal,
     TxQueue,

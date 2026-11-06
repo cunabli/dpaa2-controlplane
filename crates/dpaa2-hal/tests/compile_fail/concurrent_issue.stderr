@@ -1,0 +1,21 @@
+error[E0499]: cannot borrow `*handle` as mutable more than once at a time
+  --> tests/compile_fail/concurrent_issue.rs:26:21
+   |
+24 |     std::thread::scope(|scope| {
+   |                         ----- has type `&'1 Scope<'1, '_>`
+25 |         scope.spawn(|| handle.command(first, Probe));
+   |         --------------------------------------------
+   |         |           |  |
+   |         |           |  first borrow occurs due to use of `*handle` in closure
+   |         |           first mutable borrow occurs here
+   |         argument requires that `*handle` is borrowed for `'1`
+26 |         scope.spawn(|| handle.command(second, Probe));
+   |                     ^^ ------ second borrow occurs due to use of `*handle` in closure
+   |                     |
+   |                     second mutable borrow occurs here
+   |
+note: requirement that the value outlives `'1` introduced here
+  --> $RUST/std/src/thread/scoped.rs
+   |
+   |         F: FnOnce() -> T + Send + 'scope,
+   |                                   ^^^^^^

@@ -13,6 +13,8 @@ libc = { workspace = true }
 [dev-dependencies]
 # Property round-trips over the MC frame codec (ADR-0004 §6).
 proptest.workspace = true
+# Compile-fail witnesses of the handle typestate (mc-portal-backend design D3).
+trybuild.workspace = true
 
 # hal is the workspace's sole unsafe crate (ADR-0018, ADR-0021): it restates the
 # workspace lints rather than inheriting them, because workspace-wide

@@ -23,7 +23,7 @@
       family marker, command-by-token at `&mut self`, `!Clone`, explicit
       consuming close returning the MC verdict; verify with unit tests
       against a mock frame carrier.
-- [ ] 2.2 Add compile-fail tests witnessing use-after-close, double-close,
+- [x] 2.2 Add compile-fail tests witnessing use-after-close, double-close,
       cross-family token use, handle clone, and concurrent issue; verify
       all compile-fail cases fail for the stated reason.
 - [ ] 2.3 Implement the Drop leak auditor (audit record, no implicit close
