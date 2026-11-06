@@ -12,7 +12,7 @@
 use std::marker::PhantomData;
 use std::sync::{Mutex, PoisonError};
 
-use crate::frame::{CommandId, Frame, HEADER_TOKEN, McStatus, STATUS_OK, Token};
+use crate::frame::{CommandId, Frame, HEADER_TOKEN, McStatus, ResponseFrame, STATUS_OK, Token};
 use crate::portal::TransportRefusal;
 
 /// `*_CMDID_CLOSE`, the same base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
@@ -87,7 +87,7 @@ pub trait Carrier {
     /// # Errors
     ///
     /// Returns the [`TransportRefusal`] when the command never got an answer.
-    fn carry(&mut self, frame: Frame) -> Result<Frame, TransportRefusal>;
+    fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal>;
 }
 
 /// A token-scoped command of one family, encoded without its token: the
@@ -141,7 +141,7 @@ impl<F: Family> Handle<F> {
         &mut self,
         carrier: &mut impl Carrier,
         command: impl FamilyCommand<Family = F>,
-    ) -> Result<Result<Frame, McStatus>, TransportRefusal> {
+    ) -> Result<Result<ResponseFrame, McStatus>, TransportRefusal> {
         let mut frame = command.encode();
         frame.0[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&self.token.0.to_le_bytes());
         Ok(answer(carrier.carry(frame)?))
@@ -184,7 +184,7 @@ impl<F: Family> Drop for Handle<F> {
 }
 
 /// Split an answered frame on its header status.
-pub(crate) fn answer(frame: Frame) -> Result<Frame, McStatus> {
+pub(crate) fn answer(frame: ResponseFrame) -> Result<ResponseFrame, McStatus> {
     match frame.status() {
         STATUS_OK => Ok(frame),
         code => Err(McStatus::from_code(code)),
@@ -196,17 +196,19 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use crate::frame::{FRAME_LEN, HEADER_STATUS, STATUS_READY};
+    use crate::frame::{FRAME_LEN, STATUS_READY};
 
     /// Records every sent frame and answers from a scripted queue.
     #[derive(Default)]
     struct Mock {
         sent: Vec<Frame>,
-        answers: VecDeque<Result<Frame, TransportRefusal>>,
+        answers: VecDeque<Result<ResponseFrame, TransportRefusal>>,
     }
 
     impl Mock {
-        fn answering(answers: impl IntoIterator<Item = Result<Frame, TransportRefusal>>) -> Self {
+        fn answering(
+            answers: impl IntoIterator<Item = Result<ResponseFrame, TransportRefusal>>,
+        ) -> Self {
             Self {
                 sent: Vec::new(),
                 answers: answers.into_iter().collect(),
@@ -215,21 +217,14 @@ mod tests {
     }
 
     impl Carrier for Mock {
-        fn carry(&mut self, frame: Frame) -> Result<Frame, TransportRefusal> {
+        fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
             self.sent.push(frame);
             self.answers.pop_front().expect("a scripted answer")
         }
     }
 
-    fn response(status: u8, token: u16) -> Frame {
-        let mut bytes = [0u8; FRAME_LEN];
-        bytes[HEADER_STATUS] = status;
-        bytes[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.to_le_bytes());
-        Frame(bytes)
-    }
-
     fn opened(token: u16) -> Handle<Dpseci> {
-        let mut mock = Mock::answering([Ok(response(STATUS_OK, token))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(STATUS_OK, token))]);
         Handle::<Dpseci>::open(&mut mock, 1).unwrap().unwrap()
     }
 
@@ -249,7 +244,7 @@ mod tests {
 
     #[test]
     fn open_sends_the_family_open_and_mints_the_response_token() {
-        let mut mock = Mock::answering([Ok(response(STATUS_OK, 0x0777))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(STATUS_OK, 0x0777))]);
         let handle = Handle::<Dpseci>::open(&mut mock, 0x0102_0304)
             .unwrap()
             .unwrap();
@@ -263,7 +258,7 @@ mod tests {
 
     #[test]
     fn open_surfaces_a_non_ok_status_without_a_handle() {
-        let mut mock = Mock::answering([Ok(response(0x4, 0))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(0x4, 0))]);
         let refused = Handle::<Dpseci>::open(&mut mock, 1).unwrap();
         assert!(matches!(refused, Err(McStatus::NoPrivilege)));
     }
@@ -280,7 +275,7 @@ mod tests {
     #[test]
     fn command_stamps_the_handle_token_and_returns_the_ok_frame() {
         let mut handle = opened(0xABCD);
-        let mut ok = response(STATUS_OK, 0xABCD);
+        let mut ok = ResponseFrame::new(STATUS_OK, 0xABCD);
         ok.set_param_u32(4, 0xdead_beef);
         let mut mock = Mock::answering([Ok(ok)]);
         let answered = handle.command(&mut mock, GetTxQueue(7)).unwrap().unwrap();
@@ -294,7 +289,7 @@ mod tests {
     #[test]
     fn command_surfaces_a_non_ok_status() {
         let mut handle = opened(1);
-        let mut mock = Mock::answering([Ok(response(0xA, 1))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(0xA, 1))]);
         assert!(matches!(
             handle.command(&mut mock, GetTxQueue(0)),
             Ok(Err(McStatus::Busy))
@@ -314,7 +309,7 @@ mod tests {
     #[test]
     fn close_consumes_the_handle_and_returns_the_ok_verdict() {
         let handle = opened(0x22);
-        let mut mock = Mock::answering([Ok(response(STATUS_OK, 0x22))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(STATUS_OK, 0x22))]);
         assert!(matches!(handle.close(&mut mock), Ok(Ok(()))));
         let sent = mock.sent[0];
         assert_eq!(sent.token(), 0x22);
@@ -325,7 +320,7 @@ mod tests {
     #[test]
     fn close_surfaces_a_non_ok_status() {
         let handle = opened(0x22);
-        let mut mock = Mock::answering([Ok(response(0xC, 0x22))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(0xC, 0x22))]);
         assert!(matches!(
             handle.close(&mut mock),
             Ok(Err(McStatus::InvalidState))
@@ -335,8 +330,10 @@ mod tests {
     #[test]
     fn close_gives_the_handle_back_on_a_transport_refusal() {
         let handle = opened(0x33);
-        let mut mock =
-            Mock::answering([Err(TransportRefusal::Busy), Ok(response(STATUS_OK, 0x33))]);
+        let mut mock = Mock::answering([
+            Err(TransportRefusal::Busy),
+            Ok(ResponseFrame::new(STATUS_OK, 0x33)),
+        ]);
         let Err((handle, TransportRefusal::Busy)) = handle.close(&mut mock) else {
             panic!("expected the handle back beside the refusal");
         };
@@ -359,7 +356,7 @@ mod tests {
     #[test]
     fn dropping_an_open_handle_records_one_leak_and_sends_nothing() {
         let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut mock = Mock::answering([Ok(response(STATUS_OK, 0x5101))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(STATUS_OK, 0x5101))]);
         let handle = Handle::<Dprc>::open(&mut mock, 1).unwrap().unwrap();
         drop(handle);
         assert_eq!(mock.sent.len(), 1);
@@ -375,8 +372,10 @@ mod tests {
     #[test]
     fn closing_with_either_verdict_records_no_leak() {
         let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut mock =
-            Mock::answering([Ok(response(STATUS_OK, 0x5201)), Ok(response(0xC, 0x5202))]);
+        let mut mock = Mock::answering([
+            Ok(ResponseFrame::new(STATUS_OK, 0x5201)),
+            Ok(ResponseFrame::new(0xC, 0x5202)),
+        ]);
         assert!(matches!(opened(0x5201).close(&mut mock), Ok(Ok(()))));
         assert!(matches!(
             opened(0x5202).close(&mut mock),

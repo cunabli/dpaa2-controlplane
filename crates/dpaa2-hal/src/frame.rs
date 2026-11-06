@@ -215,6 +215,63 @@ impl Frame {
     }
 }
 
+/// One 64-byte MC answer to a [`Frame`]. Answers are freely constructible
+/// because they can never be sent; commands are unmintable outside the crate
+/// (ADR-0021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResponseFrame(pub(crate) [u8; FRAME_LEN]);
+
+impl ResponseFrame {
+    /// An answer with header `status` and `token`, every other byte zero.
+    #[must_use]
+    pub fn new(status: u8, token: u16) -> Self {
+        let mut bytes = [0u8; FRAME_LEN];
+        bytes[HEADER_STATUS] = status;
+        bytes[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.to_le_bytes());
+        Self(bytes)
+    }
+
+    /// The header status byte.
+    #[must_use]
+    pub fn status(&self) -> u8 {
+        self.0[HEADER_STATUS]
+    }
+
+    /// The header token word.
+    #[must_use]
+    pub fn token(&self) -> u16 {
+        le16(&self.0, HEADER_TOKEN)
+    }
+
+    /// The params byte at `at` (offset from the start of `params[]`).
+    #[must_use]
+    pub fn param_u8(&self, at: usize) -> u8 {
+        self.0[PARAMS + at]
+    }
+
+    /// The little-endian params word at `at`.
+    #[must_use]
+    pub fn param_u16(&self, at: usize) -> u16 {
+        le16(&self.0, PARAMS + at)
+    }
+
+    /// The little-endian params double word at `at`.
+    #[must_use]
+    pub fn param_u32(&self, at: usize) -> u32 {
+        le32(&self.0, PARAMS + at)
+    }
+
+    /// Write the params byte at `at`.
+    pub fn set_param_u8(&mut self, at: usize, value: u8) {
+        self.0[PARAMS + at] = value;
+    }
+
+    /// Write the little-endian params double word at `at`.
+    pub fn set_param_u32(&mut self, at: usize, value: u32) {
+        self.0[PARAMS + at..PARAMS + at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+}
+
 fn le16(frame: &[u8; FRAME_LEN], at: usize) -> u16 {
     u16::from_le_bytes([frame[at], frame[at + 1]])
 }

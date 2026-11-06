@@ -20,7 +20,7 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
-use crate::frame::{CommandId, FRAME_LEN, Frame, STATUS_OK};
+use crate::frame::{CommandId, FRAME_LEN, Frame, ResponseFrame, STATUS_OK};
 pub use crate::frame::{McStatus, Token};
 use crate::handle::Carrier;
 
@@ -321,10 +321,10 @@ impl McPortal {
 }
 
 impl Carrier for McPortal {
-    fn carry(&mut self, mut frame: Frame) -> Result<Frame, TransportRefusal> {
+    fn carry(&mut self, mut frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
         self.ioctl(&mut frame)
             .map_err(TransportRefusal::from_ioctl_error)?;
-        Ok(frame)
+        Ok(ResponseFrame(frame.0))
     }
 }
 

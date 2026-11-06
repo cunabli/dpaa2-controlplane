@@ -4,7 +4,7 @@
 //! exact firmware this crate was built for, so holding one witnesses that the
 //! assertion ran before any other command.
 
-use crate::frame::{CommandId, Frame, McStatus};
+use crate::frame::{CommandId, Frame, McStatus, ResponseFrame};
 use crate::handle::{Carrier, answer};
 use crate::portal::TransportRefusal;
 
@@ -117,7 +117,7 @@ impl<C: Carrier> Asserted<C> {
 }
 
 impl<C: Carrier> Carrier for Asserted<C> {
-    fn carry(&mut self, frame: Frame) -> Result<Frame, TransportRefusal> {
+    fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
         self.carrier.carry(frame)
     }
 }
@@ -127,17 +127,19 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
-    use crate::frame::{FRAME_LEN, HEADER_STATUS, PARAMS, STATUS_OK, STATUS_READY};
+    use crate::frame::{FRAME_LEN, PARAMS, STATUS_OK, STATUS_READY};
 
     /// Records every sent frame and answers from a scripted queue.
     #[derive(Debug, Default)]
     struct Mock {
         sent: Vec<Frame>,
-        answers: VecDeque<Result<Frame, TransportRefusal>>,
+        answers: VecDeque<Result<ResponseFrame, TransportRefusal>>,
     }
 
     impl Mock {
-        fn answering(answers: impl IntoIterator<Item = Result<Frame, TransportRefusal>>) -> Self {
+        fn answering(
+            answers: impl IntoIterator<Item = Result<ResponseFrame, TransportRefusal>>,
+        ) -> Self {
             Self {
                 sent: Vec::new(),
                 answers: answers.into_iter().collect(),
@@ -146,7 +148,7 @@ mod tests {
     }
 
     impl Carrier for Mock {
-        fn carry(&mut self, frame: Frame) -> Result<Frame, TransportRefusal> {
+        fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
             self.sent.push(frame);
             self.answers.pop_front().expect("a scripted answer")
         }
@@ -154,26 +156,19 @@ mod tests {
 
     /// Lets a test lend the mock to [`Asserted`] and inspect it afterwards.
     impl Carrier for &mut Mock {
-        fn carry(&mut self, frame: Frame) -> Result<Frame, TransportRefusal> {
+        fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
             (**self).carry(frame)
         }
     }
 
     /// An OK `GET_VERSION` answer laid out as `struct dpmng_rsp_get_version`:
     /// packed le32 `revision`, `version_major`, `version_minor` from params byte 0.
-    fn version_response(major: u32, minor: u32, revision: u32) -> Frame {
-        let mut bytes = [0u8; FRAME_LEN];
-        bytes[HEADER_STATUS] = STATUS_OK;
-        bytes[PARAMS..PARAMS + 4].copy_from_slice(&revision.to_le_bytes());
-        bytes[PARAMS + 4..PARAMS + 8].copy_from_slice(&major.to_le_bytes());
-        bytes[PARAMS + 8..PARAMS + 12].copy_from_slice(&minor.to_le_bytes());
-        Frame(bytes)
-    }
-
-    fn status_response(status: u8) -> Frame {
-        let mut bytes = [0u8; FRAME_LEN];
-        bytes[HEADER_STATUS] = status;
-        Frame(bytes)
+    fn version_response(major: u32, minor: u32, revision: u32) -> ResponseFrame {
+        let mut response = ResponseFrame::new(STATUS_OK, 0);
+        response.set_param_u32(REVISION, revision);
+        response.set_param_u32(MAJOR, major);
+        response.set_param_u32(MINOR, minor);
+        response
     }
 
     #[test]
@@ -194,7 +189,7 @@ mod tests {
 
     #[test]
     fn a_matching_firmware_yields_a_carrier_that_delegates() {
-        let ok = status_response(STATUS_OK);
+        let ok = ResponseFrame::new(STATUS_OK, 0);
         let mut mock = Mock::answering([Ok(version_response(10, 39, 0)), Ok(ok)]);
         let mut asserted = Asserted::new(&mut mock).unwrap();
         let probe = Frame::command(CommandId::v1(0x805), 0x42);
@@ -237,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_non_ok_status_surfaces_as_its_own_refusal() {
-        let mut mock = Mock::answering([Ok(status_response(0x4))]);
+        let mut mock = Mock::answering([Ok(ResponseFrame::new(0x4, 0))]);
         assert!(matches!(
             Asserted::new(&mut mock),
             Err((_, AssertionRefusal::Status(McStatus::NoPrivilege)))

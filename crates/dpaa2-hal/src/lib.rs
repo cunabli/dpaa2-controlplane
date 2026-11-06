@@ -19,7 +19,7 @@ pub use command::CommandName;
 pub use firmware::{
     Asserted, AssertionRefusal, BUILT_FOR_FIRMWARE, FirmwareVersion, VersionMismatch,
 };
-pub use frame::{CommandId, Frame, McStatus, Token};
+pub use frame::{CommandId, Frame, McStatus, ResponseFrame, Token};
 pub use handle::{
     Carrier, Dprc, Dpseci, Family, FamilyCommand, Handle, LeakRecord, drain_leaked_handles,
 };
