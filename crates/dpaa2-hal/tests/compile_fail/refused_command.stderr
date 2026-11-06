@@ -1,0 +1,10 @@
+error[E0624]: associated function `command` is private
+ --> tests/compile_fail/refused_command.rs:7:20
+  |
+7 |     let _ = Frame::command(CommandId::versioned(0x0c3, 2), 0);
+  |                    ^^^^^^^ private associated function
+  |
+ ::: src/core/frame.rs
+  |
+  |     pub(crate) fn command(command_id: CommandId, token: u16) -> Self {
+  |     ---------------------------------------------------------------- private associated function defined here

@@ -42,7 +42,7 @@
 - [ ] 3.2 Land the remaining families' command sums in corpus-coverage
       order, same citation and fixture discipline; verify each family's
       fixture tests green before starting the next.
-- [ ] 3.3 Add the whitelist sweep test: every constructible command
+- [x] 3.3 Add the whitelist sweep test: every constructible command
       variant resolves to an accepted `mc-ioctl-policy.md` row, plus a
       compile-fail witness that a non-whitelisted id has no constructor;
       verify both tests green.

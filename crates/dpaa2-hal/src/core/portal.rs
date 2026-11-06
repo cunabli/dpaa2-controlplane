@@ -204,7 +204,7 @@ impl DpseciRead {
     /// Encode this command into its 64-byte `struct mc_command` frame from the
     /// dpseci family's single wire vocabulary (`Dpseci`, `DpseciCommand`) and
     /// the generic close.
-    fn encode(self) -> Frame {
+    pub(crate) fn encode(self) -> Frame {
         match self {
             Self::Open { dpseci_id } => {
                 // struct dpseci_cmd_open: dpseci_id at params byte 0.
