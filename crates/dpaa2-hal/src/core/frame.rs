@@ -39,7 +39,15 @@ impl CommandId {
     /// (`restool/mc_v10/fsl_dpseci_cmd.h`).
     #[must_use]
     pub const fn v1(base: u16) -> Self {
-        Self((base << 4) | 1)
+        Self::versioned(base, 1)
+    }
+
+    /// The command id `(base << 4) | version`, the `*_CMD_Vn` macro family
+    /// (`restool/mc_v10/fsl_dprc_cmd.h` `DPRC_CMD_V2`, `fsl_dpni_cmd.h` `DPNI_CMD_V7`).
+    /// Only the low nibble of `version` fits the word.
+    #[must_use]
+    pub const fn versioned(base: u16, version: u8) -> Self {
+        Self((base << 4) | (version & 0xf) as u16)
     }
 
     /// The raw 16-bit word as it sits in the header.
@@ -209,6 +217,11 @@ impl Frame {
         self.0[PARAMS + at] = value;
     }
 
+    /// Write the little-endian params word at `at`.
+    pub fn set_param_u16(&mut self, at: usize, value: u16) {
+        self.0[PARAMS + at..PARAMS + at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+
     /// Write the little-endian params double word at `at`.
     pub fn set_param_u32(&mut self, at: usize, value: u32) {
         self.0[PARAMS + at..PARAMS + at + 4].copy_from_slice(&value.to_le_bytes());
@@ -340,6 +353,14 @@ mod tests {
             proptest::prop_assert_eq!(id.raw(), (base << 4) | 1);
             proptest::prop_assert_eq!(id.base(), base);
             proptest::prop_assert_eq!(id.version(), 1);
+        }
+
+        #[test]
+        fn cmd_id_versioned_recovers_base_and_version(base in 0u16..=0xfff, version in 0u8..=0xf) {
+            let id = CommandId::versioned(base, version);
+            proptest::prop_assert_eq!(id.raw(), (base << 4) | u16::from(version));
+            proptest::prop_assert_eq!(id.base(), base);
+            proptest::prop_assert_eq!(id.version(), version);
         }
 
         #[test]

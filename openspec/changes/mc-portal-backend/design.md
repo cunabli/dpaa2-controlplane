@@ -34,7 +34,10 @@ format documentation; ADR-0004 §6 rejected linking it.
   dpaa2-controlplane-94k) ride the VFIO consumer rig in a later change.
 - No multi-firmware support and no type-level version plumbing — the
   startup assertion and the ledger's pinned-version column are the whole
-  compatibility story; the revisit trigger is a second board.
+  compatibility story; the revisit trigger is a second board. If the
+  trigger fires, the version parameter belongs on the `Asserted` witness
+  (an `Asserted<C, V>` bounding the command sums), never on the frame
+  codec: compatibility is proven where firmware identity is proven.
 - No async transport; no new `dpaa2-hal` dependencies; no new BPF code.
 
 ## Decisions
@@ -62,10 +65,15 @@ actuation from the journal — ADR-0003 auditability). Tokens are bare u16s
 on the wire; the marker makes cross-family token confusion a compile
 error.
 
-**D4 — Dispatch keys on the verb owner.** The command mnemonic's family
-prefix, never the target object: connect/disconnect/create/destroy are
-DPRC verbs wherever they point. Consequence: migrating a leaf family does
-not move its wiring; dprc is the highest-stakes migration and goes last.
+**D4 — Dispatch keys on the verb owner.** The family whose token carries
+the command, never the target object or the id's mnemonic prefix:
+connect/disconnect/create/destroy ride the DPRC token and are DPRC verbs
+wherever they point, so the sealed `DprcCommand` sum holds the child
+lifecycle and wiring verbs with each id cited to the owning family's
+header (`DPCON_CMDID_CREATE`, …). The handle seam enforces the reading:
+a command is only sendable on a session of its own family. Consequence:
+migrating a leaf family does not move its wiring; dprc is the
+highest-stakes migration and goes last.
 
 **D5 — Ledger as dispatcher and scoreboard.** Generated from the adapter
 and harness verb sweep (writes and reads/observation both — the census

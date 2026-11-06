@@ -25,6 +25,10 @@ pub use crate::core::portal::{
     TxQueue,
 };
 pub use families::dpmac::{Dpmac, DpmacCommand, DpmacCounter};
-pub use families::dprc::Dprc;
+pub use families::dprc::{
+    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcCommand,
+    DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal, ObjectType,
+    ResourceType,
+};
 pub use families::dpseci::Dpseci;
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

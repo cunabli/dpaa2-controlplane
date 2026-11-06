@@ -2,7 +2,7 @@ error[E0382]: use of moved value: `handle`
   --> tests/compile_fail/double_close.rs:15:13
    |
 13 | fn close_twice(handle: Handle<Dpmac>, carrier: &mut Portal) {
-   |                ------ move occurs because `handle` has type `Handle<Dpmac>`, which does not implement the `Copy` trait
+   |                ------ move occurs because `handle` has type `Handle<dpaa2_hal::Dpmac>`, which does not implement the `Copy` trait
 14 |     let _ = handle.close(carrier);
    |                    -------------- `handle` moved due to this method call
 15 |     let _ = handle.close(carrier);

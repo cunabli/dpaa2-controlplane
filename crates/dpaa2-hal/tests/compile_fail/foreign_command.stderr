@@ -9,24 +9,12 @@ help: the trait `handle::sealed::Sealed` is not implemented for `Forged`
   |
 5 | struct Forged;
   | ^^^^^^^^^^^^^
-help: the following other types implement trait `handle::sealed::Sealed`
- --> src/families/dpmac.rs
-  |
-  | impl sealed::Sealed for Dpmac {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Dpmac`
-...
-  | impl sealed::Sealed for DpmacCommand {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `DpmacCommand`
-  |
- ::: src/families/dprc.rs
-  |
-  | impl sealed::Sealed for Dprc {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Dprc`
-  |
- ::: src/families/dpseci.rs
-  |
-  | impl sealed::Sealed for Dpseci {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Dpseci`
+  = help: the following other types implement trait `handle::sealed::Sealed`:
+            DpmacCommand
+            DprcCommand
+            Dpseci
+            dpaa2_hal::Dpmac
+            dpaa2_hal::Dprc
 note: required by a bound in `FamilyCommand`
  --> src/core/handle.rs
   |
@@ -37,4 +25,5 @@ note: required by a bound in `FamilyCommand`
             dpaa2_hal::Dpmac
             dpaa2_hal::DpmacCommand
             dpaa2_hal::Dprc
+            dpaa2_hal::DprcCommand
             dpaa2_hal::Dpseci
