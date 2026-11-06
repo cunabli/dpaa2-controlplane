@@ -3,3 +3,8 @@
 # blob is stable and git ignores timestamp-only churn. Register once per clone
 # (see CONTRIBUTING.md): git config filter.itfmask.clean "node scripts/hooks/mask-itf.mjs"
 *.itf.json filter=itfmask
+
+# board capture corpora are raw MC-portal tap output (machine-generated
+# evidence, banked verbatim); linguist-generated keeps them out of the
+# GitHub language stats and collapses them in PR diffs
+models/board/**/*.mc linguist-generated
