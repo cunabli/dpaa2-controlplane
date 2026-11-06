@@ -10,6 +10,7 @@
 //! each call types its outcome and judges none.
 
 use std::marker::PhantomData;
+use std::sync::{Mutex, PoisonError};
 
 use crate::frame::{CommandId, Frame, HEADER_TOKEN, McStatus, STATUS_OK, Token};
 use crate::portal::TransportRefusal;
@@ -26,6 +27,9 @@ mod sealed {
 pub trait Family: sealed::Sealed {
     /// The family's OPEN command id.
     const OPEN: CommandId;
+
+    /// The family's name as a leak audit record carries it.
+    const NAME: &'static str;
 }
 
 /// The dpseci family marker.
@@ -37,6 +41,7 @@ impl sealed::Sealed for Dpseci {}
 impl Family for Dpseci {
     /// `DPSECI_CMDID_OPEN` (`restool/mc_v10/fsl_dpseci_cmd.h`).
     const OPEN: CommandId = CommandId::v1(0x809);
+    const NAME: &'static str = "dpseci";
 }
 
 /// The dprc family marker.
@@ -48,6 +53,29 @@ impl sealed::Sealed for Dprc {}
 impl Family for Dprc {
     /// `DPRC_CMDID_OPEN` (`restool/mc_v10/fsl_dprc_cmd.h`).
     const OPEN: CommandId = CommandId::v1(0x805);
+    const NAME: &'static str = "dprc";
+}
+
+/// A handle dropped while still open: the MC object it named may be left
+/// open, and no close was sent for it (mc-portal-backend design D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeakRecord {
+    /// The leaked handle's family name.
+    pub family: &'static str,
+    /// The leaked handle's raw token.
+    pub token: u16,
+}
+
+/// Crate-owned leak registry; dpaa2-mc drains it into its journal (mc-portal-backend design D10).
+static LEAKED_HANDLES: Mutex<Vec<LeakRecord>> = Mutex::new(Vec::new());
+
+/// Empty the leak registry and return every record since the last drain.
+pub fn drain_leaked_handles() -> Vec<LeakRecord> {
+    std::mem::take(
+        &mut *LEAKED_HANDLES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+    )
 }
 
 /// The transport seam a [`Handle`] drives: one frame out, its answer back.
@@ -131,9 +159,27 @@ impl<F: Family> Handle<F> {
         carrier: &mut impl Carrier,
     ) -> Result<Result<(), McStatus>, (Self, TransportRefusal)> {
         match carrier.carry(Frame::command(COMMAND_ID_CLOSE, self.token.0)) {
-            Ok(response) => Ok(answer(response).map(|_| ())),
+            Ok(response) => {
+                // The close was carried, so the session ended and no leak exists.
+                std::mem::forget(self);
+                Ok(answer(response).map(|_| ()))
+            }
             Err(refusal) => Err((self, refusal)),
         }
+    }
+}
+
+/// Records the leak and sends nothing: a destructor ioctl could not report
+/// failure and would hide actuation from the journal (mc-portal-backend design D3, ADR-0003).
+impl<F: Family> Drop for Handle<F> {
+    fn drop(&mut self) {
+        LEAKED_HANDLES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(LeakRecord {
+                family: F::NAME,
+                token: self.token.0,
+            });
     }
 }
 
@@ -297,5 +343,65 @@ mod tests {
         assert_eq!(handle.token, Token(0x33));
         assert!(matches!(handle.close(&mut mock), Ok(Ok(()))));
         assert_eq!(mock.sent[1].token(), 0x33);
+    }
+
+    /// Serializes the draining tests so one drain cannot take another's record.
+    static DRAINING: Mutex<()> = Mutex::new(());
+
+    /// Drains the registry and keeps only the records carrying `token`.
+    fn leaks_of(token: u16) -> Vec<LeakRecord> {
+        drain_leaked_handles()
+            .into_iter()
+            .filter(|record| record.token == token)
+            .collect()
+    }
+
+    #[test]
+    fn dropping_an_open_handle_records_one_leak_and_sends_nothing() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mock = Mock::answering([Ok(response(STATUS_OK, 0x5101))]);
+        let handle = Handle::<Dprc>::open(&mut mock, 1).unwrap().unwrap();
+        drop(handle);
+        assert_eq!(mock.sent.len(), 1);
+        assert_eq!(
+            leaks_of(0x5101),
+            [LeakRecord {
+                family: "dprc",
+                token: 0x5101
+            }]
+        );
+    }
+
+    #[test]
+    fn closing_with_either_verdict_records_no_leak() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mock =
+            Mock::answering([Ok(response(STATUS_OK, 0x5201)), Ok(response(0xC, 0x5202))]);
+        assert!(matches!(opened(0x5201).close(&mut mock), Ok(Ok(()))));
+        assert!(matches!(
+            opened(0x5202).close(&mut mock),
+            Ok(Err(McStatus::InvalidState))
+        ));
+        assert_eq!(leaks_of(0x5201), []);
+        assert_eq!(leaks_of(0x5202), []);
+    }
+
+    #[test]
+    fn a_handle_returned_by_a_refused_close_records_only_when_dropped() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mock = Mock::answering([Err(TransportRefusal::Busy)]);
+        let Err((handle, TransportRefusal::Busy)) = opened(0x5301).close(&mut mock) else {
+            panic!("expected the handle back beside the refusal");
+        };
+        assert_eq!(leaks_of(0x5301), []);
+        drop(handle);
+        assert_eq!(mock.sent.len(), 1);
+        assert_eq!(
+            leaks_of(0x5301),
+            [LeakRecord {
+                family: "dpseci",
+                token: 0x5301
+            }]
+        );
     }
 }

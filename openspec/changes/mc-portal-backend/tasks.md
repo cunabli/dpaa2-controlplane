@@ -26,7 +26,7 @@
 - [x] 2.2 Add compile-fail tests witnessing use-after-close, double-close,
       cross-family token use, handle clone, and concurrent issue; verify
       all compile-fail cases fail for the stated reason.
-- [ ] 2.3 Implement the Drop leak auditor (audit record, no implicit close
+- [x] 2.3 Implement the Drop leak auditor (audit record, no implicit close
       ioctl); verify with a unit test asserting the audit record and the
       absence of a sent frame.
 - [ ] 2.4 Add the startup firmware-version assertion (read version, refuse
