@@ -29,7 +29,7 @@
 - [x] 2.3 Implement the Drop leak auditor (audit record, no implicit close
       ioctl); verify with a unit test asserting the audit record and the
       absence of a sent frame.
-- [ ] 2.4 Add the startup firmware-version assertion (read version, refuse
+- [x] 2.4 Add the startup firmware-version assertion (read version, refuse
       mismatch with a typed error before any other command); verify with
       unit tests on matching and mismatching versions.
 

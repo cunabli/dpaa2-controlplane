@@ -184,7 +184,7 @@ impl<F: Family> Drop for Handle<F> {
 }
 
 /// Split an answered frame on its header status.
-fn answer(frame: Frame) -> Result<Frame, McStatus> {
+pub(crate) fn answer(frame: Frame) -> Result<Frame, McStatus> {
     match frame.status() {
         STATUS_OK => Ok(frame),
         code => Err(McStatus::from_code(code)),

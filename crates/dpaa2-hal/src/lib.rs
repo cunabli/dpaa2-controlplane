@@ -9,12 +9,16 @@
 //! the adapters above (`dpaa2-mc`), never here.
 
 pub mod command;
+pub mod firmware;
 pub mod frame;
 pub mod handle;
 pub mod portal;
 pub mod sysfs;
 
 pub use command::CommandName;
+pub use firmware::{
+    Asserted, AssertionRefusal, BUILT_FOR_FIRMWARE, FirmwareVersion, VersionMismatch,
+};
 pub use frame::{CommandId, Frame, McStatus, Token};
 pub use handle::{
     Carrier, Dprc, Dpseci, Family, FamilyCommand, Handle, LeakRecord, drain_leaked_handles,
