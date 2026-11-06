@@ -268,4 +268,50 @@ mod tests {
             assert_eq!(McStatus::from_code(code).code(), code);
         }
     }
+
+    // Property round-trips over the whole codec domain: the lean substitute
+    // for miri and fuzzing (ADR-0004 §6).
+    proptest::proptest! {
+        #[test]
+        fn status_code_inverts_from_code_for_every_byte(code: u8) {
+            proptest::prop_assert_eq!(McStatus::from_code(code).code(), code);
+        }
+
+        #[test]
+        fn cmd_id_v1_recovers_base_and_version(base in 0u16..=0xfff) {
+            let id = CommandId::v1(base);
+            proptest::prop_assert_eq!(id.raw(), (base << 4) | 1);
+            proptest::prop_assert_eq!(id.base(), base);
+            proptest::prop_assert_eq!(id.version(), 1);
+        }
+
+        #[test]
+        fn command_reads_back_its_header_with_zero_params(base in 0u16..=0xfff, token: u16) {
+            let frame = Frame::command(CommandId::v1(base), token);
+            proptest::prop_assert_eq!(frame.status(), STATUS_READY);
+            proptest::prop_assert_eq!(frame.token(), token);
+            proptest::prop_assert_eq!(frame.command_id(), CommandId::v1(base));
+            proptest::prop_assert!(frame.0[PARAMS..].iter().all(|&b| b == 0));
+        }
+
+        #[test]
+        fn params_read_back_and_leave_other_bytes_zero(
+            word_at in 0usize..=52,
+            word: u32,
+            byte_at in 0usize..FRAME_LEN - PARAMS,
+            byte: u8,
+        ) {
+            proptest::prop_assume!(!(word_at..word_at + 4).contains(&byte_at));
+            let mut frame = Frame::command(CommandId::v1(0), 0);
+            frame.set_param_u32(word_at, word);
+            frame.set_param_u8(byte_at, byte);
+            proptest::prop_assert_eq!(frame.param_u32(word_at), word);
+            proptest::prop_assert_eq!(frame.param_u8(byte_at), byte);
+            for at in 0..FRAME_LEN - PARAMS {
+                if at != byte_at && !(word_at..word_at + 4).contains(&at) {
+                    proptest::prop_assert_eq!(frame.param_u8(at), 0, "params byte {}", at);
+                }
+            }
+        }
+    }
 }

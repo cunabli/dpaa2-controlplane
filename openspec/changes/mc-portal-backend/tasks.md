@@ -13,7 +13,7 @@
       exhaustive match, unknown statuses riding a typed raw escape; sync
       `docs/baseline/mc-status.md` rows; verify the sweep test walks every
       enumerated status and the baseline doc agrees.
-- [ ] 1.4 Add property-based encode/decode round-trips for the codec
+- [x] 1.4 Add property-based encode/decode round-trips for the codec
       substrate (ADR-0004 §6's lean miri/fuzz replacement); verify the
       property suite runs in `cargo test -p dpaa2-hal`.
 

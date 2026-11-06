@@ -529,4 +529,74 @@ mod tests {
                 .contains("whitelist")
         );
     }
+
+    // Any read across all five variants, for the property blocks below.
+    fn any_read() -> impl proptest::strategy::Strategy<Value = DpseciRead> {
+        use proptest::prelude::*;
+        prop_oneof![
+            any::<u32>().prop_map(|dpseci_id| DpseciRead::Open { dpseci_id }),
+            any::<u16>().prop_map(|token| DpseciRead::GetAttributes {
+                token: Token(token)
+            }),
+            Just(DpseciRead::GetApiVersion),
+            (any::<u16>(), any::<u8>()).prop_map(|(token, queue)| DpseciRead::GetTxQueue {
+                token: Token(token),
+                queue,
+            }),
+            any::<u16>().prop_map(|token| DpseciRead::Close {
+                token: Token(token)
+            }),
+        ]
+    }
+
+    // Property round-trips over every read and status byte: the lean
+    // substitute for miri and fuzzing (ADR-0004 §6).
+    proptest::proptest! {
+        #[test]
+        fn encode_reads_back_command_id_token_and_operands(command in any_read()) {
+            let frame = command.encode();
+            let params_zero = frame.0[PARAMS..].iter().all(|&b| b == 0);
+            match command {
+                DpseciRead::Open { dpseci_id } => {
+                    proptest::prop_assert_eq!(header(&frame), (STATUS_READY, 0, COMMAND_ID_OPEN));
+                    proptest::prop_assert_eq!(frame.param_u32(0), dpseci_id);
+                }
+                DpseciRead::GetAttributes { token } => {
+                    proptest::prop_assert_eq!(
+                        header(&frame),
+                        (STATUS_READY, token.0, COMMAND_ID_GET_ATTR)
+                    );
+                    proptest::prop_assert!(params_zero);
+                }
+                DpseciRead::GetApiVersion => {
+                    proptest::prop_assert_eq!(
+                        header(&frame),
+                        (STATUS_READY, 0, COMMAND_ID_GET_API_VERSION)
+                    );
+                    proptest::prop_assert!(params_zero);
+                }
+                DpseciRead::GetTxQueue { token, queue } => {
+                    proptest::prop_assert_eq!(
+                        header(&frame),
+                        (STATUS_READY, token.0, COMMAND_ID_GET_TX_QUEUE)
+                    );
+                    proptest::prop_assert_eq!(frame.param_u8(5), queue);
+                }
+                DpseciRead::Close { token } => {
+                    proptest::prop_assert_eq!(header(&frame), (STATUS_READY, token.0, COMMAND_ID_CLOSE));
+                    proptest::prop_assert!(params_zero);
+                }
+            }
+        }
+
+        #[test]
+        fn interpret_splits_on_the_status_byte(command in any_read(), status: u8) {
+            let outcome = interpret(command, &response(status, &[]));
+            if status == STATUS_OK {
+                proptest::prop_assert!(matches!(outcome, Outcome::Response(_)));
+            } else {
+                proptest::prop_assert_eq!(outcome, Outcome::Status(McStatus::from_code(status)));
+            }
+        }
+    }
 }
