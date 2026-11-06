@@ -11,9 +11,11 @@ help: the trait `handle::sealed::Sealed` is not implemented for `Forged`
   | ^^^^^^^^^^^^^
   = help: the following other types implement trait `handle::sealed::Sealed`:
             DpmacCommand
+            DpniCommand
             DprcCommand
             Dpseci
             dpaa2_hal::Dpmac
+            dpaa2_hal::Dpni
             dpaa2_hal::Dprc
 note: required by a bound in `FamilyCommand`
  --> src/core/handle.rs
@@ -24,6 +26,8 @@ note: required by a bound in `FamilyCommand`
   = help: the following types implement the trait:
             dpaa2_hal::Dpmac
             dpaa2_hal::DpmacCommand
+            dpaa2_hal::Dpni
+            dpaa2_hal::DpniCommand
             dpaa2_hal::Dprc
             dpaa2_hal::DprcCommand
             dpaa2_hal::Dpseci

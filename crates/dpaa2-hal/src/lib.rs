@@ -25,6 +25,7 @@ pub use crate::core::portal::{
     TxQueue,
 };
 pub use families::dpmac::{Dpmac, DpmacCommand, DpmacCounter};
+pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{
     DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcCommand,
     DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal, ObjectType,
