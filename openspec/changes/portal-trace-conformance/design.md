@@ -28,7 +28,9 @@ lift; it deliberately adds no new checking machinery kind.
   findings drive model changes later, each on its own evidence.
 - No restool-run lifting: the restool path's journal lacks frames; the
   capture tap covers it during the campaign and this oracle is the
-  portal's.
+  portal's. The banked bpftrace corpora (`models/board/**/*.mc`) are the
+  one restool-era source that does carry full frame pairs — whether they
+  lift is an open question below, not excluded here.
 
 ## Decisions
 
@@ -74,3 +76,32 @@ forward traces' expected journals round-trip.
 - Which machine lifts first (lifecycle vs orchestration) — pick at apply
   time from what the first migrated family's runs exercise; the specs
   cover both and the order does not change tasks.
+- The triad closure (commutation). A sitting rendered from an ITF trace
+  carries two routes to the same action sequence: model → renderer →
+  board (the forward path) and board → lift (the reverse path). Aligning
+  them step-wise checks the two abstraction maps against each other and
+  localizes a disagreement to one leg — model law, renderer, codec, or
+  lift — where today a suite FAIL leaves that triage to a human. D4's
+  round-trip covers only the synthetic half (expected journals of frozen
+  forward traces); the live half over a real sitting is unscoped. Settle
+  at the apply-time grilling whether it joins this change's check or
+  waits for its own change.
+- Whether the check executes the models natively. D2 replays lifted
+  traces through the Rust twins, which judges the trace against a
+  translation of the model rather than the model itself — the one leg of
+  model↔rust↔hardware where the translation is the thing under test. The
+  alternative: the lift generates a quint run (`init.then(...)`, each
+  step's expected outcome pinned to the observed MC status), making
+  quint's own enabledness judgment the oracle with no Rust mirror in the
+  loop. Known ceiling: generated-run size against the parked upstream
+  20MB-payload limit — the housekeeping fold keeps runs small. Grill
+  before task 2.1 pins D2's shape.
+- Which sources lift beyond the journal. The banked `.mc` capture
+  corpora could seed the conformance check before the first migrated
+  family produces a journal, from already-banked hardware evidence.
+  Their known projection comes with them: the tap films only restool
+  (`comm` filter), so kernel-driver MC traffic is invisible and model
+  steps may lack a captured twin; the housekeeping fold (opens, closes,
+  reads below the action level) and token→object attribution are then
+  shared infrastructure with the journal lift, designed once so the two
+  sources cannot diverge silently.

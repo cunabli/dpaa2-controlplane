@@ -49,4 +49,8 @@
 - Sequenced after `mc-portal-backend`'s first migrated family (task 3.3
   needs a real journal); tasks 1–2 can start against fake-MC journals as
   soon as the journal frame extension lands.
+- The design's open questions (triad commutation, native-model execution
+  vs D2, the banked `.mc` corpora as a lift source) are settled in a
+  grilling session at /opsx:apply before task 1.1 pins the lifted-trace
+  shape.
 - Archive via /opsx:archive after review.
