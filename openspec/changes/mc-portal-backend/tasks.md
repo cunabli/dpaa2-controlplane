@@ -1,0 +1,146 @@
+# Tasks
+
+## 1. Codec substrate and status mapping (D1, D2, D9)
+
+- [ ] 1.1 Generalize the frame type and header codec in `dpaa2-hal` from the
+      dpseci read debut: pure `encode`/`decode` over the 64-byte MC v10
+      frame, stack-only, cited to `mc_v10/` lines; verify with unit tests
+      and const-asserted offsets passing `cargo test -p dpaa2-hal`.
+- [ ] 1.2 Type the three-way outcome split (response / firmware status /
+      transport refusal) with the whitelist `-EACCES` named distinctly;
+      verify with unit tests covering each arm.
+- [ ] 1.3 Land the enumerated MC status → typed refusal mapping as an
+      exhaustive match, unknown statuses riding a typed raw escape; sync
+      `docs/baseline/mc-status.md` rows; verify the sweep test walks every
+      enumerated status and the baseline doc agrees.
+- [ ] 1.4 Add property-based encode/decode round-trips for the codec
+      substrate (ADR-0004 §6's lean miri/fuzz replacement); verify the
+      property suite runs in `cargo test -p dpaa2-hal`.
+
+## 2. Typestate portal handles (D3)
+
+- [ ] 2.1 Implement `Handle<Family, Open>` open-witness handles: open by
+      family marker, command-by-token at `&mut self`, `!Clone`, explicit
+      consuming close returning the MC verdict; verify with unit tests
+      against a mock frame carrier.
+- [ ] 2.2 Add compile-fail tests witnessing use-after-close, double-close,
+      cross-family token use, handle clone, and concurrent issue; verify
+      all compile-fail cases fail for the stated reason.
+- [ ] 2.3 Implement the Drop leak auditor (audit record, no implicit close
+      ioctl); verify with a unit test asserting the audit record and the
+      absence of a sent frame.
+- [ ] 2.4 Add the startup firmware-version assertion (read version, refuse
+      mismatch with a typed error before any other command); verify with
+      unit tests on matching and mismatching versions.
+
+## 3. Per-family command vocabulary (D1)
+
+- [ ] 3.1 Define the sealed per-family command sum pattern and land the
+      first family's full verb set (create/destroy/open/close/attributes/
+      wiring as applicable), every encoder cited to `mc_v10/`; verify
+      encode fixtures against the banked capture corpus for that family.
+- [ ] 3.2 Land the remaining families' command sums in corpus-coverage
+      order, same citation and fixture discipline; verify each family's
+      fixture tests green before starting the next.
+- [ ] 3.3 Add the whitelist sweep test: every constructible command
+      variant resolves to an accepted `mc-ioctl-policy.md` row, plus a
+      compile-fail witness that a non-whitelisted id has no constructor;
+      verify both tests green.
+
+## 4. Migration ledger (D5)
+
+- [ ] 4.1 Build the ledger generator sweeping family×verb from all adapter
+      and harness paths — write and read/observation verbs both — against
+      the policy table and capture corpora, with pinned-command-version,
+      backend, and evidence columns; verify the generated doc lands beside
+      `mc-ioctl-policy.md` and regeneration is idempotent.
+- [ ] 4.2 Add the `cargo test` ledger checks: a portal row without gate
+      evidence fails; a migrated family with an unencoded read verb is a
+      red row that fails; the pinned version column agrees with encoded
+      command ids; verify each check trips on a seeded violation and
+      passes clean.
+
+## 5. Portal backend and selection seam (D4, D6, D10)
+
+- [ ] 5.1 Implement the portal-backed `McControl` in `dpaa2-mc` over the
+      hal codec and handles; verify the shared `McControl` contract tests
+      pass against both backends with no per-backend forks.
+- [ ] 5.2 Implement verb-owner dispatch driven by the compiled ledger
+      default plus the single global force-restool lever; verify unit
+      tests cover the cross-family wire case (dpni migrated, dprc not)
+      and the lever overriding every family.
+- [ ] 5.3 Carry the bounded busy-portal retry and tolerance policy to the
+      ioctl path; verify a fake `EBUSY` sequence is retried within bounds
+      and exhaustion surfaces the restool-equivalent typed refusal.
+- [ ] 5.4 Extend the Recording journal entries with the raw frame pair and
+      decoded verb for portal-carried actuations; verify a recorded fake
+      run holds frames beside observed values.
+- [ ] 5.5 Add the CLI `--southbound` selector (ledger default, force
+      restool) with the lever named in run report and dry-run preview,
+      and a parse refusal test for any transport key in topology intent;
+      verify CLI integration tests cover all three.
+- [ ] 5.6 Replay the frozen error traces of each family through both
+      backends' error mapping; verify the typed refusals are equal case by
+      case (the equivalent-error-surfaces gate, offline half).
+
+## 6. Differential machinery (D7)
+
+- [ ] 6.1 Build the offline byte-differential: decode banked `.mc`
+      captures, match per command by mnemonic+operands, diff portal-
+      rendered frames, report family/verb/first-diverging-byte; verify it
+      passes on a correct family and names the byte on a seeded encoder
+      drift, with restool bracketing chatter causing no failure.
+- [ ] 6.2 Add the harness backend-forcing selector with suites unchanged;
+      verify the same frozen suite file runs under both forced backends
+      byte-identical.
+- [ ] 6.3 Build the live differential driver: sequential two-run
+      (run/observe/teardown × 2) with the standing settle discipline
+      before each observation, diffing censuses and refusal surfaces, a
+      pre-settle delta recorded as a settle-window finding; verify
+      offline against the fake MC with a seeded divergence and a seeded
+      timing-only delta.
+- [ ] 6.4 Wire the capture-tap referee cross-check: during tapped runs the
+      tap payload must equal the journal's sent frame per step; verify
+      offline against recorded tap output, board confirmation rides the
+      campaign sittings.
+
+## 7. Migration campaign (D8)
+
+- [ ] 7.1 Gate the first leaf family through the five-signal template
+      (offline byte-diff, decode fixtures, error rows, batched board
+      confirmation, ledger flip with evidence); verify the ledger row
+      flips green with all five linked.
+- [ ] 7.2 Gate the remaining leaf families in ledger order, one family per
+      step against an otherwise-restool baseline, board confirmations
+      batched per sitting; verify each family's ledger row flips with
+      evidence before the next starts.
+- [ ] 7.3 Gate the pool and wiring families (dpbp/dpio/dpcon/dpmcp, dpni,
+      dpmac, dpsw, dpdmux) under the same discipline; verify ledger rows
+      green with evidence.
+- [ ] 7.4 Gate dprc last (create/destroy/assign/connect/label/observe —
+      the verbs every family's wiring rides); verify the full-portal run
+      of the frozen MVP suite matches the restool baseline settled state
+      and the ledger shows no restool default remaining.
+
+## 8. Carried board coverage and close-out
+
+- [ ] 8.1 Author the sustained root-portal contention row as a named
+      unknown with its trigger and sitting assumptions pinned offline;
+      verify the catalog renders it unknown-with-trigger, not a pass.
+- [ ] 8.2 Re-arm the ADR-0024 mid-run overcommit witness on the portal
+      transport (the named trigger fires) and run it at the first suitable
+      sitting after 7.4; verify the V-ROLLBACK witness verdict is recorded
+      and the ADR-0024 deferral retired.
+- [ ] 8.3 Update `docs/ROADMAP.md` row #10 and the COVERAGE rows this
+      change settles; verify `scripts/checks/quality-floor.sh` passes
+      workspace-wide.
+
+## Workflow follow-up
+
+- Propose `portal-trace-conformance` (the PObserve lift + its ADR) once
+  the first family has migrated and the journal emits real frame traces.
+- Board sittings for 7.x confirmations and 8.2 follow the board
+  interaction protocol (ADR-0003): pre-run record commit after offline
+  gates, sittings scheduled with the operator.
+- Archive via /opsx:archive after review; restool demotion note lands in
+  the roadmap row at archive.
