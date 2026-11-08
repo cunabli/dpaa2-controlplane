@@ -8,7 +8,7 @@ through its acceptance check, per the repo rules.
 
 ## 1. IR-1: Toolchain, schema, first residents (bead iiy.1)
 
-- [ ] 1.1 Pin `cue` via mise and init the `cunabli.dev/dpaa2` module under
+- [x] 1.1 Pin `cue` via mise and init the `cunabli.dev/dpaa2` module under
       `data/`; verify `cue version` resolves through mise and `cue vet`
       accepts the empty module under the pinned version (this is the
       module-name risk check from design D1/Risks).
