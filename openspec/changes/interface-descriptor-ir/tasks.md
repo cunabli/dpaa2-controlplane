@@ -48,7 +48,7 @@ through its acceptance check, per the repo rules.
       to the exported verbs/whitelist JSON; verify
       `tests/ioctl_policy.rs` passes with the same resolved rows and
       verdicts as before the flip.
-- [ ] 2.3 Flip the helper's render mode: `mc-ioctl-policy.md` tables and
+- [x] 2.3 Flip the helper's render mode: `mc-ioctl-policy.md` tables and
       `models/core/ioctl_policy.qnt` generate from the exported JSON;
       verify the regenerated md and qnt are byte-identical to the
       pre-cutover output modulo the generated-header line, and `grep`
