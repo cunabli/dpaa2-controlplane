@@ -176,7 +176,8 @@ fn dpni() -> Vec<DpniCommand> {
         C::GetLinkState => Some(C::GetPrimaryMac),
         C::GetPrimaryMac => Some(C::GetMaxFrameLength),
         C::GetMaxFrameLength => Some(C::GetStatistics { page: 0, param: 0 }),
-        C::GetStatistics { .. } => None,
+        C::GetStatistics { .. } => Some(C::SetPrimaryMac { mac: [0; 6] }),
+        C::SetPrimaryMac { .. } => None,
     })
 }
 
@@ -380,8 +381,8 @@ fn the_sweep_covers_every_variant() {
         dpseci().len(),
         dpseci_read().len(),
     ];
-    assert_eq!(counts, [26, 3, 5, 4, 3, 1, 1, 1, 1, 2, 5]);
-    assert_eq!(every_word().len(), 52 + 11 + 6 + 1);
+    assert_eq!(counts, [26, 3, 6, 4, 3, 1, 1, 1, 1, 2, 5]);
+    assert_eq!(every_word().len(), 53 + 11 + 6 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of
