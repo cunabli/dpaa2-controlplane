@@ -12,7 +12,7 @@ through its acceptance check, per the repo rules.
       `data/`; verify `cue version` resolves through mise and `cue vet`
       accepts the empty module under the pinned version (this is the
       module-name risk check from design D1/Risks).
-- [ ] 1.2 Write the schema package (`data/dpaa2/schema.cue`): `#Verb`,
+- [x] 1.2 Write the schema package (`data/dpaa2/schema.cue`): `#Verb`,
       `#WhitelistRow`, `#Provenance`, the evidence hook, and the
       constraints (u16 ids, derived `word = (base << 4) | version`,
       unique whitelist resolution under the kernel match rule,

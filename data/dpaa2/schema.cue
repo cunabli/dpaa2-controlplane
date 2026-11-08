@@ -1,0 +1,102 @@
+// Board-interface descriptor schema: invariants hold as unification, so a
+// conflicting fact fails `cue vet` before any export (ADR-0026).
+package dpaa2
+
+import (
+	"list"
+	"math/bits"
+)
+
+// The single MC firmware the portal is built for (ADR-0004 §4).
+#McFwVersion: "10.39.0"
+
+// One MC command, keyed `family.verb` (ADR-0026).
+#Verb: {
+	id!:      =~"^[a-z0-9]+\\.[a-z0-9_]+$"
+	base!:    uint16 & <=0xfff
+	version!: uint & <=0xf
+	// Derived: an authored word that disagrees is a conflict.
+	word:          uint16 & bits.Or(bits.Lsh(base, 4), version)
+	mc_fw_version: #McFwVersion
+}
+
+// The vendor pins a fact traces to; a silicon namespace declares it once
+// (ADR-0026).
+#Provenance: {
+	kernel!: {
+		describe!:    string
+		head!:        =~"^[0-9a-f]{40}$"
+		uapi_commit!: =~"^[0-9a-f]{40}$"
+	}
+	restool!: {
+		tag!:    string
+		commit!: =~"^[0-9a-f]{40}$"
+	}
+	mc_fw_version: #McFwVersion
+}
+
+// One capture citation into the banked corpora under models/board/,
+// addressed by line or by frame (ADR-0026).
+#Evidence: {
+	id!:         string
+	file!:       string
+	provenance!: #Provenance
+	{line!: uint & >=1} | {frame!: uint}
+}
+
+// One `fsl_mc_accepted_cmds[]` entry (ADR-0026).
+#WhitelistRow: {
+	name!:            string
+	value!:           uint16
+	mask!:            uint16
+	size!:            uint
+	token!:           bool
+	cap_net_admin!:   bool
+	check_module_id!: bool
+	provenance!:      #Provenance
+	portal_backed:    bool | *false
+	evidence: [...#Evidence]
+	if portal_backed {
+		evidence: list.MinItems(1)
+	}
+}
+
+// fsl_mc_command_check for one word against one row: masked equality, and
+// a CHECK_MODULE_ID row also needs the module field in 1..=0x10.
+#Matches: {
+	word: uint16
+	row:  #WhitelistRow
+	_mod: bits.And(bits.Rsh(word, 4), 0x3f)
+	ok:   bits.And(word, row.mask) == row.value &&
+		(!row.check_module_id || (_mod >= 1 && _mod <= 0x10))
+}
+
+// Every driven verb resolves against exactly one row. The kernel takes the
+// first match; requiring a single match makes table order irrelevant.
+#Resolution: {
+	verbs: [string]: #Verb
+	whitelist: [...#WhitelistRow]
+	candidates: {
+		for id, v in verbs {
+			(id): [for r in whitelist if (#Matches & {word: v.word, row: r}).ok {r.name}]
+		}
+	}
+	candidates: [string]: list.MinItems(1) & list.MaxItems(1)
+}
+
+// One restool invocation the adapter, model driver, or suite harness
+// renders, traced call by call to the MC command it emits (ADR-0026).
+#Invocation: {
+	key!:   string
+	table!: "adapter" | "harness"
+	calls!: [...{flib!: string, verb!: string}]
+	note!:  string
+	claim!: "verified" | "read"
+}
+
+// The platform catalogue: the driven verbs, the raw probes no restool verb
+// emits (kept out of #Resolution, as they match no row by design), and the
+// invocations, each call naming a catalogued verb (ADR-0026).
+verbs: [ID=string]: #Verb & {id: ID}
+probes: [ID=string]: #Verb & {id: ID}
+invocations: [...#Invocation & {calls: [...{verb: or([for k, _ in verbs {k}])}]}]
