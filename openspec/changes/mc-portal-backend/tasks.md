@@ -39,7 +39,7 @@
       first family's full verb set (create/destroy/open/close/attributes/
       wiring as applicable), every encoder cited to `mc_v10/`; verify
       encode fixtures against the banked capture corpus for that family.
-- [ ] 3.2 Land the remaining families' command sums in corpus-coverage
+- [x] 3.2 Land the remaining families' command sums in corpus-coverage
       order, same citation and fixture discipline; verify each family's
       fixture tests green before starting the next.
 - [x] 3.3 Add the whitelist sweep test: every constructible command

@@ -33,8 +33,8 @@ pub use families::dpmcp::{Dpmcp, DpmcpCommand};
 pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{
     DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcCommand,
-    DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal, ObjectType,
-    ResourceType,
+    DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal,
+    ObjectType, ResourceType,
 };
 pub use families::dpseci::{Dpseci, DpseciCommand};
 pub use families::dpsw::{Dpsw, DpswCommand, DpswCounter};

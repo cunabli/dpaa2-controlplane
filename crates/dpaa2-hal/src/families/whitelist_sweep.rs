@@ -18,8 +18,8 @@ use crate::{
     CommandName, Dpbp, DpbpCommand, Dpcon, DpconCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter,
     DpdmuxCreate, DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac,
     DpmacCommand, DpmacCounter, Dpmcp, DpmcpCommand, Dpni, DpniCommand, DpniCreate, Dprc,
-    DprcCommand, Dpseci, DpseciCommand, Dpsw, DpswBroadcast, DpswCommand, DpswCounter, DpswCreate,
-    DpswFlooding, Endpoint, Label, ObjectType, ResourceType,
+    DprcCommand, Dpseci, DpseciCommand, DpseciCreate, Dpsw, DpswBroadcast, DpswCommand,
+    DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType, ResourceType,
 };
 
 /// The policy table the kernel whitelist is read from.
@@ -107,7 +107,12 @@ fn dprc() -> Vec<DprcCommand> {
             id: 0,
             plugged: false,
         }),
-        C::Assign { .. } => Some(C::SetObjLabel {
+        C::Assign { .. } => Some(C::Unassign {
+            container: 0,
+            object: ObjectType::Dpni,
+            id: 0,
+        }),
+        C::Unassign { .. } => Some(C::SetObjLabel {
             object: ObjectType::Dpni,
             id: 0,
             label,
@@ -126,7 +131,8 @@ fn dprc() -> Vec<DprcCommand> {
             channel_mode: DpioChannelMode::NoChannel,
             num_priorities: 0,
         })),
-        C::CreateDpio(_) => Some(C::CreateDpni(DpniCreate {
+        C::CreateDpio(_) => Some(C::DestroyDpio(0)),
+        C::DestroyDpio(_) => Some(C::CreateDpni(DpniCreate {
             options: 0,
             num_queues: 0,
             num_tcs: 0,
@@ -156,7 +162,13 @@ fn dprc() -> Vec<DprcCommand> {
             options: 0,
         })),
         C::CreateDpdmux(_) => Some(C::DestroyDpdmux(0)),
-        C::DestroyDpdmux(_) => None,
+        C::DestroyDpdmux(_) => Some(C::CreateDpseci(DpseciCreate {
+            priorities: [0; 8],
+            num_tx_queues: 0,
+            num_rx_queues: 0,
+        })),
+        C::CreateDpseci(_) => Some(C::DestroyDpseci(0)),
+        C::DestroyDpseci(_) => None,
     })
 }
 
@@ -381,8 +393,8 @@ fn the_sweep_covers_every_variant() {
         dpseci().len(),
         dpseci_read().len(),
     ];
-    assert_eq!(counts, [26, 3, 6, 4, 3, 1, 1, 1, 1, 2, 5]);
-    assert_eq!(every_word().len(), 53 + 11 + 6 + 1);
+    assert_eq!(counts, [30, 3, 6, 4, 3, 1, 1, 1, 1, 2, 5]);
+    assert_eq!(every_word().len(), 57 + 11 + 6 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of
