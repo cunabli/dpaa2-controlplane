@@ -3,7 +3,7 @@ package lx2160a
 
 import "cunabli.dev/dpaa2/dpaa2"
 
-whitelist: [...dpaa2.#WhitelistRow] & [
+_whitelist_raw: [...dpaa2.#WhitelistRow] & [
 	{name: "DPDBG_DUMP", value: 0x1300, mask: 0xfff0, size: 28, token: true, cap_net_admin: false, check_module_id: false, provenance: _pin},
 	{name: "DPDBG_SET", value: 0x1400, mask: 0xfff0, size: 28, token: true, cap_net_admin: false, check_module_id: false, provenance: _pin},
 	{name: "DPRC_GET_CONTAINER_ID", value: 0x8300, mask: 0xfff0, size: 8, token: false, cap_net_admin: false, check_module_id: false, provenance: _pin},

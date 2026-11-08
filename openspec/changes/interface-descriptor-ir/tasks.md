@@ -68,7 +68,7 @@ through its acceptance check, per the repo rules.
 - [x] 3.2 Surface the evidence-id naming scheme (design Open Question)
       for a user call before any evidence row is authored; verify the
       chosen scheme is banked on bead `iiy.3`.
-- [ ] 3.3 Harvest the existing `file:line` fixture citations in
+- [x] 3.3 Harvest the existing `file:line` fixture citations in
       `crates/dpaa2-hal/src/families/*.rs` and the per-verb census
       counts into `data/dpaa2/lx2160a/evidence.cue`, arming the
       portal-rows-require-evidence constraint for the migrated families;

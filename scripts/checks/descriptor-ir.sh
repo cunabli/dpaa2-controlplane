@@ -12,7 +12,10 @@
 #   4. Drift: git diff --exit-code over data/ (working tree against the index)
 #      fails on a stale JSON or on authored facts the export disagrees with,
 #      and any untracked file under data/ (a gen/ JSON never added) fails too.
-# cue is expected on PATH (however it got there); no cue is a
+#   5. Stale citations (design D6): every evidence row in the exported
+#      lx2160a.json names a corpus file that exists and, for a line-addressed
+#      row, has at least that many lines.
+# cue is expected on PATH (however it got there); no cue or no python3 is a
 # FAIL, not a skip.
 set -eu
 
@@ -25,6 +28,7 @@ fail() {
   exit 1
 }
 
+command -v python3 >/dev/null 2>&1 || fail "python3 not found"
 command -v cue >/dev/null 2>&1 || fail "cue not found on PATH"
 
 cd "$data"
@@ -55,5 +59,26 @@ if [ -n "$untracked" ]; then
   echo "$untracked" | sed 's/^/untracked: /'
   fail "untracked files under data/ (gen/ JSON not added)"
 fi
+
+python3 - "$root" dpaa2/lx2160a/gen/lx2160a.json <<'PY' || fail "stale evidence citations"
+import json, sys
+from pathlib import Path
+
+root, sil = Path(sys.argv[1]), json.load(open(sys.argv[2]))
+bad = []
+for row in sil["whitelist"]:
+    for ev in row["evidence"]:
+        path = root / ev["file"]
+        if not path.is_file():
+            bad.append(f"{ev['id']}: {ev['file']} does not exist")
+        elif "line" in ev:
+            with open(path, "rb") as fh:
+                n = sum(1 for _ in fh)
+            if n < ev["line"]:
+                bad.append(f"{ev['id']}: {ev['file']} has {n} lines, cites line {ev['line']}")
+for b in bad:
+    print(f"stale: {b}")
+sys.exit(1 if bad else 0)
+PY
 
 echo "PASS: descriptor-ir"

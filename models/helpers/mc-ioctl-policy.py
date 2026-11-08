@@ -524,7 +524,8 @@ def write_cue(prov, entries, obj, fn, fmap, kobj, kfn):
             f"cap_net_admin: {str(bool(e['flags'] & 2)).lower()}, "
             f"check_module_id: {str(bool(e['flags'] & 1)).lower()}, provenance: _pin}},"
             for e in entries]
-    write(sil / "whitelist.cue", imp + "whitelist: [...dpaa2.#WhitelistRow] & [\n"
+    # Hidden: evidence.cue derives the public `whitelist` by arming these rows.
+    write(sil / "whitelist.cue", imp + "_whitelist_raw: [...dpaa2.#WhitelistRow] & [\n"
           + "\n".join(rows) + "\n]\n")
     write(sil / "resolution.cue", imp + (
         "// Every driven verb resolves to exactly one row; the probes stay out, as\n"
