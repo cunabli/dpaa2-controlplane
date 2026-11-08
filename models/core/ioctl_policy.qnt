@@ -9,7 +9,7 @@
 // (cmdid & mask) == value is written here as cmdid / div == value / div.
 //
 // Provenance:
-// - kernel: lf-6.6.52-2.2.0-34-gf3ce2b8e0aec, HEAD f3ce2b8e0aec72f954cc88db8461cab6b3232e27, fsl-mc-uapi.c at a2ad5533f862c7f7718edf8ff06c779b997fe651
+// - kernel: lf-6.6.52-2.2.0-34-gfcd6a9d468fb, HEAD fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207, fsl-mc-uapi.c at a2ad5533f862c7f7718edf8ff06c779b997fe651
 // - restool: tag lf-6.6.52-2.2.0, commit d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1
 // - match rule: cmdid / div == value / div, first entry wins; CHECK_MODULE_ID
 //   also needs (cmdid / 16) % 64 in 1..=16.

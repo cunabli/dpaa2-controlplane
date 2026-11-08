@@ -21,7 +21,7 @@ through its acceptance check, per the repo rules.
       `cue vet` refuses each constraint class — one fixture per spec
       scenario (mis-derived word, off-reference firmware, ambiguous
       resolution, missing provenance).
-- [ ] 1.3 Split `models/helpers/mc-ioctl-policy.py`: an extract mode
+- [x] 1.3 Split `models/helpers/mc-ioctl-policy.py`: an extract mode
       reads the pinned kernel/restool trees and writes
       `data/dpaa2/lx2160a/{whitelist,provenance}.cue` and the per-family
       verb packages under `data/dpaa2/` (the hand-reviewed verb→flib
