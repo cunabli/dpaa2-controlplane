@@ -75,7 +75,7 @@ through its acceptance check, per the repo rules.
       verify `cue vet` is green, every evidence ref resolves against a
       real corpus file/line (the stale-citation check from design D6),
       and the corpus is untouched.
-- [ ] 3.4 Swap the fixture comments in `families/*.rs` to cite evidence
+- [x] 3.4 Swap the fixture comments in `families/*.rs` to cite evidence
       ids instead of raw `file:line`; verify the anchored-refs lint and
       the full quality floor stay green.
 

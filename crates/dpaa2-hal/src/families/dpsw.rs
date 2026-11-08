@@ -165,12 +165,12 @@ mod tests {
         recorder.sent
     }
 
-    // Each fixture names its capture as `models/board/<file>:<line>`.
+    // Each fixture names its capture by evidence id `<suite>/<stem>@L<line>`.
     #[test]
     fn open_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 3] = [
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:222",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L222",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x21, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -180,7 +180,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:664",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L664",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x21, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -190,7 +190,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPSW-2/corpus/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli.mc:146",
+                "V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L146",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x21, 0x80, 0x02, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -210,7 +210,7 @@ mod tests {
     fn close_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 3] = [
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:292",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L292",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -220,7 +220,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPSW-2/corpus/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT.mc:296",
+                "V-DPSW-2/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT@L296",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x01, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -230,7 +230,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:798",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L798",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -250,7 +250,7 @@ mod tests {
     fn token_scoped_commands_match_the_captured_frames() {
         let fixtures = [
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:224",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L224",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -261,7 +261,7 @@ mod tests {
                 DpswCommand::GetAttributes,
             ),
             (
-                "V-DPSW-2/corpus/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT.mc:228",
+                "V-DPSW-2/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT@L228",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x01, 0x42, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -272,7 +272,7 @@ mod tests {
                 DpswCommand::GetAttributes,
             ),
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:234",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L234",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x42, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -286,7 +286,7 @@ mod tests {
                 },
             ),
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:280",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L280",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x42, 0x03, 0x01, 0x00, 0x07, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -300,7 +300,7 @@ mod tests {
                 },
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:758",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L758",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x42, 0x03, 0x02, 0x00, 0x09, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -314,7 +314,7 @@ mod tests {
                 },
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:796",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L796",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x42, 0x03, 0x03, 0x00, 0x0c, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -328,7 +328,7 @@ mod tests {
                 },
             ),
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:230",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L230",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x91, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -339,7 +339,7 @@ mod tests {
                 DpswCommand::IfGetTaildrop { interface: 0 },
             ),
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:262",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L262",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x91, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x01,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -350,7 +350,7 @@ mod tests {
                 DpswCommand::IfGetTaildrop { interface: 1 },
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:768",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L768",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x91, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x03,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -361,7 +361,7 @@ mod tests {
                 DpswCommand::IfGetTaildrop { interface: 3 },
             ),
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:232",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L232",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x09, 0x02, 0x51, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -372,7 +372,7 @@ mod tests {
                 DpswCommand::IfGetMaxFrameLength { interface: 0 },
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:738",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L738",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x51, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -383,7 +383,7 @@ mod tests {
                 DpswCommand::IfGetMaxFrameLength { interface: 2 },
             ),
             (
-                "V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc:770",
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L770",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x0c, 0x00, 0x51, 0x04, 0x03, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -403,7 +403,7 @@ mod tests {
     fn api_version_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 2] = [
             (
-                "V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc:226",
+                "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L226",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x21, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -413,7 +413,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPSW-2/corpus/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT.mc:230",
+                "V-DPSW-2/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT@L230",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x21, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -433,7 +433,7 @@ mod tests {
         }
     }
 
-    /// `models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc` line 227.
+    /// evidence `V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L227`.
     const GET_API_VERSION_ANSWER: [u8; 64] = [
         0xf8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0xa0, 0x08, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
