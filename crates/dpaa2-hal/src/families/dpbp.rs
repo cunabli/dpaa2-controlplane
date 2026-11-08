@@ -101,7 +101,7 @@ mod tests {
     fn open_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 2] = [
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:222",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:222",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -111,7 +111,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:242",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:242",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -131,7 +131,7 @@ mod tests {
     fn close_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 3] = [
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:228",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:228",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x9f, 0x01, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -141,7 +141,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:248",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:248",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x6d, 0x01, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -151,7 +151,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:268",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:268",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x9e, 0x00, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -171,7 +171,7 @@ mod tests {
     fn token_scoped_commands_match_the_captured_frames() {
         let fixtures = [
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:224",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:224",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x9f, 0x01, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -182,7 +182,7 @@ mod tests {
                 DpbpCommand::GetAttributes,
             ),
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:244",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:244",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x6d, 0x01, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -202,7 +202,7 @@ mod tests {
     fn api_version_matches_the_captured_frames() {
         let fixtures: [(&str, [u8; 64]); 2] = [
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:226",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:226",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -212,7 +212,7 @@ mod tests {
                 ],
             ),
             (
-                "V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:246",
+                "V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc:246",
                 [
                     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x41, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -232,7 +232,7 @@ mod tests {
         }
     }
 
-    /// `models/board/V-DPBP-2/corpus/capture-06-DPBP-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc` line 227.
+    /// `models/board/V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc` line 227.
     const GET_API_VERSION_ANSWER: [u8; 64] = [
         0xe9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xa0, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
