@@ -81,7 +81,7 @@ through its acceptance check, per the repo rules.
 
 ## 4. Integration
 
-- [ ] 4.1 Verify every spec scenario of this change has its executing
+- [x] 4.1 Verify every spec scenario of this change has its executing
       check (negative vet fixtures, export idempotence, gate failure on
       stale JSON, consumer verdict equivalence, evidence arming) and
       update `docs/ROADMAP.md` row #16 state; verify
