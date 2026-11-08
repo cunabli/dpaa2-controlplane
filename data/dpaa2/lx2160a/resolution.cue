@@ -3,6 +3,6 @@ package lx2160a
 
 import "cunabli.dev/dpaa2/dpaa2"
 
-// Every driven verb resolves to exactly one row; the probes stay out, as
-// they resolve none by design.
+// Every driven verb resolves to exactly one row; every probe resolves none.
 _resolution: dpaa2.#Resolution & {"verbs": dpaa2.verbs, "whitelist": whitelist}
+_probe_candidates: dpaa2.#ProbeIsolation & {"probes": dpaa2.probes, "whitelist": whitelist}

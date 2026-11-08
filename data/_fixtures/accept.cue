@@ -22,7 +22,7 @@ verbs: "dpni.open": {base: 0x801, version: 1}
 whitelist: [...dpaa2.#WhitelistRow] & [
 	{name: "DPRC_ASSIGN", value: 0x1570, mask: 0xfff0, size: 40, token: true, cap_net_admin: true, check_module_id: false, provenance: pin
 		portal_backed: true
-		evidence: [{id: "fixture/capture@1", file: "models/board/fixture.log", line: 1, provenance: pin}]
+		evidence: [{id: "fixture/capture@L1", file: "models/board/fixture.log", line: 1, provenance: pin}]
 	},
 	{name: "CLOSE", value: 0x8000, mask: 0xfff0, size: 8, token: true, cap_net_admin: false, check_module_id: false, provenance: pin},
 	{name: "OPEN", value: 0x8000, mask: 0xfc00, size: 12, token: false, cap_net_admin: false, check_module_id: true, provenance: pin},

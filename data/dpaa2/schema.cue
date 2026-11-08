@@ -36,9 +36,10 @@ import (
 }
 
 // One capture citation into the banked corpora under models/board/,
-// addressed by line or by frame (ADR-0026).
+// addressed by line or by frame (ADR-0026). The id names the suite, the
+// capture stem, and the address: `<suite>/<capture-stem>@L<line>` or `@F<frame>`.
 #Evidence: {
-	id!:         string
+	id!:         =~"^[^/]+/[^/]+@[LF][0-9]+$"
 	file!:       string
 	provenance!: #Provenance
 	{line!: uint & >=1} | {frame!: uint}
@@ -84,6 +85,19 @@ import (
 	candidates: [string]: list.MinItems(1) & list.MaxItems(1)
 }
 
+// Every raw probe matches no row: the kernel refuses it, which is the
+// behaviour the probe exists to show.
+#ProbeIsolation: {
+	probes: [string]: #Verb
+	whitelist: [...#WhitelistRow]
+	candidates: {
+		for id, p in probes {
+			(id): [for r in whitelist if (#Matches & {word: p.word, row: r}).ok {r.name}]
+		}
+	}
+	candidates: [string]: list.MaxItems(0)
+}
+
 // One restool invocation the adapter, model driver, or suite harness
 // renders, traced call by call to the MC command it emits (ADR-0026).
 #Invocation: {
@@ -94,9 +108,12 @@ import (
 	claim!: "verified" | "read"
 }
 
+// An invocation whose every call names a catalogued verb.
+#CataloguedInvocation: #Invocation & {calls: [...{verb: or([for k, _ in verbs {k}])}]}
+
 // The platform catalogue: the driven verbs, the raw probes no restool verb
-// emits (kept out of #Resolution, as they match no row by design), and the
-// invocations, each call naming a catalogued verb (ADR-0026).
+// emits (kept out of #Resolution; #ProbeIsolation holds that they match no
+// row), and the invocations, each call naming a catalogued verb (ADR-0026).
 verbs: [ID=string]: #Verb & {id: ID}
 probes: [ID=string]: #Verb & {id: ID}
-invocations: [...#Invocation & {calls: [...{verb: or([for k, _ in verbs {k}])}]}]
+invocations: [...#CataloguedInvocation]

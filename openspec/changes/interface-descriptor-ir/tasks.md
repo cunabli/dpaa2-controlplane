@@ -100,7 +100,7 @@ through its acceptance check, per the repo rules.
       `// expect:` headers grepped against vet stderr plus a fixture
       inventory count; verify a corrupted fixture and a deleted fixture
       set each FAIL the gate.
-- [ ] 5.3 The three small schema holes close (bead iiy.9): evidence-id
+- [x] 5.3 The three small schema holes close (bead iiy.9): evidence-id
       regex (+ accept.cue id on-scheme), the `_probe_candidates`
       MaxItems(0) mirror, a verb-membership refuse fixture; verify each
       refuses at `cue vet -c` and `--extract` stays byte-identical.

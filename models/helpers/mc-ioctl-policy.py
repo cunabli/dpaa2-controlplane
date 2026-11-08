@@ -528,9 +528,9 @@ def write_cue(prov, entries, obj, fn, fmap, kobj, kfn):
     write(sil / "whitelist.cue", imp + "_whitelist_raw: [...dpaa2.#WhitelistRow] & [\n"
           + "\n".join(rows) + "\n]\n")
     write(sil / "resolution.cue", imp + (
-        "// Every driven verb resolves to exactly one row; the probes stay out, as\n"
-        "// they resolve none by design.\n"
-        '_resolution: dpaa2.#Resolution & {"verbs": dpaa2.verbs, "whitelist": whitelist}\n'))
+        "// Every driven verb resolves to exactly one row; every probe resolves none.\n"
+        '_resolution: dpaa2.#Resolution & {"verbs": dpaa2.verbs, "whitelist": whitelist}\n'
+        '_probe_candidates: dpaa2.#ProbeIsolation & {"probes": dpaa2.probes, "whitelist": whitelist}\n'))
 
 
 def extract(a):
