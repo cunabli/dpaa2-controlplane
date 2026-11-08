@@ -60,12 +60,12 @@ through its acceptance check, per the repo rules.
 
 ## 3. IR-3: Provenance and capture evidence armed (bead iiy.3)
 
-- [ ] 3.1 Promote the census extractor
+- [x] 3.1 Promote the census extractor
       (`tmp/mc-portal-census/mc_census.py`, R3 escape rule per bead
       `fbb`) into `models/helpers/`; verify it reproduces the banked
       per-verb census counts over the corpus with `models/board/`
       bit-identical (clean `git status`).
-- [ ] 3.2 Surface the evidence-id naming scheme (design Open Question)
+- [x] 3.2 Surface the evidence-id naming scheme (design Open Question)
       for a user call before any evidence row is authored; verify the
       chosen scheme is banked on bead `iiy.3`.
 - [ ] 3.3 Harvest the existing `file:line` fixture citations in
