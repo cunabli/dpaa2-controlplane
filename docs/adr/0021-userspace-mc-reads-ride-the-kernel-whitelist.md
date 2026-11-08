@@ -8,10 +8,11 @@
   single unsafe crate and the home of "roadmap row 10's ioctl transport";
   this record lands the read slice of that transport ahead of the tile);
   ADR-0003 §5 (the fsl-mc-uapi whitelist as the capability frontier);
+  ADR-0026 (the carrier decision: the whitelist lives in the descriptor IR);
   ADR-0007 (restool exits 0 on an MC refusal — why the header status, not
-  the exit code, carries the verdict); `docs/baseline/mc-ioctl-policy.md`
-  (the whitelist table, the single source of what the primitive may ever
-  encode); `docs/baseline/mc-status.md` (the MC status vocabulary); the
+  the exit code, carries the verdict); the descriptor IR's exported
+  whitelist (ADR-0026, the single source of what the primitive may ever
+  encode; `docs/baseline/mc-ioctl-policy.md` renders it); `docs/baseline/mc-status.md` (the MC status vocabulary); the
   `mc-portal-backend` change (roadmap #10), which inherits this primitive
   as its read core and owns all growth of the command vocabulary
 
@@ -47,9 +48,9 @@ exactly the whitelisted reads a dpseci read-back consumes — OPEN,
 GET_ATTR, GET_API_VERSION, DPSECI_GET_TX_QUEUE, CLOSE — as the variants of
 one Rust enum. No variant carries a create, destroy, or set command id, so
 a write is unrepresentable by construction; the fence is the type, not a
-review rule. `docs/baseline/mc-ioctl-policy.md` is the single source of
-what the primitive may ever encode, and #10 owns every addition to the
-vocabulary.
+review rule. The single source of what the primitive may ever encode is the descriptor
+IR's exported whitelist (ADR-0026); `docs/baseline/mc-ioctl-policy.md`
+renders it. #10 owns every addition to the vocabulary.
 
 **The primitive is policy-free (ADR-0018).** It encodes the 64-byte
 command, performs the ioctl, and types three outcomes, judging none:
