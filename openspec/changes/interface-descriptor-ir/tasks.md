@@ -40,7 +40,7 @@ through its acceptance check, per the repo rules.
 
 ## 2. IR-2: Consumers cut over — code stops parsing documents (bead iiy.2)
 
-- [ ] 2.1 Flip `dpaa2-hal`'s `whitelist_sweep` from `POLICY_MD` md
+- [x] 2.1 Flip `dpaa2-hal`'s `whitelist_sweep` from `POLICY_MD` md
       parsing to the exported whitelist JSON (`serde_json` as a
       dev-dependency only — the module is `#[cfg(test)]`); verify the
       sweep tests pass with verdicts identical to before the flip.

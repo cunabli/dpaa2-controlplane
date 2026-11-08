@@ -1,5 +1,6 @@
 //! Whitelist sweep: every constructible command word resolves to an accepted
-//! row of `docs/baseline/mc-ioctl-policy.md` (mc-portal-backend design D1, ADR-0021).
+//! row of the kernel whitelist (mc-portal-backend design D1, ADR-0021), read
+//! from the interface-descriptor IR export (ADR-0026).
 //!
 //! Each family sum is enumerated by a successor chain: a `match` with one arm
 //! per variant that names the next variant's representative, so a new variant
@@ -22,10 +23,10 @@ use crate::{
     DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType, ResourceType,
 };
 
-/// The policy table the kernel whitelist is read from.
-const POLICY_MD: &str = include_str!("../../../../docs/baseline/mc-ioctl-policy.md");
+/// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
+const WHITELIST_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
 
-/// One `§1` whitelist row: name, value, mask, and the `CHECK_MODULE_ID` flag.
+/// One whitelist row: name, value, mask, and the `CHECK_MODULE_ID` flag.
 struct Row {
     name: CommandName,
     value: u16,
@@ -33,24 +34,20 @@ struct Row {
     check_module_id: bool,
 }
 
-/// Parse `§1` of the policy table; a data row starts with its numeric index.
+/// Read the exported whitelist rows in kernel order.
 fn whitelist() -> Vec<Row> {
-    let section = POLICY_MD
-        .split("## 1.")
-        .nth(1)
-        .and_then(|rest| rest.split("## 2").next())
-        .expect("the policy table has a section 1");
-    let hex = |cell: &str| u16::from_str_radix(cell.trim_start_matches("0x"), 16).unwrap();
-    section
-        .lines()
-        .filter_map(|line| {
-            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-            (cells.len() >= 8 && cells[1].parse::<u32>().is_ok()).then(|| Row {
-                name: CommandName::from(cells[2]),
-                value: hex(cells[3]),
-                mask: hex(cells[4]),
-                check_module_id: cells[7].contains("CHECK_MODULE_ID"),
-            })
+    let ir: serde_json::Value = serde_json::from_str(WHITELIST_JSON).unwrap();
+    let word =
+        |row: &serde_json::Value, key: &str| u16::try_from(row[key].as_u64().unwrap()).unwrap();
+    ir["whitelist"]
+        .as_array()
+        .expect("the IR exports a whitelist")
+        .iter()
+        .map(|row| Row {
+            name: CommandName::from(row["name"].as_str().unwrap()),
+            value: word(row, "value"),
+            mask: word(row, "mask"),
+            check_module_id: row["check_module_id"].as_bool().unwrap(),
         })
         .collect()
 }
@@ -367,7 +364,11 @@ impl Carrier for &mut Recorder {
 #[test]
 fn every_constructible_command_resolves_to_an_accepted_row() {
     let rows = whitelist();
-    assert!(rows.len() > 40, "section 1 parsed {} rows", rows.len());
+    assert!(
+        rows.len() > 40,
+        "IR whitelist export carried {} rows",
+        rows.len()
+    );
     let unresolved: Vec<String> = every_word()
         .into_iter()
         .filter(|(_, id)| resolve(&rows, id.raw()).is_none())

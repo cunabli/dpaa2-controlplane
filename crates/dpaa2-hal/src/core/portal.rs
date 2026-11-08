@@ -5,7 +5,7 @@
 //! 64-byte MC command, sends it through the fsl-mc-uapi `RESTOOL_SEND_MC_COMMAND`
 //! ioctl, and decodes the typed response — nothing more. The command vocabulary
 //! is a closed sum ([`DpseciRead`]) over exactly the whitelisted dpseci reads
-//! (`docs/baseline/mc-ioctl-policy.md`): a write command id is unrepresentable
+//! (descriptor IR whitelist, ADR-0026): a write command id is unrepresentable
 //! by construction, never forbidden by review.
 //!
 //! Policy stays out (ADR-0018): the primitive types three outcomes and judges
@@ -48,7 +48,7 @@ const fn ioc(dir: libc::c_ulong, ty: u8, nr: u8, size: usize) -> libc::c_ulong {
 }
 
 /// The closed command vocabulary: exactly the whitelisted dpseci reads this
-/// primitive encodes (`docs/baseline/mc-ioctl-policy.md`, dpseci info row). No
+/// primitive encodes (the IR's `dpseci info` resolution, ADR-0026). No
 /// variant carries a create/destroy/set id, so a write is unrepresentable —
 /// ADR-0021's fence is the type, not a review rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,7 +359,8 @@ mod tests {
         assert_eq!(COMMAND_ID_GET_API_VERSION.raw(), 0xa091);
         assert_eq!(get_tx_queue().raw(), 0x1971);
         assert_eq!(COMMAND_ID_CLOSE.raw(), 0x8001);
-        // Whitelist match rule `cmdid & mask == value` (mc-ioctl-policy.md).
+        // Whitelist match rule `cmdid & mask == value` (`fsl_mc_command_check`); rows index
+        // the IR whitelist (ADR-0026).
         assert_eq!(COMMAND_ID_OPEN.raw() & 0xfc00, 0x8000); // row 42 OPEN
         assert_eq!(get_attr().raw() & 0xfff0, 0x0040); // row 38 GET_ATTR
         assert_eq!(COMMAND_ID_GET_API_VERSION.raw() & 0xfc00, 0xa000); // row 43 GET_API_VERSION
