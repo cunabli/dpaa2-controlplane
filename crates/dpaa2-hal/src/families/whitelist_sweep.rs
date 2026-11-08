@@ -15,11 +15,11 @@ use crate::core::frame::{CommandId, Frame, ResponseFrame, STATUS_OK};
 use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
 use crate::{
-    CommandName, Dpbp, DpbpCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter, DpdmuxCreate,
-    DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac, DpmacCommand,
-    DpmacCounter, Dpni, DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci, DpseciCommand, Dpsw,
-    DpswBroadcast, DpswCommand, DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType,
-    ResourceType,
+    CommandName, Dpbp, DpbpCommand, Dpcon, DpconCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter,
+    DpdmuxCreate, DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac,
+    DpmacCommand, DpmacCounter, Dpni, DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci,
+    DpseciCommand, Dpsw, DpswBroadcast, DpswCommand, DpswCounter, DpswCreate, DpswFlooding,
+    Endpoint, Label, ObjectType, ResourceType,
 };
 
 /// The policy table the kernel whitelist is read from.
@@ -211,6 +211,12 @@ fn dpbp() -> Vec<DpbpCommand> {
     })
 }
 
+fn dpcon() -> Vec<DpconCommand> {
+    chain(DpconCommand::GetAttributes, |command| match command {
+        DpconCommand::GetAttributes => None,
+    })
+}
+
 fn dpio() -> Vec<DpioCommand> {
     chain(DpioCommand::GetAttributes, |command| match command {
         DpioCommand::GetAttributes => None,
@@ -279,6 +285,7 @@ fn every_word() -> Vec<(String, CommandId)> {
     words.extend(sum("dpsw", dpsw()));
     words.extend(sum("dpdmux", dpdmux()));
     words.extend(sum("dpbp", dpbp()));
+    words.extend(sum("dpcon", dpcon()));
     words.extend(sum("dpio", dpio()));
     words.extend(sum("dpseci", dpseci()));
     words.extend(
@@ -288,6 +295,7 @@ fn every_word() -> Vec<(String, CommandId)> {
     );
     words.extend([
         ("OPEN dpbp".to_owned(), Dpbp::OPEN),
+        ("OPEN dpcon".to_owned(), Dpcon::OPEN),
         ("OPEN dpdmux".to_owned(), Dpdmux::OPEN),
         ("OPEN dpio".to_owned(), Dpio::OPEN),
         ("OPEN dpmac".to_owned(), Dpmac::OPEN),
@@ -358,12 +366,13 @@ fn the_sweep_covers_every_variant() {
         dpsw().len(),
         dpdmux().len(),
         dpbp().len(),
+        dpcon().len(),
         dpio().len(),
         dpseci().len(),
         dpseci_read().len(),
     ];
-    assert_eq!(counts, [26, 3, 5, 4, 3, 1, 1, 2, 5]);
-    assert_eq!(every_word().len(), 50 + 9 + 6 + 1);
+    assert_eq!(counts, [26, 3, 5, 4, 3, 1, 1, 1, 2, 5]);
+    assert_eq!(every_word().len(), 51 + 10 + 6 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of

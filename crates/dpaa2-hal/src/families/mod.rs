@@ -5,6 +5,7 @@
 //! Mirrors `dpaa2-api`'s `families/` layout so the two crates line up by path.
 
 pub mod dpbp;
+pub mod dpcon;
 pub mod dpdmux;
 pub mod dpio;
 pub mod dpmac;
