@@ -1,5 +1,6 @@
 // Refused: a driven verb matches no whitelist row (a CHECK_MODULE_ID row
 // skips module field 0).
+// expect: resolution.candidates."dpni.set_tx_confirmation_mode": invalid value []
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"

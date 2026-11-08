@@ -1,4 +1,5 @@
 // Refused: a whitelist fact omits its provenance pin.
+// expect: row.provenance: field is required but not present
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"

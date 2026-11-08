@@ -6,12 +6,17 @@
 #   1. cue vet -c ./... over the module. Concrete mode is required: plain vet
 #      lets a missing required field pass as merely incomplete.
 #   2. Fixture sweep: data/_fixtures/accept*.cue must vet -c green, and every
-#      data/_fixtures/refuse_*.cue must fail vet -c.
+#      data/_fixtures/refuse_*.cue must fail vet -c with its `// expect:`
+#      header substring in the vet output; the refuse set must hold exactly
+#      the known fixture count.
 #   3. cue export per package into the namespace's gen/ sibling, one JSON per
-#      package: dpaa2/gen/dpaa2.json and dpaa2/lx2160a/gen/lx2160a.json.
-#   4. Drift: git diff --exit-code over data/ (working tree against the index)
-#      fails on a stale JSON or on authored facts the export disagrees with,
-#      and any untracked file under data/ (a gen/ JSON never added) fails too.
+#      package: dpaa2/gen/dpaa2.json and dpaa2/lx2160a/gen/lx2160a.json; then
+#      the generators rerun: mc_census.py --evidence (evidence.cue, needs the
+#      restool tree) and mc-ioctl-policy.py (the policy md and qnt).
+#   4. Drift: git diff --exit-code over data/ and the generated md and qnt
+#      (working tree against the index) fails on a stale output or on authored
+#      facts the export disagrees with, and any untracked file under data/ (a
+#      gen/ JSON never added) fails too. No crate may invoke the cue binary.
 #   5. Stale citations (design D6): every evidence row in the exported
 #      lx2160a.json names a corpus file that exists and, for a line-addressed
 #      row, has at least that many lines.
@@ -30,6 +35,8 @@ fail() {
 
 command -v python3 >/dev/null 2>&1 || fail "python3 not found"
 command -v cue >/dev/null 2>&1 || fail "cue not found on PATH"
+restool="${root%/*/*}/src/restool"
+[ -d "$restool/mc_v10" ] || fail "restool tree not found at $restool (mc_census.py --evidence reads it)"
 
 cd "$data"
 
@@ -38,10 +45,23 @@ cue vet -c ./... || fail "cue vet -c ./... over data/"
 for f in _fixtures/accept*.cue; do
   cue vet -c "$f" || fail "accept fixture refused: data/$f"
 done
-for f in _fixtures/refuse_*.cue; do
-  if cue vet -c "$f" >/dev/null 2>&1; then
+# A count, not a name list: it catches a lost or an unswept fixture with one
+# number to bump when a fixture lands.
+set -- _fixtures/refuse_*.cue
+[ $# -eq 6 ] && [ -f "$1" ] || fail "expected 6 refuse fixtures under data/_fixtures, found: $*"
+for f in "$@"; do
+  want=$(sed -n 's|^// expect: ||p' "$f")
+  [ -n "$want" ] || fail "refuse fixture has no // expect: header: data/$f"
+  if out=$(cue vet -c "$f" 2>&1); then
     fail "refuse fixture vets clean: data/$f"
   fi
+  case $out in
+    *"$want"*) ;;
+    *)
+      echo "$out"
+      fail "refuse fixture refused without its expect substring: data/$f"
+      ;;
+  esac
 done
 
 mkdir -p dpaa2/gen dpaa2/lx2160a/gen
@@ -50,9 +70,17 @@ cue export ./dpaa2 --out json --force --outfile dpaa2/gen/dpaa2.json ||
 cue export ./dpaa2/lx2160a --out json --force --outfile dpaa2/lx2160a/gen/lx2160a.json ||
   fail "cue export ./dpaa2/lx2160a"
 
-if ! git diff --exit-code --name-only -- . >/dev/null; then
-  git diff --name-only -- . | sed 's/^/stale: /'
-  fail "data/ differs from the index (stale gen/ JSON or unstaged fact edits)"
+# --extract stays a manual step: it reads the out-of-repo vendor trees.
+python3 -I "$root/models/helpers/mc_census.py" --evidence >/dev/null ||
+  fail "mc_census.py --evidence"
+python3 -I "$root/models/helpers/mc-ioctl-policy.py" >/dev/null ||
+  fail "mc-ioctl-policy.py render"
+
+generated="../docs/baseline/mc-ioctl-policy.md ../models/core/ioctl_policy.qnt"
+# shellcheck disable=SC2086 # word-split the fixed path list
+if ! git diff --exit-code --name-only -- . $generated >/dev/null; then
+  git diff --name-only -- . $generated | sed 's/^/stale: /'
+  fail "data/ or a generated output differs from the index (stale generator output or unstaged fact edits)"
 fi
 untracked=$(git ls-files --others --exclude-standard --full-name -- .)
 if [ -n "$untracked" ]; then
@@ -80,5 +108,9 @@ for b in bad:
     print(f"stale: {b}")
 sys.exit(1 if bad else 0)
 PY
+
+if grep -rnE 'Command::new\("cue"\)|(^|[;&|(`[:space:]])cue (vet|export|eval|def|fmt|cmd|mod|version)( |$)' "$root/crates"; then
+  fail "a crate invokes the cue binary (cue stays a gate-time tool)"
+fi
 
 echo "PASS: descriptor-ir"

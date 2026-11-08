@@ -1,4 +1,5 @@
 // Refused: a platform fact pinned off the reference firmware.
+// expect: verb.mc_fw_version: conflicting values "10.39.0" and "10.37.0"
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"

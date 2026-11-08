@@ -1,4 +1,5 @@
 // Refused: the authored word is not (base << 4) | version.
+// expect: verb.word: conflicting values 5489 and 5490
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"

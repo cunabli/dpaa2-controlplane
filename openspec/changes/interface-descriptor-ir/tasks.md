@@ -87,10 +87,29 @@ through its acceptance check, per the repo rules.
       update `docs/ROADMAP.md` row #16 state; verify
       `scripts/checks/quality-floor.sh` green on the final tree.
 
+## 5. Review hardening (epic-review synthesis L1–L3; beads iiy.7–iiy.9)
+
+- [x] 5.1 The gate re-runs the deterministic generators and diffs their
+      outputs (bead iiy.7): descriptor-ir.sh runs `mc_census.py
+      --evidence` and the renderer before its diff step, extends the
+      drift diff to evidence.cue/md/qnt, hard-requires the restool tree
+      with a clear message, refuses (never skips) an `@F` citation, and
+      greps crates/ for cue invocations; verify the three scratch-tree
+      staleness tests flip from pass to FAIL.
+- [x] 5.2 Refusal fixtures pin their expected error (bead iiy.8):
+      `// expect:` headers grepped against vet stderr plus a fixture
+      inventory count; verify a corrupted fixture and a deleted fixture
+      set each FAIL the gate.
+- [ ] 5.3 The three small schema holes close (bead iiy.9): evidence-id
+      regex (+ accept.cue id on-scheme), the `_probe_candidates`
+      MaxItems(0) mirror, a verb-membership refuse fixture; verify each
+      refuses at `cue vet -c` and `--extract` stays byte-identical.
+
 ## Workflow follow-up
 
-- Close beads `iiy.1`–`iiy.3` and `iiy.5` as their groups seal; epic `iiy` closes
-  with the change.
+- Close beads `iiy.1`–`iiy.3` and `iiy.5` as their groups seal; group 5
+  (iiy.7–iiy.9) carries the review synthesis dispositions; epic `iiy`
+  closes with the change.
 - Run the epic review (`/epic-review interface-descriptor-ir`) before
   `/opsx:archive`, per project practice.
 - Unblocking: `dpaa2-controlplane-lah.13` (mc-portal-backend 4.1) picks

@@ -1,5 +1,6 @@
 // Refused: a driven verb matches two whitelist rows, so resolution hangs
 // on table order.
+// expect: resolution.candidates."dpsw.get_taildrop": invalid value ["DPSW_GET_TAILDROP","DPSW_SET_TAILDROP"]
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"

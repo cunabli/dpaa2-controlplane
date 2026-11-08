@@ -1,4 +1,5 @@
 // Refused: a portal-backed whitelist row carries no evidence.
+// expect: row.evidence: invalid value []
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"
