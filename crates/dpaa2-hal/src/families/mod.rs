@@ -9,6 +9,7 @@ pub mod dpcon;
 pub mod dpdmux;
 pub mod dpio;
 pub mod dpmac;
+pub mod dpmcp;
 pub mod dpni;
 pub mod dprc;
 pub mod dpseci;

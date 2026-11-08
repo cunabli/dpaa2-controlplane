@@ -29,6 +29,7 @@ pub use families::dpcon::{Dpcon, DpconCommand};
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
 pub use families::dpio::{Dpio, DpioCommand};
 pub use families::dpmac::{Dpmac, DpmacCommand, DpmacCounter};
+pub use families::dpmcp::{Dpmcp, DpmcpCommand};
 pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{
     DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcCommand,
