@@ -44,7 +44,7 @@ through its acceptance check, per the repo rules.
       parsing to the exported whitelist JSON (`serde_json` as a
       dev-dependency only — the module is `#[cfg(test)]`); verify the
       sweep tests pass with verdicts identical to before the flip.
-- [ ] 2.2 Flip `dpaa2-verify`'s `ioctlpolicy` module from md §2 parsing
+- [x] 2.2 Flip `dpaa2-verify`'s `ioctlpolicy` module from md §2 parsing
       to the exported verbs/whitelist JSON; verify
       `tests/ioctl_policy.rs` passes with the same resolved rows and
       verdicts as before the flip.

@@ -479,7 +479,7 @@ pub(crate) fn operator_instruction(
 /// grep classes keep the self-check from matching its own pattern).
 fn preamble(spec: &SuiteSpec, cap_steps: usize) -> String {
     // When the run issues MC commands the kernel gates on CAP_NET_ADMIN,
-    // the operator must run the suite as root (docs/baseline/mc-ioctl-policy.md,
+    // the operator must run the suite as root (IR whitelist CAP_NET_ADMIN flag, ADR-0026;
     // ADR-0004 §7); the count names how many steps need it.
     let operator = if cap_steps == 0 {
         String::new()
