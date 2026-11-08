@@ -42,8 +42,8 @@ impl Dpmac {
     }
 }
 
-/// The whitelisted token-scoped dpmac commands (`docs/baseline/mc-ioctl-policy.md`,
-/// dpmac rows). No IRQ, create, or destroy verb is representable (ADR-0021).
+/// The whitelisted token-scoped dpmac commands (descriptor IR whitelist,
+/// dpmac rows; ADR-0026). No IRQ, create, or destroy verb is representable (ADR-0021).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpmacCommand {
     /// `DPMAC_CMDID_GET_ATTR`, no params (`restool/mc_v10/fsl_dpmac_cmd.h`).

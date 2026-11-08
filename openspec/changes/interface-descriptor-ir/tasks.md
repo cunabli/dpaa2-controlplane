@@ -54,7 +54,7 @@ through its acceptance check, per the repo rules.
       pre-cutover output modulo the generated-header line, and `grep`
       finds no code parsing `docs/baseline/` (documents have zero code
       consumers).
-- [ ] 2.4 Update the ADR-anchored annotations and `data/` README notes
+- [x] 2.4 Update the ADR-anchored annotations and `data/` README notes
       the cut-over calls for; verify `scripts/checks/quality-floor.sh`
       is green end to end.
 

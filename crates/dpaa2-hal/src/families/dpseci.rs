@@ -40,7 +40,7 @@ impl Dpseci {
 }
 
 /// The whitelisted, board-captured token-scoped dpseci commands
-/// (`docs/baseline/mc-ioctl-policy.md`).
+/// (descriptor IR whitelist, ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpseciCommand {
     /// `DPSECI_CMDID_GET_ATTR`, no params.

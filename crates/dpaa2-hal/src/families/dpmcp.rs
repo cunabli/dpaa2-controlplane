@@ -20,7 +20,7 @@ impl Family for Dpmcp {
 }
 
 /// The whitelisted, board-captured token-scoped dpmcp commands
-/// (`docs/baseline/mc-ioctl-policy.md`).
+/// (descriptor IR whitelist, ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpmcpCommand {
     /// `DPMCP_CMDID_GET_ATTR`, a `DPMCP_CMD_V2` id, no params.

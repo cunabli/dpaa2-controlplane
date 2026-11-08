@@ -20,7 +20,7 @@ impl Family for Dpio {
 }
 
 /// The whitelisted, board-captured token-scoped dpio commands
-/// (`docs/baseline/mc-ioctl-policy.md`).
+/// (descriptor IR whitelist, ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpioCommand {
     /// `DPIO_CMDID_GET_ATTR`, no params.

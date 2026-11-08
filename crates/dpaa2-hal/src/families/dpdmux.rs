@@ -43,7 +43,7 @@ impl Dpdmux {
 }
 
 /// The whitelisted, board-captured token-scoped dpdmux commands
-/// (`docs/baseline/mc-ioctl-policy.md`).
+/// (descriptor IR whitelist, ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpdmuxCommand {
     /// `DPDMUX_CMDID_GET_ATTR` (`DPDMUX_CMD_V2`), no params. The V3 and V4

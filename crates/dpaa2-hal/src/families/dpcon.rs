@@ -20,7 +20,7 @@ impl Family for Dpcon {
 }
 
 /// The whitelisted, board-captured token-scoped dpcon commands
-/// (`docs/baseline/mc-ioctl-policy.md`).
+/// (descriptor IR whitelist, ADR-0026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpconCommand {
     /// `DPCON_CMDID_GET_ATTR`, no params.

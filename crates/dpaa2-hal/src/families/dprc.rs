@@ -272,7 +272,7 @@ pub struct DpseciCreate {
 }
 
 /// The whitelisted, board-captured commands carried on a dprc token
-/// (`docs/baseline/mc-ioctl-policy.md`). A child create or destroy is a dprc
+/// (descriptor IR whitelist, ADR-0026). A child create or destroy is a dprc
 /// verb whatever its id's family prefix (mc-portal-backend design D4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DprcCommand {
