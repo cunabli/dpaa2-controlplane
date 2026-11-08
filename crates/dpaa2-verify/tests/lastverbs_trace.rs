@@ -1,4 +1,4 @@
-//! The model records, per step, the §2 verb keys the action emitted through
+//! The model records, per step, the IR `<fam> <verb>` keys the action emitted through
 //! the `/dev/dprc.N` ioctl path (`machine.qnt` `lastVerbs`). This test keeps
 //! the Rust verb catalogue honest against that record: for every committed
 //! ITF trace that carries `lastVerbs`, the step's set must equal

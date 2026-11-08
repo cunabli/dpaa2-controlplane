@@ -279,7 +279,7 @@ pub const ADAPTER_VERBS: &[&str] = &[
 /// The preamble, post-boot and read-back verbs the suite harness issues
 /// (`generate.rs`, `adapter.rs` `readback`/`observe`) beyond a step's own
 /// drive command. `<fam> info` is emitted for every observed family; only
-/// families with a `§2` info row appear.
+/// families with an `info` invocation in the IR export (ADR-0026) appear.
 pub const HARNESS_VERBS: &[&str] = &[
     "restool -m",
     "dprc list",
