@@ -1,0 +1,1928 @@
+{
+    "verbs": {
+        "dpaiop.close": {
+            "id": "dpaiop.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.create": {
+            "id": "dpaiop.create",
+            "base": 2314,
+            "version": 1,
+            "word": 37025,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.destroy": {
+            "id": "dpaiop.destroy",
+            "base": 2442,
+            "version": 1,
+            "word": 39073,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.get_api_version": {
+            "id": "dpaiop.get_api_version",
+            "base": 2570,
+            "version": 1,
+            "word": 41121,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.get_attr": {
+            "id": "dpaiop.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.get_sl_version": {
+            "id": "dpaiop.get_sl_version",
+            "base": 642,
+            "version": 1,
+            "word": 10273,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.get_state": {
+            "id": "dpaiop.get_state",
+            "base": 643,
+            "version": 1,
+            "word": 10289,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpaiop.open": {
+            "id": "dpaiop.open",
+            "base": 2058,
+            "version": 1,
+            "word": 32929,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.close": {
+            "id": "dpbp.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.create": {
+            "id": "dpbp.create",
+            "base": 2308,
+            "version": 1,
+            "word": 36929,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.destroy": {
+            "id": "dpbp.destroy",
+            "base": 2436,
+            "version": 1,
+            "word": 38977,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.get_api_version": {
+            "id": "dpbp.get_api_version",
+            "base": 2564,
+            "version": 1,
+            "word": 41025,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.get_attr": {
+            "id": "dpbp.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpbp.open": {
+            "id": "dpbp.open",
+            "base": 2052,
+            "version": 1,
+            "word": 32833,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.close": {
+            "id": "dpci.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.create": {
+            "id": "dpci.create",
+            "base": 2311,
+            "version": 2,
+            "word": 36978,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.destroy": {
+            "id": "dpci.destroy",
+            "base": 2439,
+            "version": 1,
+            "word": 39025,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.get_api_version": {
+            "id": "dpci.get_api_version",
+            "base": 2567,
+            "version": 1,
+            "word": 41073,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.get_attr": {
+            "id": "dpci.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.get_link_state": {
+            "id": "dpci.get_link_state",
+            "base": 225,
+            "version": 1,
+            "word": 3601,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.get_peer_attr": {
+            "id": "dpci.get_peer_attr",
+            "base": 226,
+            "version": 1,
+            "word": 3617,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpci.open": {
+            "id": "dpci.open",
+            "base": 2055,
+            "version": 1,
+            "word": 32881,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.close": {
+            "id": "dpcon.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.create": {
+            "id": "dpcon.create",
+            "base": 2312,
+            "version": 1,
+            "word": 36993,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.destroy": {
+            "id": "dpcon.destroy",
+            "base": 2440,
+            "version": 1,
+            "word": 39041,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.get_api_version": {
+            "id": "dpcon.get_api_version",
+            "base": 2568,
+            "version": 1,
+            "word": 41089,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.get_attr": {
+            "id": "dpcon.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpcon.open": {
+            "id": "dpcon.open",
+            "base": 2056,
+            "version": 1,
+            "word": 32897,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdbg.create": {
+            "id": "dpdbg.create",
+            "base": 2319,
+            "version": 1,
+            "word": 37105,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdbg.destroy": {
+            "id": "dpdbg.destroy",
+            "base": 2447,
+            "version": 1,
+            "word": 39153,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.close": {
+            "id": "dpdcei.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.create": {
+            "id": "dpdcei.create",
+            "base": 2317,
+            "version": 1,
+            "word": 37073,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.destroy": {
+            "id": "dpdcei.destroy",
+            "base": 2445,
+            "version": 1,
+            "word": 39121,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.get_api_version": {
+            "id": "dpdcei.get_api_version",
+            "base": 2573,
+            "version": 1,
+            "word": 41169,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.get_attr": {
+            "id": "dpdcei.get_attr",
+            "base": 4,
+            "version": 2,
+            "word": 66,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdcei.open": {
+            "id": "dpdcei.open",
+            "base": 2061,
+            "version": 1,
+            "word": 32977,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.close": {
+            "id": "dpdmai.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.create": {
+            "id": "dpdmai.create",
+            "base": 2318,
+            "version": 3,
+            "word": 37091,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.destroy": {
+            "id": "dpdmai.destroy",
+            "base": 2446,
+            "version": 1,
+            "word": 39137,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.get_api_version": {
+            "id": "dpdmai.get_api_version",
+            "base": 2574,
+            "version": 1,
+            "word": 41185,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.get_attr": {
+            "id": "dpdmai.get_attr",
+            "base": 4,
+            "version": 3,
+            "word": 67,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmai.open": {
+            "id": "dpdmai.open",
+            "base": 2062,
+            "version": 1,
+            "word": 32993,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.close": {
+            "id": "dpdmux.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.create": {
+            "id": "dpdmux.create",
+            "base": 2310,
+            "version": 4,
+            "word": 36964,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.destroy": {
+            "id": "dpdmux.destroy",
+            "base": 2438,
+            "version": 1,
+            "word": 39009,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.get_api_version": {
+            "id": "dpdmux.get_api_version",
+            "base": 2566,
+            "version": 1,
+            "word": 41057,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.get_attr": {
+            "id": "dpdmux.get_attr",
+            "base": 4,
+            "version": 2,
+            "word": 66,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.open": {
+            "id": "dpdmux.open",
+            "base": 2054,
+            "version": 1,
+            "word": 32865,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.close": {
+            "id": "dpio.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.create": {
+            "id": "dpio.create",
+            "base": 2307,
+            "version": 1,
+            "word": 36913,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.destroy": {
+            "id": "dpio.destroy",
+            "base": 2435,
+            "version": 1,
+            "word": 38961,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.get_api_version": {
+            "id": "dpio.get_api_version",
+            "base": 2563,
+            "version": 1,
+            "word": 41009,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.get_attr": {
+            "id": "dpio.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpio.open": {
+            "id": "dpio.open",
+            "base": 2051,
+            "version": 1,
+            "word": 32817,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.close": {
+            "id": "dpmac.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.create": {
+            "id": "dpmac.create",
+            "base": 2316,
+            "version": 1,
+            "word": 37057,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.destroy": {
+            "id": "dpmac.destroy",
+            "base": 2444,
+            "version": 1,
+            "word": 39105,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.get_api_version": {
+            "id": "dpmac.get_api_version",
+            "base": 2572,
+            "version": 1,
+            "word": 41153,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.get_attr": {
+            "id": "dpmac.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.get_mac_addr": {
+            "id": "dpmac.get_mac_addr",
+            "base": 197,
+            "version": 1,
+            "word": 3153,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.open": {
+            "id": "dpmac.open",
+            "base": 2060,
+            "version": 1,
+            "word": 32961,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.close": {
+            "id": "dpmcp.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.create": {
+            "id": "dpmcp.create",
+            "base": 2315,
+            "version": 2,
+            "word": 37042,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.destroy": {
+            "id": "dpmcp.destroy",
+            "base": 2443,
+            "version": 1,
+            "word": 39089,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.get_api_version": {
+            "id": "dpmcp.get_api_version",
+            "base": 2571,
+            "version": 1,
+            "word": 41137,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.get_attr": {
+            "id": "dpmcp.get_attr",
+            "base": 4,
+            "version": 2,
+            "word": 66,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmcp.open": {
+            "id": "dpmcp.open",
+            "base": 2059,
+            "version": 1,
+            "word": 32945,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmng.get_version": {
+            "id": "dpmng.get_version",
+            "base": 2097,
+            "version": 1,
+            "word": 33553,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.close": {
+            "id": "dpni.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.create": {
+            "id": "dpni.create",
+            "base": 2305,
+            "version": 7,
+            "word": 36887,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.destroy": {
+            "id": "dpni.destroy",
+            "base": 2433,
+            "version": 1,
+            "word": 38929,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_api_version": {
+            "id": "dpni.get_api_version",
+            "base": 2561,
+            "version": 1,
+            "word": 40977,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_attr": {
+            "id": "dpni.get_attr",
+            "base": 4,
+            "version": 6,
+            "word": 70,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_link_state": {
+            "id": "dpni.get_link_state",
+            "base": 533,
+            "version": 2,
+            "word": 8530,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_max_frame_length": {
+            "id": "dpni.get_max_frame_length",
+            "base": 535,
+            "version": 1,
+            "word": 8561,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_prim_mac": {
+            "id": "dpni.get_prim_mac",
+            "base": 549,
+            "version": 1,
+            "word": 8785,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.get_statistics": {
+            "id": "dpni.get_statistics",
+            "base": 605,
+            "version": 3,
+            "word": 9683,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.open": {
+            "id": "dpni.open",
+            "base": 2049,
+            "version": 1,
+            "word": 32785,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.set_prim_mac": {
+            "id": "dpni.set_prim_mac",
+            "base": 548,
+            "version": 1,
+            "word": 8769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.assign": {
+            "id": "dprc.assign",
+            "base": 343,
+            "version": 1,
+            "word": 5489,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.close": {
+            "id": "dprc.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.connect": {
+            "id": "dprc.connect",
+            "base": 359,
+            "version": 1,
+            "word": 5745,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.create_cont": {
+            "id": "dprc.create_cont",
+            "base": 337,
+            "version": 2,
+            "word": 5394,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.destroy_cont": {
+            "id": "dprc.destroy_cont",
+            "base": 338,
+            "version": 1,
+            "word": 5409,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.disconnect": {
+            "id": "dprc.disconnect",
+            "base": 360,
+            "version": 1,
+            "word": 5761,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_attr": {
+            "id": "dprc.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_connection": {
+            "id": "dprc.get_connection",
+            "base": 364,
+            "version": 1,
+            "word": 5825,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_obj": {
+            "id": "dprc.get_obj",
+            "base": 346,
+            "version": 1,
+            "word": 5537,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_obj_count": {
+            "id": "dprc.get_obj_count",
+            "base": 345,
+            "version": 1,
+            "word": 5521,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_res_count": {
+            "id": "dprc.get_res_count",
+            "base": 347,
+            "version": 1,
+            "word": 5553,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_res_ids": {
+            "id": "dprc.get_res_ids",
+            "base": 348,
+            "version": 1,
+            "word": 5569,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.open": {
+            "id": "dprc.open",
+            "base": 2053,
+            "version": 1,
+            "word": 32849,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.set_locked": {
+            "id": "dprc.set_locked",
+            "base": 363,
+            "version": 1,
+            "word": 5809,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.unassign": {
+            "id": "dprc.unassign",
+            "base": 344,
+            "version": 1,
+            "word": 5505,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.close": {
+            "id": "dprtc.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.create": {
+            "id": "dprtc.create",
+            "base": 2320,
+            "version": 1,
+            "word": 37121,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.destroy": {
+            "id": "dprtc.destroy",
+            "base": 2448,
+            "version": 1,
+            "word": 39169,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.get_api_version": {
+            "id": "dprtc.get_api_version",
+            "base": 2576,
+            "version": 1,
+            "word": 41217,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.get_attr": {
+            "id": "dprtc.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprtc.open": {
+            "id": "dprtc.open",
+            "base": 2064,
+            "version": 1,
+            "word": 33025,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.close": {
+            "id": "dpseci.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.create": {
+            "id": "dpseci.create",
+            "base": 2313,
+            "version": 3,
+            "word": 37011,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.destroy": {
+            "id": "dpseci.destroy",
+            "base": 2441,
+            "version": 1,
+            "word": 39057,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.get_api_version": {
+            "id": "dpseci.get_api_version",
+            "base": 2569,
+            "version": 1,
+            "word": 41105,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.get_attr": {
+            "id": "dpseci.get_attr",
+            "base": 4,
+            "version": 1,
+            "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.get_tx_queue": {
+            "id": "dpseci.get_tx_queue",
+            "base": 407,
+            "version": 1,
+            "word": 6513,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpseci.open": {
+            "id": "dpseci.open",
+            "base": 2057,
+            "version": 1,
+            "word": 32913,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.close": {
+            "id": "dpsw.close",
+            "base": 2048,
+            "version": 1,
+            "word": 32769,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.create": {
+            "id": "dpsw.create",
+            "base": 2306,
+            "version": 3,
+            "word": 36899,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.destroy": {
+            "id": "dpsw.destroy",
+            "base": 2434,
+            "version": 1,
+            "word": 38945,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.get_api_version": {
+            "id": "dpsw.get_api_version",
+            "base": 2562,
+            "version": 1,
+            "word": 40993,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.get_attr": {
+            "id": "dpsw.get_attr",
+            "base": 4,
+            "version": 2,
+            "word": 66,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.open": {
+            "id": "dpsw.open",
+            "base": 2050,
+            "version": 1,
+            "word": 32801,
+            "mc_fw_version": "10.39.0"
+        }
+    },
+    "probes": {
+        "dpmac.set_link_state": {
+            "id": "dpmac.set_link_state",
+            "base": 195,
+            "version": 2,
+            "word": 3122,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpni.set_tx_confirmation_mode": {
+            "id": "dpni.set_tx_confirmation_mode",
+            "base": 614,
+            "version": 1,
+            "word": 9825,
+            "mc_fw_version": "10.39.0"
+        }
+    },
+    "invocations": [
+        {
+            "key": "(every invocation)",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "mc_get_version",
+                    "verb": "dpmng.get_version"
+                },
+                {
+                    "flib": "dprc_open",
+                    "verb": "dprc.open"
+                },
+                {
+                    "flib": "dprc_close",
+                    "verb": "dprc.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "restool startup: dpmng version check, then open/close the root dprc"
+        },
+        {
+            "key": "dprc assign",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dprc_assign",
+                    "verb": "dprc.assign"
+                }
+            ],
+            "claim": "verified",
+            "note": "plug/unplug (--plugged); the model driver's sibling move (--child) resolves here too"
+        },
+        {
+            "key": "dprc connect",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dprc_connect",
+                    "verb": "dprc.connect"
+                }
+            ],
+            "claim": "verified",
+            "note": "wire two endpoints"
+        },
+        {
+            "key": "dprc disconnect",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dprc_disconnect",
+                    "verb": "dprc.disconnect"
+                }
+            ],
+            "claim": "verified",
+            "note": "unwire an endpoint"
+        },
+        {
+            "key": "dprc show",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dprc_get_obj_count",
+                    "verb": "dprc.get_obj_count"
+                },
+                {
+                    "flib": "dprc_get_obj",
+                    "verb": "dprc.get_obj"
+                }
+            ],
+            "claim": "verified",
+            "note": "enumerate the container (show_mc_objects path)"
+        },
+        {
+            "key": "dprc sync",
+            "table": "adapter",
+            "calls": [],
+            "claim": "verified",
+            "note": "no MC command; writes /sys/bus/fsl-mc/rescan"
+        },
+        {
+            "key": "dpni create",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpni_create_v10",
+                    "verb": "dpni.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpni info",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpni_open_v10",
+                    "verb": "dpni.open"
+                },
+                {
+                    "flib": "dpni_get_attributes_v10",
+                    "verb": "dpni.get_attr"
+                },
+                {
+                    "flib": "dpni_get_api_version_v10",
+                    "verb": "dpni.get_api_version"
+                },
+                {
+                    "flib": "dpni_get_primary_mac_addr_v10",
+                    "verb": "dpni.get_prim_mac"
+                },
+                {
+                    "flib": "dpni_get_link_state_v10",
+                    "verb": "dpni.get_link_state"
+                },
+                {
+                    "flib": "dpni_get_statistics_v10",
+                    "verb": "dpni.get_statistics"
+                },
+                {
+                    "flib": "dpni_get_max_frame_length",
+                    "verb": "dpni.get_max_frame_length"
+                },
+                {
+                    "flib": "dprc_get_connection",
+                    "verb": "dprc.get_connection"
+                },
+                {
+                    "flib": "dpni_close_v10",
+                    "verb": "dpni.close"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpni update",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpni_open_v10",
+                    "verb": "dpni.open"
+                },
+                {
+                    "flib": "dpni_get_attributes_v10",
+                    "verb": "dpni.get_attr"
+                },
+                {
+                    "flib": "dpni_set_primary_mac_addr_v10",
+                    "verb": "dpni.set_prim_mac"
+                },
+                {
+                    "flib": "dpni_close_v10",
+                    "verb": "dpni.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "adapter set_mac and the model driver's PreplugMutate both pass only --mac-addr"
+        },
+        {
+            "key": "dpni destroy",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpni_destroy_v10",
+                    "verb": "dpni.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpbp create",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpbp_create_v10",
+                    "verb": "dpbp.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpbp destroy",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpbp_destroy_v10",
+                    "verb": "dpbp.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": "rollback / <kind> destroy"
+        },
+        {
+            "key": "dpio create",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpio_create_v10",
+                    "verb": "dpio.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpio destroy",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpio_destroy_v10",
+                    "verb": "dpio.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": "rollback / <kind> destroy"
+        },
+        {
+            "key": "dpcon create",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpcon_create_v10",
+                    "verb": "dpcon.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpcon destroy",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpcon_destroy_v10",
+                    "verb": "dpcon.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": "rollback / <kind> destroy"
+        },
+        {
+            "key": "dpmcp create",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpmcp_create_v10",
+                    "verb": "dpmcp.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpmcp destroy",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpmcp_destroy_v10",
+                    "verb": "dpmcp.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": "rollback / <kind> destroy"
+        },
+        {
+            "key": "dpmac info",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dpmac_open_v10",
+                    "verb": "dpmac.open"
+                },
+                {
+                    "flib": "dpmac_get_attributes_v10",
+                    "verb": "dpmac.get_attr"
+                },
+                {
+                    "flib": "dpmac_get_mac_addr_v10",
+                    "verb": "dpmac.get_mac_addr"
+                },
+                {
+                    "flib": "dpmac_get_api_version_v10",
+                    "verb": "dpmac.get_api_version"
+                },
+                {
+                    "flib": "dpmac_close_v10",
+                    "verb": "dpmac.close"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dprc create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_create_container",
+                    "verb": "dprc.create_cont"
+                }
+            ],
+            "claim": "verified",
+            "note": "CreateContainer"
+        },
+        {
+            "key": "dprc unassign",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_unassign",
+                    "verb": "dprc.unassign"
+                }
+            ],
+            "claim": "verified",
+            "note": "AssignChild pulled one hop up"
+        },
+        {
+            "key": "dprc set-locked",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_set_locked",
+                    "verb": "dprc.set_locked"
+                }
+            ],
+            "claim": "verified",
+            "note": "SetLocked"
+        },
+        {
+            "key": "dprc destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_destroy_container",
+                    "verb": "dprc.destroy_cont"
+                }
+            ],
+            "claim": "verified",
+            "note": "Destroy of a dprc"
+        },
+        {
+            "key": "dpdbg create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdbg_create_v10",
+                    "verb": "dpdbg.create"
+                }
+            ],
+            "claim": "read",
+            "note": "no args; pins container/id itself"
+        },
+        {
+            "key": "dpdbg destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdbg_destroy_v10",
+                    "verb": "dpdbg.destroy"
+                }
+            ],
+            "claim": "read",
+            "note": "no args"
+        },
+        {
+            "key": "dpci create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpci_create_v10",
+                    "verb": "dpci.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpci destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpci_destroy_v10",
+                    "verb": "dpci.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmux create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmux_create_v10",
+                    "verb": "dpdmux.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmux destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmux_destroy_v10",
+                    "verb": "dpdmux.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmai create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmai_create_v10",
+                    "verb": "dpdmai.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmai destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmai_destroy_v10",
+                    "verb": "dpdmai.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdcei create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdcei_create_v10",
+                    "verb": "dpdcei.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdcei destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdcei_destroy_v10",
+                    "verb": "dpdcei.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpsw create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpsw_create_v10",
+                    "verb": "dpsw.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpsw destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpsw_destroy_v10",
+                    "verb": "dpsw.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpseci create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpseci_create_v10",
+                    "verb": "dpseci.create"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpseci destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpseci_destroy_v10",
+                    "verb": "dpseci.destroy"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpmac create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpmac_create_v10",
+                    "verb": "dpmac.create"
+                }
+            ],
+            "claim": "read",
+            "note": "restool supports it; models never create dpmacs"
+        },
+        {
+            "key": "dpmac destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpmac_destroy_v10",
+                    "verb": "dpmac.destroy"
+                }
+            ],
+            "claim": "read",
+            "note": ""
+        },
+        {
+            "key": "dpaiop create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpaiop_create_v10",
+                    "verb": "dpaiop.create"
+                }
+            ],
+            "claim": "read",
+            "note": ""
+        },
+        {
+            "key": "dpaiop destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpaiop_destroy_v10",
+                    "verb": "dpaiop.destroy"
+                }
+            ],
+            "claim": "read",
+            "note": ""
+        },
+        {
+            "key": "dprtc create",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprtc_create_v10",
+                    "verb": "dprtc.create"
+                }
+            ],
+            "claim": "read",
+            "note": ""
+        },
+        {
+            "key": "dprtc destroy",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprtc_destroy_v10",
+                    "verb": "dprtc.destroy"
+                }
+            ],
+            "claim": "read",
+            "note": ""
+        },
+        {
+            "key": "restool -m",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "mc_get_version",
+                    "verb": "dpmng.get_version"
+                }
+            ],
+            "claim": "verified",
+            "note": "reference-pair assert; reuses the startup version query, opens no dprc"
+        },
+        {
+            "key": "dprc list",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_get_obj_count",
+                    "verb": "dprc.get_obj_count"
+                },
+                {
+                    "flib": "dprc_get_obj",
+                    "verb": "dprc.get_obj"
+                },
+                {
+                    "flib": "dprc_get_res_count",
+                    "verb": "dprc.get_res_count"
+                },
+                {
+                    "flib": "dprc_get_res_ids",
+                    "verb": "dprc.get_res_ids"
+                }
+            ],
+            "claim": "verified",
+            "note": "preamble tree walk"
+        },
+        {
+            "key": "dprc generate-dpl",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_get_obj_count",
+                    "verb": "dprc.get_obj_count"
+                },
+                {
+                    "flib": "dprc_get_connection",
+                    "verb": "dprc.get_connection"
+                },
+                {
+                    "flib": "dprc_get_attributes",
+                    "verb": "dprc.get_attr"
+                },
+                {
+                    "flib": "dpni_open_v10",
+                    "verb": "dpni.open"
+                },
+                {
+                    "flib": "dpni_get_attributes_v10",
+                    "verb": "dpni.get_attr"
+                },
+                {
+                    "flib": "dpni_get_primary_mac_addr_v10",
+                    "verb": "dpni.get_prim_mac"
+                },
+                {
+                    "flib": "dpni_close_v10",
+                    "verb": "dpni.close"
+                },
+                {
+                    "flib": "dpmac_open_v10",
+                    "verb": "dpmac.open"
+                },
+                {
+                    "flib": "dpmac_get_attributes_v10",
+                    "verb": "dpmac.get_attr"
+                },
+                {
+                    "flib": "dpmac_close_v10",
+                    "verb": "dpmac.close"
+                },
+                {
+                    "flib": "dpbp_open_v10",
+                    "verb": "dpbp.open"
+                },
+                {
+                    "flib": "dpbp_get_attributes_v10",
+                    "verb": "dpbp.get_attr"
+                },
+                {
+                    "flib": "dpbp_close_v10",
+                    "verb": "dpbp.close"
+                },
+                {
+                    "flib": "dpio_open_v10",
+                    "verb": "dpio.open"
+                },
+                {
+                    "flib": "dpio_get_attributes_v10",
+                    "verb": "dpio.get_attr"
+                },
+                {
+                    "flib": "dpio_close_v10",
+                    "verb": "dpio.close"
+                },
+                {
+                    "flib": "dpcon_open_v10",
+                    "verb": "dpcon.open"
+                },
+                {
+                    "flib": "dpcon_get_attributes_v10",
+                    "verb": "dpcon.get_attr"
+                },
+                {
+                    "flib": "dpcon_close_v10",
+                    "verb": "dpcon.close"
+                },
+                {
+                    "flib": "dpmcp_open_v10",
+                    "verb": "dpmcp.open"
+                },
+                {
+                    "flib": "dpmcp_get_attributes_v10",
+                    "verb": "dpmcp.get_attr"
+                },
+                {
+                    "flib": "dpmcp_close_v10",
+                    "verb": "dpmcp.close"
+                },
+                {
+                    "flib": "dpci_open_v10",
+                    "verb": "dpci.open"
+                },
+                {
+                    "flib": "dpci_get_attributes_v10",
+                    "verb": "dpci.get_attr"
+                },
+                {
+                    "flib": "dpci_get_peer_attributes_v10",
+                    "verb": "dpci.get_peer_attr"
+                },
+                {
+                    "flib": "dpci_close_v10",
+                    "verb": "dpci.close"
+                },
+                {
+                    "flib": "dpseci_open_v10",
+                    "verb": "dpseci.open"
+                },
+                {
+                    "flib": "dpseci_get_attributes_v10",
+                    "verb": "dpseci.get_attr"
+                },
+                {
+                    "flib": "dpseci_get_tx_queue_v10",
+                    "verb": "dpseci.get_tx_queue"
+                },
+                {
+                    "flib": "dpseci_close_v10",
+                    "verb": "dpseci.close"
+                },
+                {
+                    "flib": "dpsw_open_v10",
+                    "verb": "dpsw.open"
+                },
+                {
+                    "flib": "dpsw_get_attributes_v10",
+                    "verb": "dpsw.get_attr"
+                },
+                {
+                    "flib": "dpsw_close_v10",
+                    "verb": "dpsw.close"
+                },
+                {
+                    "flib": "dpdmux_open_v10",
+                    "verb": "dpdmux.open"
+                },
+                {
+                    "flib": "dpdmux_get_attributes_v10",
+                    "verb": "dpdmux.get_attr"
+                },
+                {
+                    "flib": "dpdmux_close_v10",
+                    "verb": "dpdmux.close"
+                },
+                {
+                    "flib": "dpdcei_open_v10",
+                    "verb": "dpdcei.open"
+                },
+                {
+                    "flib": "dpdcei_get_attributes_v10",
+                    "verb": "dpdcei.get_attr"
+                },
+                {
+                    "flib": "dpdcei_close_v10",
+                    "verb": "dpdcei.close"
+                },
+                {
+                    "flib": "dpdmai_open_v10",
+                    "verb": "dpdmai.open"
+                },
+                {
+                    "flib": "dpdmai_get_attributes_v10",
+                    "verb": "dpdmai.get_attr"
+                },
+                {
+                    "flib": "dpdmai_close_v10",
+                    "verb": "dpdmai.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "read-only DPL walk over every object family; distinct whitelist entries shown"
+        },
+        {
+            "key": "dprc info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprc_get_attributes",
+                    "verb": "dprc.get_attr"
+                }
+            ],
+            "claim": "verified",
+            "note": "hand-authored hooks, not drive_with/readback (which use dprc show); a run verb"
+        },
+        {
+            "key": "dpbp info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpbp_open_v10",
+                    "verb": "dpbp.open"
+                },
+                {
+                    "flib": "dpbp_get_attributes_v10",
+                    "verb": "dpbp.get_attr"
+                },
+                {
+                    "flib": "dpbp_get_api_version_v10",
+                    "verb": "dpbp.get_api_version"
+                },
+                {
+                    "flib": "dpbp_close_v10",
+                    "verb": "dpbp.close"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpci info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpci_open_v10",
+                    "verb": "dpci.open"
+                },
+                {
+                    "flib": "dpci_get_attributes_v10",
+                    "verb": "dpci.get_attr"
+                },
+                {
+                    "flib": "dpci_get_api_version_v10",
+                    "verb": "dpci.get_api_version"
+                },
+                {
+                    "flib": "dpci_get_link_state_v10",
+                    "verb": "dpci.get_link_state"
+                },
+                {
+                    "flib": "dpci_get_peer_attributes_v10",
+                    "verb": "dpci.get_peer_attr"
+                },
+                {
+                    "flib": "dpci_close_v10",
+                    "verb": "dpci.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "renders link status"
+        },
+        {
+            "key": "dpdcei info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdcei_open_v10",
+                    "verb": "dpdcei.open"
+                },
+                {
+                    "flib": "dpdcei_get_attributes_v10",
+                    "verb": "dpdcei.get_attr"
+                },
+                {
+                    "flib": "dpdcei_get_api_version_v10",
+                    "verb": "dpdcei.get_api_version"
+                },
+                {
+                    "flib": "dpdcei_close_v10",
+                    "verb": "dpdcei.close"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmai info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmai_open_v10",
+                    "verb": "dpdmai.open"
+                },
+                {
+                    "flib": "dpdmai_get_attributes_v10",
+                    "verb": "dpdmai.get_attr"
+                },
+                {
+                    "flib": "dpdmai_get_api_version_v10",
+                    "verb": "dpdmai.get_api_version"
+                },
+                {
+                    "flib": "dpdmai_close_v10",
+                    "verb": "dpdmai.close"
+                }
+            ],
+            "claim": "verified",
+            "note": ""
+        },
+        {
+            "key": "dpdmux info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpdmux_open_v10",
+                    "verb": "dpdmux.open"
+                },
+                {
+                    "flib": "dpdmux_get_attributes_v10",
+                    "verb": "dpdmux.get_attr"
+                },
+                {
+                    "flib": "dpdmux_get_api_version_v10",
+                    "verb": "dpdmux.get_api_version"
+                },
+                {
+                    "flib": "dpdmux_close_v10",
+                    "verb": "dpdmux.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "per-interface blocks"
+        },
+        {
+            "key": "dpsw info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpsw_open_v10",
+                    "verb": "dpsw.open"
+                },
+                {
+                    "flib": "dpsw_get_attributes_v10",
+                    "verb": "dpsw.get_attr"
+                },
+                {
+                    "flib": "dpsw_get_api_version_v10",
+                    "verb": "dpsw.get_api_version"
+                },
+                {
+                    "flib": "dpsw_close_v10",
+                    "verb": "dpsw.close"
+                }
+            ],
+            "claim": "verified",
+            "note": "per-interface blocks"
+        },
+        {
+            "key": "dpio info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpio_open_v10",
+                    "verb": "dpio.open"
+                },
+                {
+                    "flib": "dpio_get_attributes_v10",
+                    "verb": "dpio.get_attr"
+                },
+                {
+                    "flib": "dpio_get_api_version_v10",
+                    "verb": "dpio.get_api_version"
+                },
+                {
+                    "flib": "dpio_close_v10",
+                    "verb": "dpio.close"
+                }
+            ],
+            "claim": "read",
+            "note": "postboot absence check only"
+        },
+        {
+            "key": "dpcon info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpcon_open_v10",
+                    "verb": "dpcon.open"
+                },
+                {
+                    "flib": "dpcon_get_attributes_v10",
+                    "verb": "dpcon.get_attr"
+                },
+                {
+                    "flib": "dpcon_get_api_version_v10",
+                    "verb": "dpcon.get_api_version"
+                },
+                {
+                    "flib": "dpcon_close_v10",
+                    "verb": "dpcon.close"
+                }
+            ],
+            "claim": "read",
+            "note": "postboot absence check only"
+        },
+        {
+            "key": "dpmcp info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpmcp_open_v10",
+                    "verb": "dpmcp.open"
+                },
+                {
+                    "flib": "dpmcp_get_attributes_v10",
+                    "verb": "dpmcp.get_attr"
+                },
+                {
+                    "flib": "dpmcp_get_api_version_v10",
+                    "verb": "dpmcp.get_api_version"
+                },
+                {
+                    "flib": "dpmcp_close_v10",
+                    "verb": "dpmcp.close"
+                }
+            ],
+            "claim": "read",
+            "note": "postboot absence check only"
+        },
+        {
+            "key": "dpseci info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpseci_open_v10",
+                    "verb": "dpseci.open"
+                },
+                {
+                    "flib": "dpseci_get_attributes_v10",
+                    "verb": "dpseci.get_attr"
+                },
+                {
+                    "flib": "dpseci_get_api_version_v10",
+                    "verb": "dpseci.get_api_version"
+                },
+                {
+                    "flib": "dpseci_get_tx_queue_v10",
+                    "verb": "dpseci.get_tx_queue"
+                },
+                {
+                    "flib": "dpseci_close_v10",
+                    "verb": "dpseci.close"
+                }
+            ],
+            "claim": "read",
+            "note": "postboot absence check only"
+        },
+        {
+            "key": "dpaiop info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dpaiop_open_v10",
+                    "verb": "dpaiop.open"
+                },
+                {
+                    "flib": "dpaiop_get_attributes_v10",
+                    "verb": "dpaiop.get_attr"
+                },
+                {
+                    "flib": "dpaiop_get_api_version_v10",
+                    "verb": "dpaiop.get_api_version"
+                },
+                {
+                    "flib": "dpaiop_get_sl_version_v10",
+                    "verb": "dpaiop.get_sl_version"
+                },
+                {
+                    "flib": "dpaiop_get_state_v10",
+                    "verb": "dpaiop.get_state"
+                },
+                {
+                    "flib": "dpaiop_close_v10",
+                    "verb": "dpaiop.close"
+                }
+            ],
+            "claim": "read",
+            "note": "not created by committed suites"
+        },
+        {
+            "key": "dprtc info",
+            "table": "harness",
+            "calls": [
+                {
+                    "flib": "dprtc_open_v10",
+                    "verb": "dprtc.open"
+                },
+                {
+                    "flib": "dprtc_get_attributes_v10",
+                    "verb": "dprtc.get_attr"
+                },
+                {
+                    "flib": "dprtc_get_api_version_v10",
+                    "verb": "dprtc.get_api_version"
+                },
+                {
+                    "flib": "dprtc_close_v10",
+                    "verb": "dprtc.close"
+                }
+            ],
+            "claim": "read",
+            "note": "not created by committed suites"
+        }
+    ]
+}

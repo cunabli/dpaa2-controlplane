@@ -28,7 +28,7 @@ through its acceptance check, per the repo rules.
       trace carried over as authored data); verify a re-run against
       unchanged trees is byte-identical and `cue vet` is green over the
       full residents.
-- [ ] 1.4 Add the export script to `scripts/checks/` (vet + per-package
+- [x] 1.4 Add the export script to `scripts/checks/` (vet + per-package
       `cue export` into each namespace's `gen/` + `git diff
       --exit-code data/`) and wire it into `quality-floor.sh`; verify a
       second export produces zero diff, the gate fails on a deliberately

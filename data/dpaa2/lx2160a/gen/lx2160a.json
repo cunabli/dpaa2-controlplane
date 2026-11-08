@@ -1,0 +1,1062 @@
+{
+    "whitelist": [
+        {
+            "name": "DPDBG_DUMP",
+            "value": 4864,
+            "mask": 65520,
+            "size": 28,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPDBG_SET",
+            "value": 5120,
+            "mask": 65520,
+            "size": 28,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_CONTAINER_ID",
+            "value": 33536,
+            "mask": 65520,
+            "size": 8,
+            "token": false,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_CREATE_CONT",
+            "value": 5392,
+            "mask": 65520,
+            "size": 40,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_DESTROY_CONT",
+            "value": 5408,
+            "mask": 65520,
+            "size": 12,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_ASSIGN",
+            "value": 5488,
+            "mask": 65520,
+            "size": 40,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_UNASSIGN",
+            "value": 5504,
+            "mask": 65520,
+            "size": 40,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_OBJ_COUNT",
+            "value": 5520,
+            "mask": 65520,
+            "size": 16,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_OBJ",
+            "value": 5536,
+            "mask": 65520,
+            "size": 12,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_RES_COUNT",
+            "value": 5552,
+            "mask": 65520,
+            "size": 32,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_RES_IDS",
+            "value": 5568,
+            "mask": 65520,
+            "size": 40,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_SET_OBJ_LABEL",
+            "value": 5648,
+            "mask": 65520,
+            "size": 48,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_SET_LOCKED",
+            "value": 5808,
+            "mask": 65520,
+            "size": 16,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_CONNECT",
+            "value": 5744,
+            "mask": 65520,
+            "size": 56,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_DISCONNECT",
+            "value": 5760,
+            "mask": 65520,
+            "size": 32,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_POOL",
+            "value": 5776,
+            "mask": 65520,
+            "size": 12,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_POOL_COUNT",
+            "value": 5792,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_CONNECTION",
+            "value": 5824,
+            "mask": 65520,
+            "size": 32,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPRC_GET_MEM",
+            "value": 5840,
+            "mask": 65520,
+            "size": 12,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPCI_GET_LINK_STATE",
+            "value": 3600,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPCI_GET_PEER_ATTR",
+            "value": 3616,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPAIOP_GET_SL_VERSION",
+            "value": 10272,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPAIOP_GET_STATE",
+            "value": 10288,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPMNG_GET_VERSION",
+            "value": 33552,
+            "mask": 65520,
+            "size": 8,
+            "token": false,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPSECI_GET_TX_QUEUE",
+            "value": 6512,
+            "mask": 65520,
+            "size": 14,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPMAC_GET_COUNTER",
+            "value": 3136,
+            "mask": 65520,
+            "size": 9,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPMAC_GET_MAC_ADDR",
+            "value": 3152,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPNI_SET_PRIM_MAC",
+            "value": 8768,
+            "mask": 65520,
+            "size": 16,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPNI_GET_PRIM_MAC",
+            "value": 8784,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPNI_GET_STATISTICS",
+            "value": 9680,
+            "mask": 65520,
+            "size": 10,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPNI_GET_LINK_STATE",
+            "value": 8528,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPNI_GET_MAX_FRAME_LENGTH",
+            "value": 8560,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPSW_GET_TAILDROP",
+            "value": 2688,
+            "mask": 65520,
+            "size": 14,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPSW_SET_TAILDROP",
+            "value": 2704,
+            "mask": 65520,
+            "size": 24,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPSW_IF_GET_COUNTER",
+            "value": 832,
+            "mask": 65520,
+            "size": 11,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPSW_IF_GET_MAX_FRAME_LENGTH",
+            "value": 1104,
+            "mask": 65520,
+            "size": 10,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPDMUX_GET_COUNTER",
+            "value": 2848,
+            "mask": 65520,
+            "size": 11,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DPDMUX_IF_GET_MAX_FRAME_LENGTH",
+            "value": 2592,
+            "mask": 65520,
+            "size": 10,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "GET_ATTR",
+            "value": 64,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "GET_IRQ_MASK",
+            "value": 336,
+            "mask": 65520,
+            "size": 13,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "GET_IRQ_STATUS",
+            "value": 352,
+            "mask": 65520,
+            "size": 13,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "CLOSE",
+            "value": 32768,
+            "mask": 65520,
+            "size": 8,
+            "token": true,
+            "cap_net_admin": false,
+            "check_module_id": false,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "OPEN",
+            "value": 32768,
+            "mask": 64512,
+            "size": 12,
+            "token": false,
+            "cap_net_admin": false,
+            "check_module_id": true,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "GET_API_VERSION",
+            "value": 40960,
+            "mask": 64512,
+            "size": 8,
+            "token": false,
+            "cap_net_admin": false,
+            "check_module_id": true,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "DESTROY",
+            "value": 38912,
+            "mask": 64512,
+            "size": 12,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": true,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        },
+        {
+            "name": "CREATE",
+            "value": 36864,
+            "mask": 64512,
+            "size": 64,
+            "token": true,
+            "cap_net_admin": true,
+            "check_module_id": true,
+            "provenance": {
+                "kernel": {
+                    "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                    "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                    "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                },
+                "restool": {
+                    "tag": "lf-6.6.52-2.2.0",
+                    "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                },
+                "mc_fw_version": "10.39.0"
+            },
+            "portal_backed": false,
+            "evidence": []
+        }
+    ]
+}
