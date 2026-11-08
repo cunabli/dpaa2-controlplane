@@ -26,6 +26,7 @@ pub use crate::core::portal::{
 };
 pub use families::dpbp::{Dpbp, DpbpCommand};
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
+pub use families::dpio::{Dpio, DpioCommand};
 pub use families::dpmac::{Dpmac, DpmacCommand, DpmacCounter};
 pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{

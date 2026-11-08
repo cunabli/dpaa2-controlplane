@@ -16,9 +16,10 @@ use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
 use crate::{
     CommandName, Dpbp, DpbpCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter, DpdmuxCreate,
-    DpdmuxMethod, DpioChannelMode, DpioCreate, Dpmac, DpmacCommand, DpmacCounter, Dpni,
-    DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci, DpseciCommand, Dpsw, DpswBroadcast,
-    DpswCommand, DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType, ResourceType,
+    DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac, DpmacCommand,
+    DpmacCounter, Dpni, DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci, DpseciCommand, Dpsw,
+    DpswBroadcast, DpswCommand, DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType,
+    ResourceType,
 };
 
 /// The policy table the kernel whitelist is read from.
@@ -210,6 +211,12 @@ fn dpbp() -> Vec<DpbpCommand> {
     })
 }
 
+fn dpio() -> Vec<DpioCommand> {
+    chain(DpioCommand::GetAttributes, |command| match command {
+        DpioCommand::GetAttributes => None,
+    })
+}
+
 fn dpseci() -> Vec<DpseciCommand> {
     use DpseciCommand as C;
     chain(C::GetAttributes, |command| match command {
@@ -272,6 +279,7 @@ fn every_word() -> Vec<(String, CommandId)> {
     words.extend(sum("dpsw", dpsw()));
     words.extend(sum("dpdmux", dpdmux()));
     words.extend(sum("dpbp", dpbp()));
+    words.extend(sum("dpio", dpio()));
     words.extend(sum("dpseci", dpseci()));
     words.extend(
         dpseci_read()
@@ -281,6 +289,7 @@ fn every_word() -> Vec<(String, CommandId)> {
     words.extend([
         ("OPEN dpbp".to_owned(), Dpbp::OPEN),
         ("OPEN dpdmux".to_owned(), Dpdmux::OPEN),
+        ("OPEN dpio".to_owned(), Dpio::OPEN),
         ("OPEN dpmac".to_owned(), Dpmac::OPEN),
         ("OPEN dpni".to_owned(), Dpni::OPEN),
         ("OPEN dprc".to_owned(), Dprc::OPEN),
@@ -349,11 +358,12 @@ fn the_sweep_covers_every_variant() {
         dpsw().len(),
         dpdmux().len(),
         dpbp().len(),
+        dpio().len(),
         dpseci().len(),
         dpseci_read().len(),
     ];
-    assert_eq!(counts, [26, 3, 5, 4, 3, 1, 2, 5]);
-    assert_eq!(every_word().len(), 49 + 8 + 6 + 1);
+    assert_eq!(counts, [26, 3, 5, 4, 3, 1, 1, 2, 5]);
+    assert_eq!(every_word().len(), 50 + 9 + 6 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of

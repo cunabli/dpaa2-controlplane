@@ -6,6 +6,7 @@
 
 pub mod dpbp;
 pub mod dpdmux;
+pub mod dpio;
 pub mod dpmac;
 pub mod dpni;
 pub mod dprc;
