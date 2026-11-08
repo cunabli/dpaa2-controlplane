@@ -449,7 +449,8 @@ state.
 
 - **WHEN** the ioctl-policy test resolves the verbs this family drives
 - **THEN** every emitted command id matches an accepted whitelist entry
-  in `docs/baseline/mc-ioctl-policy.md`
+  in the descriptor IR's exported whitelist (ADR-0026; the
+  `mc-ioctl-policy.md` tables are that IR's rendering)
 
 ### Requirement: The shim reads the dpsw observation surface typed
 
