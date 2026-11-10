@@ -69,12 +69,10 @@ impl CommandId {
     }
 }
 
-/// An MC authentication token, returned by [`DpseciRead::Open`] and passed to the
-/// token-scoped reads. Distinct from a raw `u16` so a token is never confused
-/// with an object id or a queue index; it is only ever minted from an `Open`
-/// response, never fabricated.
-///
-/// [`DpseciRead::Open`]: crate::DpseciRead::Open
+/// An MC authentication token, returned in the header of an OPEN answer and
+/// carried by the [`crate::Handle`] that sends the token-scoped verbs. Distinct
+/// from a raw `u16` so a token is never confused with an object id or a queue
+/// index; it is only ever minted from an `Open` response, never fabricated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Token(pub(crate) u16);
 

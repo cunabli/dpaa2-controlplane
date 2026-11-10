@@ -41,9 +41,9 @@ use dpaa2_api::families::dpsw::{
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc as dprc_plan;
+use dpaa2_hal::families::dpseci::GetAttributes as DpseciGetAttributes;
 use dpaa2_hal::{
-    ApiVersion, DpseciAttributes, DpseciRead, McPortal, McStatus, Outcome, ReadResponse,
-    TransportRefusal,
+    ApiVersion, Dpseci, DpseciAttributes, Handle, McPortal, McStatus, TransportRefusal,
 };
 
 use crate::parse;
@@ -439,51 +439,39 @@ fn portal_mc_refusal(status: McStatus) -> Error {
     }
 }
 
-/// Runs Open → `GetAttributes` → `GetApiVersion` → Close against the MC portal at `path`,
-/// mapping hal's three outcomes (dpseci-typestate task 3.2; task 4.1 adds the version leg;
-/// ADR-0018). Both reads ride one session — the status row shows the options mask and the
-/// API version together or not at all — and the token is closed best-effort even when a read
-/// faults (ADR-0021). Pulled out as a free function so the unobservable arm is unit-testable
-/// against a nonexistent device path with no board.
+/// Runs Open → `GetAttributes` → `GetApiVersion` → Close against the MC portal at `path`
+/// over hal's typed send seam (dpseci-typestate task 3.2; task 4.1 adds the version leg;
+/// mc-portal-backend design D12; ADR-0018). Both reads ride one session — the status row
+/// shows the options mask and the API version together or not at all — and the handle is
+/// closed best-effort even when a read faults; a close the transport refuses leaves hal's
+/// leak record (ADR-0021). Pulled out as a free function so the unobservable arm is
+/// unit-testable against a nonexistent device path with no board.
 pub(crate) fn read_dpseci_over_portal(
     path: impl AsRef<Path>,
     dpseci_id: u32,
 ) -> Result<DpseciReadout, Error> {
     let path = path.as_ref();
-    let portal = match McPortal::open(path) {
+    let mut portal = match McPortal::open(path) {
         Ok(p) => p,
         Err(e) => return classify_portal_io(&e, &format!("open {}", path.display())),
     };
-    let token = match portal.execute(DpseciRead::Open { dpseci_id }) {
-        Ok(Outcome::Response(ReadResponse::Opened(t))) => t,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
-        Ok(Outcome::Response(other)) => {
-            return Err(Error::Backend(format!("dpseci OPEN: unexpected {other:?}")));
-        }
+    let mut handle = match Handle::<Dpseci>::open(&mut portal, dpseci_id) {
+        Ok(Ok(handle)) => handle,
+        Ok(Err(s)) => return Err(portal_mc_refusal(s)),
         Err(refusal) => return classify_portal_refusal(refusal, "OPEN"),
     };
-    let attr = portal.execute(DpseciRead::GetAttributes { token });
-    let version = portal.execute(DpseciRead::GetApiVersion);
+    let attr = handle.send(&mut portal, DpseciGetAttributes);
+    let version = Dpseci::api_version(&mut portal);
     // Best-effort close: the token must be released whether or not the reads succeeded.
-    let _ = portal.execute(DpseciRead::Close { token });
+    let _ = handle.close(&mut portal);
     let attr = match attr {
-        Ok(Outcome::Response(ReadResponse::Attributes(a))) => a,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
-        Ok(Outcome::Response(other)) => {
-            return Err(Error::Backend(format!(
-                "dpseci GET_ATTR: unexpected {other:?}"
-            )));
-        }
+        Ok(Ok(a)) => a,
+        Ok(Err(s)) => return Err(portal_mc_refusal(s)),
         Err(refusal) => return classify_portal_refusal(refusal, "GET_ATTR"),
     };
     let version = match version {
-        Ok(Outcome::Response(ReadResponse::ApiVersion(v))) => v,
-        Ok(Outcome::Status(s)) => return Err(portal_mc_refusal(s)),
-        Ok(Outcome::Response(other)) => {
-            return Err(Error::Backend(format!(
-                "dpseci GET_API_VERSION: unexpected {other:?}"
-            )));
-        }
+        Ok(Ok(v)) => v,
+        Ok(Err(s)) => return Err(portal_mc_refusal(s)),
         Err(refusal) => return classify_portal_refusal(refusal, "GET_API_VERSION"),
     };
     Ok(DpseciReadout::Observed(map_dpseci_attributes(

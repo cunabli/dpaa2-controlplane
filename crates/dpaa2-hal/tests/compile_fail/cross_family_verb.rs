@@ -1,4 +1,5 @@
 // Witnesses "A verb requires its family's open handle" (mc-portal-backend design D12).
+// It carries the cross-family witness alone since the value-level `cross_family` retired.
 
 use dpaa2_hal::families::dpmac::GetAttributes;
 use dpaa2_hal::{Carrier, Dprc, Frame, Handle, ResponseFrame, TransportRefusal};

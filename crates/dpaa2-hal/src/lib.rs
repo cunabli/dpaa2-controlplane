@@ -20,10 +20,7 @@ pub use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame, Token};
 pub use crate::core::handle::{
     Carrier, Family, FamilyCommand, Handle, LeakRecord, drain_leaked_handles,
 };
-pub use crate::core::portal::{
-    ApiVersion, DpseciAttributes, DpseciRead, McPortal, Outcome, ReadResponse, TransportRefusal,
-    TxQueue,
-};
+pub use crate::core::portal::{ApiVersion, McPortal, TransportRefusal};
 pub use crate::core::verb::Verb;
 pub use families::dpbp::Dpbp;
 pub use families::dpcon::Dpcon;
@@ -37,6 +34,6 @@ pub use families::dprc::{
     DprcConnection, DprcObject, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint,
     Label, NameRefusal, ObjectType, ResourceType,
 };
-pub use families::dpseci::{Dpseci, DpseciCommand};
+pub use families::dpseci::{Dpseci, DpseciAttributes, TxQueue};
 pub use families::dpsw::{Dpsw, DpswAttributes, DpswCounter, DpswTaildrop};
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

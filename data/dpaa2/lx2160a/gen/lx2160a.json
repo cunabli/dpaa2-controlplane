@@ -2101,6 +2101,23 @@
                     }
                 },
                 {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3815",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3815,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
                     "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3828",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
                     "line": 3828,
@@ -2121,6 +2138,40 @@
                     "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3844",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
                     "line": 3844,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3845",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3845,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-HARVEST-1/capture-phase-5-dpseci-info@L241",
+                    "file": "models/board/V-HARVEST-1/corpus/capture-phase-5-dpseci-info.mc",
+                    "line": 241,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",

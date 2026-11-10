@@ -124,8 +124,10 @@ _evidence: {
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3812": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3812}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3813": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3813}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3814": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3814}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L3815": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3815}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3828": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3828}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3844": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3844}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L3845": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3845}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3846": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3846}
 	"V-DPDMUX-4/capture-04-step-6-idempotent-ensure@L12710": {file: "models/board/V-DPDMUX-4/corpus/capture-04-step-6-idempotent-ensure.mc", line: 12710}
 	"V-DPDMUX-4/capture-04-step-6-idempotent-ensure@L12712": {file: "models/board/V-DPDMUX-4/corpus/capture-04-step-6-idempotent-ensure.mc", line: 12712}
@@ -259,6 +261,7 @@ _evidence: {
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L46": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 46}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L698": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 698}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L762": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 762}
+	"V-HARVEST-1/capture-phase-5-dpseci-info@L241": {file: "models/board/V-HARVEST-1/corpus/capture-phase-5-dpseci-info.mc", line: 241}
 }
 
 // Whitelist row -> the citations of the verbs crossing it; the comment
@@ -505,8 +508,11 @@ _armed: {
 	// DPSECI GET_TX_QUEUE: 80
 	"DPSECI_GET_TX_QUEUE": [
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L3814",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L3815",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L3828",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L3844",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L3845",
+		"V-HARVEST-1/capture-phase-5-dpseci-info@L241",
 	]
 	// DPSW IF_GET_COUNTER: 182
 	"DPSW_IF_GET_COUNTER": [

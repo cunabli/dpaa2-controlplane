@@ -2,25 +2,17 @@
 //! row of the kernel whitelist (mc-portal-backend design D1, ADR-0021), read
 //! from the interface-descriptor IR export (ADR-0026).
 //!
-//! Each family sum is enumerated by a successor chain: a `match` with one arm
-//! per variant that names the next variant's representative, so a new variant
-//! does not compile until it joins the chain. A family declared with
-//! `family_verbs!` (dpmac, dprc, dpbp, dpio, dpcon, dpmcp, dpni, dpsw,
-//! dpdmux) is enumerated from the list that declares its verb types (mc-portal-backend design D12).
-//! Operands never change the command word, so one representative per variant
-//! suffices; that includes the counter and statistics-page payloads.
-
-use std::collections::HashSet;
-use std::mem::discriminant;
+//! Each family is enumerated from the list `family_verbs!` declares with its
+//! verb types (mc-portal-backend design D12), so no verb exists unswept.
+//! Operands never change the command word, so one word per verb suffices;
+//! that includes the counter and statistics-page payloads.
 
 use crate::core::firmware::Asserted;
 use crate::core::frame::{CommandId, Frame, ResponseFrame, STATUS_OK};
-use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
-use crate::core::portal::{DpseciRead, Token, TransportRefusal};
+use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family};
+use crate::core::portal::TransportRefusal;
 use crate::core::verb::encoded;
-use crate::{
-    CommandName, Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, DpseciCommand, Dpsw,
-};
+use crate::{CommandName, Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, Dpsw};
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
 const WHITELIST_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
@@ -62,42 +54,6 @@ fn resolve(rows: &[Row], word: u16) -> Option<&str> {
         .map(|row| row.name.as_str())
 }
 
-/// Walk a successor chain from `first`, refusing a repeated variant.
-fn chain<C: Copy>(first: C, next: impl Fn(C) -> Option<C>) -> Vec<C> {
-    let mut seen = HashSet::new();
-    let mut all = Vec::new();
-    let mut at = Some(first);
-    while let Some(command) = at {
-        assert!(
-            seen.insert(discriminant(&command)),
-            "the chain revisits a variant"
-        );
-        all.push(command);
-        at = next(command);
-    }
-    all
-}
-
-fn dpseci() -> Vec<DpseciCommand> {
-    use DpseciCommand as C;
-    chain(C::GetAttributes, |command| match command {
-        C::GetAttributes => Some(C::GetTxQueue { queue: 0 }),
-        C::GetTxQueue { .. } => None,
-    })
-}
-
-fn dpseci_read() -> Vec<DpseciRead> {
-    use DpseciRead as C;
-    let token = Token(0);
-    chain(C::Open { dpseci_id: 0 }, |command| match command {
-        C::Open { .. } => Some(C::GetAttributes { token }),
-        C::GetAttributes { .. } => Some(C::GetApiVersion),
-        C::GetApiVersion => Some(C::GetTxQueue { token, queue: 0 }),
-        C::GetTxQueue { .. } => Some(C::Close { token }),
-        C::Close { .. } => None,
-    })
-}
-
 /// Records every sent frame and answers each one OK with zero params.
 #[derive(Default)]
 struct Recorder {
@@ -120,19 +76,6 @@ fn sent_word(send: impl FnOnce(&mut Recorder)) -> CommandId {
 
 /// Every constructible command word, labelled for the failure message.
 pub(super) fn every_word() -> Vec<(String, CommandId)> {
-    fn sum<C: FamilyCommand + Copy + std::fmt::Debug>(
-        family: &str,
-        all: Vec<C>,
-    ) -> Vec<(String, CommandId)> {
-        all.into_iter()
-            .map(move |command| {
-                (
-                    format!("{family} {command:?}"),
-                    command.encode().command_id(),
-                )
-            })
-            .collect()
-    }
     let mut words: Vec<(String, CommandId)> = Vec::new();
     for (family, verbs) in [
         ("dprc", super::dprc::VERBS),
@@ -144,6 +87,7 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         ("dpni", super::dpni::VERBS),
         ("dpsw", super::dpsw::VERBS),
         ("dpdmux", super::dpdmux::VERBS),
+        ("dpseci", super::dpseci::VERBS),
     ] {
         words.extend(
             verbs
@@ -151,12 +95,6 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
                 .map(|(verb, id)| (format!("{family} {verb}"), *id)),
         );
     }
-    words.extend(sum("dpseci", dpseci()));
-    words.extend(
-        dpseci_read()
-            .into_iter()
-            .map(|command| (format!("legacy {command:?}"), command.encode().command_id())),
-    );
     words.extend([
         ("OPEN dpbp".to_owned(), Dpbp::OPEN),
         ("OPEN dpcon".to_owned(), Dpcon::OPEN),
@@ -238,11 +176,10 @@ fn the_sweep_covers_every_variant() {
         super::dpcon::VERBS.len(),
         super::dpio::VERBS.len(),
         super::dpmcp::VERBS.len(),
-        dpseci().len(),
-        dpseci_read().len(),
+        super::dpseci::VERBS.len(),
     ];
-    assert_eq!(counts, [30, 3, 6, 4, 3, 1, 1, 1, 1, 2, 5]);
-    assert_eq!(every_word().len(), 57 + 11 + 6 + 1);
+    assert_eq!(counts, [30, 3, 6, 4, 3, 1, 1, 1, 1, 2]);
+    assert_eq!(every_word().len(), 52 + 11 + 6 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of
