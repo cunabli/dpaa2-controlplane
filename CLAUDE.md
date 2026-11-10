@@ -16,7 +16,7 @@ The goal is to replace the restool CLI interface (all scripts and entry points s
 ## Idioms and tenets
 
 1. This tool is designed through open specifications. Those specifications must always work backwards from a business outcome, which must be clearly articulated in terms of direct benefits and gaps. The fundamental definitions and agreements the tool implements are described as architectural decision records.
-2. The repository is self contained in information but some tools will be expected to be present in the system: pnpm, uv, mise, git, openspec are all expected.
+2. The repository is self contained in information but some tools will be expected to be present in the system: pnpm, uv, git, openspec, cue are all expected.
 3. These crates express interfaces to manage hardware resources via the kernel module for fslmc so performance and correctness must be by construct. Rust is the language of choice and the code base should follow 2026 best common practices including clippy, fmt, docs, unit tests, and integration tests.
 4. This repository follows sans-io/hexagonal approach to its software architecture. The core crates are low in dependency numbers and opinionated about the structure of the business problem of managing the DPAA2 management complex, and fan out to the best library to implement them or wire the tool up in a concrete ecosystem of tools.
 5. This tool covers a developer experience space and backtesting through TDD and invariant definition is a goal each spec and its implementation must define and attain.
