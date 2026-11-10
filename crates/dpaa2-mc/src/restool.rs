@@ -128,7 +128,7 @@ fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
 // Adapter policy stays in the southbound, not on the domain surface (ADR-0018); the
 // wildcard-free match forces a new `DpniOpt` variant to state its bit before it compiles.
 // The four unnamed header flags (0x20/0x400/0x800/0x1000) have no variant by design.
-const fn dpni_opt_bit(opt: DpniOpt) -> u32 {
+pub(crate) const fn dpni_opt_bit(opt: DpniOpt) -> u32 {
     match opt {
         DpniOpt::TxFrmRelease => 0x0001,
         DpniOpt::NoMacFilter => 0x0002,
@@ -149,7 +149,7 @@ const fn dpni_opt_bit(opt: DpniOpt) -> u32 {
 /// `--options` via `strtoull`, so hex text is accepted. The shim never emits an
 /// option-name token — restool's token parsing is loose (dpni-typestate design Risks) —
 /// so this computed mask is the single source.
-fn dpni_options_mask(mask: &OptionMask) -> u32 {
+pub(crate) fn dpni_options_mask(mask: &OptionMask) -> u32 {
     let mut raw = 0u32;
     for &flag in mask.flags() {
         raw |= dpni_opt_bit(flag);
@@ -1129,7 +1129,7 @@ const fn channel_mode_arg(mode: ChannelMode) -> &'static str {
 /// `fsl_dpmac.h` enum id is among the 10.39 flib's first 28, and cross-checked against an
 /// operator board capture (2026-10-02, values withheld); board re-validation rides
 /// dpmac-typestate task 5.3.
-const DPMAC_COUNTERS_1039: [&str; 28] = [
+pub(crate) const DPMAC_COUNTERS_1039: [&str; 28] = [
     "rx all frames",
     "rx frames ok",
     "rx frame errors",
@@ -1164,7 +1164,7 @@ const DPMAC_COUNTERS_1039: [&str; 28] = [
 /// `docs/baseline/dpmac.md` "Option inventory"): `USXGMII` is the corpus's one named
 /// protocol; every other token (XFI, CAUI, …) rides the RCW `SerDes` protocol and reads
 /// [`EthIf::OtherSerdesProtocol`]. Adapter policy — the token spelling stays here (ADR-0018).
-fn map_dpmac_eth_if(token: &str) -> EthIf {
+pub(crate) fn map_dpmac_eth_if(token: &str) -> EthIf {
     if token == "DPMAC_ETH_IF_USXGMII" {
         EthIf::Usxgmii
     } else {
@@ -1181,7 +1181,7 @@ fn map_dpmac_eth_if(token: &str) -> EthIf {
 /// the only honest signal (`docs/baseline/dpmac.md` "Silent-failure notes"). A match carries
 /// each verbatim restool row name beside its value, so the display labels rows by name rather
 /// than positionally against the model's representative slice (dpmac-hardening design D2).
-fn classify_dpmac_counters(rows: &[(String, u64)]) -> CounterReadout {
+pub(crate) fn classify_dpmac_counters(rows: &[(String, u64)]) -> CounterReadout {
     let matches_vocabulary = rows.len() == DPMAC_COUNTERS_1039.len()
         && rows
             .iter()
@@ -1216,7 +1216,7 @@ pub struct RestoolMc<R: Runner> {
 }
 
 /// Best-effort CPU core count for the host-derived queue fallback and inventory cpus.
-fn default_cores() -> usize {
+pub(crate) fn default_cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
 }
 

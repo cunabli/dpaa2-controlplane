@@ -91,7 +91,7 @@
 - [x] 5.1S2 The dprc census-spine decode and the `observe()` engine
       (D13) with harvested-byte fixtures; verify a full census through
       the portal against the fake MC.
-- [ ] 5.1S3 The actuation engine and the family plugs the contract cases
+- [x] 5.1S3 The actuation engine and the family plugs the contract cases
       need; `mc_contract_suite!` instantiated for the portal backend
       over fakes; every uncarried method one typed not-carried refusal;
       verify the shared suite green on both backends with no per-backend

@@ -24,7 +24,7 @@ use crate::portal_judgment::{
 /// `DPMAC_GET_MAC_ADDR`, `DPMAC_GET_COUNTER`, `DPRC_GET_OBJ_COUNT`, `DPRC_GET_OBJ`, and
 /// `DPRC_GET_CONNECTION` all carry `cap_net_admin: false`
 /// (`data/dpaa2/lx2160a/gen/lx2160a.json`).
-const READ_ROW: RowFacts = RowFacts {
+pub(crate) const READ_ROW: RowFacts = RowFacts {
     cap_net_admin: false,
 };
 
@@ -35,6 +35,9 @@ pub enum PortalError {
     CapabilityMissing(CapabilityMissing),
     /// The command was sent and refused.
     Refused(Refusal),
+    /// A cited restool client guard refused before the guarded verb was sent; the text
+    /// is restool's own message.
+    Guard(&'static str),
 }
 
 impl From<CapabilityMissing> for PortalError {
@@ -78,21 +81,31 @@ impl Census {
     /// recursive search.
     #[must_use]
     pub fn parent_of<F: Family>(&self, id: u32) -> Option<u32> {
-        self.containers
-            .iter()
-            .find(|container| {
-                container
-                    .objects
-                    .iter()
-                    .any(|row| row.id == id && listed_as::<F>(row))
-            })
-            .map(|container| container.id)
+        parent_in::<F>(&self.containers, id)
     }
 }
 
+/// The id of the container in `containers` that lists object `id` of family `F`.
+pub(crate) fn parent_in<F: Family>(containers: &[ContainerCensus], id: u32) -> Option<u32> {
+    containers
+        .iter()
+        .find(|container| {
+            container
+                .objects
+                .iter()
+                .any(|row| row.id == id && listed_as::<F>(row))
+        })
+        .map(|container| container.id)
+}
+
 /// Whether `row`'s NUL-padded type field names family `F`.
-fn listed_as<F: Family>(row: &DprcObject) -> bool {
-    row.obj_type.split(|&byte| byte == 0).next() == Some(F::NAME.as_bytes())
+pub(crate) fn listed_as<F: Family>(row: &DprcObject) -> bool {
+    names::<F>(&row.obj_type)
+}
+
+/// Whether a NUL-padded type field names family `F`.
+pub(crate) fn names<F: Family>(field: &[u8; 16]) -> bool {
+    field.split(|&byte| byte == 0).next() == Some(F::NAME.as_bytes())
 }
 
 /// Walk the container tree from dprc `root`: each container's object rows, then each
@@ -106,38 +119,52 @@ pub fn observe(
     caps: HeldCapabilities,
     root: u32,
 ) -> Result<Census, PortalError> {
-    let mut census = Census {
-        containers: Vec::new(),
-        dpmacs: Vec::new(),
-    };
+    let mut dpmacs = Vec::new();
+    let containers = walk(carrier, caps, root, |dprc, carrier, objects| {
+        dpmacs.extend(observe_family::<DpmacObserver, _>(
+            dprc, carrier, caps, objects,
+        )?);
+        Ok(())
+    })?;
+    Ok(Census { containers, dpmacs })
+}
+
+/// Walk the container tree from dprc `root`, reading each container's object rows in
+/// one dprc session and running `each` on that session before it closes.
+pub(crate) fn walk<C: Carrier>(
+    carrier: &mut C,
+    caps: HeldCapabilities,
+    root: u32,
+    mut each: impl FnMut(&mut Handle<Dprc>, &mut C, &[DprcObject]) -> Result<(), PortalError>,
+) -> Result<Vec<ContainerCensus>, PortalError> {
+    let mut containers: Vec<ContainerCensus> = Vec::new();
     let mut pending = vec![root];
     while let Some(container) = pending.pop() {
         // The MC keeps containers a tree; this guard stops a looping answer anyway.
-        if census.containers.iter().any(|seen| seen.id == container) {
+        if containers.iter().any(|seen| seen.id == container) {
             continue;
         }
-        session::<Dprc, _, _>(carrier, caps, READ_ROW, container, |dprc, carrier| {
-            let count = send(dprc, carrier, caps, READ_ROW, GetObjCount)?;
-            let objects = (0..count)
-                .map(|index| send(dprc, carrier, caps, READ_ROW, GetObj(index)))
-                .collect::<Result<Vec<_>, _>>()?;
-            census.dpmacs.extend(observe_family::<DpmacObserver, _>(
-                dprc, carrier, caps, &objects,
-            )?);
-            pending.extend(
-                objects
-                    .iter()
-                    .filter(|row| listed_as::<Dprc>(row))
-                    .map(|row| row.id),
-            );
-            census.containers.push(ContainerCensus {
-                id: container,
-                objects,
-            });
-            Ok(())
-        })?;
+        let objects =
+            session::<Dprc, _, _>(carrier, caps, READ_ROW, container, |dprc, carrier| {
+                let count = send(dprc, carrier, caps, READ_ROW, GetObjCount)?;
+                let objects = (0..count)
+                    .map(|index| send(dprc, carrier, caps, READ_ROW, GetObj(index)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                each(dprc, carrier, &objects)?;
+                Ok(objects)
+            })?;
+        pending.extend(
+            objects
+                .iter()
+                .filter(|row| listed_as::<Dprc>(row))
+                .map(|row| row.id),
+        );
+        containers.push(ContainerCensus {
+            id: container,
+            objects,
+        });
     }
-    Ok(census)
+    Ok(containers)
 }
 
 /// A per-family census plug: how the engine reads one carried family's objects.
@@ -265,7 +292,7 @@ pub fn observe_dpmac(
 /// `row` holds the open and close rows' facts. When the close itself goes unanswered,
 /// the handle drops, so hal records the leak for the journal to drain (mc-portal-backend design D10).
 /// A `body` failure wins over a close failure.
-fn session<F: Family, C: Carrier, T>(
+pub(crate) fn session<F: Family, C: Carrier, T>(
     carrier: &mut C,
     caps: HeldCapabilities,
     row: RowFacts,
@@ -286,7 +313,7 @@ fn session<F: Family, C: Carrier, T>(
 }
 
 /// Send `verb` on `handle` after the preflight, and type its outcome.
-fn send<V: Verb>(
+pub(crate) fn send<V: Verb>(
     handle: &mut Handle<V::Family>,
     carrier: &mut impl Carrier,
     caps: HeldCapabilities,
@@ -302,7 +329,7 @@ fn send<V: Verb>(
 
 /// Type a nested seam outcome: a status in the answer is the firmware's own verdict,
 /// and a carried refusal is judged from its errno.
-fn settle<T>(
+pub(crate) fn settle<T>(
     outcome: Result<Result<T, McStatus>, TransportRefusal>,
     row: RowFacts,
     caps: HeldCapabilities,
