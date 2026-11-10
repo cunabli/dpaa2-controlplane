@@ -5,8 +5,8 @@
 //! Each family sum is enumerated by a successor chain: a `match` with one arm
 //! per variant that names the next variant's representative, so a new variant
 //! does not compile until it joins the chain. A family declared with
-//! `family_verbs!` (dpmac, dprc, dpbp, dpio, dpcon, dpmcp, dpni, dpsw) is
-//! enumerated from the list that declares its verb types (mc-portal-backend design D12).
+//! `family_verbs!` (dpmac, dprc, dpbp, dpio, dpcon, dpmcp, dpni, dpsw,
+//! dpdmux) is enumerated from the list that declares its verb types (mc-portal-backend design D12).
 //! Operands never change the command word, so one representative per variant
 //! suffices; that includes the counter and statistics-page payloads.
 
@@ -19,8 +19,7 @@ use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
 use crate::core::verb::encoded;
 use crate::{
-    CommandName, Dpbp, Dpcon, Dpdmux, DpdmuxCommand, DpdmuxCounter, Dpio, Dpmac, Dpmcp, Dpni, Dprc,
-    Dpseci, DpseciCommand, Dpsw,
+    CommandName, Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, DpseciCommand, Dpsw,
 };
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
@@ -77,18 +76,6 @@ fn chain<C: Copy>(first: C, next: impl Fn(C) -> Option<C>) -> Vec<C> {
         at = next(command);
     }
     all
-}
-
-fn dpdmux() -> Vec<DpdmuxCommand> {
-    use DpdmuxCommand as C;
-    chain(C::GetAttributes, |command| match command {
-        C::GetAttributes => Some(C::IfGetCounter {
-            interface: 0,
-            counter: DpdmuxCounter::IngFrame,
-        }),
-        C::IfGetCounter { .. } => Some(C::GetMaxFrameLength { interface: 0 }),
-        C::GetMaxFrameLength { .. } => None,
-    })
 }
 
 fn dpseci() -> Vec<DpseciCommand> {
@@ -156,6 +143,7 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         ("dpmcp", super::dpmcp::VERBS),
         ("dpni", super::dpni::VERBS),
         ("dpsw", super::dpsw::VERBS),
+        ("dpdmux", super::dpdmux::VERBS),
     ] {
         words.extend(
             verbs
@@ -163,7 +151,6 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
                 .map(|(verb, id)| (format!("{family} {verb}"), *id)),
         );
     }
-    words.extend(sum("dpdmux", dpdmux()));
     words.extend(sum("dpseci", dpseci()));
     words.extend(
         dpseci_read()
@@ -246,7 +233,7 @@ fn the_sweep_covers_every_variant() {
         super::dpmac::VERBS.len(),
         super::dpni::VERBS.len(),
         super::dpsw::VERBS.len(),
-        dpdmux().len(),
+        super::dpdmux::VERBS.len(),
         super::dpbp::VERBS.len(),
         super::dpcon::VERBS.len(),
         super::dpio::VERBS.len(),

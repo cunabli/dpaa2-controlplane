@@ -1,8 +1,8 @@
-error[E0271]: type mismatch resolving `<DpdmuxCommand as FamilyCommand>::Family == Dprc`
+error[E0271]: type mismatch resolving `<DpseciCommand as FamilyCommand>::Family == Dprc`
   --> tests/compile_fail/cross_family.rs:14:37
    |
-14 |     let _ = handle.command(carrier, DpdmuxCommand::GetAttributes);
-   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpdmux`
+14 |     let _ = handle.command(carrier, DpseciCommand::GetAttributes);
+   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpseci`
    |                    |
    |                    required by a bound introduced by this call
    |

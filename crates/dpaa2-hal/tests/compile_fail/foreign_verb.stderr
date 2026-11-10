@@ -31,7 +31,7 @@ note: required by a bound in `Verb`
             dpaa2_hal::Dpcon
             dpaa2_hal::families::dpcon::GetAttributes
             dpaa2_hal::Dpdmux
-            dpaa2_hal::DpdmuxCommand
-            dpaa2_hal::Dpio
-            dpaa2_hal::families::dpio::GetAttributes
+            dpaa2_hal::families::dpdmux::GetAttributes
+            dpaa2_hal::families::dpdmux::IfGetCounter
+            dpaa2_hal::families::dpdmux::GetMaxFrameLength
           and $N others

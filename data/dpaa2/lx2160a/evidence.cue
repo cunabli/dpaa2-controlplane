@@ -106,11 +106,17 @@ _evidence: {
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2792": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2792}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2793": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2793}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2794": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2794}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2795": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2795}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2796": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2796}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2812": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2812}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2813": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2813}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2815": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2815}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2822": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2822}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2823": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2823}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2827": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2827}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2834": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2834}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2850": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2850}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2851": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2851}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2874": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2874}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2876": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2876}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L3808": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 3808}
@@ -343,14 +349,20 @@ _armed: {
 	"DPDMUX_GET_COUNTER": [
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2796",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2812",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2813",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2815",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2827",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2834",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2874",
 	]
 	// DPDMUX GET_MAX_FRAME_LENGTH: 9
 	"DPDMUX_IF_GET_MAX_FRAME_LENGTH": [
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2794",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2795",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2822",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2823",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2850",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2851",
 	]
 	// DPMAC GET_COUNTER: 15624
 	"DPMAC_GET_COUNTER": [
