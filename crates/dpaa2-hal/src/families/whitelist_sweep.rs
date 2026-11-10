@@ -4,7 +4,9 @@
 //!
 //! Each family sum is enumerated by a successor chain: a `match` with one arm
 //! per variant that names the next variant's representative, so a new variant
-//! does not compile until it joins the chain. Operands never change the
+//! does not compile until it joins the chain. A family declared with
+//! `family_verbs!` (dpmac) is enumerated from the list that declares its verb
+//! types (mc-portal-backend design D12). Operands never change the
 //! command word, so one representative per variant suffices; that includes
 //! the counter and statistics-page payloads.
 
@@ -17,10 +19,10 @@ use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
 use crate::{
     CommandName, Dpbp, DpbpCommand, Dpcon, DpconCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter,
-    DpdmuxCreate, DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac,
-    DpmacCommand, DpmacCounter, Dpmcp, DpmcpCommand, Dpni, DpniCommand, DpniCreate, Dprc,
-    DprcCommand, Dpseci, DpseciCommand, DpseciCreate, Dpsw, DpswBroadcast, DpswCommand,
-    DpswCounter, DpswCreate, DpswFlooding, Endpoint, Label, ObjectType, ResourceType,
+    DpdmuxCreate, DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac, Dpmcp,
+    DpmcpCommand, Dpni, DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci, DpseciCommand,
+    DpseciCreate, Dpsw, DpswBroadcast, DpswCommand, DpswCounter, DpswCreate, DpswFlooding,
+    Endpoint, Label, ObjectType, ResourceType,
 };
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
@@ -169,15 +171,6 @@ fn dprc() -> Vec<DprcCommand> {
     })
 }
 
-fn dpmac() -> Vec<DpmacCommand> {
-    use DpmacCommand as C;
-    chain(C::GetAttributes, |command| match command {
-        C::GetAttributes => Some(C::GetMacAddr),
-        C::GetMacAddr => Some(C::GetCounter(DpmacCounter::IngFrame64)),
-        C::GetCounter(_) => None,
-    })
-}
-
 fn dpni() -> Vec<DpniCommand> {
     use DpniCommand as C;
     chain(C::GetAttributes, |command| match command {
@@ -296,7 +289,11 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
     }
     let mut words: Vec<(String, CommandId)> = Vec::new();
     words.extend(sum("dprc", dprc()));
-    words.extend(sum("dpmac", dpmac()));
+    words.extend(
+        super::dpmac::VERBS
+            .iter()
+            .map(|(verb, id)| (format!("dpmac {verb}"), *id)),
+    );
     words.extend(sum("dpni", dpni()));
     words.extend(sum("dpsw", dpsw()));
     words.extend(sum("dpdmux", dpdmux()));
@@ -383,7 +380,7 @@ fn every_constructible_command_resolves_to_an_accepted_row() {
 fn the_sweep_covers_every_variant() {
     let counts = [
         dprc().len(),
-        dpmac().len(),
+        super::dpmac::VERBS.len(),
         dpni().len(),
         dpsw().len(),
         dpdmux().len(),

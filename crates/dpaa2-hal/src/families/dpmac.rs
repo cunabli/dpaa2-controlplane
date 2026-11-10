@@ -1,11 +1,12 @@
-//! The dpmac family: its handle marker, its token-scoped command sum, and its
-//! token-0 API-version query (mc-portal-backend design D1, D3). Command ids
+//! The dpmac family: its handle marker, its token-scoped verbs, and its
+//! token-0 API-version query (mc-portal-backend design D1, D3, D12). Command ids
 //! and operand layouts mirror `restool/mc_v10/fsl_dpmac_cmd.h`; the encode
 //! fixtures below are byte-diffed against banked board captures.
 
 use crate::core::frame::{CommandId, Frame, McStatus};
-use crate::core::handle::{Carrier, Family, FamilyCommand, answer, sealed};
+use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
+use crate::core::verb::family_verbs;
 
 /// The dpmac family marker.
 #[derive(Debug)]
@@ -42,33 +43,68 @@ impl Dpmac {
     }
 }
 
-/// The whitelisted token-scoped dpmac commands (descriptor IR whitelist,
-/// dpmac rows; ADR-0026). No IRQ, create, or destroy verb is representable (ADR-0021).
+/// `struct dpmac_rsp_get_attributes` (`restool/mc_v10/fsl_dpmac_cmd.h`:96).
+/// `eth_if` and `link_type` stay raw bytes so an out-of-enum value is kept,
+/// not refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DpmacCommand {
-    /// `DPMAC_CMDID_GET_ATTR`, no params (`restool/mc_v10/fsl_dpmac_cmd.h`).
-    GetAttributes,
-    /// `DPMAC_CMDID_GET_MAC_ADDR`, no params (`restool/mc_v10/fsl_dpmac_cmd.h`).
-    GetMacAddr,
-    /// `DPMAC_CMDID_GET_COUNTER`; the counter type is params byte 0 of `struct
-    /// dpmac_cmd_get_counter` (`restool/mc_v10/fsl_dpmac_cmd.h`).
-    GetCounter(DpmacCounter),
+pub struct DpmacAttributes {
+    /// `enum dpmac_eth_if` (`restool/mc_v9/fsl_dpmac.h`), params byte 0.
+    pub eth_if: u8,
+    /// `enum dpmac_link_type` (`restool/mc_v9/fsl_dpmac.h`), params byte 1.
+    pub link_type: u8,
+    /// The dpmac object id, le16 at params byte 2.
+    pub id: u16,
+    /// The maximum rate in Mbps, le32 at params byte 4.
+    pub max_rate: u32,
 }
 
-impl sealed::Sealed for DpmacCommand {}
+// The allowlisted token-scoped dpmac verbs (descriptor IR whitelist rows,
+// dpmac; ADR-0026). No IRQ, create, or destroy verb is representable
+// (ADR-0021). Response layouts read from the pinned restool tag
+// `lf-6.6.52-2.2.0` (mc-portal-backend design D12).
+family_verbs! {
+    family Dpmac;
 
-impl FamilyCommand for DpmacCommand {
-    type Family = Dpmac;
-
-    fn encode(self) -> Frame {
-        match self {
-            Self::GetAttributes => Frame::command(CommandId::v1(0x004), 0),
-            Self::GetMacAddr => Frame::command(CommandId::v1(0x0c5), 0),
-            Self::GetCounter(counter) => {
-                let mut frame = Frame::command(CommandId::v1(0x0c4), 0);
-                frame.set_param_u8(0, counter as u8);
-                frame
+    /// `DPMAC_CMDID_GET_ATTR`, no operands (`restool/mc_v10/fsl_dpmac_cmd.h`).
+    GetAttributes = CommandId::v1(0x004) => DpmacAttributes {
+        encode |_, _frame| {}
+        decode |response| {
+            DpmacAttributes {
+                eth_if: response.param_u8(0),
+                link_type: response.param_u8(1),
+                id: response.param_u16(2),
+                max_rate: response.param_u32(4),
             }
+        }
+    }
+
+    /// `DPMAC_CMDID_GET_MAC_ADDR`, no operands (`restool/mc_v10/fsl_dpmac_cmd.h`).
+    /// The readback is the MAC in display order: `struct dpmac_rsp_get_mac_addr`
+    /// holds it reversed at params byte 2 (`restool/mc_v10/fsl_dpmac_cmd.h`:117),
+    /// and `dpmac_get_mac_addr_v10` reads `mac_addr[5 - i] = rsp->mac_addr[i]`
+    /// (`restool/mc_v10/dpmac.c`:416-417, tag `lf-6.6.52-2.2.0`).
+    GetMacAddr = CommandId::v1(0x0c5) => [u8; 6] {
+        encode |_, _frame| {}
+        decode |response| {
+            let mut mac = [0; 6];
+            for (i, byte) in mac.iter_mut().rev().enumerate() {
+                *byte = response.param_u8(2 + i);
+            }
+            mac
+        }
+    }
+
+    /// `DPMAC_CMDID_GET_COUNTER`; the counter type is params byte 0 of `struct
+    /// dpmac_cmd_get_counter` (`restool/mc_v10/fsl_dpmac_cmd.h`:103). The value
+    /// is the le64 at params byte 8 of `struct dpmac_rsp_get_counter`
+    /// (`restool/mc_v10/fsl_dpmac_cmd.h`:107); byte 0 of the answer echoes the
+    /// counter type and is not read.
+    GetCounter(pub DpmacCounter) = CommandId::v1(0x0c4) => u64 {
+        encode |GetCounter(counter), frame| {
+            frame.set_param_u8(0, *counter as u8);
+        }
+        decode |response| {
+            u64::from(response.param_u32(8)) | (u64::from(response.param_u32(12)) << 32)
         }
     }
 }
@@ -209,6 +245,7 @@ mod tests {
     use super::*;
     use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
+    use crate::core::verb::Verb;
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -228,19 +265,28 @@ mod tests {
         u16::from_le_bytes([captured[4], captured[5]])
     }
 
-    /// Open dpmac `id` under `token`, send `command` if any, close, and return
-    /// every frame the handle sent.
-    fn session(id: u32, token: u16, command: Option<DpmacCommand>) -> Vec<Frame> {
+    /// Open dpmac `id` under `token`, run `send` on the handle, close, and
+    /// return every frame the handle sent.
+    fn session(
+        id: u32,
+        token: u16,
+        send: impl FnOnce(&mut Handle<Dpmac>, &mut Recorder),
+    ) -> Vec<Frame> {
         let mut recorder = Recorder {
             token,
             sent: Vec::new(),
         };
         let mut handle = Handle::<Dpmac>::open(&mut recorder, id).unwrap().unwrap();
-        if let Some(command) = command {
-            handle.command(&mut recorder, command).unwrap().unwrap();
-        }
+        send(&mut handle, &mut recorder);
         handle.close(&mut recorder).unwrap().unwrap();
         recorder.sent
+    }
+
+    /// The frame `verb` sends inside a dpmac session under `token`.
+    fn sent<C: Verb<Family = Dpmac>>(token: u16, verb: C) -> Frame {
+        session(1, token, |handle, recorder| {
+            handle.send(recorder, verb).unwrap().unwrap();
+        })[1]
     }
 
     /// evidence `V-DPSW-5/capture-02-step-1-flat-converge@L216`.
@@ -418,48 +464,36 @@ mod tests {
     fn open_matches_the_captured_frames() {
         for captured in [OPEN_DPMAC_17, OPEN_DPMAC_10, OPEN_DPMAC_17_DPDMUX] {
             let id = u32::from_le_bytes([captured[8], captured[9], captured[10], captured[11]]);
-            assert_eq!(session(id, 1, None)[0].0, captured);
+            assert_eq!(session(id, 1, |_, _| {})[0].0, captured);
         }
     }
 
     #[test]
     fn close_matches_the_captured_frames() {
         for captured in [CLOSE_0111, CLOSE_0183, CLOSE_0274] {
-            assert_eq!(session(1, token_of(&captured), None)[1].0, captured);
+            assert_eq!(session(1, token_of(&captured), |_, _| {})[1].0, captured);
         }
     }
 
     #[test]
-    fn token_scoped_commands_match_the_captured_frames() {
-        let fixtures = [
-            (GET_ATTR_0111, DpmacCommand::GetAttributes),
-            (GET_ATTR_0183, DpmacCommand::GetAttributes),
-            (GET_ATTR_0274, DpmacCommand::GetAttributes),
-            (GET_MAC_ADDR_0111, DpmacCommand::GetMacAddr),
-            (GET_MAC_ADDR_0183, DpmacCommand::GetMacAddr),
-            (GET_MAC_ADDR_0274, DpmacCommand::GetMacAddr),
-            (
-                GET_COUNTER_ING_FRAME_64,
-                DpmacCommand::GetCounter(DpmacCounter::IngFrame64),
-            ),
-            (
-                GET_COUNTER_ING_ALL_FRAME,
-                DpmacCommand::GetCounter(DpmacCounter::IngAllFrame),
-            ),
-            (
-                GET_COUNTER_EGR_GOOD_FRAME,
-                DpmacCommand::GetCounter(DpmacCounter::EgrGoodFrame),
-            ),
-            (
-                GET_COUNTER_ING_ALL_FRAME_DPDMUX,
-                DpmacCommand::GetCounter(DpmacCounter::IngAllFrame),
-            ),
+    fn token_scoped_verbs_match_the_captured_frames() {
+        for captured in [GET_ATTR_0111, GET_ATTR_0183, GET_ATTR_0274] {
+            assert_eq!(sent(token_of(&captured), GetAttributes).0, captured);
+        }
+        for captured in [GET_MAC_ADDR_0111, GET_MAC_ADDR_0183, GET_MAC_ADDR_0274] {
+            assert_eq!(sent(token_of(&captured), GetMacAddr).0, captured);
+        }
+        let counters = [
+            (GET_COUNTER_ING_FRAME_64, DpmacCounter::IngFrame64),
+            (GET_COUNTER_ING_ALL_FRAME, DpmacCounter::IngAllFrame),
+            (GET_COUNTER_EGR_GOOD_FRAME, DpmacCounter::EgrGoodFrame),
+            (GET_COUNTER_ING_ALL_FRAME_DPDMUX, DpmacCounter::IngAllFrame),
         ];
-        for (captured, command) in fixtures {
+        for (captured, counter) in counters {
             assert_eq!(
-                session(1, token_of(&captured), Some(command))[1].0,
+                sent(token_of(&captured), GetCounter(counter)).0,
                 captured,
-                "{command:?}"
+                "{counter:?}"
             );
         }
     }
@@ -494,6 +528,127 @@ mod tests {
                 minor: 10
             }
         );
+    }
+
+    /// An OK answer holding the captured `declared` bytes at params `at`. Every
+    /// other params byte is 0xa5, a stand-in for the command echo the uapi
+    /// leaves there, so a decode that reads an undeclared byte fails.
+    fn answer_with(at: usize, declared: &[u8]) -> ResponseFrame {
+        let mut frame = ResponseFrame::new(STATUS_OK, 0);
+        for offset in 0..56 {
+            frame.set_param_u8(offset, 0xa5);
+        }
+        for (offset, byte) in declared.iter().enumerate() {
+            frame.set_param_u8(at + offset, *byte);
+        }
+        frame
+    }
+
+    #[test]
+    fn get_attributes_decodes_the_captured_fields() {
+        let fixtures = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L219",
+                [0x04, 0x02, 0x11, 0x00, 0xe8, 0x03, 0x00, 0x00],
+                (4, 2, 17, 1_000),
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L303",
+                [0x08, 0x02, 0x0a, 0x00, 0x10, 0x27, 0x00, 0x00],
+                (8, 2, 10, 10_000),
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L659",
+                [0x09, 0x02, 0x06, 0x00, 0xa8, 0x61, 0x00, 0x00],
+                (9, 2, 6, 25_000),
+            ),
+        ];
+        for (evidence, declared, (eth_if, link_type, id, max_rate)) in fixtures {
+            assert_eq!(
+                GetAttributes::decode(&answer_with(0, &declared)),
+                DpmacAttributes {
+                    eth_if,
+                    link_type,
+                    id,
+                    max_rate
+                },
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_mac_addr_reverses_the_captured_bytes() {
+        let fixtures = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L223",
+                [0x2d, 0x96, 0x04, 0xb4, 0x63, 0xd0],
+                [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d],
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L307",
+                [0x2c, 0x96, 0x04, 0xb4, 0x63, 0xd0],
+                [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2c],
+            ),
+        ];
+        for (evidence, declared, mac) in fixtures {
+            assert_eq!(
+                GetMacAddr::decode(&answer_with(2, &declared)),
+                mac,
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_counter_decodes_the_captured_value() {
+        // Only counter ids 0..=27 have capture evidence; the decode does not
+        // depend on the id.
+        let fixtures = [
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L265",
+                [0x08, 0x07, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00],
+                657_160,
+            ),
+            (
+                "V-DPSW-5/capture-02-step-1-flat-converge@L281",
+                [0xab, 0xe0, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00],
+                385_195,
+            ),
+        ];
+        for (evidence, declared, value) in fixtures {
+            assert_eq!(
+                GetCounter::decode(&answer_with(8, &declared)),
+                value,
+                "{evidence}"
+            );
+        }
+        // No capture sets the high word; this pins the le64 read across it.
+        let wide = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08];
+        assert_eq!(
+            GetCounter::decode(&answer_with(8, &wide)),
+            0x0807_0605_0403_0201
+        );
+    }
+
+    /// Answers every frame with one fixed response.
+    struct Answering(ResponseFrame);
+
+    impl Carrier for Answering {
+        fn carry(&mut self, _frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            Ok(self.0)
+        }
+    }
+
+    #[test]
+    fn send_decodes_the_answer_into_the_verb_readback() {
+        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L219`.
+        let declared = [0x04, 0x02, 0x11, 0x00, 0xe8, 0x03, 0x00, 0x00];
+        let mut carrier = Answering(answer_with(0, &declared));
+        let mut handle = Handle::<Dpmac>::open(&mut carrier, 17).unwrap().unwrap();
+        let attributes = handle.send(&mut carrier, GetAttributes).unwrap().unwrap();
+        assert_eq!((attributes.id, attributes.max_rate), (17, 1_000));
+        handle.close(&mut carrier).unwrap().unwrap();
     }
 
     #[test]

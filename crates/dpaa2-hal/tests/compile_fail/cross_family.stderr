@@ -1,8 +1,8 @@
-error[E0271]: type mismatch resolving `<DpmacCommand as FamilyCommand>::Family == Dprc`
+error[E0271]: type mismatch resolving `<DpniCommand as FamilyCommand>::Family == Dprc`
   --> tests/compile_fail/cross_family.rs:14:37
    |
-14 |     let _ = handle.command(carrier, DpmacCommand::GetAttributes);
-   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpmac`
+14 |     let _ = handle.command(carrier, DpniCommand::GetAttributes);
+   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpni`
    |                    |
    |                    required by a bound introduced by this call
    |

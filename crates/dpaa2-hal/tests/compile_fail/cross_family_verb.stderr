@@ -1,0 +1,13 @@
+error[E0271]: type mismatch resolving `<GetAttributes as Verb>::Family == Dprc`
+  --> tests/compile_fail/cross_family_verb.rs:15:34
+   |
+15 |     let _ = handle.send(carrier, GetAttributes);
+   |                    ----          ^^^^^^^^^^^^^ expected `Dprc`, found `Dpmac`
+   |                    |
+   |                    required by a bound introduced by this call
+   |
+note: required by a bound in `Handle::<F>::send`
+  --> src/core/handle.rs
+   |
+   |     pub fn send<C: Verb<Family = F>>(
+   |                         ^^^^^^^^^^ required by this bound in `Handle::<F>::send`

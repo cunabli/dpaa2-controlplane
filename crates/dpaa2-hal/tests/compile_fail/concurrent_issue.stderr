@@ -1,15 +1,15 @@
 error[E0499]: cannot borrow `*handle` as mutable more than once at a time
-  --> tests/compile_fail/concurrent_issue.rs:16:21
+  --> tests/compile_fail/concurrent_issue.rs:17:21
    |
-14 |     std::thread::scope(|scope| {
+15 |     std::thread::scope(|scope| {
    |                         ----- has type `&'1 Scope<'1, '_>`
-15 |         scope.spawn(|| handle.command(first, DpmacCommand::GetAttributes));
-   |         ------------------------------------------------------------------
+16 |         scope.spawn(|| handle.send(first, GetAttributes));
+   |         -------------------------------------------------
    |         |           |  |
    |         |           |  first borrow occurs due to use of `*handle` in closure
    |         |           first mutable borrow occurs here
    |         argument requires that `*handle` is borrowed for `'1`
-16 |         scope.spawn(|| handle.command(second, DpmacCommand::GetAttributes));
+17 |         scope.spawn(|| handle.send(second, GetAttributes));
    |                     ^^ ------ second borrow occurs due to use of `*handle` in closure
    |                     |
    |                     second mutable borrow occurs here

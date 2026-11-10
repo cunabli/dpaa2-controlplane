@@ -16,6 +16,7 @@ use crate::core::frame::{
     CommandId, Frame, HEADER_TOKEN, McStatus, ResponseFrame, STATUS_OK, Token,
 };
 use crate::core::portal::TransportRefusal;
+use crate::core::verb::{Verb, encoded};
 
 /// `*_CMDID_CLOSE`, the same base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
 pub(crate) const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
@@ -122,6 +123,22 @@ impl<F: Family> Handle<F> {
         command: impl FamilyCommand<Family = F>,
     ) -> Result<Result<ResponseFrame, McStatus>, TransportRefusal> {
         Ok(answer(carrier.carry(stamped(command, self.token))?))
+    }
+
+    /// Send `verb` under this handle's token and decode its OK response into
+    /// the verb's readback (mc-portal-backend design D12).
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`TransportRefusal`] when the ioctl fails; a non-OK MC
+    /// status rides back as the inner `Err`.
+    pub fn send<C: Verb<Family = F>>(
+        &mut self,
+        carrier: &mut impl Carrier,
+        verb: C,
+    ) -> Result<Result<C::Readback, McStatus>, TransportRefusal> {
+        let response = carrier.carry(encoded(&verb, self.token.0))?;
+        Ok(answer(response).map(|frame| C::decode(&frame)))
     }
 
     /// Close the session, consuming the handle, and return the MC's verdict.

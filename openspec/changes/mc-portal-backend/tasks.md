@@ -70,7 +70,7 @@
       contract suite green on restool alone, the response-surface census
       (`docs/findings/mc-response-surface.md`), and the corpus response
       harvest; decode-seam decisions banked as D9/D12/D13.
-- [ ] 5.1R1 Reshape pilot (D12): the `Verb` trait, typed `send`, and the
+- [x] 5.1R1 Reshape pilot (D12): the `Verb` trait, typed `send`, and the
       family-vocabulary macro, with dpmac migrated end-to-end; verify
       encode fixtures byte-identical, witnesses re-blessed, sweep and
       ledger checks re-derived, `cargo test -p dpaa2-hal` green.

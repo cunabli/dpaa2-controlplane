@@ -1,11 +1,11 @@
 error[E0382]: borrow of moved value: `handle`
-  --> tests/compile_fail/use_after_close.rs:15:13
+  --> tests/compile_fail/use_after_close.rs:16:13
    |
-13 | fn issue_after_close(mut handle: Handle<Dpmac>, carrier: &mut Portal) {
+14 | fn issue_after_close(mut handle: Handle<Dpmac>, carrier: &mut Portal) {
    |                      ---------- move occurs because `handle` has type `Handle<dpaa2_hal::Dpmac>`, which does not implement the `Copy` trait
-14 |     let _ = handle.close(carrier);
+15 |     let _ = handle.close(carrier);
    |                    -------------- `handle` moved due to this method call
-15 |     let _ = handle.command(carrier, DpmacCommand::GetAttributes);
+16 |     let _ = handle.send(carrier, GetAttributes);
    |             ^^^^^^ value borrowed here after move
    |
 note: `dpaa2_hal::Handle::<F>::close` takes ownership of the receiver `self`, which moves `handle`

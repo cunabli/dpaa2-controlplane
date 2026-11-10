@@ -1,6 +1,7 @@
 // Witnesses "Concurrent issue does not compile" (mc-portal-backend design D3).
 
-use dpaa2_hal::{Carrier, Dpmac, DpmacCommand, Frame, Handle, ResponseFrame, TransportRefusal};
+use dpaa2_hal::families::dpmac::GetAttributes;
+use dpaa2_hal::{Carrier, Dpmac, Frame, Handle, ResponseFrame, TransportRefusal};
 
 struct Portal;
 
@@ -12,8 +13,8 @@ impl Carrier for Portal {
 
 fn issue_concurrently(handle: &mut Handle<Dpmac>, first: &mut Portal, second: &mut Portal) {
     std::thread::scope(|scope| {
-        scope.spawn(|| handle.command(first, DpmacCommand::GetAttributes));
-        scope.spawn(|| handle.command(second, DpmacCommand::GetAttributes));
+        scope.spawn(|| handle.send(first, GetAttributes));
+        scope.spawn(|| handle.send(second, GetAttributes));
     });
 }
 
