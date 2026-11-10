@@ -12,6 +12,7 @@
 //! - [`kernel`]: the [`SysfsKernel`] netdev/bind adapter.
 //! - [`pool`]: the pool-family delta→id dispatch edge (pool-objects design D2).
 //! - [`populate`]: child-container population + the VFIO handoff (pool-objects task 3.3).
+//! - [`portal`]: portal-backed observation over the typed send seam (mc-portal-backend design D13).
 //! - [`portal_judgment`]: static disambiguation of portal refusals (mc-portal-backend design D9).
 //! - [`probe`]: the kernel root-bind read-back, judged per-target (pool-objects task 3.2).
 //! - [`runner`]: the [`Runner`] seam and its `restool` process implementation.
@@ -21,6 +22,7 @@ pub mod kernel;
 pub mod parse;
 pub mod pool;
 pub mod populate;
+pub mod portal;
 pub mod portal_judgment;
 pub mod probe;
 pub mod restool;

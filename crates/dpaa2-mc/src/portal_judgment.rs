@@ -8,7 +8,7 @@
 
 use std::io;
 
-use dpaa2_hal::McStatus;
+use dpaa2_hal::{McStatus, TransportRefusal};
 
 // Linux errno values, `include/uapi/asm-generic/errno{,-base}.h` and `include/linux/errno.h`.
 const EPERM: i32 = 1;
@@ -158,6 +158,19 @@ pub fn judge(errno: i32, row: RowFacts, caps: HeldCapabilities) -> Refusal {
         ENOTSUPP => ambiguous(Some(McStatus::UnsupportedOp)),
         ENODEV => ambiguous(Some(McStatus::InvalidState)),
         _ => ambiguous(None),
+    }
+}
+
+/// The positive errno a carried refusal stands for, so [`judge`] types it. hal names
+/// `EACCES` `WhitelistDenied`; the errno goes back to [`judge`] so it is judged, not named.
+/// An I/O error without an OS code never came from the ioctl and reads as errno 0, a
+/// kernel-side refusal.
+pub(crate) fn errno_of(refusal: &TransportRefusal) -> i32 {
+    match refusal {
+        TransportRefusal::WhitelistDenied => EACCES,
+        TransportRefusal::Busy => EBUSY,
+        TransportRefusal::TimedOut => ETIMEDOUT,
+        TransportRefusal::Io(error) => error.raw_os_error().unwrap_or(0),
     }
 }
 
