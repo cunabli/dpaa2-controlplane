@@ -4,21 +4,27 @@
 //! cached across calls: a level-triggered observe reopens, and a cached token would go
 //! stale against concurrent actors. Every command passes [`preflight`] before it is
 //! sent, and every refusal is typed by [`judge`] (mc-portal-backend design D9).
+//!
+//! [`observe`] is the census engine: it walks the container tree from the root and asks
+//! one plug per carried family for that family's detail and links. A family without a
+//! plug still appears in the census as its object row.
 
 use dpaa2_hal::{
-    Carrier, Dpmac, DpmacAttributes, DpmacCounter, Family, Handle, McStatus, TransportRefusal,
-    Verb,
+    Carrier, Dpmac, DpmacAttributes, DpmacCounter, Dprc, DprcConnection, DprcObject, Endpoint,
+    Family, Handle, McStatus, ObjectType, TransportRefusal, Verb,
     families::dpmac::{GetAttributes, GetCounter, GetMacAddr},
+    families::dprc::{GetConnection, GetObj, GetObjCount},
 };
 
 use crate::portal_judgment::{
     CapabilityMissing, HeldCapabilities, Refusal, RowFacts, errno_of, judge, preflight,
 };
 
-/// The allowlist rows of the dpmac observe path: `OPEN`, `CLOSE`, `GET_ATTR`,
-/// `DPMAC_GET_MAC_ADDR`, and `DPMAC_GET_COUNTER` all carry `cap_net_admin: false`
+/// The allowlist rows of the observe paths: `OPEN`, `CLOSE`, `GET_ATTR`,
+/// `DPMAC_GET_MAC_ADDR`, `DPMAC_GET_COUNTER`, `DPRC_GET_OBJ_COUNT`, `DPRC_GET_OBJ`, and
+/// `DPRC_GET_CONNECTION` all carry `cap_net_admin: false`
 /// (`data/dpaa2/lx2160a/gen/lx2160a.json`).
-const DPMAC_READ_ROW: RowFacts = RowFacts {
+const READ_ROW: RowFacts = RowFacts {
     cap_net_admin: false,
 };
 
@@ -34,6 +40,186 @@ pub enum PortalError {
 impl From<CapabilityMissing> for PortalError {
     fn from(missing: CapabilityMissing) -> Self {
         Self::CapabilityMissing(missing)
+    }
+}
+
+/// The objects one container lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainerCensus {
+    /// The container's dprc id.
+    pub id: u32,
+    /// Every `GET_OBJ` row, in index order.
+    pub objects: Vec<DprcObject>,
+}
+
+/// One object a family plug read: its detail and the far end of each interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Observed<D> {
+    /// The object id.
+    pub id: u32,
+    /// What the family plug read.
+    pub detail: D,
+    /// The `GET_CONNECTION` answer of each interface, in interface order.
+    pub links: Vec<DprcConnection>,
+}
+
+/// The board as one [`observe`] call read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Census {
+    /// Every container reached from the root, the root first.
+    pub containers: Vec<ContainerCensus>,
+    /// Every dpmac, read by its plug.
+    pub dpmacs: Vec<Observed<DpmacDetail>>,
+}
+
+impl Census {
+    /// The id of the container that lists object `id` of family `F`. The root
+    /// container has no parent. This is a lookup over one settled walk, not restool's
+    /// recursive search.
+    #[must_use]
+    pub fn parent_of<F: Family>(&self, id: u32) -> Option<u32> {
+        self.containers
+            .iter()
+            .find(|container| {
+                container
+                    .objects
+                    .iter()
+                    .any(|row| row.id == id && listed_as::<F>(row))
+            })
+            .map(|container| container.id)
+    }
+}
+
+/// Whether `row`'s NUL-padded type field names family `F`.
+fn listed_as<F: Family>(row: &DprcObject) -> bool {
+    row.obj_type.split(|&byte| byte == 0).next() == Some(F::NAME.as_bytes())
+}
+
+/// Walk the container tree from dprc `root`: each container's object rows, then each
+/// plugged family's detail and links. Each container is one dprc session, and each
+/// plugged object one session of its own family inside it.
+///
+/// # Errors
+/// Returns the first [`PortalError`]; every session opened before it is closed.
+pub fn observe(
+    carrier: &mut impl Carrier,
+    caps: HeldCapabilities,
+    root: u32,
+) -> Result<Census, PortalError> {
+    let mut census = Census {
+        containers: Vec::new(),
+        dpmacs: Vec::new(),
+    };
+    let mut pending = vec![root];
+    while let Some(container) = pending.pop() {
+        // The MC keeps containers a tree; this guard stops a looping answer anyway.
+        if census.containers.iter().any(|seen| seen.id == container) {
+            continue;
+        }
+        session::<Dprc, _, _>(carrier, caps, READ_ROW, container, |dprc, carrier| {
+            let count = send(dprc, carrier, caps, READ_ROW, GetObjCount)?;
+            let objects = (0..count)
+                .map(|index| send(dprc, carrier, caps, READ_ROW, GetObj(index)))
+                .collect::<Result<Vec<_>, _>>()?;
+            census.dpmacs.extend(observe_family::<DpmacObserver, _>(
+                dprc, carrier, caps, &objects,
+            )?);
+            pending.extend(
+                objects
+                    .iter()
+                    .filter(|row| listed_as::<Dprc>(row))
+                    .map(|row| row.id),
+            );
+            census.containers.push(ContainerCensus {
+                id: container,
+                objects,
+            });
+            Ok(())
+        })?;
+    }
+    Ok(census)
+}
+
+/// A per-family census plug: how the engine reads one carried family's objects.
+trait FamilyObserver {
+    /// The family the plug opens.
+    type Family: Family;
+    /// What the plug reads from one object.
+    type Detail;
+    /// The family as a dprc endpoint names it.
+    const OBJECT: ObjectType;
+    /// How many link interfaces one object has.
+    const INTERFACES: u16;
+
+    /// Read the detail through an open session.
+    fn read_detail<C: Carrier>(
+        handle: &mut Handle<Self::Family>,
+        carrier: &mut C,
+        caps: HeldCapabilities,
+    ) -> Result<Self::Detail, PortalError>;
+}
+
+/// Read every `rows` object of `P`'s family: its detail in its own session, then the
+/// far end of each interface on the container's `dprc` session.
+fn observe_family<P: FamilyObserver, C: Carrier>(
+    dprc: &mut Handle<Dprc>,
+    carrier: &mut C,
+    caps: HeldCapabilities,
+    rows: &[DprcObject],
+) -> Result<Vec<Observed<P::Detail>>, PortalError> {
+    rows.iter()
+        .filter(|row| listed_as::<P::Family>(row))
+        .map(|row| {
+            let detail =
+                session::<P::Family, _, _>(carrier, caps, READ_ROW, row.id, |handle, carrier| {
+                    P::read_detail(handle, carrier, caps)
+                })?;
+            let links = (0..P::INTERFACES)
+                .map(|interface| {
+                    let end = Endpoint {
+                        object: P::OBJECT,
+                        id: row.id,
+                        interface,
+                    };
+                    send(dprc, carrier, caps, READ_ROW, GetConnection(end))
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Observed {
+                id: row.id,
+                detail,
+                links,
+            })
+        })
+        .collect()
+}
+
+/// What the census reads from one dpmac.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpmacDetail {
+    /// The `GET_ATTR` readback.
+    pub attributes: DpmacAttributes,
+    /// The MAC address in display order.
+    pub mac: [u8; 6],
+}
+
+/// The dpmac plug: attributes and MAC, one link interface.
+enum DpmacObserver {}
+
+impl FamilyObserver for DpmacObserver {
+    type Family = Dpmac;
+    type Detail = DpmacDetail;
+    const OBJECT: ObjectType = ObjectType::Dpmac;
+    const INTERFACES: u16 = 1;
+
+    fn read_detail<C: Carrier>(
+        handle: &mut Handle<Dpmac>,
+        carrier: &mut C,
+        caps: HeldCapabilities,
+    ) -> Result<DpmacDetail, PortalError> {
+        Ok(DpmacDetail {
+            attributes: send(handle, carrier, caps, READ_ROW, GetAttributes)?,
+            mac: send(handle, carrier, caps, READ_ROW, GetMacAddr)?,
+        })
     }
 }
 
@@ -59,14 +245,15 @@ pub fn observe_dpmac(
     id: u32,
     counters: &[DpmacCounter],
 ) -> Result<DpmacObservation, PortalError> {
-    session::<Dpmac, _, _>(carrier, caps, DPMAC_READ_ROW, id, |handle, carrier| {
+    session::<Dpmac, _, _>(carrier, caps, READ_ROW, id, |handle, carrier| {
+        let DpmacDetail { attributes, mac } = DpmacObserver::read_detail(handle, carrier, caps)?;
         Ok(DpmacObservation {
-            attributes: send(handle, carrier, caps, DPMAC_READ_ROW, GetAttributes)?,
-            mac: send(handle, carrier, caps, DPMAC_READ_ROW, GetMacAddr)?,
+            attributes,
+            mac,
             counters: counters
                 .iter()
                 .map(|&counter| {
-                    send(handle, carrier, caps, DPMAC_READ_ROW, GetCounter(counter))
+                    send(handle, carrier, caps, READ_ROW, GetCounter(counter))
                         .map(|value| (counter, value))
                 })
                 .collect::<Result<_, _>>()?,
@@ -132,7 +319,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::{Mutex, PoisonError};
 
-    use dpaa2_hal::{CommandId, Frame, LeakRecord, ResponseFrame, drain_leaked_handles};
+    use dpaa2_hal::{CommandId, Dpio, Frame, LeakRecord, ResponseFrame, drain_leaked_handles};
 
     use super::*;
     use crate::portal_judgment::Transport;
@@ -332,5 +519,288 @@ mod tests {
                 token: 0x0999
             }]
         );
+    }
+
+    /// A `GET_OBJ` answer's declared params 4..56: captured bytes 4..24, then the type
+    /// and label fields, NUL-padded as captured.
+    const fn obj_row(head: [u8; 20], obj_type: &[u8], label: &[u8]) -> [u8; 52] {
+        let mut row = [0; 52];
+        let mut i = 0;
+        while i < 20 {
+            row[i] = head[i];
+            i += 1;
+        }
+        let mut i = 0;
+        while i < obj_type.len() {
+            row[20 + i] = obj_type[i];
+            i += 1;
+        }
+        let mut i = 0;
+        while i < label.len() {
+            row[36 + i] = label[i];
+            i += 1;
+        }
+        row
+    }
+
+    /// evidence `V-DPDMUX-4/capture-00-selftest@L13`.
+    const ROW_DPMAC_17: [u8; 52] = obj_row(
+        [
+            0x11, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00,
+            0x0a, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ],
+        b"dpmac",
+        b"",
+    );
+    /// evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3433`.
+    const ROW_DPRC_2: [u8; 52] = obj_row(
+        [
+            0x02, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x06, 0x00,
+            0x07, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ],
+        b"dprc",
+        b"remote",
+    );
+    /// evidence `V-DPDMUX-4/capture-00-selftest@L9`; state 0x7 carries the undocumented
+    /// 0x4 bit.
+    const ROW_DPNI_0: [u8; 52] = obj_row(
+        [
+            0x00, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x00, 0x07, 0x00, 0x00, 0x00, 0x08, 0x00,
+            0x05, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ],
+        b"dpni",
+        b"",
+    );
+    /// The seven rows of dprc.2, evidence
+    /// `V-DPDMUX-4/capture-03-step-5-status-detail@L3451` through `@L3463`.
+    const CHILD_ROWS: [[u8; 52]; 7] = [
+        obj_row(
+            [
+                0x01, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x08, 0x00,
+                0x05, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpni",
+            b"wan",
+        ),
+        obj_row(
+            [
+                0x03, 0x00, 0x00, 0x00, 0x57, 0x19, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00,
+                0x04, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpbp",
+            b"remote",
+        ),
+        obj_row(
+            [
+                0x02, 0x00, 0x00, 0x00, 0x57, 0x19, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00,
+                0x04, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpbp",
+            b"remote",
+        ),
+        obj_row(
+            [
+                0x48, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x01, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00,
+                0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpmcp",
+            b"remote",
+        ),
+        obj_row(
+            [
+                0x11, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x03, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00,
+                0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpio",
+            b"remote",
+        ),
+        obj_row(
+            [
+                0x10, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x03, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00,
+                0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpio",
+            b"remote",
+        ),
+        obj_row(
+            [
+                0x20, 0x00, 0x00, 0x00, 0x57, 0x19, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00,
+                0x03, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+            b"dpcon",
+            b"remote",
+        ),
+    ];
+
+    /// An answer under `token` writing `declared` at params `at`.
+    fn reply(token: u16, at: usize, declared: &'static [u8]) -> Reply {
+        Reply {
+            token,
+            at,
+            declared,
+        }
+    }
+
+    /// The root dprc.1 token, evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L207`.
+    const ROOT: u16 = 0x0093;
+    /// The dprc.2 token, evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3447`.
+    const CHILD: u16 = 0x0139;
+
+    /// A census of root dprc.1 listing dpmac.17, dprc.2, and dpni.0, then dprc.2's
+    /// seven objects. Every answer field is captured; only the root count is not.
+    fn captured_census() -> Vec<Result<Reply, TransportRefusal>> {
+        let mut script = vec![
+            Ok(reply(ROOT, 0, &[])),
+            // Synthetic: the captured root lists 97 objects (`@L209`); three keep the
+            // script short.
+            Ok(reply(ROOT, 4, &[0x03, 0x00, 0x00, 0x00])),
+            Ok(reply(ROOT, 4, &ROW_DPMAC_17)),
+            Ok(reply(ROOT, 4, &ROW_DPRC_2)),
+            Ok(reply(ROOT, 4, &ROW_DPNI_0)),
+        ];
+        // The dpmac.17 session, `@L217` through `@L223` and `@L283`.
+        // The census reads no counters, so the two counter answers drop.
+        let mut dpmac = captured_session();
+        dpmac.drain(3..5);
+        script.extend(dpmac);
+        script.extend([
+            // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L225`: dpni.0
+            // interface 0, link up.
+            Ok(reply(
+                ROOT,
+                24,
+                &[
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6e, 0x69, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+                    0x00, 0x00,
+                ],
+            )),
+            // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L285`.
+            Ok(reply(ROOT, 0, &[])),
+            Ok(reply(CHILD, 0, &[])),
+            // evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3449`.
+            Ok(reply(CHILD, 4, &[0x07, 0x00, 0x00, 0x00])),
+        ]);
+        script.extend(CHILD_ROWS.iter().map(|row| Ok(reply(CHILD, 4, row))));
+        // evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3465`.
+        script.push(Ok(reply(CHILD, 0, &[])));
+        script
+    }
+
+    /// `text` NUL-padded to a 16-byte field.
+    fn field(text: &str) -> [u8; 16] {
+        let mut padded = [0; 16];
+        padded[..text.len()].copy_from_slice(text.as_bytes());
+        padded
+    }
+
+    #[test]
+    fn a_full_census_decodes_the_captured_fields() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mc = FakeMc::new(captured_census());
+        let census = observe(&mut mc, HELD, 1).expect("the scripted census");
+        assert!(mc.script.is_empty(), "every scripted answer is consumed");
+
+        let ids: Vec<_> = census.containers.iter().map(|c| c.id).collect();
+        assert_eq!(ids, [1, 2]);
+        let root = &census.containers[0].objects;
+        assert_eq!(
+            root[0],
+            DprcObject {
+                id: 17,
+                vendor: 0x1957,
+                irq_count: 1,
+                region_count: 0,
+                state: 0x3,
+                version_major: 4,
+                version_minor: 10,
+                flags: 0,
+                obj_type: field("dpmac"),
+                label: [0; 16],
+            }
+        );
+        assert_eq!(root[1].label, field("remote"));
+        assert_eq!(root[2].state, 0x7, "the undocumented 0x4 bit is kept");
+        let child: Vec<_> = census.containers[1]
+            .objects
+            .iter()
+            .map(|row| (row.obj_type, row.id))
+            .collect();
+        assert_eq!(
+            child,
+            [
+                (field("dpni"), 1),
+                (field("dpbp"), 3),
+                (field("dpbp"), 2),
+                (field("dpmcp"), 0x48),
+                (field("dpio"), 17),
+                (field("dpio"), 16),
+                (field("dpcon"), 32),
+            ]
+        );
+
+        assert_eq!(
+            census.dpmacs,
+            [Observed {
+                id: 17,
+                detail: DpmacDetail {
+                    attributes: DpmacAttributes {
+                        eth_if: 4,
+                        link_type: 2,
+                        id: 17,
+                        max_rate: 1_000,
+                    },
+                    mac: [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d],
+                },
+                links: vec![DprcConnection {
+                    ep2_id: 0,
+                    ep2_interface_id: 0,
+                    ep2_type: field("dpni"),
+                    state: 1,
+                }],
+            }]
+        );
+
+        assert_eq!(census.parent_of::<Dpmac>(17), Some(1));
+        assert_eq!(census.parent_of::<Dprc>(2), Some(1));
+        assert_eq!(census.parent_of::<Dpio>(16), Some(2));
+        assert_eq!(census.parent_of::<Dprc>(1), None);
+
+        let open_dprc = CommandId::v1(0x805);
+        let get_obj = CommandId::v1(0x15a);
+        let close = CommandId::v1(0x800);
+        let mut expected = vec![open_dprc, CommandId::v1(0x159), get_obj, get_obj, get_obj];
+        expected.extend([
+            CommandId::v1(0x80c),
+            CommandId::v1(0x004),
+            CommandId::v1(0x0c5),
+            close,
+            CommandId::v1(0x16c),
+            close,
+            open_dprc,
+            CommandId::v1(0x159),
+        ]);
+        expected.extend([get_obj; 7]);
+        expected.push(close);
+        assert_eq!(mc.sent, expected);
+        for token in [ROOT, TOKEN, CHILD] {
+            assert_eq!(leaks_of(token), []);
+        }
+    }
+
+    #[test]
+    fn a_refused_census_read_closes_the_container_session() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mc = FakeMc::new([
+            Ok(reply(ROOT, 0, &[])),
+            Err(TransportRefusal::Busy),
+            Ok(reply(ROOT, 0, &[])),
+        ]);
+        assert_eq!(
+            observe(&mut mc, HELD, 1),
+            Err(PortalError::Refused(Refusal::Transport(Transport::Busy)))
+        );
+        assert_eq!(mc.sent.last(), Some(&CommandId::v1(0x800)));
+        assert_eq!(leaks_of(ROOT), []);
     }
 }

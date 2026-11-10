@@ -88,7 +88,7 @@
 - [ ] 5.1R3 Migrate the remaining families; the value-level sums retire;
       verify the sweep enumeration is total and the ledger checks pass
       unchanged.
-- [ ] 5.1S2 The dprc census-spine decode and the `observe()` engine
+- [x] 5.1S2 The dprc census-spine decode and the `observe()` engine
       (D13) with harvested-byte fixtures; verify a full census through
       the portal against the fake MC.
 - [ ] 5.1S3 The actuation engine and the family plugs the contract cases
