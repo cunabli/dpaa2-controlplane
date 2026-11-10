@@ -280,7 +280,7 @@ fn sent_word(send: impl FnOnce(&mut Recorder)) -> CommandId {
 }
 
 /// Every constructible command word, labelled for the failure message.
-fn every_word() -> Vec<(String, CommandId)> {
+pub(super) fn every_word() -> Vec<(String, CommandId)> {
     fn sum<C: FamilyCommand + Copy + std::fmt::Debug>(
         family: &str,
         all: Vec<C>,

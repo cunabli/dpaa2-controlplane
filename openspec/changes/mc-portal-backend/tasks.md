@@ -57,7 +57,7 @@
       portal row without evidence, an unknown verb, a version conflict,
       and a missing row; verify the descriptor-ir gate passes and a
       second export is no-diff.
-- [ ] 4.2 Add the `cargo test` ledger checks re-deriving rows from the
+- [x] 4.2 Add the `cargo test` ledger checks re-deriving rows from the
       compiled sums against the exported JSON: a portal row without gate
       evidence fails; a migrated family with an unencoded read verb is a
       red row that fails; the pinned version column agrees with encoded

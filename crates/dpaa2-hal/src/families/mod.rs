@@ -15,4 +15,6 @@ pub mod dprc;
 pub mod dpseci;
 pub mod dpsw;
 #[cfg(test)]
+mod migration_ledger;
+#[cfg(test)]
 mod whitelist_sweep;
