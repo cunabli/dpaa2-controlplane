@@ -27,7 +27,7 @@ note: required by a bound in `Verb`
   = note: `Verb` is a "sealed trait", because to implement it you also need to implement `dpaa2_hal::core::handle::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
   = help: the following types implement the trait:
             dpaa2_hal::Dpbp
-            dpaa2_hal::DpbpCommand
+            dpaa2_hal::families::dpbp::GetAttributes
             dpaa2_hal::Dpcon
             dpaa2_hal::DpconCommand
             dpaa2_hal::Dpdmux

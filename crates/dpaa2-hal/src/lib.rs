@@ -25,7 +25,7 @@ pub use crate::core::portal::{
     TxQueue,
 };
 pub use crate::core::verb::Verb;
-pub use families::dpbp::{Dpbp, DpbpCommand};
+pub use families::dpbp::Dpbp;
 pub use families::dpcon::{Dpcon, DpconCommand};
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
 pub use families::dpio::{Dpio, DpioCommand};
