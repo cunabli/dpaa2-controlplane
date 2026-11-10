@@ -3,7 +3,7 @@
 //! operand layouts mirror `restool/mc_v10/fsl_dpdmux_cmd.h`; create and destroy
 //! ride the dprc token, so they live in [`crate::families::dprc`].
 
-use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame};
+use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
 use crate::core::verb::family_verbs;
@@ -65,11 +65,6 @@ pub struct DpdmuxAttributes {
     pub options: u64,
 }
 
-/// The le64 at params `at`.
-fn param_u64(response: &ResponseFrame, at: usize) -> u64 {
-    u64::from(response.param_u32(at)) | (u64::from(response.param_u32(at + 4)) << 32)
-}
-
 // The allowlisted, board-captured token-scoped dpdmux verbs (descriptor IR
 // allowlist rows, dpdmux; ADR-0026). dpaa2-mc consumes all three answers
 // (`docs/findings/mc-response-surface.md` §2.4). Response layouts read from
@@ -89,7 +84,7 @@ family_verbs! {
                 mem_size: response.param_u16(4),
                 default_if: response.param_u16(6),
                 id: response.param_u32(16),
-                options: param_u64(response, 24),
+                options: response.param_u64(24),
             }
         }
     }
@@ -104,7 +99,7 @@ family_verbs! {
             frame.set_param_u16(0, *interface);
             frame.set_param_u8(2, *counter as u8);
         }
-        decode |response| { param_u64(response, 8) }
+        decode |response| { response.param_u64(8) }
     }
 
     /// `DPDMUX_CMDID_GET_MAX_FRAME_LENGTH`; the operand is the interface
@@ -154,7 +149,7 @@ pub enum DpdmuxCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::STATUS_OK;
+    use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
     use crate::core::verb::{Verb, answer_with};
 

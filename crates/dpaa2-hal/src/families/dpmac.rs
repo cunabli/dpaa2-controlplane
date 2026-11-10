@@ -104,7 +104,7 @@ family_verbs! {
             frame.set_param_u8(0, *counter as u8);
         }
         decode |response| {
-            u64::from(response.param_u32(8)) | (u64::from(response.param_u32(12)) << 32)
+            response.param_u64(8)
         }
     }
 }

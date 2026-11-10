@@ -3,7 +3,7 @@
 //! operand layouts mirror `restool/mc_v10/fsl_dpsw_cmd.h`; create and destroy
 //! ride the dprc token, so they live in [`crate::families::dprc`].
 
-use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame};
+use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
 use crate::core::verb::family_verbs;
@@ -126,11 +126,6 @@ impl DpswTaildrop {
     }
 }
 
-/// The le64 at params `at`.
-fn param_u64(response: &ResponseFrame, at: usize) -> u64 {
-    u64::from(response.param_u32(at)) | (u64::from(response.param_u32(at + 4)) << 32)
-}
-
 // The allowlisted, board-captured token-scoped dpsw verbs (descriptor IR
 // allowlist rows, dpsw; ADR-0026). dpaa2-mc consumes all four answers
 // (`docs/findings/mc-response-surface.md` §2.4). Response layouts read from
@@ -156,7 +151,7 @@ family_verbs! {
                 max_meters_per_if: response.param_u8(20),
                 component_type: response.param_u8(21),
                 repl_cfg: response.param_u8(22),
-                options: param_u64(response, 24),
+                options: response.param_u64(24),
             }
         }
     }
@@ -171,7 +166,7 @@ family_verbs! {
             frame.set_param_u16(0, *interface);
             frame.set_param_u8(2, *counter as u8);
         }
-        decode |response| { param_u64(response, 8) }
+        decode |response| { response.param_u64(8) }
     }
 
     /// `DPSW_CMDID_IF_GET_TAILDROP`; the operand is the interface index,
@@ -239,7 +234,7 @@ pub enum DpswCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::STATUS_OK;
+    use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
     use crate::core::verb::{Verb, answer_with};
 

@@ -1,6 +1,6 @@
 //! Per-family MC command vocabulary: each family's handle marker and its
-//! sealed command sum, filed one module per family as the families land
-//! (mc-portal-backend design D1, D3).
+//! sealed type-level verbs, filed one module per family
+//! (mc-portal-backend design D1, D3, D12).
 //!
 //! Mirrors `dpaa2-api`'s `families/` layout so the two crates line up by path.
 

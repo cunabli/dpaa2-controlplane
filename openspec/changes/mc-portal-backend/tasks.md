@@ -85,7 +85,7 @@
 - [x] 5.1S1b Session wiring on the typed send seam; dpmac observed
       end-to-end against carrier fakes; verify the observation decodes
       the harvested fixture bytes.
-- [ ] 5.1R3 Migrate the remaining families; the value-level sums retire;
+- [x] 5.1R3 Migrate the remaining families; the value-level sums retire;
       verify the sweep enumeration is total and the ledger checks pass
       unchanged.
 - [x] 5.1S2 The dprc census-spine decode and the `observe()` engine

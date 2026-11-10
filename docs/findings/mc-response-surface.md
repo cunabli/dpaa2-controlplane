@@ -56,7 +56,7 @@ Every restool spawn also pays `dpmng.get_version` + `dprc.open`/`dprc.close` on 
 | 1 | `observe` (1574) | observation | root `dprc.get_obj_count`, `dprc.get_obj`×N; per dpni: `dpni.open`, `dpni.get_attr`, `dpni.get_prim_mac` (only when `!DPNI_OPT_NO_MAC_FILTER`), `dprc.get_connection`(ep1 dpni.N), `dpni.close`; per dpmac: `dpmac.open`, `dpmac.get_attr`, `dpmac.get_mac_addr`, `dpmac.close` | yes | a walk per `info`; dpni `get_api_version`, `get_link_state`, `get_max_frame_length`, `get_statistics`×(7 + per-TC pages); dpmac `get_api_version`, `get_counter`×28, `dprc.get_connection` |
 | 2 | `read_inventory` (1648) | observation | root `get_obj_count`/`get_obj`×N; per dpmac: `dpmac.open`, `dpmac.get_attr`, `dprc.get_connection`(ep1 dpmac.N), `dpmac.close`; mc.global: `dprc.open(0)`, `dprc.get_pool_count`, `dprc.get_pool`×P, `dprc.get_res_count`×P, `dprc.close` | yes | walk, `get_mac_addr`, `get_api_version`, `get_counter`×28 per dpmac |
 | 3 | `observe_dpmac` (1739) | observation | `dpmac.open`, `get_attr`, `get_mac_addr`, `get_counter`×28, `close` | yes | walk, `get_api_version`, `dprc.get_connection` |
-| 4 | `observe_dpseci` (1775) | observation | `dpseci.open`, `get_attr`, `get_tx_queue`×num_tx, `get_api_version`, `close` — one session | yes, and decoded (`core/portal.rs:227-247`) | today two sessions: the `info` spawn (walk + the same verbs) and the raw portal read |
+| 4 | `observe_dpseci` (1775) | observation | `dpseci.open`, `get_attr`, `get_tx_queue`×num_tx, `get_api_version`, `close` — one session | yes, and decoded (the `GetAttributes`/`GetTxQueue` readbacks, `families/dpseci.rs`) | today two sessions: the `info` spawn (walk + the same verbs) and the raw portal read |
 | 5 | `create_dpni` (1795) | actuation, 2 verbs | `dpni.create` (root token) → id; `dprc.set_obj_label` (root) | yes | CREATE is fixed at V7, with no version query (`restool/mc_v10/fsl_dpni_cmd.h:60`); walk before set-label. Post-pin, checkout 76e9a62 asks `dpni.get_api_version` to pick V7/V8 (`restool/dpni_commands.c:903-912`) |
 | 6 | `create_dpni_in` (1812) | actuation, 3 verbs | `dprc.open(child)`, `dpni.create`, `dprc.set_obj_label`, `dprc.assign{plugged}`, `dprc.close` | yes | as #5, plus the sysfs `in_use` guard on assign |
 | 7 | `connect` (1832) | actuation, 2 verbs | root `dprc.assign{plugged}`, root `dprc.connect`; rescan | yes | `in_use` guard |
@@ -74,7 +74,7 @@ Every restool spawn also pays `dpmng.get_version` + `dprc.open`/`dprc.close` on 
 | 19 | `dprc_assign` (1946) | actuation | `dprc.open(container)`, `dprc.assign`, `close`; a move also scans `get_obj_count`/`get_obj` for the plugged guard | yes | sysfs `in_use` |
 | 20 | `dprc_unassign` (1974) | actuation | open parent, child scan for the plugged guard, `dprc.unassign` | yes | sysfs `in_use` |
 | 21 | `dprc_set_label` (1985) | actuation + read | walk to the container's parent, `dprc.set_obj_label` | yes | — |
-| 22 | `dprc_set_locked` (1995) | actuation + read | walk to the child's parent, `dprc.set_locked` | **no** — `DPRC_SET_LOCKED` is allowlisted but `DprcCommand` has no variant (`families/dprc.rs:278-391`) | — |
+| 22 | `dprc_set_locked` (1995) | actuation + read | walk to the child's parent, `dprc.set_locked` | **no** — `DPRC_SET_LOCKED` is allowlisted but the dprc verb list (`family_verbs!`, `families/dprc.rs`) declares no `SetLocked` | — |
 | 23 | `dpbp_create` (2005) | actuation, 3 verbs | `dprc.open(c)`, `dpbp.create` → id, `dprc.assign{plugged}`, `dprc.set_obj_label`, `close` | yes | walk before set-label |
 | 24 | `dpmcp_create` (2021) | actuation, 3 verbs | as #23 with `dpmcp.create` (V2) | yes | as #23 |
 | 25 | `dpcon_create` (2038) | actuation, 3 verbs | as #23 with `dpcon.create` | yes | as #23 |
@@ -157,7 +157,7 @@ code that reads the field today; a field with no cite does not gate the portal b
 | `dpmac.get_attr` (0x0041 on a dpmac token) | yes | `dpmac_rsp_get_attributes`, `fsl_dpmac_cmd.h:96` | eth_if@0, link_type@1, id@2, max_rate@4 | eth_if, link_type, max_rate (`parse.rs:678-715`, `parse.rs:629-644`) |
 | `dpmac.get_mac_addr` (0x0c51) | yes | `dpmac_rsp_get_mac_addr`, `fsl_dpmac_cmd.h:117` | mac[6]@2, reversed | mac (`parse.rs:690-691`) |
 | `dpmac.get_counter` (0x0c41) | **no** | `dpmac_rsp_get_counter`, `fsl_dpmac_cmd.h:107` | counter@8 | 28 name/value rows (`parse.rs:700-713`, `restool.rs:1195-1212`) |
-| `dpseci.get_attr` (0x0041 on a dpseci token) | yes | `dpseci_rsp_get_attr`, `fsl_dpseci_cmd.h:107` | id@0, num_tx_queues@8, num_rx_queues@9, options@16 | queue counts (`parse.rs:444-447`); options (`core/portal.rs:231-236`, `restool.rs:1779-1784`) |
+| `dpseci.get_attr` (0x0041 on a dpseci token) | yes | `dpseci_rsp_get_attr`, `fsl_dpseci_cmd.h:107` | id@0, num_tx_queues@8, num_rx_queues@9, options@16 | queue counts (`parse.rs:444-447`); options (the `GetAttributes` readback, `families/dpseci.rs`; `restool.rs:1779-1784`) |
 | `dpseci.get_tx_queue` (0x1971) | yes | `dpseci_rsp_get_tx_queue`, `fsl_dpseci_cmd.h:121` | fqid@4, priority@8 | priority (`parse.rs:448-453`) |
 | `dpseci.get_api_version` (0xa091) | yes | `dpseci_rsp_get_api_version`, `fsl_dpseci_cmd.h:127` | major@0, minor@2 | portal readout (`restool.rs:1780-1784`) |
 | `dpsw.get_attr` (0x0042) | yes | `dpsw_rsp_get_attr`, `fsl_dpsw_cmd.h:142` | num_ifs@0, max_fdbs@2, num_fdbs@3, max_vlans@4, num_vlans@6, max_fdb_entries@8, fdb_aging_time@10, dpsw_id@12, mem_size@16, max_fdb_mc_groups@18, max_meters_per_if@20, component_type@21 (low nibble), repl_cfg@22 (flooding low nibble, broadcast high nibble), options@24 | all but num_vlans, num_fdbs, max_meters_per_if, id (`restool.rs:864-902`) |
@@ -179,7 +179,7 @@ and from `invocations.cue` (`dprc.set_obj_label`, `dprc.get_pool_count`, `dprc.g
 `dpsw.if_get_counter`, `dpdmux.get_max_frame_length`, `dpdmux.if_get_counter`). 60 of
 61 are hal-encoded (all but `dprc.set_locked`). 16 are hal-decoded today: the version
 query, the 12 open/close words through `Handle` (`core/handle.rs:100-146`), and the three
-dpseci reads (`core/portal.rs:227-247`).
+dpseci reads (now the dpseci verb readbacks, `families/dpseci.rs`).
 
 ## 3. Pattern classification
 
@@ -239,7 +239,7 @@ No response spans more than one 64-byte frame, and nothing marks a continuation.
 evidence:
 
 - The ioctl is `_IOWR('R', 0xE0, struct mc_command)`, a fixed 64-byte transfer
-  (`restool/common/fsl_mc_ioctl.h:47`; `core/portal.rs:36`).
+  (`restool/common/fsl_mc_ioctl.h:47`; `core/portal.rs:35`).
 - The kernel copies back exactly `MC_CMD_NUM_OF_PARAMS` (7) params
   (`linux/drivers/bus/fsl-mc/mc-sys.c:138-145`).
 - The header has no sequence or continuation field (`restool/mc_v10/fsl_mc_cmd.h:58-70`).
@@ -336,8 +336,8 @@ re-observation guards.
   (`fsl-mc-uapi.c:400,413,424`) and MC `AUTH_ERR`; `-EPERM` is both the `CAP_NET_ADMIN` gate
   and `NO_PRIVILEGE`; `-EBUSY` and `-ETIMEDOUT` are both kernel portal states and MC
   statuses. The hal's `TransportRefusal` reads `EACCES` as `WhitelistDenied` and
-  `EBUSY` as `Busy` (`core/portal.rs:169-178`), and its `Outcome::Status` path
-  (`core/portal.rs:253-260`) cannot fire through `/dev/dprc.N`.
+  `EBUSY` as `Busy` (`core/portal.rs:85-95`), and the MC-status split a `Handle` applies
+  to an answered frame (`core/handle.rs:151-157`) cannot fire through `/dev/dprc.N`.
 - **Undeclared bytes are not zero.** The portal is shared memory: the MC writes only its
   response fields, and every other byte keeps the command's value. Status-only writes
   answer with the command params verbatim (`dprc.assign`, `dprc.connect`,
@@ -383,7 +383,7 @@ pool-objects design D10 says `dprc show` lacks.
 64-byte frame with a fixed layout of at most 56 bytes and no continuation (§4.1). At the pin
 each verb has one layout (§5). 55 of 61 verbs decode as plain functions of declared offsets,
 and the rest are the six transform-laden verbs (§3). The existing precedents already have
-this shape: `DpseciRead::decode_response` (`core/portal.rs:227-247`), the version decode
+this shape: the dpseci verb decodes (`families/dpseci.rs`), the version decode
 (`core/firmware.rs:102-106`), the per-family `api_version` helpers
 (`families/dpsw.rs:34-42`), and `Handle::open` (`core/handle.rs:100-110`).
 

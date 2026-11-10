@@ -17,9 +17,9 @@ families off restool, per family, each gated differentially (ADR-0004 §3).
 
 - `dpaa2-hal` grows the full MC v10 command codec: pure sans-io
   encode/decode (`Command → [u8; 64]` frame → typed response) for the
-  whitelisted control-plane verb set, as sealed per-family command sums —
-  a non-whitelisted command id is unrepresentable (the `DpseciRead`
-  pattern generalized). The one existing unsafe module (`portal.rs`) grows
+  whitelisted control-plane verb set, as sealed per-family type-level verbs
+  (design D12) — a non-whitelisted command id is unrepresentable (the
+  closed-vocabulary pattern of the since-retired `DpseciRead`, generalized). The one existing unsafe module (`portal.rs`) grows
   only write capability on the same ioctl call site; unsafe stays confined
   there (ADR-0004 §5). No kernel change (ADR-0004 §8).
 - Typestate portal handles: open-witness tokens parameterized by family

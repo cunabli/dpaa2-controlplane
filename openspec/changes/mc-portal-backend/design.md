@@ -68,7 +68,7 @@ error.
 **D4 — Dispatch keys on the verb owner.** The family whose token carries
 the command, never the target object or the id's mnemonic prefix:
 connect/disconnect/create/destroy ride the DPRC token and are DPRC verbs
-wherever they point, so the sealed `DprcCommand` sum holds the child
+wherever they point, so the dprc verb list (`family_verbs!`) holds the child
 lifecycle and wiring verbs with each id cited to the owning family's
 header (`DPCON_CMDID_CREATE`, …). The handle seam enforces the reading:
 a command is only sendable on a session of its own family. Consequence:

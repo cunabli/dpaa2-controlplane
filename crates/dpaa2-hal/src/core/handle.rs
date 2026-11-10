@@ -12,9 +12,7 @@
 use std::marker::PhantomData;
 use std::sync::{Mutex, PoisonError};
 
-use crate::core::frame::{
-    CommandId, Frame, HEADER_TOKEN, McStatus, ResponseFrame, STATUS_OK, Token,
-};
+use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame, STATUS_OK, Token};
 use crate::core::portal::TransportRefusal;
 use crate::core::verb::{Verb, encoded};
 
@@ -69,18 +67,6 @@ pub trait Carrier {
     fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal>;
 }
 
-/// A token-scoped command of one family, encoded without its token: the
-/// [`Handle`] stamps its own. Command frames are only mintable inside this
-/// crate, so the whitelist vocabulary stays closed by construction (ADR-0021).
-/// Sealed: only this crate's per-family command sums implement it.
-pub trait FamilyCommand: sealed::Sealed {
-    /// The family whose open handle carries this command.
-    type Family: Family;
-
-    /// Encode the command id and params; the header token is overwritten.
-    fn encode(self) -> Frame;
-}
-
 /// An open MC object session of family `F`. Neither `Clone` nor `Copy`; only
 /// [`Handle::close`] ends it.
 #[derive(Debug)]
@@ -108,21 +94,6 @@ impl<F: Family> Handle<F> {
             token: Token(response.token()),
             family: PhantomData,
         }))
-    }
-
-    /// Send `command` under this handle's token and return the OK response
-    /// frame for the caller to decode.
-    ///
-    /// # Errors
-    ///
-    /// Returns the [`TransportRefusal`] when the ioctl fails; a non-OK MC
-    /// status rides back as the inner `Err`.
-    pub fn command(
-        &mut self,
-        carrier: &mut impl Carrier,
-        command: impl FamilyCommand<Family = F>,
-    ) -> Result<Result<ResponseFrame, McStatus>, TransportRefusal> {
-        Ok(answer(carrier.carry(stamped(command, self.token))?))
     }
 
     /// Send `verb` under this handle's token and decode its OK response into
@@ -177,14 +148,6 @@ impl<F: Family> Drop for Handle<F> {
     }
 }
 
-/// Encode `command` and stamp `token` into its header, the one token-scoped
-/// frame builder.
-pub(crate) fn stamped(command: impl FamilyCommand, token: Token) -> Frame {
-    let mut frame = command.encode();
-    frame.0[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.0.to_le_bytes());
-    frame
-}
-
 /// Split an answered frame on its header status.
 pub(crate) fn answer(frame: ResponseFrame) -> Result<ResponseFrame, McStatus> {
     match frame.status() {
@@ -199,6 +162,7 @@ mod tests {
 
     use super::*;
     use crate::core::frame::{FRAME_LEN, STATUS_READY};
+    use crate::families::dpseci::GetTxQueue;
     use crate::{Dprc, Dpseci};
 
     /// Records every sent frame and answers from a scripted queue.
@@ -229,22 +193,6 @@ mod tests {
     fn opened(token: u16) -> Handle<Dpseci> {
         let mut mock = Mock::answering([Ok(ResponseFrame::new(STATUS_OK, token))]);
         Handle::<Dpseci>::open(&mut mock, 1).unwrap().unwrap()
-    }
-
-    /// A test-local dpseci command: `DPSECI_CMDID_GET_TX_QUEUE` with queue at
-    /// params byte 5.
-    struct GetTxQueue(u8);
-
-    impl sealed::Sealed for GetTxQueue {}
-
-    impl FamilyCommand for GetTxQueue {
-        type Family = Dpseci;
-
-        fn encode(self) -> Frame {
-            let mut frame = Frame::command(CommandId::v1(0x197), 0);
-            frame.set_param_u8(5, self.0);
-            frame
-        }
     }
 
     #[test]
@@ -278,13 +226,13 @@ mod tests {
     }
 
     #[test]
-    fn command_stamps_the_handle_token_and_returns_the_ok_frame() {
+    fn send_stamps_the_handle_token_and_decodes_the_ok_frame() {
         let mut handle = opened(0xABCD);
         let mut ok = ResponseFrame::new(STATUS_OK, 0xABCD);
         ok.set_param_u32(4, 0xdead_beef);
         let mut mock = Mock::answering([Ok(ok)]);
-        let answered = handle.command(&mut mock, GetTxQueue(7)).unwrap().unwrap();
-        assert_eq!(answered, ok);
+        let answered = handle.send(&mut mock, GetTxQueue(7)).unwrap().unwrap();
+        assert_eq!(answered.fqid, 0xdead_beef);
         let sent = mock.sent[0];
         assert_eq!(sent.token(), 0xABCD);
         assert_eq!(sent.command_id(), CommandId::v1(0x197));
@@ -292,21 +240,21 @@ mod tests {
     }
 
     #[test]
-    fn command_surfaces_a_non_ok_status() {
+    fn send_surfaces_a_non_ok_status() {
         let mut handle = opened(1);
         let mut mock = Mock::answering([Ok(ResponseFrame::new(0xA, 1))]);
         assert!(matches!(
-            handle.command(&mut mock, GetTxQueue(0)),
+            handle.send(&mut mock, GetTxQueue(0)),
             Ok(Err(McStatus::Busy))
         ));
     }
 
     #[test]
-    fn command_surfaces_the_transport_refusal() {
+    fn send_surfaces_the_transport_refusal() {
         let mut handle = opened(1);
         let mut mock = Mock::answering([Err(TransportRefusal::TimedOut)]);
         assert!(matches!(
-            handle.command(&mut mock, GetTxQueue(0)),
+            handle.send(&mut mock, GetTxQueue(0)),
             Err(TransportRefusal::TimedOut)
         ));
     }

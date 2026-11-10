@@ -272,6 +272,12 @@ impl ResponseFrame {
         le32(&self.0, PARAMS + at)
     }
 
+    /// The little-endian params quad word at `at`.
+    #[must_use]
+    pub fn param_u64(&self, at: usize) -> u64 {
+        u64::from(self.param_u32(at)) | (u64::from(self.param_u32(at + 4)) << 32)
+    }
+
     /// Write the params byte at `at`.
     pub fn set_param_u8(&mut self, at: usize, value: u8) {
         self.0[PARAMS + at] = value;

@@ -1,5 +1,5 @@
 //! Migration-ledger checks: the ledger in the interface-descriptor IR export
-//! (ADR-0026) is re-derived against the compiled command sums, never trusted
+//! (ADR-0026) is re-derived against the compiled verb vocabulary, never trusted
 //! on its own (mc-portal-backend design D5).
 //!
 //! Command words repeat across families (every close is `0x8001`), so every
@@ -77,7 +77,6 @@ fn encoded() -> Encoded {
                 }
                 continue;
             }
-            Some(("legacy", _)) => "dpseci",
             Some(("DPMNG", _)) => "dpmng",
             Some(("OPEN" | "GET_API_VERSION", family) | (family, _)) => family,
             None => panic!("sweep label names no family: {label}"),

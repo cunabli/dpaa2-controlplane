@@ -3,7 +3,7 @@
 //! operand layouts mirror `restool/mc_v10/fsl_dpni_cmd.h`; create and destroy
 //! ride the dprc token, so they live in [`crate::families::dprc`].
 
-use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame};
+use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
 use crate::core::verb::family_verbs;
@@ -101,11 +101,6 @@ impl DpniLinkState {
     }
 }
 
-/// The le64 at params `at`.
-fn param_u64(response: &ResponseFrame, at: usize) -> u64 {
-    u64::from(response.param_u32(at)) | (u64::from(response.param_u32(at + 4)) << 32)
-}
-
 // The allowlisted, board-captured token-scoped dpni verbs (descriptor IR
 // allowlist rows, dpni; ADR-0026). Readbacks decode only what dpaa2-mc
 // consumes (`docs/findings/mc-response-surface.md` §2.4); the rest read back
@@ -144,7 +139,7 @@ family_verbs! {
             DpniLinkState {
                 flags: response.param_u8(4),
                 rate: response.param_u32(8),
-                options: param_u64(response, 16),
+                options: response.param_u64(16),
             }
         }
     }
@@ -203,7 +198,7 @@ family_verbs! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::STATUS_OK;
+    use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
     use crate::core::verb::{Verb, answer_with};
 
