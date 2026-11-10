@@ -29,7 +29,7 @@ note: required by a bound in `Verb`
             dpaa2_hal::Dpbp
             dpaa2_hal::families::dpbp::GetAttributes
             dpaa2_hal::Dpcon
-            dpaa2_hal::DpconCommand
+            dpaa2_hal::families::dpcon::GetAttributes
             dpaa2_hal::Dpdmux
             dpaa2_hal::DpdmuxCommand
             dpaa2_hal::Dpio
