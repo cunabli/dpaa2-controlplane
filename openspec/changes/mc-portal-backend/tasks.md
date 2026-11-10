@@ -74,7 +74,7 @@
       family-vocabulary macro, with dpmac migrated end-to-end; verify
       encode fixtures byte-identical, witnesses re-blessed, sweep and
       ledger checks re-derived, `cargo test -p dpaa2-hal` green.
-- [ ] 5.1S1a Portal startup facts and the errno judgment (D9): the
+- [x] 5.1S1a Portal startup facts and the errno judgment (D9): the
       capability self-read beside the firmware witness, the static
       disambiguation judgment as a pure function over the errno and the
       IR row facts, and device-node/carrier plumbing — Handle-independent,
