@@ -1,6 +1,10 @@
 //! Golden-fixture parse tests and command-construction assertions for the restool
 //! shim (design D10; restool-baseline, task 4.6). No board is touched: parsing runs over recorded
-//! output, and command construction is asserted via a recording runner.
+//! output, and command construction is asserted via a recording runner. The backend-neutral
+//! cases run through the shared contract suite, instantiated here over restool.
+
+#[macro_use]
+mod contract;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,7 +13,7 @@ use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr};
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
+use dpaa2_api::families::dpmac::{self, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, NumQueues, Profile};
 use dpaa2_mc::parse::{
     parse_dpmac_info, parse_dpni_info, parse_dpni_object_id, parse_dprc_show, parse_dpseci_info,
@@ -136,16 +140,6 @@ impl Runner for RecordingRunner {
         let key = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         Ok(self.responses.get(&key).cloned().unwrap_or_default())
     }
-}
-
-#[test]
-fn observe_composes_show_info_calls_into_topology() {
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1");
-    let topo = mc.observe().expect("observe");
-    // Two DPNIs and three DPMACs enumerated from the fixtures.
-    assert_eq!(topo.dpnis.len(), 2);
-    assert_eq!(topo.dpmacs.len(), 3);
-    assert_eq!(topo.dpnis[0].connected_to, Some(DpmacId::new(7)));
 }
 
 #[test]
@@ -448,36 +442,6 @@ fn observe(stdout: &str, id: u32) -> Result<dpaa2_api::families::dpmac::DpmacObs
 }
 
 #[test]
-fn observe_dpmac_round_trips_the_phy_fixture_counters_known() {
-    let obs = observe(DPMAC_PHY, 7).expect("observe");
-    assert_eq!(obs.eth_if, dpmac::EthIf::OtherSerdesProtocol);
-    assert_eq!(obs.link_type, dpmac::LinkType::PhyManaged);
-    assert_eq!(obs.mac, MacAddr::new([0, 0, 0, 0, 0, 0x29]));
-    assert_eq!(obs.max_rate, 10_000);
-    let CounterReadout::Vocabulary(vals) = &obs.counters else {
-        panic!("expected a vocabulary readout, got {:?}", obs.counters);
-    };
-    assert_eq!(vals.len(), 28);
-    assert_eq!(
-        vals[0],
-        ("rx all frames".to_owned(), CounterRead::Known(142_537))
-    );
-    // `rx frame errors: 0` — a present zero is Known(0), never absence (DPMAC-I7).
-    assert_eq!(vals[2].1, CounterRead::Known(0));
-    assert_eq!(vals[27].1, CounterRead::Known(18_995_221));
-}
-
-#[test]
-fn observe_dpmac_round_trips_the_fixed_fixture_caui_maps_other_serdes() {
-    // CAUI is the second non-USXGMII token mapping to OtherSerdesProtocol (coordinator calibration).
-    let obs = observe(DPMAC_FIXED, 5).expect("observe");
-    assert_eq!(obs.eth_if, dpmac::EthIf::OtherSerdesProtocol);
-    assert_eq!(obs.link_type, dpmac::LinkType::Fixed);
-    assert_eq!(obs.max_rate, 25_000);
-    assert!(matches!(obs.counters, CounterReadout::Vocabulary(ref v) if v.len() == 28));
-}
-
-#[test]
 fn observe_dpmac_usxgmii_maps_to_usxgmii() {
     let block = DPMAC_PHY.replace("DPMAC_ETH_IF_XFI", "DPMAC_ETH_IF_USXGMII");
     assert_eq!(
@@ -547,12 +511,76 @@ fn observe_dpmac_ignores_the_api_version_line_for_vocabulary() {
     ));
 }
 
-#[test]
-fn observe_dpmac_dead_spawn_is_a_typed_failure_with_no_state() {
-    // restool's assert(false) abort ⇒ Error::Backend (signal death), never partial state.
-    let mc = RestoolMc::with_runner(OneShot::dead(), "dprc.1");
-    let err = mc.observe_dpmac(DpmacId::new(7)).expect_err("dead spawn");
-    assert!(matches!(err, Error::Backend(_)), "got {err:?}");
+/// The one runner type the restool contract instantiation is built over, so every
+/// [`contract::State`] yields the same `RestoolMc<ContractRunner>`.
+enum ContractRunner {
+    Recording(RecordingRunner),
+    Failing(FailingRunner),
+    OneShot(OneShot),
+}
+
+impl ContractRunner {
+    fn calls(&self) -> Vec<Vec<String>> {
+        match self {
+            Self::Recording(r) => r.calls(),
+            Self::Failing(r) => r.calls(),
+            Self::OneShot(r) => r.calls(),
+        }
+    }
+}
+
+impl Runner for ContractRunner {
+    fn run(&self, args: &[&str]) -> Result<String, Error> {
+        match self {
+            Self::Recording(r) => r.run(args),
+            Self::Failing(r) => r.run(args),
+            Self::OneShot(r) => r.run(args),
+        }
+    }
+
+    fn run_capture(&self, args: &[&str]) -> Result<RunOutcome, Error> {
+        match self {
+            Self::Recording(r) => r.run_capture(args),
+            Self::Failing(r) => r.run_capture(args),
+            Self::OneShot(r) => r.run_capture(args),
+        }
+    }
+}
+
+/// restool realizes each contract state from the golden fixtures; label stamps are read
+/// back from the recorded `dprc set-label dpni.N --label=X` calls.
+fn restool_backend() -> contract::Backend<RestoolMc<ContractRunner>> {
+    contract::Backend {
+        build: |state| {
+            let runner = match state {
+                contract::State::Populated => ContractRunner::Recording(RecordingRunner::new()),
+                contract::State::DpniCreateRefused => {
+                    ContractRunner::Failing(FailingRunner::new(("--script", "dpni")))
+                }
+                contract::State::DpmacFixed => ContractRunner::OneShot(OneShot::ok(DPMAC_FIXED)),
+                contract::State::DpmacReadDies => ContractRunner::OneShot(OneShot::dead()),
+            };
+            RestoolMc::with_runner(runner, "dprc.1").with_cores(1)
+        },
+        labels_stamped: |mc| {
+            mc.runner()
+                .calls()
+                .iter()
+                .filter_map(|c| match c.as_slice() {
+                    [dprc, verb, obj, label] if dprc == "dprc" && verb == "set-label" => Some((
+                        DpniId::new(obj.strip_prefix("dpni.")?.parse().ok()?),
+                        label.strip_prefix("--label=")?.to_owned(),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        },
+    }
+}
+
+mod restool_contract {
+    use super::restool_backend;
+    mc_contract_suite!(restool_backend());
 }
 
 #[test]
