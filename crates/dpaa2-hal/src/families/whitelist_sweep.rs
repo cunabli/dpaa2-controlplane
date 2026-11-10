@@ -5,7 +5,7 @@
 //! Each family sum is enumerated by a successor chain: a `match` with one arm
 //! per variant that names the next variant's representative, so a new variant
 //! does not compile until it joins the chain. A family declared with
-//! `family_verbs!` (dpmac, dprc, dpbp, dpio, dpcon, dpmcp, dpni) is
+//! `family_verbs!` (dpmac, dprc, dpbp, dpio, dpcon, dpmcp, dpni, dpsw) is
 //! enumerated from the list that declares its verb types (mc-portal-backend design D12).
 //! Operands never change the command word, so one representative per variant
 //! suffices; that includes the counter and statistics-page payloads.
@@ -17,9 +17,10 @@ use crate::core::firmware::Asserted;
 use crate::core::frame::{CommandId, Frame, ResponseFrame, STATUS_OK};
 use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
+use crate::core::verb::encoded;
 use crate::{
     CommandName, Dpbp, Dpcon, Dpdmux, DpdmuxCommand, DpdmuxCounter, Dpio, Dpmac, Dpmcp, Dpni, Dprc,
-    Dpseci, DpseciCommand, Dpsw, DpswCommand, DpswCounter,
+    Dpseci, DpseciCommand, Dpsw,
 };
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
@@ -76,19 +77,6 @@ fn chain<C: Copy>(first: C, next: impl Fn(C) -> Option<C>) -> Vec<C> {
         at = next(command);
     }
     all
-}
-
-fn dpsw() -> Vec<DpswCommand> {
-    use DpswCommand as C;
-    chain(C::GetAttributes, |command| match command {
-        C::GetAttributes => Some(C::IfGetCounter {
-            interface: 0,
-            counter: DpswCounter::IngFrame,
-        }),
-        C::IfGetCounter { .. } => Some(C::IfGetTaildrop { interface: 0 }),
-        C::IfGetTaildrop { .. } => Some(C::IfGetMaxFrameLength { interface: 0 }),
-        C::IfGetMaxFrameLength { .. } => None,
-    })
 }
 
 fn dpdmux() -> Vec<DpdmuxCommand> {
@@ -167,6 +155,7 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         ("dpcon", super::dpcon::VERBS),
         ("dpmcp", super::dpmcp::VERBS),
         ("dpni", super::dpni::VERBS),
+        ("dpsw", super::dpsw::VERBS),
     ] {
         words.extend(
             verbs
@@ -174,7 +163,6 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
                 .map(|(verb, id)| (format!("{family} {verb}"), *id)),
         );
     }
-    words.extend(sum("dpsw", dpsw()));
     words.extend(sum("dpdmux", dpdmux()));
     words.extend(sum("dpseci", dpseci()));
     words.extend(
@@ -257,7 +245,7 @@ fn the_sweep_covers_every_variant() {
         super::dprc::VERBS.len(),
         super::dpmac::VERBS.len(),
         super::dpni::VERBS.len(),
-        dpsw().len(),
+        super::dpsw::VERBS.len(),
         dpdmux().len(),
         super::dpbp::VERBS.len(),
         super::dpcon::VERBS.len(),
@@ -276,8 +264,7 @@ fn the_sweep_covers_every_variant() {
 // named `DPSW_SET_TAILDROP`, which also gates it on `CAP_NET_ADMIN`.
 #[test]
 fn the_dpsw_taildrop_read_crosses_under_the_row_named_set_taildrop() {
-    let word = DpswCommand::IfGetTaildrop { interface: 0 }
-        .encode()
+    let word = encoded(&super::dpsw::IfGetTaildrop(0), 0)
         .command_id()
         .raw();
     assert_eq!(word, 0x0a91);

@@ -38,5 +38,5 @@ pub use families::dprc::{
     Label, NameRefusal, ObjectType, ResourceType,
 };
 pub use families::dpseci::{Dpseci, DpseciCommand};
-pub use families::dpsw::{Dpsw, DpswCommand, DpswCounter};
+pub use families::dpsw::{Dpsw, DpswAttributes, DpswCounter, DpswTaildrop};
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

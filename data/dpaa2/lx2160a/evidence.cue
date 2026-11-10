@@ -29,11 +29,14 @@ _evidence: {
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1124": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1124}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1348": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1348}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1350}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1351}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1352": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1352}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1353": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1353}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1354": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1354}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1355": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1355}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1356": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1356}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1358": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1358}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1359": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1359}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1360": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1360}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1362": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1362}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1368": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1368}
@@ -78,10 +81,13 @@ _evidence: {
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18700": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18700}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18708": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18708}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20184": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20184}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20191": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20191}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20193": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20193}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20195": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20195}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20212": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20212}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L265": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 265}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26776": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 26776}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26779": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 26779}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26826": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 26826}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5434": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5434}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5435": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5435}
@@ -129,6 +135,7 @@ _evidence: {
 	"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10038": {file: "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc", line: 10038}
 	"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10332": {file: "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc", line: 10332}
 	"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916": {file: "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc", line: 10916}
+	"V-DPDMUX-4/capture-06-step-7-typed-teardown@L12037": {file: "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc", line: 12037}
 	"V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962": {file: "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc", line: 12962}
 	"V-DPSW-2/capture-01-create---label-scratch-child-dprc-as-vdpsw2@L212": {file: "models/board/V-DPSW-2/corpus/capture-01-create---label-scratch-child-dprc-as-vdpsw2.mc", line: 212}
 	"V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50": {file: "models/board/V-DPSW-2/corpus/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw.mc", line: 50}
@@ -139,7 +146,9 @@ _evidence: {
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 228}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L230": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 230}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L232": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 232}
+	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L233": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 233}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L234": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 234}
+	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L235": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 235}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L262": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 262}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L280": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 280}
 	"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L292": {file: "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc", line: 292}
@@ -159,11 +168,14 @@ _evidence: {
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L218": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 218}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L219": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 219}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L664": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 664}
+	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L667": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 667}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L738": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 738}
+	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L739": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 739}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L758": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 758}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L768": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 768}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L770": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 770}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L796": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 796}
+	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L797": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 797}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L798": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 798}
 	"V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L146": {file: "models/board/V-DPSW-2/corpus/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli.mc", line: 146}
 	"V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L76": {file: "models/board/V-DPSW-2/corpus/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli.mc", line: 76}
@@ -197,6 +209,7 @@ _evidence: {
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L262": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 262}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L266": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 266}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L326": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 326}
+	"V-DPSW-5/capture-06-step-5-idempotence@L6999": {file: "models/board/V-DPSW-5/corpus/capture-06-step-5-idempotence.mc", line: 6999}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L204": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 204}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L206": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 206}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L208": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 208}
@@ -359,7 +372,10 @@ _armed: {
 	// DPNI GET_LINK_STATE: 45
 	"DPNI_GET_LINK_STATE": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1354",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1355",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11080",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20191",
+		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L12037",
 	]
 	// DPNI GET_MAX_FRAME_LENGTH: 45
 	"DPNI_GET_MAX_FRAME_LENGTH": [
@@ -369,7 +385,9 @@ _armed: {
 	// DPNI GET_PRIM_MAC: 45
 	"DPNI_GET_PRIM_MAC": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1358",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1359",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11084",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20195",
 	]
 	// DPNI GET_STATISTICS: 420
 	"DPNI_GET_STATISTICS": [
@@ -481,14 +499,18 @@ _armed: {
 	// DPSW IF_GET_COUNTER: 182
 	"DPSW_IF_GET_COUNTER": [
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L234",
+		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L235",
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L280",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L758",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L796",
+		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L797",
 	]
 	// DPSW IF_GET_MAX_FRAME_LENGTH: 14
 	"DPSW_IF_GET_MAX_FRAME_LENGTH": [
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L232",
+		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L233",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L738",
+		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L739",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L770",
 	]
 	// DPSW IF_GET_TAILDROP: 14
@@ -520,12 +542,14 @@ _armed: {
 	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 16, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 16, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 52, DPNI GET_ATTR: 49, DPRC GET_ATTR: 61, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
 	"GET_ATTR": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L219",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L303",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L659",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11076",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12762",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13328",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26779",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2788",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L3810",
 		"V-DPDMUX-4/capture-04-step-6-idempotent-ensure@L12712",
@@ -534,8 +558,10 @@ _armed: {
 		"V-DPSW-2/capture-05-DPSW-I4-reset-scope--post-bind-dpsw-info--reset-scope-AFT@L228",
 		"V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L224",
 		"V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L244",
+		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L667",
 		"V-DPSW-5/capture-02-step-1-flat-converge@L218",
 		"V-DPSW-5/capture-05-step-4-converged-dry-run@L262",
+		"V-DPSW-5/capture-06-step-5-idempotence@L6999",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L206",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L212",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L218",
