@@ -1,7 +1,7 @@
 //! The dpni family: its handle marker, its token-scoped command sum, and its
 //! token-0 API-version query (mc-portal-backend design D1, D3). Ids and
 //! operand layouts mirror `restool/mc_v10/fsl_dpni_cmd.h`; create and destroy
-//! ride the dprc token, so they live in [`crate::DprcCommand`].
+//! ride the dprc token, so they live in [`crate::families::dprc`].
 
 use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, FamilyCommand, answer, sealed};

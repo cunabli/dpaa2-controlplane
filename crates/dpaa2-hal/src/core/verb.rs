@@ -89,3 +89,18 @@ pub(crate) fn encoded<C: Verb>(verb: &C, token: u16) -> Frame {
     verb.encode_operands(&mut frame);
     frame
 }
+
+/// An OK answer holding the captured `declared` bytes at params `at`. Every
+/// other params byte is 0xa5, a stand-in for the command echo the uapi leaves
+/// there, so a decode that reads an undeclared byte fails.
+#[cfg(test)]
+pub(crate) fn answer_with(at: usize, declared: &[u8]) -> ResponseFrame {
+    let mut frame = ResponseFrame::new(crate::core::frame::STATUS_OK, 0);
+    for offset in 0..56 {
+        frame.set_param_u8(offset, 0xa5);
+    }
+    for (offset, byte) in declared.iter().enumerate() {
+        frame.set_param_u8(at + offset, *byte);
+    }
+    frame
+}

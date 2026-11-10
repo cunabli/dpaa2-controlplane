@@ -1,11 +1,12 @@
-//! The dprc family: its handle marker and the sealed sum of every verb carried
-//! on a dprc token, child object create/destroy included (mc-portal-backend design D4).
+//! The dprc family: its handle marker and every verb carried on a dprc token,
+//! child object create/destroy included (mc-portal-backend design D4, D12).
 //! Each id cites its own family's `restool/mc_v10/fsl_*_cmd.h`; operand
 //! offsets cite the mirrored `struct *_cmd_*`. Operands carry only the fields
 //! the banked captures exercise; every other C field encodes zero.
 
-use crate::core::frame::{CommandId, Frame};
-use crate::core::handle::{Family, FamilyCommand, sealed};
+use crate::core::frame::{CommandId, Frame, ResponseFrame};
+use crate::core::handle::{Family, sealed};
+use crate::core::verb::family_verbs;
 
 /// The dprc family marker.
 #[derive(Debug)]
@@ -271,126 +272,66 @@ pub struct DpseciCreate {
     pub num_rx_queues: u8,
 }
 
-/// The whitelisted, board-captured commands carried on a dprc token
-/// (descriptor IR whitelist, ADR-0026). A child create or destroy is a dprc
-/// verb whatever its id's family prefix (mc-portal-backend design D4).
+/// `struct dprc_rsp_get_attributes` (`restool/mc_v10/fsl_dprc_cmd.h`:116), each
+/// field the le32 `dprc_get_attributes` reads (`restool/mc_v10/dprc.c`:217-220).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DprcCommand {
-    /// `DPRC_CMDID_GET_ATTR`, no params (`fsl_dprc_cmd.h`).
-    GetAttributes,
-    /// `DPRC_CMDID_GET_OBJ_COUNT`, no params (`fsl_dprc_cmd.h`).
-    GetObjCount,
-    /// `DPRC_CMDID_GET_OBJ`: `struct dprc_cmd_get_obj` index at params 0.
-    GetObj {
-        /// The object index.
-        index: u32,
-    },
-    /// `DPRC_CMDID_GET_POOL_COUNT`, no params (`fsl_dprc_cmd.h`).
-    GetPoolCount,
-    /// `DPRC_CMDID_GET_POOL`: `struct dprc_cmd_get_pool` index at params 0.
-    GetPool {
-        /// The pool index.
-        index: u32,
-    },
-    /// `DPRC_CMDID_GET_RES_COUNT`: `struct dprc_cmd_get_res_count` type at params 8.
-    GetResCount(ResourceType),
-    /// `DPRC_CMDID_GET_CONNECTION`: `struct dprc_cmd_get_connection` endpoint 1.
-    GetConnection(Endpoint),
-    /// `DPRC_CMDID_ASSIGN` of one object by id: `struct dprc_cmd_assign` with
-    /// `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0 (`fsl_dprc.h`). Omitted:
-    /// `DPRC_RES_REQ_OPT_ALIGNED` and counted resource assigns.
-    Assign {
-        /// The receiving container id.
-        container: u32,
-        /// The object type.
-        object: ObjectType,
-        /// The object id (`id_base_align`).
-        id: u32,
-        /// Adds `DPRC_RES_REQ_OPT_PLUGGED`.
-        plugged: bool,
-    },
-    /// `DPRC_CMDID_UNASSIGN` of one object by id: `struct dprc_cmd_unassign`
-    /// with `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0 (`fsl_dprc.h`). Omitted:
-    /// other options and counted resource unassigns.
-    Unassign {
-        /// The child container giving the object back.
-        container: u32,
-        /// The object type.
-        object: ObjectType,
-        /// The object id (`id_base_align`).
-        id: u32,
-    },
-    /// `DPRC_CMDID_SET_OBJ_LABEL`: `struct dprc_cmd_set_obj_label`.
-    SetObjLabel {
-        /// The object type.
-        object: ObjectType,
-        /// The object id.
-        id: u32,
-        /// The new label.
-        label: Label,
-    },
-    /// `DPRC_CMDID_CONNECT`: `struct dprc_cmd_connect`. Omitted, encoded
-    /// zero: `max_rate`, `committed_rate`.
-    Connect(Endpoint, Endpoint),
-    /// `DPRC_CMDID_DISCONNECT`: `struct dprc_cmd_disconnect`.
-    Disconnect(Endpoint),
-    /// `DPRC_CMDID_CREATE_CONT` (`DPRC_CMD_V2`): `struct
-    /// dprc_cmd_create_container` with icid and portal id from the pool
-    /// (`DPRC_GET_ICID_FROM_POOL`, `DPRC_GET_PORTAL_ID_FROM_POOL`, `fsl_dprc.h`).
-    /// Omitted: explicit icid and portal id.
-    CreateContainer {
-        /// The raw `DPRC_CFG_OPT_*` mask (`fsl_dprc.h`).
-        options: u32,
-        /// The child container label.
-        label: Label,
-    },
-    /// `DPRC_CMDID_DESTROY_CONT`: `struct dprc_cmd_destroy_container`.
-    DestroyContainer {
-        /// The child container id.
-        id: u32,
-    },
-    /// `DPBP_CMDID_CREATE`, no params (`fsl_dpbp_cmd.h`).
-    CreateDpbp,
-    /// `DPBP_CMDID_DESTROY`: `struct dpbp_cmd_destroy` object id.
-    DestroyDpbp(u32),
-    /// `DPCON_CMDID_CREATE`: `struct dpcon_cmd_create` (`fsl_dpcon_cmd.h`).
-    CreateDpcon {
-        /// Number of priorities.
-        num_priorities: u8,
-    },
-    /// `DPCON_CMDID_DESTROY`: `struct dpcon_cmd_destroy` object id.
-    DestroyDpcon(u32),
-    /// `DPMCP_CMDID_CREATE` (`DPMCP_CMD_V2`): `struct dpmcp_cmd_create` with
-    /// `DPMCP_GET_PORTAL_ID_FROM_POOL` (`fsl_dpmcp.h`). Omitted: explicit
-    /// portal id, `options`.
-    CreateDpmcp,
-    /// `DPMCP_CMDID_DESTROY`: `struct dpmcp_cmd_destroy` object id.
-    DestroyDpmcp(u32),
-    /// `DPIO_CMDID_CREATE`: `struct dpio_cmd_create` (`fsl_dpio_cmd.h`).
-    CreateDpio(DpioCreate),
-    /// `DPIO_CMDID_DESTROY`: `struct dpio_cmd_destroy` object id (`fsl_dpio_cmd.h`).
-    DestroyDpio(u32),
-    /// `DPNI_CMDID_CREATE` (`DPNI_CMD_V7`): `struct dpni_cmd_create` (`fsl_dpni_cmd.h`).
-    CreateDpni(DpniCreate),
-    /// `DPNI_CMDID_DESTROY`: `struct dpni_cmd_destroy` object id.
-    DestroyDpni(u32),
-    /// `DPSW_CMDID_CREATE` (`DPSW_CMD_V3`): `struct dpsw_cmd_create` (`fsl_dpsw_cmd.h`).
-    CreateDpsw(DpswCreate),
-    /// `DPSW_CMDID_DESTROY`: `struct dpsw_cmd_destroy` object id.
-    DestroyDpsw(u32),
-    /// `DPDMUX_CMDID_CREATE` (`DPDMUX_CMD_V4`): `struct dpdmux_cmd_create`
-    /// (`fsl_dpdmux_cmd.h`).
-    CreateDpdmux(DpdmuxCreate),
-    /// `DPDMUX_CMDID_DESTROY`: `struct dpdmux_cmd_destroy` object id.
-    DestroyDpdmux(u32),
-    /// `DPSECI_CMDID_CREATE` (`DPSECI_CMD_V3`): `struct dpseci_cmd_create`
-    /// (`fsl_dpseci_cmd.h`).
-    CreateDpseci(DpseciCreate),
-    /// `DPSECI_CMDID_DESTROY`: `struct dpseci_cmd_destroy` object id.
-    DestroyDpseci(u32),
+pub struct DprcAttributes {
+    /// The container id, params byte 0.
+    pub container_id: u32,
+    /// The container's isolation context id, params byte 4.
+    pub icid: u32,
+    /// The raw `DPRC_CFG_OPT_*` mask (`restool/mc_v10/fsl_dprc.h`), params byte 8.
+    pub options: u32,
+    /// The container's portal id, params byte 12.
+    pub portal_id: u32,
 }
 
-impl sealed::Sealed for DprcCommand {}
+/// One object row of a container: `struct dprc_rsp_get_obj`
+/// (`restool/mc_v10/fsl_dprc_cmd.h`:161), read as `dprc_get_obj` reads it
+/// (`restool/mc_v10/dprc.c`:525-536).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DprcObject {
+    /// The object id, le32 at params byte 4.
+    pub id: u32,
+    /// The vendor id, le16 at params byte 8.
+    pub vendor: u16,
+    /// The interrupt count, params byte 10.
+    pub irq_count: u8,
+    /// The MMIO region count, params byte 11.
+    pub region_count: u8,
+    /// The raw state mask, le32 at params byte 12. `fsl_dprc.h` names only
+    /// `DPRC_OBJ_STATE_OPEN` 0x1 and `DPRC_OBJ_STATE_PLUGGED` 0x2
+    /// (`restool/mc_v10/fsl_dprc.h`:239-241); the board also sets an
+    /// undocumented 0x4, kept here, not refused.
+    pub state: u32,
+    /// The object API major version, le16 at params byte 16.
+    pub version_major: u16,
+    /// The object API minor version, le16 at params byte 18.
+    pub version_minor: u16,
+    /// The raw `DPRC_OBJ_FLAG_*` mask, le16 at params byte 20.
+    pub flags: u16,
+    /// The object type, NUL-padded, raw from params byte 24.
+    pub obj_type: [u8; 16],
+    /// The object label, NUL-padded, raw from params byte 40.
+    pub label: [u8; 16],
+}
+
+/// The far end of a dprc link: `struct dprc_rsp_get_connection`
+/// (`restool/mc_v10/fsl_dprc_cmd.h`:266), read as `dprc_get_connection` reads
+/// it (`restool/mc_v10/dprc.c`:878-882).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DprcConnection {
+    /// Endpoint 2's object id, le32 at params byte 24.
+    pub ep2_id: u32,
+    /// Endpoint 2's interface index, le16 at params byte 28.
+    pub ep2_interface_id: u16,
+    /// Endpoint 2's object type, NUL-padded, raw from params byte 32.
+    pub ep2_type: [u8; 16],
+    /// The link state, le32 at params byte 48 read into a signed `int`: 1 up,
+    /// 0 down, -1 no connection, in which case the endpoint 2 fields are
+    /// irrelevant (`restool/mc_v10/dprc.c`:842-845).
+    pub state: i32,
+}
 
 /// Write `bytes` from params offset `at`; a fresh frame's zeros pad the rest.
 fn set_bytes(frame: &mut Frame, at: usize, bytes: &[u8]) {
@@ -407,157 +348,369 @@ fn set_endpoint(frame: &mut Frame, at: usize, type_at: usize, endpoint: Endpoint
     set_bytes(frame, type_at, endpoint.object.name().as_bytes());
 }
 
-/// A frame carrying one u32 object id at params 0, the `*_cmd_destroy` layout.
-fn with_id(command_id: CommandId, id: u32) -> Frame {
-    let mut frame = Frame::command(command_id, 0);
-    frame.set_param_u32(0, id);
-    frame
+/// The 16 raw bytes of a NUL-padded name field at params `at`.
+fn name_at(response: &ResponseFrame, at: usize) -> [u8; 16] {
+    core::array::from_fn(|offset| response.param_u8(at + offset))
 }
 
-impl FamilyCommand for DprcCommand {
-    type Family = Dprc;
+/// The new object's id: `struct mc_rsp_create` (`restool/mc_v10/fsl_mc_cmd.h`:77),
+/// the le32 at params byte 0 `mc_cmd_read_object_id` reads
+/// (`restool/mc_v10/fsl_mc_cmd.h`:130-136).
+fn object_id(response: &ResponseFrame) -> u32 {
+    response.param_u32(0)
+}
 
-    #[allow(clippy::too_many_lines)] // one arm per captured verb
-    fn encode(self) -> Frame {
-        match self {
-            Self::GetAttributes => Frame::command(CommandId::v1(0x004), 0),
-            Self::GetObjCount => Frame::command(CommandId::v1(0x159), 0),
-            Self::GetObj { index } => with_id(CommandId::v1(0x15a), index),
-            Self::GetPoolCount => Frame::command(CommandId::v1(0x16a), 0),
-            Self::GetPool { index } => with_id(CommandId::v1(0x169), index),
-            Self::GetResCount(ResourceType(name)) => {
-                let mut frame = Frame::command(CommandId::v1(0x15b), 0);
-                set_bytes(&mut frame, 8, &name);
-                frame
+// The allowlisted, board-captured verbs carried on a dprc token (descriptor
+// IR allowlist rows, dprc; ADR-0026). A child create or destroy is a dprc verb
+// whatever its id's family prefix (mc-portal-backend design D4). Readbacks
+// decode only what dpaa2-mc consumes (`docs/findings/mc-response-surface.md`
+// §2.2-2.3); status-only verbs read back `()`. Response layouts read from the
+// pinned restool tag `lf-6.6.52-2.2.0` (mc-portal-backend design D12).
+family_verbs! {
+    family Dprc;
+
+    /// `DPRC_CMDID_GET_ATTR`, no operands (`fsl_dprc_cmd.h`).
+    GetAttributes = CommandId::v1(0x004) => DprcAttributes {
+        encode |_, _frame| {}
+        decode |response| {
+            DprcAttributes {
+                container_id: response.param_u32(0),
+                icid: response.param_u32(4),
+                options: response.param_u32(8),
+                portal_id: response.param_u32(12),
             }
-            Self::GetConnection(endpoint) => {
-                let mut frame = Frame::command(CommandId::v1(0x16c), 0);
-                set_endpoint(&mut frame, 0, 8, endpoint);
-                frame
-            }
-            Self::Assign {
-                container,
-                object,
-                id,
-                plugged,
-            } => {
-                // DPRC_RES_REQ_OPT_EXPLICIT 0x1, DPRC_RES_REQ_OPT_PLUGGED 0x4 (fsl_dprc.h).
-                let options = if plugged { 0x5 } else { 0x1 };
-                let mut frame = with_id(CommandId::v1(0x157), container);
-                frame.set_param_u32(4, options);
-                frame.set_param_u32(12, id);
-                set_bytes(&mut frame, 16, object.name().as_bytes());
-                frame
-            }
-            Self::Unassign {
-                container,
-                object,
-                id,
-            } => {
-                let mut frame = with_id(CommandId::v1(0x158), container);
-                frame.set_param_u32(4, 0x1); // DPRC_RES_REQ_OPT_EXPLICIT (fsl_dprc.h)
-                frame.set_param_u32(12, id);
-                set_bytes(&mut frame, 16, object.name().as_bytes());
-                frame
-            }
-            Self::SetObjLabel { object, id, label } => {
-                let mut frame = with_id(CommandId::v1(0x161), id);
-                set_bytes(&mut frame, 8, &label.0);
-                set_bytes(&mut frame, 24, object.name().as_bytes());
-                frame
-            }
-            Self::Connect(first, second) => {
-                let mut frame = Frame::command(CommandId::v1(0x167), 0);
-                set_endpoint(&mut frame, 0, 16, first);
-                set_endpoint(&mut frame, 8, 40, second);
-                frame
-            }
-            Self::Disconnect(endpoint) => {
-                // struct dprc_cmd_disconnect widens interface_id to u32.
-                let mut frame = with_id(CommandId::v1(0x168), endpoint.id);
-                frame.set_param_u32(4, u32::from(endpoint.interface));
-                set_bytes(&mut frame, 8, endpoint.object.name().as_bytes());
-                frame
-            }
-            Self::CreateContainer { options, label } => {
-                let mut frame = with_id(CommandId::versioned(0x151, 2), options);
-                frame.set_param_u32(4, u32::from(u16::MAX)); // DPRC_GET_ICID_FROM_POOL
-                frame.set_param_u32(12, u32::MAX); // DPRC_GET_PORTAL_ID_FROM_POOL
-                set_bytes(&mut frame, 16, &label.0);
-                frame
-            }
-            Self::DestroyContainer { id } => with_id(CommandId::v1(0x152), id),
-            Self::CreateDpbp => Frame::command(CommandId::v1(0x904), 0),
-            Self::DestroyDpbp(id) => with_id(CommandId::v1(0x984), id),
-            Self::CreateDpcon { num_priorities } => {
-                let mut frame = Frame::command(CommandId::v1(0x908), 0);
-                frame.set_param_u8(0, num_priorities);
-                frame
-            }
-            Self::DestroyDpcon(id) => with_id(CommandId::v1(0x988), id),
-            // DPMCP_GET_PORTAL_ID_FROM_POOL (-1) at portal_id.
-            Self::CreateDpmcp => with_id(CommandId::versioned(0x90b, 2), u32::MAX),
-            Self::DestroyDpmcp(id) => with_id(CommandId::v1(0x98b), id),
-            Self::CreateDpio(cfg) => {
-                let mut frame = Frame::command(CommandId::v1(0x903), 0);
-                frame.set_param_u8(2, cfg.channel_mode as u8);
-                frame.set_param_u8(4, cfg.num_priorities);
-                frame
-            }
-            Self::DestroyDpio(id) => with_id(CommandId::v1(0x983), id),
-            Self::CreateDpni(cfg) => {
-                let mut frame = with_id(CommandId::versioned(0x901, 7), cfg.options);
-                frame.set_param_u8(4, cfg.num_queues);
-                frame.set_param_u8(5, cfg.num_tcs);
-                frame.set_param_u8(7, cfg.num_ceetm_ch);
-                frame.set_param_u8(8, cfg.vlan_filter_entries);
-                frame.set_param_u8(10, cfg.qos_entries);
-                frame.set_param_u16(12, cfg.fs_entries);
-                frame.set_param_u8(16, cfg.num_cgs);
-                frame
-            }
-            Self::DestroyDpni(id) => with_id(CommandId::v1(0x981), id),
-            Self::CreateDpsw(cfg) => {
-                let mut frame = Frame::command(CommandId::versioned(0x902, 3), 0);
-                frame.set_param_u16(0, cfg.num_ifs);
-                frame.set_param_u8(2, cfg.max_fdbs);
-                // DPSW_FLOODING_CFG_SHIFT 0, DPSW_BROADCAST_CFG_SHIFT 4 (fsl_dpsw_cmd.h).
-                frame.set_param_u8(5, cfg.flooding as u8 | (cfg.broadcast as u8) << 4);
-                frame.set_param_u16(8, cfg.max_vlans);
-                frame.set_param_u16(10, cfg.max_fdb_entries);
-                frame.set_param_u16(12, cfg.fdb_aging_time);
-                frame.set_param_u16(14, cfg.max_fdb_mc_groups);
-                frame
-            }
-            Self::DestroyDpsw(id) => with_id(CommandId::v1(0x982), id),
-            Self::CreateDpdmux(cfg) => {
-                let mut frame = Frame::command(CommandId::versioned(0x906, 4), 0);
-                frame.set_param_u8(0, cfg.method as u8);
-                frame.set_param_u16(2, cfg.num_ifs);
-                frame.set_param_u16(8, cfg.max_dmat_entries);
-                frame.set_param_u16(10, cfg.max_mc_groups);
-                set_bytes(&mut frame, 16, &cfg.options.to_le_bytes());
-                frame
-            }
-            Self::DestroyDpdmux(id) => with_id(CommandId::v1(0x986), id),
-            Self::CreateDpseci(cfg) => {
-                let mut frame = Frame::command(CommandId::versioned(0x909, 3), 0);
-                set_bytes(&mut frame, 0, &cfg.priorities);
-                frame.set_param_u8(8, cfg.num_tx_queues);
-                frame.set_param_u8(9, cfg.num_rx_queues);
-                frame
-            }
-            Self::DestroyDpseci(id) => with_id(CommandId::v1(0x989), id),
         }
+    }
+
+    /// `DPRC_CMDID_GET_OBJ_COUNT`, no operands (`fsl_dprc_cmd.h`). The count is
+    /// the le32 at params byte 4 of `struct dprc_rsp_get_obj_count`
+    /// (`restool/mc_v10/fsl_dprc_cmd.h`:152; `restool/mc_v10/dprc.c`:480).
+    GetObjCount = CommandId::v1(0x159) => u32 {
+        encode |_, _frame| {}
+        decode |response| { response.param_u32(4) }
+    }
+
+    /// `DPRC_CMDID_GET_OBJ`: the object index at params 0 of `struct
+    /// dprc_cmd_get_obj`, below the [`GetObjCount`] answer.
+    GetObj(pub u32) = CommandId::v1(0x15a) => DprcObject {
+        encode |GetObj(index), frame| {
+            frame.set_param_u32(0, *index);
+        }
+        decode |response| {
+            DprcObject {
+                id: response.param_u32(4),
+                vendor: response.param_u16(8),
+                irq_count: response.param_u8(10),
+                region_count: response.param_u8(11),
+                state: response.param_u32(12),
+                version_major: response.param_u16(16),
+                version_minor: response.param_u16(18),
+                flags: response.param_u16(20),
+                obj_type: name_at(response, 24),
+                label: name_at(response, 40),
+            }
+        }
+    }
+
+    /// `DPRC_CMDID_GET_POOL_COUNT`, no operands (`fsl_dprc_cmd.h`). The count
+    /// is the le32 at params byte 0 of `struct dprc_rsp_get_pool_count`
+    /// (`restool/mc_v10/fsl_dprc_cmd.h`:139; `restool/mc_v10/dprc.c`:400).
+    GetPoolCount = CommandId::v1(0x16a) => u32 {
+        encode |_, _frame| {}
+        decode |response| { response.param_u32(0) }
+    }
+
+    /// `DPRC_CMDID_GET_POOL`: the pool index at params 0 of `struct
+    /// dprc_cmd_get_pool`. The readback is the pool type, NUL-padded, raw from
+    /// params byte 8 of `struct dprc_rsp_get_pool`
+    /// (`restool/mc_v10/fsl_dprc_cmd.h`:147; `restool/mc_v10/dprc.c`:445-446).
+    GetPool(pub u32) = CommandId::v1(0x169) => [u8; 16] {
+        encode |GetPool(index), frame| {
+            frame.set_param_u32(0, *index);
+        }
+        decode |response| { name_at(response, 8) }
+    }
+
+    /// `DPRC_CMDID_GET_RES_COUNT`: the type at params 8 of `struct
+    /// dprc_cmd_get_res_count`. The count is the le32 at params byte 0 of
+    /// `struct dprc_rsp_get_res_count` (`restool/mc_v10/fsl_dprc_cmd.h`:181;
+    /// `restool/mc_v10/dprc.c`:578).
+    GetResCount(pub ResourceType) = CommandId::v1(0x15b) => u32 {
+        encode |GetResCount(ResourceType(name)), frame| {
+            set_bytes(frame, 8, name);
+        }
+        decode |response| { response.param_u32(0) }
+    }
+
+    /// `DPRC_CMDID_GET_CONNECTION`: endpoint 1 in `struct
+    /// dprc_cmd_get_connection`.
+    GetConnection(pub Endpoint) = CommandId::v1(0x16c) => DprcConnection {
+        encode |GetConnection(endpoint), frame| {
+            set_endpoint(frame, 0, 8, *endpoint);
+        }
+        decode |response| {
+            DprcConnection {
+                ep2_id: response.param_u32(24),
+                ep2_interface_id: response.param_u16(28),
+                ep2_type: name_at(response, 32),
+                state: response.param_u32(48).cast_signed(),
+            }
+        }
+    }
+
+    /// `DPRC_CMDID_ASSIGN` of one object by id; operands: receiving container,
+    /// object type, object id (`id_base_align`), and whether to add
+    /// `DPRC_RES_REQ_OPT_PLUGGED`. `struct dprc_cmd_assign` with
+    /// `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0 (`fsl_dprc.h`). Omitted:
+    /// `DPRC_RES_REQ_OPT_ALIGNED` and counted resource assigns.
+    Assign(pub u32, pub ObjectType, pub u32, pub bool) = CommandId::v1(0x157) => () {
+        encode |Assign(container, object, id, plugged), frame| {
+            // DPRC_RES_REQ_OPT_EXPLICIT 0x1, DPRC_RES_REQ_OPT_PLUGGED 0x4 (fsl_dprc.h).
+            frame.set_param_u32(0, *container);
+            frame.set_param_u32(4, if *plugged { 0x5 } else { 0x1 });
+            frame.set_param_u32(12, *id);
+            set_bytes(frame, 16, object.name().as_bytes());
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_UNASSIGN` of one object by id; operands: the child
+    /// container giving it back, object type, object id (`id_base_align`).
+    /// `struct dprc_cmd_unassign` with `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0
+    /// (`fsl_dprc.h`). Omitted: other options and counted resource unassigns.
+    Unassign(pub u32, pub ObjectType, pub u32) = CommandId::v1(0x158) => () {
+        encode |Unassign(container, object, id), frame| {
+            frame.set_param_u32(0, *container);
+            frame.set_param_u32(4, 0x1); // DPRC_RES_REQ_OPT_EXPLICIT (fsl_dprc.h)
+            frame.set_param_u32(12, *id);
+            set_bytes(frame, 16, object.name().as_bytes());
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_SET_OBJ_LABEL`; operands: object type, object id, new label
+    /// (`struct dprc_cmd_set_obj_label`).
+    SetObjLabel(pub ObjectType, pub u32, pub Label) = CommandId::v1(0x161) => () {
+        encode |SetObjLabel(object, id, label), frame| {
+            frame.set_param_u32(0, *id);
+            set_bytes(frame, 8, &label.0);
+            set_bytes(frame, 24, object.name().as_bytes());
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_CONNECT`: `struct dprc_cmd_connect`. Omitted, encoded
+    /// zero: `max_rate`, `committed_rate`.
+    Connect(pub Endpoint, pub Endpoint) = CommandId::v1(0x167) => () {
+        encode |Connect(first, second), frame| {
+            set_endpoint(frame, 0, 16, *first);
+            set_endpoint(frame, 8, 40, *second);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_DISCONNECT`: `struct dprc_cmd_disconnect`.
+    Disconnect(pub Endpoint) = CommandId::v1(0x168) => () {
+        encode |Disconnect(endpoint), frame| {
+            // struct dprc_cmd_disconnect widens interface_id to u32.
+            frame.set_param_u32(0, endpoint.id);
+            frame.set_param_u32(4, u32::from(endpoint.interface));
+            set_bytes(frame, 8, endpoint.object.name().as_bytes());
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_CREATE_CONT` (`DPRC_CMD_V2`); operands: the raw
+    /// `DPRC_CFG_OPT_*` mask (`fsl_dprc.h`) and the child label. `struct
+    /// dprc_cmd_create_container` with icid and portal id from the pool
+    /// (`DPRC_GET_ICID_FROM_POOL`, `DPRC_GET_PORTAL_ID_FROM_POOL`, `fsl_dprc.h`).
+    /// Omitted: explicit icid and portal id. The readback is the child
+    /// container id, the le32 at params byte 8 of `struct
+    /// dprc_rsp_create_container` (`restool/mc_v10/fsl_dprc_cmd.h`:99;
+    /// `restool/mc_v10/dprc.c`:141).
+    CreateContainer(pub u32, pub Label) = CommandId::versioned(0x151, 2) => u32 {
+        encode |CreateContainer(options, label), frame| {
+            frame.set_param_u32(0, *options);
+            frame.set_param_u32(4, u32::from(u16::MAX)); // DPRC_GET_ICID_FROM_POOL
+            frame.set_param_u32(12, u32::MAX); // DPRC_GET_PORTAL_ID_FROM_POOL
+            set_bytes(frame, 16, &label.0);
+        }
+        decode |response| { response.param_u32(8) }
+    }
+
+    /// `DPRC_CMDID_DESTROY_CONT`: the child container id in `struct
+    /// dprc_cmd_destroy_container`.
+    DestroyContainer(pub u32) = CommandId::v1(0x152) => () {
+        encode |DestroyContainer(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPBP_CMDID_CREATE`, no operands (`fsl_dpbp_cmd.h`); reads back the new id.
+    CreateDpbp = CommandId::v1(0x904) => u32 {
+        encode |_, _frame| {}
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPBP_CMDID_DESTROY`: `struct dpbp_cmd_destroy` object id.
+    DestroyDpbp(pub u32) = CommandId::v1(0x984) => () {
+        encode |DestroyDpbp(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPCON_CMDID_CREATE`: the number of priorities in `struct
+    /// dpcon_cmd_create` (`fsl_dpcon_cmd.h`); reads back the new id.
+    CreateDpcon(pub u8) = CommandId::v1(0x908) => u32 {
+        encode |CreateDpcon(num_priorities), frame| {
+            frame.set_param_u8(0, *num_priorities);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPCON_CMDID_DESTROY`: `struct dpcon_cmd_destroy` object id.
+    DestroyDpcon(pub u32) = CommandId::v1(0x988) => () {
+        encode |DestroyDpcon(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPMCP_CMDID_CREATE` (`DPMCP_CMD_V2`): `struct dpmcp_cmd_create` with
+    /// `DPMCP_GET_PORTAL_ID_FROM_POOL` (`fsl_dpmcp.h`); reads back the new id.
+    /// Omitted: explicit portal id, `options`.
+    CreateDpmcp = CommandId::versioned(0x90b, 2) => u32 {
+        encode |_, frame| {
+            // DPMCP_GET_PORTAL_ID_FROM_POOL (-1) at portal_id.
+            frame.set_param_u32(0, u32::MAX);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPMCP_CMDID_DESTROY`: `struct dpmcp_cmd_destroy` object id.
+    DestroyDpmcp(pub u32) = CommandId::v1(0x98b) => () {
+        encode |DestroyDpmcp(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPIO_CMDID_CREATE`: `struct dpio_cmd_create` (`fsl_dpio_cmd.h`); reads
+    /// back the new id.
+    CreateDpio(pub DpioCreate) = CommandId::v1(0x903) => u32 {
+        encode |CreateDpio(cfg), frame| {
+            frame.set_param_u8(2, cfg.channel_mode as u8);
+            frame.set_param_u8(4, cfg.num_priorities);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPIO_CMDID_DESTROY`: `struct dpio_cmd_destroy` object id (`fsl_dpio_cmd.h`).
+    DestroyDpio(pub u32) = CommandId::v1(0x983) => () {
+        encode |DestroyDpio(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPNI_CMDID_CREATE` (`DPNI_CMD_V7`): `struct dpni_cmd_create`
+    /// (`fsl_dpni_cmd.h`); reads back the new id.
+    CreateDpni(pub DpniCreate) = CommandId::versioned(0x901, 7) => u32 {
+        encode |CreateDpni(cfg), frame| {
+            frame.set_param_u32(0, cfg.options);
+            frame.set_param_u8(4, cfg.num_queues);
+            frame.set_param_u8(5, cfg.num_tcs);
+            frame.set_param_u8(7, cfg.num_ceetm_ch);
+            frame.set_param_u8(8, cfg.vlan_filter_entries);
+            frame.set_param_u8(10, cfg.qos_entries);
+            frame.set_param_u16(12, cfg.fs_entries);
+            frame.set_param_u8(16, cfg.num_cgs);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPNI_CMDID_DESTROY`: `struct dpni_cmd_destroy` object id.
+    DestroyDpni(pub u32) = CommandId::v1(0x981) => () {
+        encode |DestroyDpni(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPSW_CMDID_CREATE` (`DPSW_CMD_V3`): `struct dpsw_cmd_create`
+    /// (`fsl_dpsw_cmd.h`); reads back the new id.
+    CreateDpsw(pub DpswCreate) = CommandId::versioned(0x902, 3) => u32 {
+        encode |CreateDpsw(cfg), frame| {
+            frame.set_param_u16(0, cfg.num_ifs);
+            frame.set_param_u8(2, cfg.max_fdbs);
+            // DPSW_FLOODING_CFG_SHIFT 0, DPSW_BROADCAST_CFG_SHIFT 4 (fsl_dpsw_cmd.h).
+            frame.set_param_u8(5, cfg.flooding as u8 | (cfg.broadcast as u8) << 4);
+            frame.set_param_u16(8, cfg.max_vlans);
+            frame.set_param_u16(10, cfg.max_fdb_entries);
+            frame.set_param_u16(12, cfg.fdb_aging_time);
+            frame.set_param_u16(14, cfg.max_fdb_mc_groups);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPSW_CMDID_DESTROY`: `struct dpsw_cmd_destroy` object id.
+    DestroyDpsw(pub u32) = CommandId::v1(0x982) => () {
+        encode |DestroyDpsw(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPDMUX_CMDID_CREATE` (`DPDMUX_CMD_V4`): `struct dpdmux_cmd_create`
+    /// (`fsl_dpdmux_cmd.h`); reads back the new id.
+    CreateDpdmux(pub DpdmuxCreate) = CommandId::versioned(0x906, 4) => u32 {
+        encode |CreateDpdmux(cfg), frame| {
+            frame.set_param_u8(0, cfg.method as u8);
+            frame.set_param_u16(2, cfg.num_ifs);
+            frame.set_param_u16(8, cfg.max_dmat_entries);
+            frame.set_param_u16(10, cfg.max_mc_groups);
+            set_bytes(frame, 16, &cfg.options.to_le_bytes());
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPDMUX_CMDID_DESTROY`: `struct dpdmux_cmd_destroy` object id.
+    DestroyDpdmux(pub u32) = CommandId::v1(0x986) => () {
+        encode |DestroyDpdmux(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPSECI_CMDID_CREATE` (`DPSECI_CMD_V3`): `struct dpseci_cmd_create`
+    /// (`fsl_dpseci_cmd.h`); reads back the new id.
+    CreateDpseci(pub DpseciCreate) = CommandId::versioned(0x909, 3) => u32 {
+        encode |CreateDpseci(cfg), frame| {
+            set_bytes(frame, 0, &cfg.priorities);
+            frame.set_param_u8(8, cfg.num_tx_queues);
+            frame.set_param_u8(9, cfg.num_rx_queues);
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPSECI_CMDID_DESTROY`: `struct dpseci_cmd_destroy` object id.
+    DestroyDpseci(pub u32) = CommandId::v1(0x989) => () {
+        encode |DestroyDpseci(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode |_response| {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::{ResponseFrame, STATUS_OK};
+    use crate::core::frame::STATUS_OK;
     use crate::core::handle::{Carrier, Handle};
     use crate::core::portal::TransportRefusal;
+    use crate::core::verb::{Verb, answer_with};
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -572,20 +725,40 @@ mod tests {
         }
     }
 
-    /// Open dprc `id` under the captured frame's token, send `command` if any,
-    /// close, and return every frame the handle sent.
-    fn session(id: u32, captured: &[u8; 64], command: Option<DprcCommand>) -> Vec<Frame> {
+    /// The header token of a captured command frame.
+    fn token_of(captured: &[u8; 64]) -> u16 {
+        u16::from_le_bytes([captured[4], captured[5]])
+    }
+
+    /// Open dprc `id` under `token`, run `send` on the handle, close, and
+    /// return every frame the handle sent.
+    fn session(
+        id: u32,
+        token: u16,
+        send: impl FnOnce(&mut Handle<Dprc>, &mut Recorder),
+    ) -> Vec<Frame> {
         let mut recorder = Recorder {
-            token: u16::from_le_bytes([captured[4], captured[5]]),
+            token,
             sent: Vec::new(),
         };
         let mut handle = Handle::<Dprc>::open(&mut recorder, id).unwrap().unwrap();
-        if let Some(command) = command {
-            handle.command(&mut recorder, command).unwrap().unwrap();
-        }
+        send(&mut handle, &mut recorder);
         handle.close(&mut recorder).unwrap().unwrap();
         recorder.sent
     }
+
+    /// The frame `verb` sends inside a dprc session under `token`.
+    fn sent<C: Verb<Family = Dprc>>(token: u16, verb: C) -> Frame {
+        session(1, token, |handle, recorder| {
+            handle.send(recorder, verb).unwrap().unwrap();
+        })[1]
+    }
+
+    /// A fixture's verb, sent under the token the fixture's capture names.
+    type Send = fn(u16) -> Frame;
+
+    /// A create verb's decode.
+    type Decode = fn(&ResponseFrame) -> u32;
 
     fn ep(object: ObjectType, id: u32, interface: u16) -> Endpoint {
         Endpoint {
@@ -636,7 +809,7 @@ mod tests {
         ];
         for (at, captured) in fixtures {
             let id = u32::from_le_bytes([captured[8], captured[9], captured[10], captured[11]]);
-            assert_eq!(session(id, &[0; 64], None)[0].0, captured, "{at}");
+            assert_eq!(session(id, 0, |_, _| {})[0].0, captured, "{at}");
         }
     }
 
@@ -675,14 +848,18 @@ mod tests {
             ),
         ];
         for (at, captured) in fixtures {
-            assert_eq!(session(1, &captured, None)[1].0, captured, "{at}");
+            assert_eq!(
+                session(1, token_of(&captured), |_, _| {})[1].0,
+                captured,
+                "{at}"
+            );
         }
     }
 
     #[test]
     #[allow(clippy::too_many_lines)] // one row per captured fixture
-    fn token_scoped_commands_match_the_captured_frames() {
-        let fixtures = [
+    fn token_scoped_verbs_match_the_captured_frames() {
+        let fixtures: &[(&str, [u8; 64], Send)] = &[
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12762",
                 [
@@ -692,7 +869,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetAttributes,
+                |t| sent(t, GetAttributes),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13328",
@@ -703,7 +880,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetAttributes,
+                |t| sent(t, GetAttributes),
             ),
             (
                 "V-DPDMUX-4/capture-00-selftest@L6",
@@ -714,7 +891,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetObjCount,
+                |t| sent(t, GetObjCount),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L6",
@@ -725,7 +902,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetObjCount,
+                |t| sent(t, GetObjCount),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1020",
@@ -736,7 +913,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetPoolCount,
+                |t| sent(t, GetPoolCount),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L3208",
@@ -747,7 +924,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetPoolCount,
+                |t| sent(t, GetPoolCount),
             ),
             (
                 "V-DPDMUX-4/capture-00-selftest@L8",
@@ -758,7 +935,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetObj { index: 0 },
+                |t| sent(t, GetObj(0)),
             ),
             (
                 "V-DPDMUX-4/capture-00-selftest@L22",
@@ -769,7 +946,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetObj { index: 7 },
+                |t| sent(t, GetObj(7)),
             ),
             (
                 "V-DPDMUX-4/capture-00-selftest@L90",
@@ -780,7 +957,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetObj { index: 41 },
+                |t| sent(t, GetObj(41)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1022",
@@ -791,7 +968,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetPool { index: 0 },
+                |t| sent(t, GetPool(0)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1026",
@@ -802,7 +979,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetPool { index: 1 },
+                |t| sent(t, GetPool(1)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1024",
@@ -813,7 +990,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetResCount(ResourceType::try_from("bp").unwrap()),
+                |t| sent(t, GetResCount(ResourceType::try_from("bp").unwrap())),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1028",
@@ -824,7 +1001,12 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetResCount(ResourceType::try_from("cqch.ctm0.ins1").unwrap()),
+                |t| {
+                    sent(
+                        t,
+                        GetResCount(ResourceType::try_from("cqch.ctm0.ins1").unwrap()),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1124",
@@ -835,7 +1017,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetResCount(ResourceType::try_from("swpch.2wq").unwrap()),
+                |t| sent(t, GetResCount(ResourceType::try_from("swpch.2wq").unwrap())),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L224",
@@ -846,7 +1028,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetConnection(ep(ObjectType::Dpmac, 17, 0)),
+                |t| sent(t, GetConnection(ep(ObjectType::Dpmac, 17, 0))),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1356",
@@ -857,7 +1039,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetConnection(ep(ObjectType::Dpni, 0, 0)),
+                |t| sent(t, GetConnection(ep(ObjectType::Dpni, 0, 0))),
             ),
             (
                 "V-DPDMUX-4/capture-03-step-5-status-detail@L2792",
@@ -868,7 +1050,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetConnection(ep(ObjectType::Dpdmux, 0, 0)),
+                |t| sent(t, GetConnection(ep(ObjectType::Dpdmux, 0, 0))),
             ),
             (
                 "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228",
@@ -879,7 +1061,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::GetConnection(ep(ObjectType::Dpsw, 0, 0)),
+                |t| sent(t, GetConnection(ep(ObjectType::Dpsw, 0, 0))),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5442",
@@ -890,12 +1072,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Assign {
-                    container: 1,
-                    object: ObjectType::Dpmcp,
-                    id: 53,
-                    plugged: true,
-                },
+                |t| sent(t, Assign(1, ObjectType::Dpmcp, 53, true)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14290",
@@ -906,12 +1083,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Assign {
-                    container: 2,
-                    object: ObjectType::Dpni,
-                    id: 1,
-                    plugged: true,
-                },
+                |t| sent(t, Assign(2, ObjectType::Dpni, 1, true)),
             ),
             (
                 "V-DPDMUX-4/capture-06-step-7-typed-teardown@L10038",
@@ -922,12 +1094,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Assign {
-                    container: 2,
-                    object: ObjectType::Dpcon,
-                    id: 32,
-                    plugged: false,
-                },
+                |t| sent(t, Assign(2, ObjectType::Dpcon, 32, false)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18708",
@@ -938,7 +1105,12 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6d, 0x61,
                     0x63, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Connect(ep(ObjectType::Dpdmux, 0, 0), ep(ObjectType::Dpmac, 7, 0)),
+                |t| {
+                    sent(
+                        t,
+                        Connect(ep(ObjectType::Dpdmux, 0, 0), ep(ObjectType::Dpmac, 7, 0)),
+                    )
+                },
             ),
             (
                 "V-DPSW-5/capture-02-step-1-flat-converge@L5940",
@@ -949,7 +1121,12 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6d, 0x61,
                     0x63, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Connect(ep(ObjectType::Dpni, 1, 0), ep(ObjectType::Dpmac, 7, 0)),
+                |t| {
+                    sent(
+                        t,
+                        Connect(ep(ObjectType::Dpni, 1, 0), ep(ObjectType::Dpmac, 7, 0)),
+                    )
+                },
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L21462",
@@ -960,7 +1137,12 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6e, 0x69,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Connect(ep(ObjectType::Dpsw, 0, 1), ep(ObjectType::Dpni, 2, 0)),
+                |t| {
+                    sent(
+                        t,
+                        Connect(ep(ObjectType::Dpsw, 0, 1), ep(ObjectType::Dpni, 2, 0)),
+                    )
+                },
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L21362",
@@ -971,7 +1153,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Disconnect(ep(ObjectType::Dpni, 1, 0)),
+                |t| sent(t, Disconnect(ep(ObjectType::Dpni, 1, 0))),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12210",
@@ -982,10 +1164,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateContainer {
-                    options: 0x47,
-                    label: label("remote"),
-                },
+                |t| sent(t, CreateContainer(0x47, label("remote"))),
             ),
             (
                 "V-DPSW-5/capture-02-step-1-flat-converge@L4340",
@@ -996,10 +1175,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateContainer {
-                    options: 0x47,
-                    label: label("edge"),
-                },
+                |t| sent(t, CreateContainer(0x47, label("edge"))),
             ),
             (
                 "V-DPDMUX-4/capture-06-step-7-typed-teardown@L10332",
@@ -1010,7 +1186,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyContainer { id: 2 },
+                |t| sent(t, DestroyContainer(2)),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L1966",
@@ -1021,7 +1197,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyContainer { id: 2 },
+                |t| sent(t, DestroyContainer(2)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6608",
@@ -1032,7 +1208,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpbp,
+                |t| sent(t, CreateDpbp),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14632",
@@ -1043,7 +1219,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpbp,
+                |t| sent(t, CreateDpbp),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L756",
@@ -1054,7 +1230,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpbp(1),
+                |t| sent(t, DestroyDpbp(1)),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L994",
@@ -1065,7 +1241,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpbp(2),
+                |t| sent(t, DestroyDpbp(2)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6878",
@@ -1076,7 +1252,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpcon { num_priorities: 2 },
+                |t| sent(t, CreateDpcon(2)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L7106",
@@ -1087,7 +1263,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpcon { num_priorities: 2 },
+                |t| sent(t, CreateDpcon(2)),
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L10102",
@@ -1098,7 +1274,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpcon(47),
+                |t| sent(t, DestroyDpcon(47)),
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L10632",
@@ -1109,7 +1285,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpcon(46),
+                |t| sent(t, DestroyDpcon(46)),
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L11162",
@@ -1120,7 +1296,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpcon(45),
+                |t| sent(t, DestroyDpcon(45)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5434",
@@ -1131,7 +1307,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpmcp,
+                |t| sent(t, CreateDpmcp),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5486",
@@ -1142,7 +1318,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpmcp,
+                |t| sent(t, CreateDpmcp),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L1278",
@@ -1153,7 +1329,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpmcp(54),
+                |t| sent(t, DestroyDpmcp(54)),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L1556",
@@ -1164,7 +1340,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpmcp(55),
+                |t| sent(t, DestroyDpmcp(55)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15644",
@@ -1175,10 +1351,15 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpio(DpioCreate {
-                    channel_mode: DpioChannelMode::LocalChannel,
-                    num_priorities: 8,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpio(DpioCreate {
+                            channel_mode: DpioChannelMode::LocalChannel,
+                            num_priorities: 8,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15964",
@@ -1189,10 +1370,15 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpio(DpioCreate {
-                    channel_mode: DpioChannelMode::LocalChannel,
-                    num_priorities: 8,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpio(DpioCreate {
+                            channel_mode: DpioChannelMode::LocalChannel,
+                            num_priorities: 8,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990",
@@ -1203,16 +1389,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpni(DpniCreate {
-                    options: 0x8000_03d0,
-                    num_queues: 1,
-                    num_tcs: 16,
-                    num_ceetm_ch: 1,
-                    vlan_filter_entries: 16,
-                    qos_entries: 64,
-                    fs_entries: 1,
-                    num_cgs: 9,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpni(DpniCreate {
+                            options: 0x8000_03d0,
+                            num_queues: 1,
+                            num_tcs: 16,
+                            num_ceetm_ch: 1,
+                            vlan_filter_entries: 16,
+                            qos_entries: 64,
+                            fs_entries: 1,
+                            num_cgs: 9,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L17214",
@@ -1223,16 +1414,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpni(DpniCreate {
-                    options: 0x10,
-                    num_queues: 16,
-                    num_tcs: 1,
-                    num_ceetm_ch: 0,
-                    vlan_filter_entries: 0,
-                    qos_entries: 0,
-                    fs_entries: 0,
-                    num_cgs: 0,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpni(DpniCreate {
+                            options: 0x10,
+                            num_queues: 16,
+                            num_tcs: 1,
+                            num_ceetm_ch: 0,
+                            vlan_filter_entries: 0,
+                            qos_entries: 0,
+                            fs_entries: 0,
+                            num_cgs: 0,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962",
@@ -1243,7 +1439,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpni(2),
+                |t| sent(t, DestroyDpni(2)),
             ),
             (
                 "V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50",
@@ -1254,16 +1450,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpsw(DpswCreate {
-                    num_ifs: 2,
-                    max_fdbs: 0,
-                    flooding: DpswFlooding::PerFdb,
-                    broadcast: DpswBroadcast::PerFdb,
-                    max_vlans: 0,
-                    max_fdb_entries: 0,
-                    fdb_aging_time: 0,
-                    max_fdb_mc_groups: 0,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpsw(DpswCreate {
+                            num_ifs: 2,
+                            max_fdbs: 0,
+                            flooding: DpswFlooding::PerFdb,
+                            broadcast: DpswBroadcast::PerFdb,
+                            max_vlans: 0,
+                            max_fdb_entries: 0,
+                            fdb_aging_time: 0,
+                            max_fdb_mc_groups: 0,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L218",
@@ -1274,16 +1475,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpsw(DpswCreate {
-                    num_ifs: 4,
-                    max_fdbs: 4,
-                    flooding: DpswFlooding::PerFdb,
-                    broadcast: DpswBroadcast::PerFdb,
-                    max_vlans: 0,
-                    max_fdb_entries: 4,
-                    fdb_aging_time: 0,
-                    max_fdb_mc_groups: 0,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpsw(DpswCreate {
+                            num_ifs: 4,
+                            max_fdbs: 4,
+                            flooding: DpswFlooding::PerFdb,
+                            broadcast: DpswBroadcast::PerFdb,
+                            max_vlans: 0,
+                            max_fdb_entries: 4,
+                            fdb_aging_time: 0,
+                            max_fdb_mc_groups: 0,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L76",
@@ -1294,16 +1500,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpsw(DpswCreate {
-                    num_ifs: 4,
-                    max_fdbs: 4,
-                    flooding: DpswFlooding::PerFdb,
-                    broadcast: DpswBroadcast::PerFdb,
-                    max_vlans: 0,
-                    max_fdb_entries: 2,
-                    fdb_aging_time: 0,
-                    max_fdb_mc_groups: 0,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpsw(DpswCreate {
+                            num_ifs: 4,
+                            max_fdbs: 4,
+                            flooding: DpswFlooding::PerFdb,
+                            broadcast: DpswBroadcast::PerFdb,
+                            max_vlans: 0,
+                            max_fdb_entries: 2,
+                            fdb_aging_time: 0,
+                            max_fdb_mc_groups: 0,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPSW-5/capture-04-step-3-switched-converge@L21370",
@@ -1314,16 +1525,21 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpsw(DpswCreate {
-                    num_ifs: 2,
-                    max_fdbs: 2,
-                    flooding: DpswFlooding::PerFdb,
-                    broadcast: DpswBroadcast::PerFdb,
-                    max_vlans: 16,
-                    max_fdb_entries: 512,
-                    fdb_aging_time: 300,
-                    max_fdb_mc_groups: 32,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpsw(DpswCreate {
+                            num_ifs: 2,
+                            max_fdbs: 2,
+                            flooding: DpswFlooding::PerFdb,
+                            broadcast: DpswBroadcast::PerFdb,
+                            max_vlans: 16,
+                            max_fdb_entries: 512,
+                            fdb_aging_time: 300,
+                            max_fdb_mc_groups: 32,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L258",
@@ -1334,7 +1550,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpsw(0),
+                |t| sent(t, DestroyDpsw(0)),
             ),
             (
                 "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L512",
@@ -1345,7 +1561,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpsw(2),
+                |t| sent(t, DestroyDpsw(2)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680",
@@ -1356,13 +1572,18 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpdmux(DpdmuxCreate {
-                    method: DpdmuxMethod::Mac,
-                    num_ifs: 2,
-                    max_dmat_entries: 64,
-                    max_mc_groups: 32,
-                    options: 2,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpdmux(DpdmuxCreate {
+                            method: DpdmuxMethod::Mac,
+                            num_ifs: 2,
+                            max_dmat_entries: 64,
+                            max_mc_groups: 32,
+                            options: 2,
+                        }),
+                    )
+                },
             ),
             (
                 "V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916",
@@ -1373,7 +1594,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpdmux(0),
+                |t| sent(t, DestroyDpdmux(0)),
             ),
             (
                 "V-HARVEST-1/capture-phase-3-dprc-wiring@L72",
@@ -1384,11 +1605,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Unassign {
-                    container: 2,
-                    object: ObjectType::Dpbp,
-                    id: 1,
-                },
+                |t| sent(t, Unassign(2, ObjectType::Dpbp, 1)),
             ),
             (
                 "V-HARVEST-1/capture-phase-3-dprc-wiring@L452",
@@ -1399,11 +1616,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Unassign {
-                    container: 2,
-                    object: ObjectType::Dpbp,
-                    id: 1,
-                },
+                |t| sent(t, Unassign(2, ObjectType::Dpbp, 1)),
             ),
             (
                 "V-HARVEST-1/capture-phase-3-dprc-wiring@L822",
@@ -1414,11 +1627,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::Unassign {
-                    container: 2,
-                    object: ObjectType::Dpbp,
-                    id: 1,
-                },
+                |t| sent(t, Unassign(2, ObjectType::Dpbp, 1)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L342",
@@ -1429,7 +1638,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpio(16),
+                |t| sent(t, DestroyDpio(16)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L698",
@@ -1440,7 +1649,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpio(17),
+                |t| sent(t, DestroyDpio(17)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L1042",
@@ -1451,7 +1660,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpio(18),
+                |t| sent(t, DestroyDpio(18)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L14",
@@ -1462,11 +1671,16 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpseci(DpseciCreate {
-                    priorities: [2, 4, 0, 0, 0, 0, 0, 0],
-                    num_tx_queues: 2,
-                    num_rx_queues: 2,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpseci(DpseciCreate {
+                            priorities: [2, 4, 0, 0, 0, 0, 0, 0],
+                            num_tx_queues: 2,
+                            num_rx_queues: 2,
+                        }),
+                    )
+                },
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L30",
@@ -1477,11 +1691,16 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpseci(DpseciCreate {
-                    priorities: [2, 4, 0, 0, 0, 0, 0, 0],
-                    num_tx_queues: 2,
-                    num_rx_queues: 2,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpseci(DpseciCreate {
+                            priorities: [2, 4, 0, 0, 0, 0, 0, 0],
+                            num_tx_queues: 2,
+                            num_rx_queues: 2,
+                        }),
+                    )
+                },
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L46",
@@ -1492,11 +1711,16 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::CreateDpseci(DpseciCreate {
-                    priorities: [2, 4, 0, 0, 0, 0, 0, 0],
-                    num_tx_queues: 2,
-                    num_rx_queues: 2,
-                }),
+                |t| {
+                    sent(
+                        t,
+                        CreateDpseci(DpseciCreate {
+                            priorities: [2, 4, 0, 0, 0, 0, 0, 0],
+                            num_tx_queues: 2,
+                            num_rx_queues: 2,
+                        }),
+                    )
+                },
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L410",
@@ -1507,7 +1731,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpseci(1),
+                |t| sent(t, DestroyDpseci(1)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L762",
@@ -1518,7 +1742,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpseci(2),
+                |t| sent(t, DestroyDpseci(2)),
             ),
             (
                 "V-HARVEST-1/capture-phase-4-dpio-dpseci@L1102",
@@ -1529,11 +1753,11 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::DestroyDpseci(3),
+                |t| sent(t, DestroyDpseci(3)),
             ),
         ];
-        for (at, captured, command) in fixtures {
-            assert_eq!(session(1, &captured, Some(command))[1].0, captured, "{at}");
+        for (at, captured, send) in fixtures {
+            assert_eq!(send(token_of(captured)).0, *captured, "{at}");
         }
     }
 
@@ -1543,7 +1767,7 @@ mod tests {
     // a fixture compares through each NUL and our tail must be all zeros.
     #[test]
     fn set_obj_label_matches_the_captured_frames_under_the_label_field_mask() {
-        let fixtures = [
+        let fixtures: [(&str, [u8; 64], Send); 3] = [
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5478",
                 [
@@ -1553,11 +1777,7 @@ mod tests {
                     0x00, 0xe0, 0xc0, 0xdb, 0xd3, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::SetObjLabel {
-                    object: ObjectType::Dpmcp,
-                    id: 53,
-                    label: label("kernel"),
-                },
+                |t| sent(t, SetObjLabel(ObjectType::Dpmcp, 53, label("kernel"))),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18700",
@@ -1568,11 +1788,7 @@ mod tests {
                     0x00, 0xb0, 0x26, 0x81, 0xf0, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::SetObjLabel {
-                    object: ObjectType::Dpdmux,
-                    id: 0,
-                    label: label("wan"),
-                },
+                |t| sent(t, SetObjLabel(ObjectType::Dpdmux, 0, label("wan"))),
             ),
             (
                 "V-DPSW-2/capture-01-create---label-scratch-child-dprc-as-vdpsw2@L212",
@@ -1583,17 +1799,13 @@ mod tests {
                     0x00, 0x50, 0xae, 0xe5, 0xcc, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DprcCommand::SetObjLabel {
-                    object: ObjectType::Dprc,
-                    id: 2,
-                    label: label("vdpsw2"),
-                },
+                |t| sent(t, SetObjLabel(ObjectType::Dprc, 2, label("vdpsw2"))),
             ),
         ];
         // struct dprc_cmd_set_obj_label: label at params 8, obj_type at params 24.
         let fields = [16..32, 32..48];
-        for (at, captured, command) in fixtures {
-            let sent = session(1, &captured, Some(command))[1].0;
+        for (at, captured, send) in fixtures {
+            let sent = send(token_of(&captured)).0;
             let mut masked = captured;
             for field in fields.clone() {
                 let nul = field.start
@@ -1605,6 +1817,367 @@ mod tests {
                 masked[nul..field.end].fill(0);
             }
             assert_eq!(sent, masked, "{at}");
+        }
+    }
+
+    /// A NUL-padded 16-byte name field holding `text`.
+    fn name(text: &str) -> [u8; 16] {
+        let mut field = [0; 16];
+        field[..text.len()].copy_from_slice(text.as_bytes());
+        field
+    }
+
+    // Decode fixtures: the declared response bytes of each capture, cited by
+    // the evidence id of its RSP line, sit in a 0xa5-poisoned answer.
+    #[test]
+    fn get_attributes_decodes_the_captured_fields() {
+        // V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12763.
+        let declared = [
+            0x02, 0x00, 0x00, 0x00, 0x18, 0x00, 0x00, 0x00, 0x47, 0x00, 0x00, 0x00, 0x47, 0x00,
+            0x00, 0x00,
+        ];
+        assert_eq!(
+            GetAttributes::decode(&answer_with(0, &declared)),
+            DprcAttributes {
+                container_id: 2,
+                icid: 0x18,
+                options: 0x47,
+                portal_id: 0x47,
+            }
+        );
+    }
+
+    #[test]
+    fn get_obj_count_decodes_the_captured_count() {
+        let fixtures = [
+            ("V-DPDMUX-4/capture-00-selftest@L7", 0x61, 97),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12775",
+                0x00,
+                0,
+            ),
+        ];
+        for (evidence, count, decoded) in fixtures {
+            let declared = [count, 0x00, 0x00, 0x00];
+            assert_eq!(
+                GetObjCount::decode(&answer_with(4, &declared)),
+                decoded,
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)] // one row per captured fixture
+    fn get_obj_decodes_the_captured_rows() {
+        // Declared bytes from params 4 (id) through the label's end at 56.
+        let fixtures: [(&str, [u8; 52], DprcObject); 4] = [
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
+                [
+                    0x02, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x00, 0x07, 0x00, 0x00, 0x00, 0x08,
+                    0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6e, 0x69, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x77, 0x61, 0x6e,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DprcObject {
+                    id: 2,
+                    vendor: 0x1957,
+                    irq_count: 1,
+                    region_count: 0,
+                    // OPEN | PLUGGED | the undocumented 0x4, kept.
+                    state: 7,
+                    version_major: 8,
+                    version_minor: 5,
+                    flags: 0,
+                    obj_type: name("dpni"),
+                    label: name("wan"),
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-00-selftest@L139",
+                [
+                    0x0f, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x03, 0x06, 0x00, 0x00, 0x00, 0x04,
+                    0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x69, 0x6f, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DprcObject {
+                    id: 15,
+                    vendor: 0x1957,
+                    irq_count: 1,
+                    region_count: 3,
+                    // PLUGGED | the undocumented 0x4, without OPEN.
+                    state: 6,
+                    version_major: 4,
+                    version_minor: 3,
+                    flags: 0,
+                    obj_type: name("dpio"),
+                    label: [0; 16],
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12485",
+                [
+                    0x02, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x06,
+                    0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x72, 0x63, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x72, 0x65, 0x6d,
+                    0x6f, 0x74, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DprcObject {
+                    id: 2,
+                    vendor: 0x1957,
+                    irq_count: 1,
+                    region_count: 1,
+                    state: 0,
+                    version_major: 6,
+                    version_minor: 7,
+                    flags: 0,
+                    obj_type: name("dprc"),
+                    label: name("remote"),
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-00-selftest@L13",
+                [
+                    0x11, 0x00, 0x00, 0x00, 0x57, 0x19, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04,
+                    0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6d, 0x61, 0x63, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DprcObject {
+                    id: 17,
+                    vendor: 0x1957,
+                    irq_count: 1,
+                    region_count: 0,
+                    state: 3,
+                    version_major: 4,
+                    version_minor: 10,
+                    flags: 0,
+                    obj_type: name("dpmac"),
+                    label: [0; 16],
+                },
+            ),
+        ];
+        for (evidence, declared, object) in fixtures {
+            assert_eq!(
+                GetObj::decode(&answer_with(4, &declared)),
+                object,
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn pool_reads_decode_the_captured_fields() {
+        // V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1021.
+        assert_eq!(
+            GetPoolCount::decode(&answer_with(0, &[0x1c, 0x00, 0x00, 0x00])),
+            28
+        );
+        let pools = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1023",
+                [
+                    0x62, 0x70, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00,
+                ],
+                "bp",
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1027",
+                [
+                    0x63, 0x71, 0x63, 0x68, 0x2e, 0x63, 0x74, 0x6d, 0x30, 0x2e, 0x69, 0x6e, 0x73,
+                    0x31, 0x00, 0x00,
+                ],
+                "cqch.ctm0.ins1",
+            ),
+        ];
+        for (evidence, declared, pool) in pools {
+            assert_eq!(
+                GetPool::decode(&answer_with(8, &declared)),
+                name(pool),
+                "{evidence}"
+            );
+        }
+        let counts = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1025",
+                0x3f,
+                63,
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1037",
+                0xfd,
+                253,
+            ),
+        ];
+        for (evidence, count, decoded) in counts {
+            assert_eq!(
+                GetResCount::decode(&answer_with(0, &[count, 0x00, 0x00, 0x00])),
+                decoded,
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_connection_decodes_the_captured_far_end() {
+        // Declared bytes from params 24 (ep2_id) through the state's end at 52.
+        let fixtures: [(&str, [u8; 28], DprcConnection); 5] = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L225",
+                [
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6e, 0x69, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+                    0x00, 0x00,
+                ],
+                DprcConnection {
+                    ep2_id: 0,
+                    ep2_interface_id: 0,
+                    ep2_type: name("dpni"),
+                    state: 1,
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L309",
+                [
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff,
+                    0xff, 0xff,
+                ],
+                DprcConnection {
+                    ep2_id: 0,
+                    ep2_interface_id: 0,
+                    ep2_type: [0; 16],
+                    state: -1,
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20193",
+                [
+                    0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x64, 0x70, 0x64, 0x6d, 0x75,
+                    0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+                    0x00, 0x00,
+                ],
+                DprcConnection {
+                    ep2_id: 0,
+                    ep2_interface_id: 1,
+                    ep2_type: name("dpdmux"),
+                    state: 1,
+                },
+            ),
+            (
+                "V-DPSW-5/capture-04-step-3-switched-converge@L28603",
+                [
+                    0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x64, 0x70, 0x73, 0x77, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00,
+                ],
+                DprcConnection {
+                    ep2_id: 0,
+                    ep2_interface_id: 1,
+                    ep2_type: name("dpsw"),
+                    state: 0,
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-03-step-5-status-detail@L2793",
+                [
+                    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x70, 0x6d, 0x61, 0x63,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+                    0x00, 0x00,
+                ],
+                DprcConnection {
+                    ep2_id: 7,
+                    ep2_interface_id: 0,
+                    ep2_type: name("dpmac"),
+                    state: 1,
+                },
+            ),
+        ];
+        for (evidence, declared, connection) in fixtures {
+            assert_eq!(
+                GetConnection::decode(&answer_with(24, &declared)),
+                connection,
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn creates_decode_the_captured_new_id() {
+        // V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12211.
+        assert_eq!(
+            CreateContainer::decode(&answer_with(8, &[0x02, 0x00, 0x00, 0x00])),
+            2
+        );
+        let fixtures: [(&str, Decode, u8); 8] = [
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6609",
+                CreateDpbp::decode,
+                0x01,
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6879",
+                CreateDpcon::decode,
+                0x10,
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5435",
+                CreateDpmcp::decode,
+                0x35,
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15645",
+                CreateDpio::decode,
+                0x10,
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991",
+                CreateDpni::decode,
+                0x01,
+            ),
+            (
+                "V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L219",
+                CreateDpsw::decode,
+                0x01,
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18681",
+                CreateDpdmux::decode,
+                0x00,
+            ),
+            (
+                "V-HARVEST-1/capture-phase-4-dpio-dpseci@L15",
+                CreateDpseci::decode,
+                0x01,
+            ),
+        ];
+        for (evidence, decode, id) in fixtures {
+            assert_eq!(
+                decode(&answer_with(0, &[id, 0x00, 0x00, 0x00])),
+                u32::from(id),
+                "{evidence}"
+            );
+        }
+    }
+
+    #[test]
+    fn send_decodes_the_answer_into_the_verb_readback() {
+        // V-DPDMUX-4/capture-00-selftest@L7.
+        let mut carrier = Answering(answer_with(4, &[0x61, 0x00, 0x00, 0x00]));
+        let mut handle = Handle::<Dprc>::open(&mut carrier, 1).unwrap().unwrap();
+        assert_eq!(handle.send(&mut carrier, GetObjCount).unwrap().unwrap(), 97);
+        handle.close(&mut carrier).unwrap().unwrap();
+    }
+
+    /// Answers every frame with one fixed response.
+    struct Answering(ResponseFrame);
+
+    impl Carrier for Answering {
+        fn carry(&mut self, _frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            Ok(self.0)
         }
     }
 

@@ -1,7 +1,7 @@
 //! The dpio family: its handle marker and its token-scoped command sum
 //! (mc-portal-backend design D1, D3). Ids and operand layouts mirror
 //! `restool/mc_v10/fsl_dpio_cmd.h`; create and destroy ride the dprc token, so
-//! they live in [`crate::DprcCommand`]. `GET_API_VERSION` has no capture yet,
+//! they live in [`crate::families::dprc`]. `GET_API_VERSION` has no capture yet,
 //! so it stays out.
 
 use crate::core::frame::{CommandId, Frame};

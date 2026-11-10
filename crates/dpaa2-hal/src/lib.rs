@@ -33,9 +33,9 @@ pub use families::dpmac::{Dpmac, DpmacAttributes, DpmacCounter};
 pub use families::dpmcp::{Dpmcp, DpmcpCommand};
 pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{
-    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcCommand,
-    DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label, NameRefusal,
-    ObjectType, ResourceType,
+    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcAttributes,
+    DprcConnection, DprcObject, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint,
+    Label, NameRefusal, ObjectType, ResourceType,
 };
 pub use families::dpseci::{Dpseci, DpseciCommand};
 pub use families::dpsw::{Dpsw, DpswCommand, DpswCounter};

@@ -7,18 +7,25 @@ import "cunabli.dev/dpaa2/dpaa2"
 // (ADR-0026, interface-descriptor-ir design D6).
 _evidence: [ID=string]: dpaa2.#Evidence & {id: ID, provenance: _pin}
 _evidence: {
+	"V-DPDMUX-4/capture-00-selftest@L13": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 13}
+	"V-DPDMUX-4/capture-00-selftest@L139": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 139}
 	"V-DPDMUX-4/capture-00-selftest@L202": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 202}
 	"V-DPDMUX-4/capture-00-selftest@L22": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 22}
 	"V-DPDMUX-4/capture-00-selftest@L4": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 4}
 	"V-DPDMUX-4/capture-00-selftest@L6": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 6}
+	"V-DPDMUX-4/capture-00-selftest@L7": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 7}
 	"V-DPDMUX-4/capture-00-selftest@L8": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 8}
 	"V-DPDMUX-4/capture-00-selftest@L90": {file: "models/board/V-DPDMUX-4/corpus/capture-00-selftest.mc", line: 90}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1018": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1018}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1020": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1020}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1022": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1022}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1023": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1023}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1024": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1024}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1025": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1025}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1026": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1026}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1027": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1027}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1028": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1028}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1037": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1037}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1124": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1124}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1348": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1348}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 1350}
@@ -37,9 +44,11 @@ _evidence: {
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L219": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 219}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L223": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 223}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L224": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 224}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L225": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 225}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L284": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 284}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L303": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 303}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L307": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 307}
+	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L309": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 309}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L3208": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 3208}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L6": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 6}
 	"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L659": {file: "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc", line: 659}
@@ -50,35 +59,46 @@ _evidence: {
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11086": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 11086}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11102": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 11102}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12210": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 12210}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12485": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 12485}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12760": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 12760}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12762": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 12762}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12775": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 12775}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13328": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 13328}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 13990}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 13991}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14290": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 14290}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14632": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 14632}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15644": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 15644}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15645": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 15645}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15964": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 15964}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L17214": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 17214}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18407}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18680}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18681": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18681}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18700": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18700}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18708": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 18708}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20184": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20184}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20193": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20193}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20212": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 20212}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L265": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 265}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26776": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 26776}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26826": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 26826}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5434": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5434}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5435": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5435}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5442": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5442}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5478": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5478}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5486": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 5486}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6608": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 6608}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6609": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 6609}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6878": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 6878}
+	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6879": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 6879}
 	"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L7106": {file: "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc", line: 7106}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2786": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2786}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2788": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2788}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2790": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2790}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2791": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2791}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2792": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2792}
+	"V-DPDMUX-4/capture-03-step-5-status-detail@L2793": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2793}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2794": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2794}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2796": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2796}
 	"V-DPDMUX-4/capture-03-step-5-status-detail@L2812": {file: "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc", line: 2812}
@@ -137,6 +157,7 @@ _evidence: {
 	"V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L248": {file: "models/board/V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc", line: 248}
 	"V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L268": {file: "models/board/V-DPSW-2/corpus/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb.mc", line: 268}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L218": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 218}
+	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L219": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 219}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L664": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 664}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L738": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 738}
 	"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L758": {file: "models/board/V-DPSW-2/corpus/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti.mc", line: 758}
@@ -172,6 +193,7 @@ _evidence: {
 	"V-DPSW-5/capture-04-step-3-switched-converge@L21362": {file: "models/board/V-DPSW-5/corpus/capture-04-step-3-switched-converge.mc", line: 21362}
 	"V-DPSW-5/capture-04-step-3-switched-converge@L21370": {file: "models/board/V-DPSW-5/corpus/capture-04-step-3-switched-converge.mc", line: 21370}
 	"V-DPSW-5/capture-04-step-3-switched-converge@L21462": {file: "models/board/V-DPSW-5/corpus/capture-04-step-3-switched-converge.mc", line: 21462}
+	"V-DPSW-5/capture-04-step-3-switched-converge@L28603": {file: "models/board/V-DPSW-5/corpus/capture-04-step-3-switched-converge.mc", line: 28603}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L262": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 262}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L266": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 266}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L326": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 326}
@@ -211,6 +233,7 @@ _evidence: {
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L1042": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 1042}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L1102": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 1102}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L14": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 14}
+	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L15": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 15}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L30": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 30}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L342": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 342}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L410": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 410}
@@ -257,21 +280,29 @@ _armed: {
 	// DPBP CREATE: 14, DPCON CREATE: 49, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
 	"CREATE": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14632",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15644",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15645",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15964",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L17214",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18681",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5434",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5435",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5486",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6608",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6609",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6878",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6879",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L7106",
 		"V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L218",
+		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L219",
 		"V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L76",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L21370",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L14",
+		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L15",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L30",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L46",
 	]
@@ -384,24 +415,37 @@ _armed: {
 	"DPRC_GET_CONNECTION": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1356",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L224",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L225",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L309",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20193",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L2792",
+		"V-DPDMUX-4/capture-03-step-5-status-detail@L2793",
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228",
+		"V-DPSW-5/capture-04-step-3-switched-converge@L28603",
 	]
 	// DPRC GET_OBJ: 67700
 	"DPRC_GET_OBJ": [
+		"V-DPDMUX-4/capture-00-selftest@L13",
+		"V-DPDMUX-4/capture-00-selftest@L139",
 		"V-DPDMUX-4/capture-00-selftest@L22",
 		"V-DPDMUX-4/capture-00-selftest@L8",
 		"V-DPDMUX-4/capture-00-selftest@L90",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12485",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
 	]
 	// DPRC GET_OBJ_COUNT: 1518
 	"DPRC_GET_OBJ_COUNT": [
 		"V-DPDMUX-4/capture-00-selftest@L6",
+		"V-DPDMUX-4/capture-00-selftest@L7",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L6",
+		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12775",
 	]
 	// DPRC GET_POOL: 1148
 	"DPRC_GET_POOL": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1022",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1023",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1026",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1027",
 	]
 	// DPRC GET_POOL_COUNT: 41
 	"DPRC_GET_POOL_COUNT": [
@@ -411,7 +455,9 @@ _armed: {
 	// DPRC GET_RES_COUNT: 1148
 	"DPRC_GET_RES_COUNT": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1024",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1025",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1028",
+		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1037",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1124",
 	]
 	// DPRC SET_OBJ_LABEL: 121

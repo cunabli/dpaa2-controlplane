@@ -247,7 +247,7 @@ mod tests {
     use super::*;
     use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
-    use crate::core::verb::Verb;
+    use crate::core::verb::{Verb, answer_with};
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -530,20 +530,6 @@ mod tests {
                 minor: 10
             }
         );
-    }
-
-    /// An OK answer holding the captured `declared` bytes at params `at`. Every
-    /// other params byte is 0xa5, a stand-in for the command echo the uapi
-    /// leaves there, so a decode that reads an undeclared byte fails.
-    fn answer_with(at: usize, declared: &[u8]) -> ResponseFrame {
-        let mut frame = ResponseFrame::new(STATUS_OK, 0);
-        for offset in 0..56 {
-            frame.set_param_u8(offset, 0xa5);
-        }
-        for (offset, byte) in declared.iter().enumerate() {
-            frame.set_param_u8(at + offset, *byte);
-        }
-        frame
     }
 
     #[test]

@@ -5,8 +5,8 @@
 //! Each family sum is enumerated by a successor chain: a `match` with one arm
 //! per variant that names the next variant's representative, so a new variant
 //! does not compile until it joins the chain. A family declared with
-//! `family_verbs!` (dpmac) is enumerated from the list that declares its verb
-//! types (mc-portal-backend design D12). Operands never change the
+//! `family_verbs!` (dpmac, dprc) is enumerated from the list that declares its
+//! verb types (mc-portal-backend design D12). Operands never change the
 //! command word, so one representative per variant suffices; that includes
 //! the counter and statistics-page payloads.
 
@@ -19,10 +19,8 @@ use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, FamilyCommand};
 use crate::core::portal::{DpseciRead, Token, TransportRefusal};
 use crate::{
     CommandName, Dpbp, DpbpCommand, Dpcon, DpconCommand, Dpdmux, DpdmuxCommand, DpdmuxCounter,
-    DpdmuxCreate, DpdmuxMethod, Dpio, DpioChannelMode, DpioCommand, DpioCreate, Dpmac, Dpmcp,
-    DpmcpCommand, Dpni, DpniCommand, DpniCreate, Dprc, DprcCommand, Dpseci, DpseciCommand,
-    DpseciCreate, Dpsw, DpswBroadcast, DpswCommand, DpswCounter, DpswCreate, DpswFlooding,
-    Endpoint, Label, ObjectType, ResourceType,
+    Dpio, DpioCommand, Dpmac, Dpmcp, DpmcpCommand, Dpni, DpniCommand, Dprc, Dpseci, DpseciCommand,
+    Dpsw, DpswCommand, DpswCounter,
 };
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
@@ -79,96 +77,6 @@ fn chain<C: Copy>(first: C, next: impl Fn(C) -> Option<C>) -> Vec<C> {
         at = next(command);
     }
     all
-}
-
-fn endpoint() -> Endpoint {
-    Endpoint {
-        object: ObjectType::Dpni,
-        id: 0,
-        interface: 0,
-    }
-}
-
-#[allow(clippy::too_many_lines)] // one arm per dprc variant
-fn dprc() -> Vec<DprcCommand> {
-    use DprcCommand as C;
-    let label = Label::try_from("x").unwrap();
-    chain(C::GetAttributes, |command| match command {
-        C::GetAttributes => Some(C::GetObjCount),
-        C::GetObjCount => Some(C::GetObj { index: 0 }),
-        C::GetObj { .. } => Some(C::GetPoolCount),
-        C::GetPoolCount => Some(C::GetPool { index: 0 }),
-        C::GetPool { .. } => Some(C::GetResCount(ResourceType::try_from("bp").unwrap())),
-        C::GetResCount(_) => Some(C::GetConnection(endpoint())),
-        C::GetConnection(_) => Some(C::Assign {
-            container: 0,
-            object: ObjectType::Dpni,
-            id: 0,
-            plugged: false,
-        }),
-        C::Assign { .. } => Some(C::Unassign {
-            container: 0,
-            object: ObjectType::Dpni,
-            id: 0,
-        }),
-        C::Unassign { .. } => Some(C::SetObjLabel {
-            object: ObjectType::Dpni,
-            id: 0,
-            label,
-        }),
-        C::SetObjLabel { .. } => Some(C::Connect(endpoint(), endpoint())),
-        C::Connect(..) => Some(C::Disconnect(endpoint())),
-        C::Disconnect(_) => Some(C::CreateContainer { options: 0, label }),
-        C::CreateContainer { .. } => Some(C::DestroyContainer { id: 0 }),
-        C::DestroyContainer { .. } => Some(C::CreateDpbp),
-        C::CreateDpbp => Some(C::DestroyDpbp(0)),
-        C::DestroyDpbp(_) => Some(C::CreateDpcon { num_priorities: 0 }),
-        C::CreateDpcon { .. } => Some(C::DestroyDpcon(0)),
-        C::DestroyDpcon(_) => Some(C::CreateDpmcp),
-        C::CreateDpmcp => Some(C::DestroyDpmcp(0)),
-        C::DestroyDpmcp(_) => Some(C::CreateDpio(DpioCreate {
-            channel_mode: DpioChannelMode::NoChannel,
-            num_priorities: 0,
-        })),
-        C::CreateDpio(_) => Some(C::DestroyDpio(0)),
-        C::DestroyDpio(_) => Some(C::CreateDpni(DpniCreate {
-            options: 0,
-            num_queues: 0,
-            num_tcs: 0,
-            num_ceetm_ch: 0,
-            vlan_filter_entries: 0,
-            qos_entries: 0,
-            fs_entries: 0,
-            num_cgs: 0,
-        })),
-        C::CreateDpni(_) => Some(C::DestroyDpni(0)),
-        C::DestroyDpni(_) => Some(C::CreateDpsw(DpswCreate {
-            num_ifs: 0,
-            max_fdbs: 0,
-            flooding: DpswFlooding::PerVlan,
-            broadcast: DpswBroadcast::PerObject,
-            max_vlans: 0,
-            max_fdb_entries: 0,
-            fdb_aging_time: 0,
-            max_fdb_mc_groups: 0,
-        })),
-        C::CreateDpsw(_) => Some(C::DestroyDpsw(0)),
-        C::DestroyDpsw(_) => Some(C::CreateDpdmux(DpdmuxCreate {
-            method: DpdmuxMethod::None,
-            num_ifs: 0,
-            max_dmat_entries: 0,
-            max_mc_groups: 0,
-            options: 0,
-        })),
-        C::CreateDpdmux(_) => Some(C::DestroyDpdmux(0)),
-        C::DestroyDpdmux(_) => Some(C::CreateDpseci(DpseciCreate {
-            priorities: [0; 8],
-            num_tx_queues: 0,
-            num_rx_queues: 0,
-        })),
-        C::CreateDpseci(_) => Some(C::DestroyDpseci(0)),
-        C::DestroyDpseci(_) => None,
-    })
 }
 
 fn dpni() -> Vec<DpniCommand> {
@@ -288,12 +196,13 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
             .collect()
     }
     let mut words: Vec<(String, CommandId)> = Vec::new();
-    words.extend(sum("dprc", dprc()));
-    words.extend(
-        super::dpmac::VERBS
-            .iter()
-            .map(|(verb, id)| (format!("dpmac {verb}"), *id)),
-    );
+    for (family, verbs) in [("dprc", super::dprc::VERBS), ("dpmac", super::dpmac::VERBS)] {
+        words.extend(
+            verbs
+                .iter()
+                .map(|(verb, id)| (format!("{family} {verb}"), *id)),
+        );
+    }
     words.extend(sum("dpni", dpni()));
     words.extend(sum("dpsw", dpsw()));
     words.extend(sum("dpdmux", dpdmux()));
@@ -379,7 +288,7 @@ fn every_constructible_command_resolves_to_an_accepted_row() {
 #[test]
 fn the_sweep_covers_every_variant() {
     let counts = [
-        dprc().len(),
+        super::dprc::VERBS.len(),
         super::dpmac::VERBS.len(),
         dpni().len(),
         dpsw().len(),
