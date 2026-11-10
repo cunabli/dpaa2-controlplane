@@ -80,7 +80,7 @@
       IR row facts, and device-node/carrier plumbing — Handle-independent,
       runs beside R1; verify judgment unit tests cover every collision
       and the ambiguous residue.
-- [ ] 5.1R2 Migrate dprc (the S2 dependency) and the first leaf batch to
+- [x] 5.1R2 Migrate dprc (the S2 dependency) and the first leaf batch to
       type-level verbs; verify the same anchors per family.
 - [x] 5.1S1b Session wiring on the typed send seam; dpmac observed
       end-to-end against carrier fakes; verify the observation decodes

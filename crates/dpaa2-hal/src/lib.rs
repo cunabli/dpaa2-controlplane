@@ -30,7 +30,7 @@ pub use families::dpcon::Dpcon;
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
 pub use families::dpio::Dpio;
 pub use families::dpmac::{Dpmac, DpmacAttributes, DpmacCounter};
-pub use families::dpmcp::{Dpmcp, DpmcpCommand};
+pub use families::dpmcp::Dpmcp;
 pub use families::dpni::{Dpni, DpniCommand};
 pub use families::dprc::{
     DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcAttributes,
