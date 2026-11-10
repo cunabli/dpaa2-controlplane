@@ -24,13 +24,15 @@ dpmac is a DPRC verb and rides the dprc family's backend.
 - **THEN** the dpni-prefixed verbs ride the portal and the connect (a
   DPRC verb) rides restool
 
-### Requirement: The migration ledger is generated, checked, and drives the default
-The family×verb×backend migration ledger SHALL be generated (the
-`mc-ioctl-policy.md` pattern), carry each row's pinned command version and
-gate evidence, and compile into the per-family dispatch default. A
-`cargo test` SHALL fail when a row flips to portal without its gates, and
-the generator SHALL sweep read and observation verbs from all adapter and
-harness paths — a migrated family with an unencoded read verb is a red row.
+### Requirement: The migration ledger is an IR resident, checked, and drives the default
+The family×verb×backend migration ledger SHALL live as an IR resident
+under `data/` (ADR-0026), keyed `family.verb` with one row per catalogued
+adapter and harness verb — read and observation verbs included — carrying
+each row's pinned command version, authored backend, and gate-evidence
+ids, and compile into the per-family dispatch default. A `cargo test`
+SHALL fail when a row flips to portal without its gates, re-deriving rows
+from the compiled sums rather than trusting the data file — a migrated
+family with an unencoded read verb is a red row.
 
 #### Scenario: A premature flip fails the build
 - **WHEN** a ledger row is flipped to portal without linked gate evidence

@@ -15,8 +15,10 @@ reads CUE at build or run time.
 - `dpaa2/*.cue` — the platform facts: per-family verbs and the restool
   invocations.
 - `dpaa2/lx2160a/*.cue` — the silicon facts: the kernel whitelist, the
-  kernel and restool pin, the verb resolution check, and `evidence.cue`,
-  the board capture-evidence rows that arm the whitelist.
+  kernel and restool pin, the verb resolution check, `evidence.cue`, the
+  board capture-evidence rows that arm the whitelist, and `ledger.cue`,
+  the authored migration ledger (one row per catalogued verb; a portal
+  flip cites gate evidence).
 - `dpaa2/gen/`, `dpaa2/lx2160a/gen/` — generated JSON, one file per
   package. Never edit these; the gate re-exports and fails on a diff.
 - `_fixtures/` — vet fixtures: `accept*.cue` must vet green, each
@@ -26,7 +28,8 @@ reads CUE at build or run time.
 The fact files are written by `models/helpers/mc-ioctl-policy.py
 --extract` from the vendor trees, except `evidence.cue`, which
 `models/helpers/mc_census.py --evidence` writes from the banked capture
-corpus. All carry a do-not-edit header.
+corpus, and `ledger.cue`, authored campaign state edited by hand. The
+generated files carry a do-not-edit header.
 
 ## Changing a fact
 

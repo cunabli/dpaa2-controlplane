@@ -75,12 +75,17 @@ a command is only sendable on a session of its own family. Consequence:
 migrating a leaf family does not move its wiring; dprc is the
 highest-stakes migration and goes last.
 
-**D5 — Ledger as dispatcher and scoreboard.** Generated from the adapter
-and harness verb sweep (writes and reads/observation both — the census
-read verbs are the easy undercount) against the capture corpora and the
-ioctl-policy table; columns: family, verb, pinned command version,
-backend, gate evidence. `cargo test`-checked like `mc-ioctl-policy.md`.
-Runtime default = the ledger row; the only override is the global
+**D5 — Ledger as dispatcher and scoreboard.** An IR resident under
+`data/` (ADR-0026): rows keyed `family.verb`, one per catalogued adapter
+and harness verb (writes and reads/observation both — the census read
+verbs are the easy undercount), each carrying the pinned command version
+unified against the verb catalogue, the backend, and gate-evidence ids.
+The backend flip is authored data — a campaign decision per D8, never
+derived from encoder existence — and the schema refuses a portal row
+without evidence. The `cargo test` checks re-derive rows from the
+compiled sums, never trusting the data file (rule 6, the
+`ioctl_policy.rs` idiom); no markdown rendering until someone needs the
+view. Runtime default = the ledger row; the only override is the global
 force-restool incident lever (a per-family override is a state-space
 explosion with no operational story).
 

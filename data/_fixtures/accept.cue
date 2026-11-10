@@ -29,3 +29,10 @@ whitelist: [...dpaa2.#WhitelistRow] & [
 ]
 
 resolution: dpaa2.#Resolution & {"verbs": verbs, "whitelist": whitelist}
+
+ledger: dpaa2.#Ledger & {"verbs": verbs, rows: {
+	"dprc.assign": {backend: "portal", version: 1
+		evidence: [{id: "fixture/capture@L1", file: "models/board/fixture.log", line: 1, provenance: pin}]
+	}
+	"dpni.open": {backend: "restool"}
+}}

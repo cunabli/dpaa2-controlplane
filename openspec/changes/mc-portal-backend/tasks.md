@@ -49,12 +49,16 @@
 
 ## 4. Migration ledger (D5)
 
-- [ ] 4.1 Build the ledger generator sweeping family×verb from all adapter
-      and harness paths — write and read/observation verbs both — against
-      the policy table and capture corpora, with pinned-command-version,
-      backend, and evidence columns; verify the generated doc lands beside
-      `mc-ioctl-policy.md` and regeneration is idempotent.
-- [ ] 4.2 Add the `cargo test` ledger checks: a portal row without gate
+- [x] 4.1 Land the migration ledger as an IR resident (ADR-0026): schema
+      and rows keyed `family.verb`, one row per catalogued adapter and
+      harness verb — write and read/observation verbs both — with the
+      pinned command version unified against the verb catalogue, the
+      backend authored, and gate-evidence ids; vet fixtures refuse a
+      portal row without evidence, an unknown verb, a version conflict,
+      and a missing row; verify the descriptor-ir gate passes and a
+      second export is no-diff.
+- [ ] 4.2 Add the `cargo test` ledger checks re-deriving rows from the
+      compiled sums against the exported JSON: a portal row without gate
       evidence fails; a migrated family with an unencoded read verb is a
       red row that fails; the pinned version column agrees with encoded
       command ids; verify each check trips on a seeded violation and

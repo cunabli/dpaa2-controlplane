@@ -1,4 +1,684 @@
 {
+    "ledger": {
+        "dpaiop.close": {
+            "id": "dpaiop.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.create": {
+            "id": "dpaiop.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.destroy": {
+            "id": "dpaiop.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.get_api_version": {
+            "id": "dpaiop.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.get_attr": {
+            "id": "dpaiop.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.get_sl_version": {
+            "id": "dpaiop.get_sl_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.get_state": {
+            "id": "dpaiop.get_state",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpaiop.open": {
+            "id": "dpaiop.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.close": {
+            "id": "dpbp.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.create": {
+            "id": "dpbp.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.destroy": {
+            "id": "dpbp.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.get_api_version": {
+            "id": "dpbp.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.get_attr": {
+            "id": "dpbp.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpbp.open": {
+            "id": "dpbp.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.close": {
+            "id": "dpci.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.create": {
+            "id": "dpci.create",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.destroy": {
+            "id": "dpci.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.get_api_version": {
+            "id": "dpci.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.get_attr": {
+            "id": "dpci.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.get_link_state": {
+            "id": "dpci.get_link_state",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.get_peer_attr": {
+            "id": "dpci.get_peer_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpci.open": {
+            "id": "dpci.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.close": {
+            "id": "dpcon.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.create": {
+            "id": "dpcon.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.destroy": {
+            "id": "dpcon.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.get_api_version": {
+            "id": "dpcon.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.get_attr": {
+            "id": "dpcon.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpcon.open": {
+            "id": "dpcon.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdbg.create": {
+            "id": "dpdbg.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdbg.destroy": {
+            "id": "dpdbg.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.close": {
+            "id": "dpdcei.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.create": {
+            "id": "dpdcei.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.destroy": {
+            "id": "dpdcei.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.get_api_version": {
+            "id": "dpdcei.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.get_attr": {
+            "id": "dpdcei.get_attr",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdcei.open": {
+            "id": "dpdcei.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.close": {
+            "id": "dpdmai.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.create": {
+            "id": "dpdmai.create",
+            "version": 3,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.destroy": {
+            "id": "dpdmai.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.get_api_version": {
+            "id": "dpdmai.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.get_attr": {
+            "id": "dpdmai.get_attr",
+            "version": 3,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmai.open": {
+            "id": "dpdmai.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.close": {
+            "id": "dpdmux.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.create": {
+            "id": "dpdmux.create",
+            "version": 4,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.destroy": {
+            "id": "dpdmux.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.get_api_version": {
+            "id": "dpdmux.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.get_attr": {
+            "id": "dpdmux.get_attr",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.open": {
+            "id": "dpdmux.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.close": {
+            "id": "dpio.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.create": {
+            "id": "dpio.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.destroy": {
+            "id": "dpio.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.get_api_version": {
+            "id": "dpio.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.get_attr": {
+            "id": "dpio.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpio.open": {
+            "id": "dpio.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.close": {
+            "id": "dpmac.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.create": {
+            "id": "dpmac.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.destroy": {
+            "id": "dpmac.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.get_api_version": {
+            "id": "dpmac.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.get_attr": {
+            "id": "dpmac.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.get_mac_addr": {
+            "id": "dpmac.get_mac_addr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.open": {
+            "id": "dpmac.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.close": {
+            "id": "dpmcp.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.create": {
+            "id": "dpmcp.create",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.destroy": {
+            "id": "dpmcp.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.get_api_version": {
+            "id": "dpmcp.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.get_attr": {
+            "id": "dpmcp.get_attr",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmcp.open": {
+            "id": "dpmcp.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmng.get_version": {
+            "id": "dpmng.get_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.close": {
+            "id": "dpni.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.create": {
+            "id": "dpni.create",
+            "version": 7,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.destroy": {
+            "id": "dpni.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_api_version": {
+            "id": "dpni.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_attr": {
+            "id": "dpni.get_attr",
+            "version": 6,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_link_state": {
+            "id": "dpni.get_link_state",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_max_frame_length": {
+            "id": "dpni.get_max_frame_length",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_prim_mac": {
+            "id": "dpni.get_prim_mac",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.get_statistics": {
+            "id": "dpni.get_statistics",
+            "version": 3,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.open": {
+            "id": "dpni.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpni.set_prim_mac": {
+            "id": "dpni.set_prim_mac",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.assign": {
+            "id": "dprc.assign",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.close": {
+            "id": "dprc.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.connect": {
+            "id": "dprc.connect",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.create_cont": {
+            "id": "dprc.create_cont",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.destroy_cont": {
+            "id": "dprc.destroy_cont",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.disconnect": {
+            "id": "dprc.disconnect",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_attr": {
+            "id": "dprc.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_connection": {
+            "id": "dprc.get_connection",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_obj": {
+            "id": "dprc.get_obj",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_obj_count": {
+            "id": "dprc.get_obj_count",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_res_count": {
+            "id": "dprc.get_res_count",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_res_ids": {
+            "id": "dprc.get_res_ids",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.open": {
+            "id": "dprc.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.set_locked": {
+            "id": "dprc.set_locked",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.unassign": {
+            "id": "dprc.unassign",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.close": {
+            "id": "dprtc.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.create": {
+            "id": "dprtc.create",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.destroy": {
+            "id": "dprtc.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.get_api_version": {
+            "id": "dprtc.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.get_attr": {
+            "id": "dprtc.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprtc.open": {
+            "id": "dprtc.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.close": {
+            "id": "dpseci.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.create": {
+            "id": "dpseci.create",
+            "version": 3,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.destroy": {
+            "id": "dpseci.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.get_api_version": {
+            "id": "dpseci.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.get_attr": {
+            "id": "dpseci.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.get_tx_queue": {
+            "id": "dpseci.get_tx_queue",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpseci.open": {
+            "id": "dpseci.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.close": {
+            "id": "dpsw.close",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.create": {
+            "id": "dpsw.create",
+            "version": 3,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.destroy": {
+            "id": "dpsw.destroy",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.get_api_version": {
+            "id": "dpsw.get_api_version",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.get_attr": {
+            "id": "dpsw.get_attr",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.open": {
+            "id": "dpsw.open",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        }
+    },
     "whitelist": [
         {
             "name": "DPDBG_DUMP",

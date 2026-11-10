@@ -98,6 +98,29 @@ import (
 	candidates: [string]: list.MaxItems(0)
 }
 
+// One migration-ledger row, keyed `family.verb`: the pinned command version,
+// the backend that drives the verb, and the gate evidence behind a portal
+// flip. The flip is authored campaign state, never derived (ADR-0026).
+#LedgerRow: {
+	id!:      =~"^[a-z0-9]+\\.[a-z0-9_]+$"
+	version!: uint & <=0xf
+	backend!: "restool" | "portal"
+	evidence: [...#Evidence]
+	if backend == "portal" {
+		evidence: list.MinItems(1)
+	}
+}
+
+// Ledger coverage both ways: a row naming no catalogued verb fails the
+// version lookup, and a catalogued verb with no row surfaces as a row with
+// no backend. The row's version is the catalogue's; an authored one that
+// disagrees is a conflict.
+#Ledger: {
+	verbs: [string]: #Verb
+	rows: [ID=string]: #LedgerRow & {id: ID, version: verbs[ID].version}
+	rows: {for id, _ in verbs {(id): {}}}
+}
+
 // One restool invocation the adapter, model driver, or suite harness
 // renders, traced call by call to the MC command it emits (ADR-0026).
 #Invocation: {
