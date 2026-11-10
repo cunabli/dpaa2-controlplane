@@ -1,8 +1,8 @@
-error[E0271]: type mismatch resolving `<DpniCommand as FamilyCommand>::Family == Dprc`
+error[E0271]: type mismatch resolving `<DpswCommand as FamilyCommand>::Family == Dprc`
   --> tests/compile_fail/cross_family.rs:14:37
    |
-14 |     let _ = handle.command(carrier, DpniCommand::GetAttributes);
-   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpni`
+14 |     let _ = handle.command(carrier, DpswCommand::GetAttributes);
+   |                    -------          ^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Dprc`, found `Dpsw`
    |                    |
    |                    required by a bound introduced by this call
    |

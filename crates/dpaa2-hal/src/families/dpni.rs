@@ -1,11 +1,12 @@
-//! The dpni family: its handle marker, its token-scoped command sum, and its
-//! token-0 API-version query (mc-portal-backend design D1, D3). Ids and
+//! The dpni family: its handle marker, its token-scoped verbs, and its
+//! token-0 API-version query (mc-portal-backend design D1, D3, D12). Ids and
 //! operand layouts mirror `restool/mc_v10/fsl_dpni_cmd.h`; create and destroy
 //! ride the dprc token, so they live in [`crate::families::dprc`].
 
-use crate::core::frame::{CommandId, Frame, McStatus};
-use crate::core::handle::{Carrier, Family, FamilyCommand, answer, sealed};
+use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame};
+use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
+use crate::core::verb::family_verbs;
 
 /// The dpni family marker.
 #[derive(Debug)]
@@ -42,69 +43,169 @@ impl Dpni {
     }
 }
 
-/// The whitelisted, board-captured token-scoped dpni commands
-/// (descriptor IR whitelist, ADR-0026).
+/// `struct dpni_rsp_get_attr` (`restool/mc_v10/fsl_dpni_cmd.h`:118), read as
+/// `dpni_get_attributes` reads it (`restool/mc_v10/dpni.c`:237-250).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DpniCommand {
-    /// `DPNI_CMDID_GET_ATTR` (`DPNI_CMD_V6`), no params.
-    GetAttributes,
-    /// `DPNI_CMDID_GET_LINK_STATE` (`DPNI_CMD_V2`), no params.
-    GetLinkState,
-    /// `DPNI_CMDID_GET_PRIM_MAC`, no params.
-    GetPrimaryMac,
-    /// `DPNI_CMDID_GET_MAX_FRAME_LENGTH`, no params.
-    GetMaxFrameLength,
-    /// `DPNI_CMDID_GET_STATISTICS` (`DPNI_CMD_V3`): `struct
-    /// dpni_cmd_get_statistics` page at params 0, param at 1.
-    GetStatistics {
-        /// The statistics page. `fsl_dpni.h` documents pages 0 to 3; the
-        /// board also answers pages above 3, so this stays a plain index.
-        page: u8,
-        /// The page's selector, for example the traffic class on page 3.
-        param: u8,
-    },
-    /// `DPNI_CMDID_SET_PRIM_MAC`: `struct dpni_cmd_set_primary_mac_addr`
-    /// carries the MAC byte-reversed at params 2, as `dpni_set_primary_mac_addr`
-    /// in `restool/mc_v10/dpni.c` lays it out.
-    SetPrimaryMac {
-        /// The address in display order; the MC accepts all-zero.
-        mac: [u8; 6],
-    },
+pub struct DpniAttributes {
+    /// The raw `DPNI_OPT_*` mask (`restool/mc_v10/fsl_dpni.h`), le32 at params byte 0.
+    pub options: u32,
+    /// Queues per traffic class, params byte 4.
+    pub num_queues: u8,
+    /// Rx traffic classes, params byte 5.
+    pub num_rx_tcs: u8,
+    /// MAC filter table entries, params byte 6.
+    pub mac_filter_entries: u8,
+    /// Tx traffic classes, params byte 7.
+    pub num_tx_tcs: u8,
+    /// VLAN filter table entries, params byte 8.
+    pub vlan_filter_entries: u8,
+    /// CEETM channels, params byte 9.
+    pub num_ceetm_ch: u8,
+    /// Quality-of-service table entries, params byte 10.
+    pub qos_entries: u8,
+    /// Flow steering table entries, le16 at params byte 12.
+    pub fs_entries: u16,
+    /// Order point records, le16 at params byte 14.
+    pub num_opr: u16,
+    /// Quality-of-service key size, params byte 16.
+    pub qos_key_size: u8,
+    /// Flow steering key size, params byte 17.
+    pub fs_key_size: u8,
+    /// The WRIOP version, le16 at params byte 18.
+    pub wriop_version: u16,
+    /// Congestion groups, params byte 20.
+    pub num_cgs: u8,
 }
 
-impl sealed::Sealed for DpniCommand {}
+/// `struct dpni_rsp_get_link_state` (`restool/mc_v10/fsl_dpni_cmd.h`:161), read
+/// as `dpni_get_link_state` reads it (`restool/mc_v10/dpni.c`:430-432).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpniLinkState {
+    /// The raw flags byte at params 4. The header names only `up` at bit 0
+    /// (`restool/mc_v10/fsl_dpni_cmd.h`:158-163); the board also sets bit 1,
+    /// kept here, not refused.
+    pub flags: u8,
+    /// The link rate in Mbps, le32 at params byte 8.
+    pub rate: u32,
+    /// The raw `DPNI_LINK_OPT_*` mask (`restool/mc_v10/fsl_dpni.h`), le64 at
+    /// params byte 16.
+    pub options: u64,
+}
 
-impl FamilyCommand for DpniCommand {
-    type Family = Dpni;
+impl DpniLinkState {
+    /// Whether the link is up: `DPNI_LINK_STATE_SHIFT` 0, size 1
+    /// (`restool/mc_v10/fsl_dpni_cmd.h`:158-159).
+    #[must_use]
+    pub fn up(&self) -> bool {
+        self.flags & 0x1 != 0
+    }
+}
 
-    fn encode(self) -> Frame {
-        match self {
-            Self::GetAttributes => Frame::command(CommandId::versioned(0x004, 6), 0),
-            Self::GetLinkState => Frame::command(CommandId::versioned(0x215, 2), 0),
-            Self::GetPrimaryMac => Frame::command(CommandId::v1(0x225), 0),
-            Self::GetMaxFrameLength => Frame::command(CommandId::v1(0x217), 0),
-            Self::GetStatistics { page, param } => {
-                let mut frame = Frame::command(CommandId::versioned(0x25d, 3), 0);
-                frame.set_param_u8(0, page);
-                frame.set_param_u8(1, param);
-                frame
-            }
-            Self::SetPrimaryMac { mac } => {
-                let mut frame = Frame::command(CommandId::v1(0x224), 0);
-                for (at, byte) in mac.iter().rev().enumerate() {
-                    frame.set_param_u8(2 + at, *byte);
-                }
-                frame
+/// The le64 at params `at`.
+fn param_u64(response: &ResponseFrame, at: usize) -> u64 {
+    u64::from(response.param_u32(at)) | (u64::from(response.param_u32(at + 4)) << 32)
+}
+
+// The allowlisted, board-captured token-scoped dpni verbs (descriptor IR
+// allowlist rows, dpni; ADR-0026). Readbacks decode only what dpaa2-mc
+// consumes (`docs/findings/mc-response-surface.md` §2.4); the rest read back
+// `()`. Response layouts read from the pinned restool tag `lf-6.6.52-2.2.0`
+// (mc-portal-backend design D12).
+family_verbs! {
+    family Dpni;
+
+    /// `DPNI_CMDID_GET_ATTR` (`DPNI_CMD_V6`), no operands.
+    GetAttributes = CommandId::versioned(0x004, 6) => DpniAttributes {
+        encode |_, _frame| {}
+        decode |response| {
+            DpniAttributes {
+                options: response.param_u32(0),
+                num_queues: response.param_u8(4),
+                num_rx_tcs: response.param_u8(5),
+                mac_filter_entries: response.param_u8(6),
+                num_tx_tcs: response.param_u8(7),
+                vlan_filter_entries: response.param_u8(8),
+                num_ceetm_ch: response.param_u8(9),
+                qos_entries: response.param_u8(10),
+                fs_entries: response.param_u16(12),
+                num_opr: response.param_u16(14),
+                qos_key_size: response.param_u8(16),
+                fs_key_size: response.param_u8(17),
+                wriop_version: response.param_u16(18),
+                num_cgs: response.param_u8(20),
             }
         }
+    }
+
+    /// `DPNI_CMDID_GET_LINK_STATE` (`DPNI_CMD_V2`), no operands.
+    GetLinkState = CommandId::versioned(0x215, 2) => DpniLinkState {
+        encode |_, _frame| {}
+        decode |response| {
+            DpniLinkState {
+                flags: response.param_u8(4),
+                rate: response.param_u32(8),
+                options: param_u64(response, 16),
+            }
+        }
+    }
+
+    /// `DPNI_CMDID_GET_PRIM_MAC`, no operands. The readback is the MAC in
+    /// display order: `struct dpni_rsp_get_primary_mac_addr` holds it reversed
+    /// at params byte 2 (`restool/mc_v10/fsl_dpni_cmd.h`:144), and
+    /// `dpni_get_primary_mac_addr` reads `mac_addr[5 - i] = rsp->mac_addr[i]`
+    /// (`restool/mc_v10/dpni.c`:395).
+    GetPrimaryMac = CommandId::v1(0x225) => [u8; 6] {
+        encode |_, _frame| {}
+        decode |response| {
+            let mut mac = [0; 6];
+            for (i, byte) in mac.iter_mut().rev().enumerate() {
+                *byte = response.param_u8(2 + i);
+            }
+            mac
+        }
+    }
+
+    /// `DPNI_CMDID_GET_MAX_FRAME_LENGTH`, no operands; dpaa2-mc reads no field.
+    GetMaxFrameLength = CommandId::v1(0x217) => () {
+        encode |_, _frame| {}
+        decode |_response| {}
+    }
+
+    /// `DPNI_CMDID_GET_STATISTICS` (`DPNI_CMD_V3`); operands: the page and
+    /// its selector (for example the traffic class on page 3), at params 0
+    /// and 1 of `struct dpni_cmd_get_statistics`. `fsl_dpni.h` documents
+    /// pages 0 to 3; the board also answers pages above 3, so the page stays a
+    /// plain index. dpaa2-mc reads no field.
+    GetStatistics(pub u8, pub u8) = CommandId::versioned(0x25d, 3) => () {
+        encode |GetStatistics(page, param), frame| {
+            frame.set_param_u8(0, *page);
+            frame.set_param_u8(1, *param);
+        }
+        decode |_response| {}
+    }
+
+    /// `DPNI_CMDID_SET_PRIM_MAC`; the operand is the address in display order
+    /// (the MC accepts all-zero). `struct dpni_cmd_set_primary_mac_addr`
+    /// carries it byte-reversed at params 2 after a u16 pad
+    /// (`restool/mc_v10/fsl_dpni_cmd.h`:139), as `dpni_set_primary_mac_addr`
+    /// lays it out with `cmd_params->mac_addr[i] = mac_addr[5 - i]`
+    /// (`restool/mc_v10/dpni.c`:358).
+    SetPrimaryMac(pub [u8; 6]) = CommandId::v1(0x224) => () {
+        encode |SetPrimaryMac(mac), frame| {
+            for (at, byte) in mac.iter().rev().enumerate() {
+                frame.set_param_u8(2 + at, *byte);
+            }
+        }
+        decode |_response| {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::{ResponseFrame, STATUS_OK};
+    use crate::core::frame::STATUS_OK;
     use crate::core::handle::Handle;
+    use crate::core::verb::{Verb, answer_with};
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -119,20 +220,37 @@ mod tests {
         }
     }
 
-    /// Open dpni `id` under the captured frame's token, send `command` if any,
-    /// close, and return every frame the handle sent.
-    fn session(id: u32, captured: &[u8; 64], command: Option<DpniCommand>) -> Vec<Frame> {
+    /// The header token of a captured command frame.
+    fn token_of(captured: &[u8; 64]) -> u16 {
+        u16::from_le_bytes([captured[4], captured[5]])
+    }
+
+    /// Open dpni `id` under `token`, run `send` on the handle, close, and
+    /// return every frame the handle sent.
+    fn session(
+        id: u32,
+        token: u16,
+        send: impl FnOnce(&mut Handle<Dpni>, &mut Recorder),
+    ) -> Vec<Frame> {
         let mut recorder = Recorder {
-            token: u16::from_le_bytes([captured[4], captured[5]]),
+            token,
             sent: Vec::new(),
         };
         let mut handle = Handle::<Dpni>::open(&mut recorder, id).unwrap().unwrap();
-        if let Some(command) = command {
-            handle.command(&mut recorder, command).unwrap().unwrap();
-        }
+        send(&mut handle, &mut recorder);
         handle.close(&mut recorder).unwrap().unwrap();
         recorder.sent
     }
+
+    /// The frame `verb` sends inside a dpni session under `token`.
+    fn sent<C: Verb<Family = Dpni>>(token: u16, verb: C) -> Frame {
+        session(1, token, |handle, recorder| {
+            handle.send(recorder, verb).unwrap().unwrap();
+        })[1]
+    }
+
+    /// A fixture's verb, sent under the token the fixture's capture names.
+    type Send = fn(u16) -> Frame;
 
     // Each fixture names its capture by evidence id `<suite>/<stem>@L<line>`.
     #[test]
@@ -171,7 +289,7 @@ mod tests {
         ];
         for (at, captured) in fixtures {
             let id = u32::from_le_bytes([captured[8], captured[9], captured[10], captured[11]]);
-            assert_eq!(session(id, &[0; 64], None)[0].0, captured, "{at}");
+            assert_eq!(session(id, 0, |_, _| {})[0].0, captured, "{at}");
         }
     }
 
@@ -210,14 +328,18 @@ mod tests {
             ),
         ];
         for (at, captured) in fixtures {
-            assert_eq!(session(1, &captured, None)[1].0, captured, "{at}");
+            assert_eq!(
+                session(1, token_of(&captured), |_, _| {})[1].0,
+                captured,
+                "{at}"
+            );
         }
     }
 
     #[test]
     #[allow(clippy::too_many_lines)] // one row per captured fixture
-    fn token_scoped_commands_match_the_captured_frames() {
-        let fixtures = [
+    fn token_scoped_verbs_match_the_captured_frames() {
+        let fixtures: &[(&str, [u8; 64], Send)] = &[
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350",
                 [
@@ -227,7 +349,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetAttributes,
+                |t| sent(t, GetAttributes),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11076",
@@ -238,7 +360,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetAttributes,
+                |t| sent(t, GetAttributes),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1354",
@@ -249,7 +371,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetLinkState,
+                |t| sent(t, GetLinkState),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11080",
@@ -260,7 +382,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetLinkState,
+                |t| sent(t, GetLinkState),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1358",
@@ -271,7 +393,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetPrimaryMac,
+                |t| sent(t, GetPrimaryMac),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11084",
@@ -282,7 +404,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetPrimaryMac,
+                |t| sent(t, GetPrimaryMac),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1360",
@@ -293,7 +415,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetMaxFrameLength,
+                |t| sent(t, GetMaxFrameLength),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L11086",
@@ -304,7 +426,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetMaxFrameLength,
+                |t| sent(t, GetMaxFrameLength),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1362",
@@ -315,7 +437,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetStatistics { page: 0, param: 0 },
+                |t| sent(t, GetStatistics(0, 0)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1368",
@@ -326,7 +448,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetStatistics { page: 3, param: 0 },
+                |t| sent(t, GetStatistics(3, 0)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1370",
@@ -337,7 +459,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetStatistics { page: 4, param: 0 },
+                |t| sent(t, GetStatistics(4, 0)),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1374",
@@ -348,7 +470,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetStatistics { page: 6, param: 0 },
+                |t| sent(t, GetStatistics(6, 0)),
             ),
             (
                 "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26826",
@@ -359,7 +481,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::GetStatistics { page: 3, param: 15 },
+                |t| sent(t, GetStatistics(3, 15)),
             ),
             (
                 "V-HARVEST-1/capture-phase-2-set-prim-mac@L58",
@@ -370,7 +492,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::SetPrimaryMac { mac: [0; 6] },
+                |t| sent(t, SetPrimaryMac([0; 6])),
             ),
             (
                 "V-HARVEST-1/capture-phase-2-set-prim-mac@L72",
@@ -381,9 +503,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::SetPrimaryMac {
-                    mac: [0x02, 0x00, 0x00, 0x00, 0x00, 0x01],
-                },
+                |t| sent(t, SetPrimaryMac([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])),
             ),
             (
                 "V-HARVEST-1/capture-phase-2-set-prim-mac@L86",
@@ -394,14 +514,179 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpniCommand::SetPrimaryMac {
-                    mac: [0x02, 0x00, 0x00, 0x00, 0x00, 0x02],
+                |t| sent(t, SetPrimaryMac([0x02, 0x00, 0x00, 0x00, 0x00, 0x02])),
+            ),
+        ];
+        for (at, captured, send) in fixtures {
+            assert_eq!(send(token_of(captured)).0, *captured, "{at}");
+        }
+    }
+
+    // Decode fixtures: the declared response bytes of each capture, cited by
+    // the evidence id of its RSP line, sit in a 0xa5-poisoned answer.
+    #[test]
+    fn get_attributes_decodes_the_captured_fields() {
+        let fixtures: [(&str, [u8; 21], DpniAttributes); 2] = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351",
+                [
+                    0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x10, 0x01, 0x00, 0x01, 0x00, 0x00, 0x40,
+                    0x00, 0x00, 0x00, 0x00, 0x38, 0x00, 0x0c, 0x01,
+                ],
+                DpniAttributes {
+                    options: 0,
+                    num_queues: 16,
+                    num_rx_tcs: 1,
+                    mac_filter_entries: 16,
+                    num_tx_tcs: 1,
+                    vlan_filter_entries: 0,
+                    num_ceetm_ch: 1,
+                    qos_entries: 0,
+                    fs_entries: 64,
+                    num_opr: 0,
+                    qos_key_size: 0,
+                    fs_key_size: 56,
+                    wriop_version: 0x0c00,
+                    num_cgs: 1,
+                },
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26779",
+                [
+                    0xd8, 0x01, 0x00, 0x80, 0x01, 0x08, 0x10, 0x10, 0x10, 0x01, 0x40, 0x00, 0x01,
+                    0x00, 0x08, 0x00, 0x18, 0x38, 0x00, 0x0c, 0x01,
+                ],
+                DpniAttributes {
+                    options: 0x8000_01d8,
+                    num_queues: 1,
+                    num_rx_tcs: 8,
+                    mac_filter_entries: 16,
+                    num_tx_tcs: 16,
+                    vlan_filter_entries: 16,
+                    num_ceetm_ch: 1,
+                    qos_entries: 64,
+                    fs_entries: 1,
+                    num_opr: 8,
+                    qos_key_size: 24,
+                    fs_key_size: 56,
+                    wriop_version: 0x0c00,
+                    num_cgs: 1,
                 },
             ),
         ];
-        for (at, captured, command) in fixtures {
-            assert_eq!(session(1, &captured, Some(command))[1].0, captured, "{at}");
+        for (evidence, mut declared, attributes) in fixtures {
+            // pad2 at params 11 is undeclared: poison it too.
+            declared[11] = 0xa5;
+            assert_eq!(
+                GetAttributes::decode(&answer_with(0, &declared)),
+                attributes,
+                "{evidence}"
+            );
         }
+    }
+
+    #[test]
+    fn get_link_state_decodes_the_captured_fields() {
+        // Declared bytes from params 4 (flags) through the options' end at 24.
+        let fixtures: [(&str, [u8; 20], DpniLinkState, bool); 3] = [
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20191",
+                [
+                    0x03, 0x00, 0x00, 0x00, 0x10, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DpniLinkState {
+                    flags: 0x03,
+                    rate: 10_000,
+                    options: 1,
+                },
+                true,
+            ),
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1355",
+                [
+                    0x03, 0x00, 0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                DpniLinkState {
+                    flags: 0x03,
+                    rate: 1_000,
+                    options: 0,
+                },
+                true,
+            ),
+            (
+                "V-DPDMUX-4/capture-06-step-7-typed-teardown@L12037",
+                [
+                    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                // Down, with the undocumented bit 1 kept.
+                DpniLinkState {
+                    flags: 0x02,
+                    rate: 0,
+                    options: 0,
+                },
+                false,
+            ),
+        ];
+        for (evidence, declared, state, up) in fixtures {
+            let decoded = GetLinkState::decode(&answer_with(4, &declared));
+            assert_eq!(decoded, state, "{evidence}");
+            assert_eq!(decoded.up(), up, "{evidence}");
+        }
+        // No capture sets the options high word; this pins the le64 read across it.
+        let wide = [
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02,
+            0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+        ];
+        assert_eq!(
+            GetLinkState::decode(&answer_with(4, &wide)).options,
+            0x0807_0605_0403_0201
+        );
+    }
+
+    #[test]
+    fn get_primary_mac_reverses_the_captured_bytes() {
+        let fixtures = [
+            (
+                "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1359",
+                [0x2d, 0x96, 0x04, 0xb4, 0x63, 0xd0],
+                [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d],
+            ),
+            (
+                "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L20195",
+                [0xec, 0x20, 0xce, 0x77, 0xfa, 0x66],
+                [0x66, 0xfa, 0x77, 0xce, 0x20, 0xec],
+            ),
+        ];
+        for (evidence, declared, mac) in fixtures {
+            assert_eq!(
+                GetPrimaryMac::decode(&answer_with(2, &declared)),
+                mac,
+                "{evidence}"
+            );
+        }
+    }
+
+    /// Answers every frame with one fixed response.
+    struct Answering(ResponseFrame);
+
+    impl Carrier for Answering {
+        fn carry(&mut self, _frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            Ok(self.0)
+        }
+    }
+
+    #[test]
+    fn send_decodes_the_answer_into_the_verb_readback() {
+        // V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1359.
+        let declared = [0x2d, 0x96, 0x04, 0xb4, 0x63, 0xd0];
+        let mut carrier = Answering(answer_with(2, &declared));
+        let mut handle = Handle::<Dpni>::open(&mut carrier, 0).unwrap().unwrap();
+        let mac = handle.send(&mut carrier, GetPrimaryMac).unwrap().unwrap();
+        assert_eq!(mac, [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d]);
+        handle.close(&mut carrier).unwrap().unwrap();
     }
 
     #[test]

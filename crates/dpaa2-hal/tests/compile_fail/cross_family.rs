@@ -1,6 +1,6 @@
 // Witnesses "Commands require the matching open handle" (mc-portal-backend design D3).
 
-use dpaa2_hal::{Carrier, DpniCommand, Dprc, Frame, Handle, ResponseFrame, TransportRefusal};
+use dpaa2_hal::{Carrier, Dprc, DpswCommand, Frame, Handle, ResponseFrame, TransportRefusal};
 
 struct Portal;
 
@@ -11,7 +11,7 @@ impl Carrier for Portal {
 }
 
 fn issue_across(handle: &mut Handle<Dprc>, carrier: &mut Portal) {
-    let _ = handle.command(carrier, DpniCommand::GetAttributes);
+    let _ = handle.command(carrier, DpswCommand::GetAttributes);
 }
 
 fn main() {}
