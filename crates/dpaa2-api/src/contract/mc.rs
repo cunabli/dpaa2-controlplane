@@ -157,7 +157,7 @@ pub struct DpswDetail {
 }
 
 /// One demux interface's read-back from the `dpdmux info` per-interface block
-/// (dpdmux-typestate task 5.2; `restool/dpdmux_commands.c:249-315`). The connection face
+/// (dpdmux-typestate task 5.2; `restool/dpdmux_commands.c:316-383`). The connection face
 /// reuses [`DpswIfFace`]: a blanked or undecodable `connection:` line is
 /// [`DpswIfFace::Unobservable`], never a free port (DPSW-I7 class). Link state, max
 /// frame length, and counters are display-only.
@@ -712,7 +712,7 @@ pub trait McControl {
     /// face is [`crate::plan::dpdmux::observed_face_of`]. Info/portal unavailability is the
     /// typed honest-unknown face in the [`DpdmuxDetail`], never an error. A dead or aborting
     /// spawn (restool's release `assert(false)` on an `S_VLAN` method or unknown manip,
-    /// `restool/dpdmux_commands.c:353-355,366-368`) is a typed observation failure through the
+    /// `restool/dpdmux_commands.c:420-422,433-435`) is a typed observation failure through the
     /// one spawn error path: never inherited partial state, never retried (only the
     /// portal-busy marker retries).
     /// mc-backend delta (dpdmux-typestate) "The shim never drives restool's abort paths"

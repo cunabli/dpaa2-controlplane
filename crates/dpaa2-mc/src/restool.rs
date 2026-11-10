@@ -513,7 +513,7 @@ const fn dpsw_opt_bit(opt: DpswOpt) -> u32 {
 /// Folds the named option set into the one raw `u32` the shim emits (`--options=0x…`), the
 /// [`dpseci_options_mask`] idiom. restool's `parse_generic_create_options` tries each token
 /// against the flag names first, then falls back to `strtoull`-of-hex for an unmatched token
-/// (`restool/restool.c:1585-1593`), so a computed hex mask is accepted verbatim — the form
+/// (`restool/restool.c:1598-1606`), so a computed hex mask is accepted verbatim — the form
 /// dpseci create already renders, kept identical here.
 fn dpsw_options_mask(opts: &BTreeSet<DpswOpt>) -> u32 {
     opts.iter()
@@ -598,7 +598,7 @@ fn build_dpsw_create_args(cfg: &DpswCfg, container: &str) -> Vec<String> {
 
 /// The restool `--method` value token for a [`Method`]. restool's `parse_dpdmux_method`
 /// `strcmp`s the full `DPDMUX_METHOD_*` name, so the short [`Method::name`] spelling would be
-/// refused (`restool/dpdmux_commands.c:570-600`). Adapter policy — the token spelling stays here.
+/// refused (`restool/dpdmux_commands.c:696-726`). Adapter policy — the token spelling stays here.
 const fn dpdmux_method_arg(m: Method) -> &'static str {
     match m {
         Method::None => "DPDMUX_METHOD_NONE",
@@ -612,11 +612,12 @@ const fn dpdmux_method_arg(m: Method) -> &'static str {
 /// Builds the `restool --script dpdmux create …` argument vector from the typed create block
 /// (dpdmux-typestate task 5.1; design D5). `--options=DPDMUX_OPT_BRIDGE_EN` is always sent:
 /// VEB is pinned adapter policy (design D5 (dpdmux-typestate); token in restool's
-/// `options_map`, `restool/dpdmux_commands.c:203-207`). `--manip` and `--mem-size` are never
+/// `options_map`, `restool/dpdmux_commands.c:270-274`). `--manip` and `--mem-size` are never
 /// sent, so restool applies `DPDMUX_MANIP_NONE` and 0. `--custom-key-size` is DROPPED even
 /// when [`DpdmuxCfg::sends_custom_key_size`] is set: presence alone fires restool's V5 gate and
 /// kills the create on the pinned MC (DPDMUX-I6;
-/// `restool/dpdmux_commands.c:761-765`). The container arg rides last.
+/// `restool/dpdmux_commands.c:761-765`, post-pin: checkout 76e9a62). The container arg
+/// rides last.
 fn build_dpdmux_create_args(cfg: &DpdmuxCfg, container: &str) -> Vec<String> {
     vec![
         "--script".to_owned(),
@@ -749,7 +750,7 @@ fn decode_flooding_cfg(tok: &str) -> Option<FloodingCfg> {
 
 /// Decodes a `broadcast cfg:` token across restool's print/parse asymmetry. The PRINT path
 /// emits the typo'd `DPSW_BRODCAST_PER_FDB` (missing `A`) for `PER_FDB` unconditionally
-/// (`dpsw_commands.c:544-545`), while the CREATE parser accepts only the correct
+/// (`dpsw_commands.c:618-619`), while the CREATE parser accepts only the correct
 /// `DPSW_BROADCAST_PER_FDB` (`dpsw_commands.c:318-319`). The kernel-bindable cfg requires
 /// broadcast `PER_FDB` (DPSW-I1), so every converged board dpsw reads back the typo'd token —
 /// both spellings decode to [`BroadcastCfg::PerFdb`], else the census is permanently
@@ -964,7 +965,7 @@ const fn dpdmux_opt_bit(opt: DpdmuxOpt) -> u64 {
 
 /// Decodes the raw `dpdmux_attr.options` mask, the [`decode_dpsw_options`] idiom: named bits
 /// become flags, each other set bit a per-bit [`DpdmuxRawEscape`]. restool prints no names on
-/// an unknown bit (`restool/dpdmux_commands.c:321-324`), so the raw mask is decoded here.
+/// an unknown bit (`restool/dpdmux_commands.c:388-391`), so the raw mask is decoded here.
 fn decode_dpdmux_options(raw: u64) -> DpdmuxOpts {
     let mut opts = DpdmuxOpts::empty();
     let mut consumed = 0u64;
@@ -3759,7 +3760,7 @@ mod tests {
     #[test]
     fn dpseci_create_args_render_the_three_queue_has_cg_plan() {
         // The acceptance render: --num-queues=3 --priorities=2,2,2 --options=0x20 + container.
-        // HAS_CG = 0x20 (restool/mc_v10/fsl_dpseci.h:54); all-2 is the deployed profile (dpseci-typestate design D3).
+        // HAS_CG = 0x20 (restool/mc_v10/fsl_dpseci.h:61); all-2 is the deployed profile (dpseci-typestate design D3).
         assert_eq!(
             dpseci_create_args(&three_queue_has_cg(), "dprc.5"),
             vec![
@@ -4216,7 +4217,7 @@ mod tests {
 
     #[test]
     fn observe_dpdmux_info_holds_the_spawn_lines_raw() {
-        // The 5.1 raw drive: id is typed (`dpdmux id:`, restool/dpdmux_commands.c:437), every
+        // The 5.1 raw drive: id is typed (`dpdmux id:`, restool/dpdmux_commands.c:557), every
         // line is kept verbatim (dpdmux-typestate task 5.2 consumes them).
         let body = "dpdmux version: 6.11\ndpdmux id: 3\nplugged state: plugged\n\
                     number of interfaces (excluding the uplink interface): 1\n";
@@ -4359,7 +4360,7 @@ mod tests {
     #[test]
     fn converged_broadcast_reads_the_typod_print_token() {
         // restool's print path emits the typo'd DPSW_BRODCAST_PER_FDB for PER_FDB
-        // (dpsw_commands.c:544-545); a kernel-bindable board dpsw (DPSW-I1) reads it back, so it
+        // (dpsw_commands.c:618-619); a kernel-bindable board dpsw (DPSW-I1) reads it back, so it
         // decodes to PerFdb, never None — else the census is permanently unobservable on the only
         // shape we create (results/V-DPSW-1-rev2/step-3-probe-0.txt).
         assert_eq!(

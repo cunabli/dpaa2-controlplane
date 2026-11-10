@@ -1264,10 +1264,10 @@ fn reports_absent(info_output: &str) -> bool {
 ///
 /// restool words this per family rather than uniformly — the same trap
 /// the dpdcei and dpseci create flags sprang. dpci prints `connected
-/// peer: dpci.1`, or `no peer` when it has none (`dpci_commands.c:236`).
+/// peer: dpci.1`, or `no peer` when it has none (`dpci_commands.c:335-339`).
 /// dpni and dpmac print `endpoint: <type>.<id>` (a dpsw or dpdmux peer
 /// adds its interface id), or `No object associated`
-/// (`dpni_commands.c:507`, `dpmac_commands.c:177`). Either unconnected
+/// (`dpni_commands.c:648`, `dpmac_commands.c:177`). Either unconnected
 /// wording, and an absent line, mean no peer.
 fn parse_endpoint_line(fam: &str, info_output: &str) -> Option<String> {
     let prefix = if fam == Family::Dpci.as_str() {
@@ -1287,12 +1287,12 @@ fn parse_endpoint_line(fam: &str, info_output: &str) -> Option<String> {
 /// when the output carries no such line.
 ///
 /// restool prints it as `link status: <n> - up` / `- down` / `- error
-/// state` (`dpci_commands.c:245`, `dpni_commands.c:621`); the numeric
+/// state` (`dpci_commands.c:343`, `dpni_commands.c:902`); the numeric
 /// field is the same value spelled twice, so the word is what is read.
 ///
 /// This is deliberately NOT the `, link is up` that `dpmac info` and the
 /// `endpoint:` line of `dpni info` append (`dpmac_commands.c:190`,
-/// `dpni_commands.c:520`). That text is the DPRC *connection* state that
+/// `dpni_commands.c:661`). That text is the DPRC *connection* state that
 /// `dprc_get_connection` returned, not MAC link state, and reading it as
 /// link state is exactly what DPMAC-I5 forbids — the different wording
 /// is what keeps it out of this parse.
@@ -1315,7 +1315,7 @@ fn parse_link_status_line(info_output: &str) -> Option<bool> {
 /// dpci and dpni. A dpci link has no PHY behind it — DPCI-I5 holds that
 /// it follows the two ends' consumer enables, which the model carries —
 /// so the model's `linkUp` is the whole answer. `dpni info` prints the
-/// identical `link status:` line (`dpni_commands.c:621`), and the V-LINK
+/// identical `link status:` line (`dpni_commands.c:902`), and the V-LINK
 /// scenarios put the cable behind it into the model: an operator drives
 /// the physical flap and the trace's `linkChange` steps carry the state
 /// it produces, so the field is predicted and therefore asserted.
@@ -1335,7 +1335,7 @@ fn speaks_per_interface(fam: Family) -> bool {
 
 /// The peer reported for one interface of a multi-port object. dpsw and
 /// dpdmux print an `endpoints:` section of per-interface blocks
-/// (`dpsw_commands.c:388`, `dpdmux_commands.c:260`):
+/// (`dpsw_commands.c:388`, `dpdmux_commands.c:327`):
 ///
 /// ```text
 /// endpoints:

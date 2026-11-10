@@ -265,7 +265,7 @@ pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservedSig) -> bool {
 
 // ---- the observed-options read-back carrier (dpdmux-typestate task 5.2) ----
 
-/// A named dpdmux option flag `info` can report (`restool/dpdmux_commands.c:319-332`).
+/// A named dpdmux option flag `info` can report (`restool/dpdmux_commands.c:386-399`).
 /// Display-only: the census signature carries no options, VEB is pinned at create.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DpdmuxOpt {

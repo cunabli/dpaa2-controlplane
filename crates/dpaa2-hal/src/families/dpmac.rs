@@ -111,6 +111,8 @@ family_verbs! {
 
 /// A dpmac counter type, mirroring `enum dpmac_counter` in declaration order
 /// (`restool/mc_v10/fsl_dpmac.h`, which documents each counter).
+/// Post-pin vendor reference: that 62-id enum is checkout 76e9a62; the pinned
+/// tag defines ids 0..=27 (`restool/mc_v9/fsl_dpmac.h`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DpmacCounter {

@@ -465,7 +465,7 @@ pub fn parse_dpseci_info(stdout: &str) -> RawDpseciInfo {
 /// DPSW-I7) is 4.2's law, not this carrier's.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RawDpswInfo {
-    /// The dpsw object id, from the `dpsw id:` line (`dpsw_commands.c:521`).
+    /// The dpsw object id, from the `dpsw id:` line (`dpsw_commands.c:595`).
     pub id: Option<u32>,
     /// The spawn's output lines, verbatim and in order — the per-interface block carries
     /// meaningful indentation, so they are not trimmed here (the 4.2 parse reads them).
@@ -494,7 +494,7 @@ pub fn parse_dpsw_info(stdout: &str) -> RawDpswInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RawDpdmuxInfo {
     /// The dpdmux object id, from the `dpdmux id:` line
-    /// (`restool/dpdmux_commands.c:437`).
+    /// (`restool/dpdmux_commands.c:557`).
     pub id: Option<u32>,
     /// The spawn's output lines, verbatim and in order, untrimmed for the 5.2 parse.
     pub lines: Vec<String>,
