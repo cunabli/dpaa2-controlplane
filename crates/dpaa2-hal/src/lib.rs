@@ -28,7 +28,7 @@ pub use crate::core::verb::Verb;
 pub use families::dpbp::Dpbp;
 pub use families::dpcon::{Dpcon, DpconCommand};
 pub use families::dpdmux::{Dpdmux, DpdmuxCommand, DpdmuxCounter};
-pub use families::dpio::{Dpio, DpioCommand};
+pub use families::dpio::Dpio;
 pub use families::dpmac::{Dpmac, DpmacAttributes, DpmacCounter};
 pub use families::dpmcp::{Dpmcp, DpmcpCommand};
 pub use families::dpni::{Dpni, DpniCommand};

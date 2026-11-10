@@ -33,5 +33,5 @@ note: required by a bound in `FamilyCommand`
             dpaa2_hal::Dpdmux
             dpaa2_hal::DpdmuxCommand
             dpaa2_hal::Dpio
-            dpaa2_hal::DpioCommand
+            dpaa2_hal::families::dpio::GetAttributes
           and $N others

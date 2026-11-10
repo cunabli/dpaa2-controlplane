@@ -1,11 +1,12 @@
-//! The dpio family: its handle marker and its token-scoped command sum
-//! (mc-portal-backend design D1, D3). Ids and operand layouts mirror
+//! The dpio family: its handle marker and its token-scoped verbs
+//! (mc-portal-backend design D1, D3, D12). Ids and operand layouts mirror
 //! `restool/mc_v10/fsl_dpio_cmd.h`; create and destroy ride the dprc token, so
 //! they live in [`crate::families::dprc`]. `GET_API_VERSION` has no capture yet,
 //! so it stays out.
 
-use crate::core::frame::{CommandId, Frame};
-use crate::core::handle::{Family, FamilyCommand, sealed};
+use crate::core::frame::CommandId;
+use crate::core::handle::{Family, sealed};
+use crate::core::verb::family_verbs;
 
 /// The dpio family marker.
 #[derive(Debug)]
@@ -19,32 +20,27 @@ impl Family for Dpio {
     const NAME: &'static str = "dpio";
 }
 
-/// The whitelisted, board-captured token-scoped dpio commands
-/// (descriptor IR whitelist, ADR-0026).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DpioCommand {
-    /// `DPIO_CMDID_GET_ATTR`, no params.
-    GetAttributes,
-}
+// The allowlisted, board-captured token-scoped dpio verbs (descriptor IR
+// allowlist rows, dpio; ADR-0026). dpaa2-mc consumes no dpio answer
+// (`docs/findings/mc-response-surface.md` §2), so every readback is `()`
+// (mc-portal-backend design D12).
+family_verbs! {
+    family Dpio;
 
-impl sealed::Sealed for DpioCommand {}
-
-impl FamilyCommand for DpioCommand {
-    type Family = Dpio;
-
-    fn encode(self) -> Frame {
-        match self {
-            Self::GetAttributes => Frame::command(CommandId::v1(0x004), 0),
-        }
+    /// `DPIO_CMDID_GET_ATTR`, no operands.
+    GetAttributes = CommandId::v1(0x004) => () {
+        encode |_, _frame| {}
+        decode |_response| {}
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::{ResponseFrame, STATUS_OK};
+    use crate::core::frame::{Frame, ResponseFrame, STATUS_OK};
     use crate::core::handle::{Carrier, Handle};
     use crate::core::portal::TransportRefusal;
+    use crate::core::verb::Verb;
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -59,19 +55,33 @@ mod tests {
         }
     }
 
-    /// Open dpio `id` under the captured frame's token, send `command` if any,
-    /// close, and return every frame the handle sent.
-    fn session(id: u32, captured: &[u8; 64], command: Option<DpioCommand>) -> Vec<Frame> {
+    /// The header token of a captured command frame.
+    fn token_of(captured: &[u8; 64]) -> u16 {
+        u16::from_le_bytes([captured[4], captured[5]])
+    }
+
+    /// Open dpio `id` under `token`, run `send` on the handle, close, and
+    /// return every frame the handle sent.
+    fn session(
+        id: u32,
+        token: u16,
+        send: impl FnOnce(&mut Handle<Dpio>, &mut Recorder),
+    ) -> Vec<Frame> {
         let mut recorder = Recorder {
-            token: u16::from_le_bytes([captured[4], captured[5]]),
+            token,
             sent: Vec::new(),
         };
         let mut handle = Handle::<Dpio>::open(&mut recorder, id).unwrap().unwrap();
-        if let Some(command) = command {
-            handle.command(&mut recorder, command).unwrap().unwrap();
-        }
+        send(&mut handle, &mut recorder);
         handle.close(&mut recorder).unwrap().unwrap();
         recorder.sent
+    }
+
+    /// The frame `verb` sends inside a dpio session under `token`.
+    fn sent<C: Verb<Family = Dpio>>(token: u16, verb: C) -> Frame {
+        session(1, token, |handle, recorder| {
+            handle.send(recorder, verb).unwrap().unwrap();
+        })[1]
     }
 
     // Each fixture names its capture by evidence id `<suite>/<stem>@L<line>`.
@@ -111,7 +121,7 @@ mod tests {
         ];
         for (at, captured) in fixtures {
             let id = u32::from_le_bytes([captured[8], captured[9], captured[10], captured[11]]);
-            assert_eq!(session(id, &[0; 64], None)[0].0, captured, "{at}");
+            assert_eq!(session(id, 0, |_, _| {})[0].0, captured, "{at}");
         }
     }
 
@@ -150,14 +160,17 @@ mod tests {
             ),
         ];
         for (at, captured) in fixtures {
-            assert_eq!(session(1, &captured, None)[1].0, captured, "{at}");
+            assert_eq!(
+                session(1, token_of(&captured), |_, _| {})[1].0,
+                captured,
+                "{at}"
+            );
         }
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)] // one row per captured fixture
-    fn token_scoped_commands_match_the_captured_frames() {
-        let fixtures = [
+    fn token_scoped_verbs_match_the_captured_frames() {
+        let fixtures: [(&str, [u8; 64]); 3] = [
             (
                 "V-HARVEST-1/capture-phase-1-generate-dpl@L302",
                 [
@@ -167,7 +180,6 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpioCommand::GetAttributes,
             ),
             (
                 "V-HARVEST-1/capture-phase-1-generate-dpl@L308",
@@ -178,7 +190,6 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpioCommand::GetAttributes,
             ),
             (
                 "V-HARVEST-1/capture-phase-1-generate-dpl@L314",
@@ -189,11 +200,10 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                DpioCommand::GetAttributes,
             ),
         ];
-        for (at, captured, command) in fixtures {
-            assert_eq!(session(1, &captured, Some(command))[1].0, captured, "{at}");
+        for (at, captured) in fixtures {
+            assert_eq!(sent(token_of(&captured), GetAttributes).0, captured, "{at}");
         }
     }
 }
