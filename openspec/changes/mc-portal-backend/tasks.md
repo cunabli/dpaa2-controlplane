@@ -66,9 +66,36 @@
 
 ## 5. Portal backend and selection seam (D4, D6, D10)
 
-- [ ] 5.1 Implement the portal-backed `McControl` in `dpaa2-mc` over the
-      hal codec and handles; verify the shared `McControl` contract tests
-      pass against both backends with no per-backend forks.
+- [x] 5.1p Prework (knowledge-first, grilling 2026-11-10): the shared
+      contract suite green on restool alone, the response-surface census
+      (`docs/findings/mc-response-surface.md`), and the corpus response
+      harvest; decode-seam decisions banked as D9/D12/D13.
+- [ ] 5.1R1 Reshape pilot (D12): the `Verb` trait, typed `send`, and the
+      family-vocabulary macro, with dpmac migrated end-to-end; verify
+      encode fixtures byte-identical, witnesses re-blessed, sweep and
+      ledger checks re-derived, `cargo test -p dpaa2-hal` green.
+- [ ] 5.1S1a Portal startup facts and the errno judgment (D9): the
+      capability self-read beside the firmware witness, the static
+      disambiguation judgment as a pure function over the errno and the
+      IR row facts, and device-node/carrier plumbing — Handle-independent,
+      runs beside R1; verify judgment unit tests cover every collision
+      and the ambiguous residue.
+- [ ] 5.1R2 Migrate dprc (the S2 dependency) and the first leaf batch to
+      type-level verbs; verify the same anchors per family.
+- [ ] 5.1S1b Session wiring on the typed send seam; dpmac observed
+      end-to-end against carrier fakes; verify the observation decodes
+      the harvested fixture bytes.
+- [ ] 5.1R3 Migrate the remaining families; the value-level sums retire;
+      verify the sweep enumeration is total and the ledger checks pass
+      unchanged.
+- [ ] 5.1S2 The dprc census-spine decode and the `observe()` engine
+      (D13) with harvested-byte fixtures; verify a full census through
+      the portal against the fake MC.
+- [ ] 5.1S3 The actuation engine and the family plugs the contract cases
+      need; `mc_contract_suite!` instantiated for the portal backend
+      over fakes; every uncarried method one typed not-carried refusal;
+      verify the shared suite green on both backends with no per-backend
+      forks (the 5.1 acceptance).
 - [ ] 5.2 Implement verb-owner dispatch driven by the compiled ledger
       default plus the single global force-restool lever; verify unit
       tests cover the cross-family wire case (dpni migrated, dprc not)

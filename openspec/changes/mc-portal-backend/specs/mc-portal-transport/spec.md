@@ -90,15 +90,30 @@ typed error to operate against a firmware it was not built for
 
 ### Requirement: Transport and firmware refusals are distinct typed surfaces
 The transport SHALL distinguish, as separate typed outcomes: a completed
-response, a firmware refusal (MC status, mapped through the enumerated
-status table), and a transport refusal (the kernel whitelist `-EACCES`,
-device-node errors, busy and timeout) — so policy above can tell the
-whitelist from the firmware (ADR-0004 §6).
+response, a firmware refusal, and a transport refusal (device-node
+errors, busy and timeout) — so policy above can tell the kernel fence
+from the firmware (ADR-0004 §6). On the fsl-mc-uapi path the kernel
+returns an MC refusal as a bare errno with no response frame, and errno
+values collide across the kernel fence and the firmware, so refusals
+SHALL be typed by static disambiguation: a constructible word is proven
+to pass the kernel allowlist, so its `-EACCES` SHALL be typed as the
+firmware's authorization refusal; `-EPERM` SHALL be decided by the
+row's `CAP_NET_ADMIN` fact and a startup capability self-read, with a
+capability-lacking verb refused preflight before any ioctl; an errno no
+static fact settles SHALL be a typed ambiguous outcome carrying both
+candidates.
 
-#### Scenario: Whitelist refusal is not a firmware error
-- **WHEN** the kernel refuses a command with `-EACCES` before sending it
-- **THEN** the outcome is typed as a transport refusal, distinct from any
-  MC status, and names the whitelist as the cause
+#### Scenario: Firmware authorization keeps its firmware identity
+- **WHEN** a constructible command fails with `-EACCES`
+- **THEN** the outcome is typed as the firmware's authorization refusal,
+  never an allowlist refusal, because the vocabulary proof excludes the
+  kernel fence
+
+#### Scenario: Missing capability is refused before the ioctl
+- **WHEN** a `CAP_NET_ADMIN`-requiring verb is invoked by a process
+  without that capability
+- **THEN** the backend refuses preflight with a typed capability error
+  and no frame is sent
 
 #### Scenario: Every MC status has a mapping row
 - **WHEN** the status-mapping test sweeps the enumerated MC status table

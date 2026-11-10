@@ -111,12 +111,24 @@ divergence attributes to the newest encoders. Board confirmations batch
 several families per sitting (sittings are the scarce resource; the
 offline gate did the volume).
 
-**D9 — Error mapping lands first.** The enumerated MC status → typed
-refusal table is prerequisite to the first migration: the "equivalent
-error surfaces" half of the gate is only checkable against it. Transport
-refusals (whitelist `-EACCES`, `EBUSY`, `ETIMEDOUT`, device-node errors)
-stay typed distinct from firmware statuses; the f59 bounded busy retry
-carries to the ioctl path in `dpaa2-mc` policy.
+**D9 — Error mapping lands first; the uapi path types refusals by
+static disambiguation.** The enumerated MC status → typed refusal table
+stays prerequisite: the restool side of the "equivalent error surfaces"
+gate is only checkable against it. On `/dev/dprc.N` the kernel maps an
+MC refusal to a bare errno and never copies the response frame back,
+and errno values collide across the kernel fence and the firmware
+(`-EACCES` is the allowlist fence or `AUTH_ERR`; `-EPERM` is the
+`CAP_NET_ADMIN` check or `NO_PRIVILEGE`) — so the portal derives the
+refusal type from static facts (`docs/findings/mc-response-surface.md`
+§4.4): a constructible word is proven to pass the allowlist by the
+whitelist sweep, so its `-EACCES` is firmware `AUTH_ERR`; the IR's
+`cap_net_admin` row fact plus a one-time startup capability self-read
+(beside the firmware-version witness) decides `-EPERM`, and a
+capability-lacking verb is refused preflight in `dpaa2-mc`, never sent.
+An errno no static fact settles is a typed ambiguous outcome carrying
+both candidates, never a guess. Device-node errors, busy, and timeout
+stay transport refusals; the f59 bounded busy retry carries to the
+ioctl path in `dpaa2-mc` policy.
 
 **D10 — Introspection rides the Recording journal.** The portal backend
 holds every frame as a value (the codec is pure), so the plan-rollback
@@ -135,6 +147,43 @@ which is engine law above the transport (sever-first, typed teardown,
 ADR-0007) and unchanged here. Malformed-but-whitelisted bytes are
 prevented by the closed vocabulary + fixture gates: the portal never
 emits bytes restool was not observed emitting.
+
+**D12 — Decode is type-level verbs, the mirror of the encode
+discipline.** Response decode is the previously un-tasked mirror of the
+3.x encode work (`docs/findings/mc-response-surface.md`): each verb is a
+type with an associated readback — `send<C: Verb>(c) → C::Readback` —
+so decoding a response with the wrong verb's layout is unrepresentable.
+Decoders read declared fields only and keep unknown bits: the uapi
+returns the caller's buffer with undeclared bytes echoing the command,
+and layouts carry undocumented bits. Fixtures assert extracted fields
+against harvested corpus response bytes, never whole frames. The six
+transform-laden verbs implement decode by hand, each pinned by a
+capture fixture. A per-family vocabulary macro declares the verb list
+once and generates the types and the sweep enumeration, so an unswept
+verb cannot exist; macros stay one layer deep so compile-fail witnesses
+name real types. No derive machinery for readback structs — hand-written
+offset reads keep the `mc_v10` citation anchors, read from the pinned
+vendor tag, never a drifted checkout. The value-level command sums
+retire when the last family migrates; the byte-exact fixtures, sweep
+counts, and ledger checks are the behavior anchors that prove each
+migration equivalent.
+
+**D13 — Composition is generic engines plus per-family plugs, in
+`dpaa2-mc`.** `dpaa2-hal` stays single-exchange pure. The portal
+`McControl` owns composition as fixed engines — the census walk, the
+parent-resolution walk (its own shape, judged at settled state, free to
+differ from restool's recursive scan), and the actuation wrapper
+(resolve container → open → guards → verbs → explicit close,
+leak-audited) — each generic over a per-family trait plug: detail
+reads, create recipes (create + label + plug), and restool's
+outcome-affecting client guards carried as cited policy while
+print-side quirks drop. Sessions are scoped per method call with no
+cross-call token caching: level-triggered observes reopen, and a cache
+invites invalidation against concurrent actors. Plugs speak type-level
+verbs, so one family cannot borrow another's. No runtime strategy
+objects (backend dispatch is D5's ledger seam) and no guard framework
+before a third bespoke guard appears. A method not yet carried returns
+one typed not-carried refusal.
 
 ## Risks / Trade-offs
 
