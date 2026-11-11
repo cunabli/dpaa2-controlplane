@@ -17,9 +17,11 @@ pub use crate::core::firmware::{
     Asserted, AssertionRefusal, BUILT_FOR_FIRMWARE, FirmwareVersion, VersionMismatch,
 };
 pub use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame, Token};
-pub use crate::core::handle::{Carrier, Family, Handle, LeakRecord, drain_leaked_handles};
+pub use crate::core::handle::{
+    Carrier, Family, Handle, LeakRecord, SESSION_REQUIRES, drain_leaked_handles,
+};
 pub use crate::core::portal::{ApiVersion, McPortal, TransportRefusal};
-pub use crate::core::verb::Verb;
+pub use crate::core::verb::{Capabilities, Verb};
 pub use families::dpbp::Dpbp;
 pub use families::dpcon::Dpcon;
 pub use families::dpdmux::{Dpdmux, DpdmuxAttributes, DpdmuxCounter};

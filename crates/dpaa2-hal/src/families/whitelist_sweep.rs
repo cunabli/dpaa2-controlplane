@@ -9,20 +9,21 @@
 
 use crate::core::firmware::Asserted;
 use crate::core::frame::{CommandId, Frame, ResponseFrame, STATUS_OK};
-use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family};
+use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, SESSION_REQUIRES};
 use crate::core::portal::TransportRefusal;
-use crate::core::verb::encoded;
+use crate::core::verb::{Capabilities, encoded};
 use crate::{CommandName, Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, Dpsw};
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
 const WHITELIST_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
 
-/// One whitelist row: name, value, mask, and the `CHECK_MODULE_ID` flag.
+/// One whitelist row: name, value, mask, and the `CHECK_MODULE_ID` and `CAP_NET_ADMIN` flags.
 struct Row {
     name: CommandName,
     value: u16,
     mask: u16,
     check_module_id: bool,
+    cap_net_admin: bool,
 }
 
 /// Read the exported whitelist rows in kernel order.
@@ -39,19 +40,18 @@ fn whitelist() -> Vec<Row> {
             value: word(row, "value"),
             mask: word(row, "mask"),
             check_module_id: row["check_module_id"].as_bool().unwrap(),
+            cap_net_admin: row["cap_net_admin"].as_bool().unwrap(),
         })
         .collect()
 }
 
 /// The kernel rule (`fsl_mc_command_check`): the first matching row wins; a
 /// `CHECK_MODULE_ID` row also needs the module field in `1..=0x10`.
-fn resolve(rows: &[Row], word: u16) -> Option<&str> {
-    rows.iter()
-        .find(|row| {
-            word & row.mask == row.value
-                && (!row.check_module_id || (1..=0x10).contains(&((word >> 4) & 0x3f)))
-        })
-        .map(|row| row.name.as_str())
+fn resolve(rows: &[Row], word: u16) -> Option<&Row> {
+    rows.iter().find(|row| {
+        word & row.mask == row.value
+            && (!row.check_module_id || (1..=0x10).contains(&((word >> 4) & 0x3f)))
+    })
 }
 
 /// Records every sent frame and answers each one OK with zero params.
@@ -74,25 +74,32 @@ fn sent_word(send: impl FnOnce(&mut Recorder)) -> CommandId {
     recorder.sent[0].command_id()
 }
 
+/// Every family's declared verbs.
+type FamilyVerbs = (
+    &'static str,
+    &'static [(&'static str, CommandId, Capabilities)],
+);
+const FAMILY_VERBS: [FamilyVerbs; 10] = [
+    ("dprc", super::dprc::VERBS),
+    ("dpmac", super::dpmac::VERBS),
+    ("dpbp", super::dpbp::VERBS),
+    ("dpio", super::dpio::VERBS),
+    ("dpcon", super::dpcon::VERBS),
+    ("dpmcp", super::dpmcp::VERBS),
+    ("dpni", super::dpni::VERBS),
+    ("dpsw", super::dpsw::VERBS),
+    ("dpdmux", super::dpdmux::VERBS),
+    ("dpseci", super::dpseci::VERBS),
+];
+
 /// Every constructible command word, labelled for the failure message.
 pub(super) fn every_word() -> Vec<(String, CommandId)> {
     let mut words: Vec<(String, CommandId)> = Vec::new();
-    for (family, verbs) in [
-        ("dprc", super::dprc::VERBS),
-        ("dpmac", super::dpmac::VERBS),
-        ("dpbp", super::dpbp::VERBS),
-        ("dpio", super::dpio::VERBS),
-        ("dpcon", super::dpcon::VERBS),
-        ("dpmcp", super::dpmcp::VERBS),
-        ("dpni", super::dpni::VERBS),
-        ("dpsw", super::dpsw::VERBS),
-        ("dpdmux", super::dpdmux::VERBS),
-        ("dpseci", super::dpseci::VERBS),
-    ] {
+    for (family, verbs) in FAMILY_VERBS {
         words.extend(
             verbs
                 .iter()
-                .map(|(verb, id)| (format!("{family} {verb}"), *id)),
+                .map(|(verb, id, _)| (format!("{family} {verb}"), *id)),
         );
     }
     words.extend([
@@ -161,7 +168,41 @@ fn every_constructible_command_resolves_to_an_accepted_row() {
         .collect();
     assert!(unresolved.is_empty(), "no accepted row: {unresolved:#?}");
     // Negative control: the refused `DPMAC_CMDID_SET_LINK_STATE` (policy table §3) resolves nowhere.
-    assert_eq!(resolve(&rows, 0x0c32), None);
+    assert!(resolve(&rows, 0x0c32).is_none());
+}
+
+#[test]
+fn every_verb_requires_what_its_row_states() {
+    let rows = whitelist();
+    let mut checked: Vec<(String, CommandId, Capabilities)> = Vec::new();
+    for (family, verbs) in FAMILY_VERBS {
+        checked.extend(
+            verbs
+                .iter()
+                .map(|(verb, id, requires)| (format!("{family} {verb}"), *id, *requires)),
+        );
+    }
+    checked.extend(
+        every_word()
+            .into_iter()
+            .filter(|(row_name, _)| row_name.starts_with("OPEN ") || row_name == "CLOSE")
+            .map(|(row_name, id)| (row_name, id, SESSION_REQUIRES)),
+    );
+    let red: Vec<String> = checked
+        .iter()
+        .filter(|(_, id, requires)| {
+            let row = resolve(&rows, id.raw()).expect("swept to an accepted row");
+            *requires
+                != if row.cap_net_admin {
+                    Capabilities::NET_ADMIN
+                } else {
+                    Capabilities::NONE
+                }
+        })
+        .map(|(label, id, requires)| format!("{label} = {:#06x}: declares {requires:?}", id.raw()))
+        .collect();
+    assert!(red.is_empty(), "capability drift: {red:#?}");
+    assert_eq!(checked.len(), 52 + 11);
 }
 
 #[test]
@@ -192,5 +233,7 @@ fn the_dpsw_taildrop_read_crosses_under_the_row_named_set_taildrop() {
         .command_id()
         .raw();
     assert_eq!(word, 0x0a91);
-    assert_eq!(resolve(&whitelist(), word), Some("DPSW_SET_TAILDROP"));
+    let rows = whitelist();
+    let row = resolve(&rows, word).map(|row| row.name.as_str());
+    assert_eq!(row, Some("DPSW_SET_TAILDROP"));
 }

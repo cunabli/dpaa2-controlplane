@@ -6,7 +6,7 @@
 
 use crate::core::frame::CommandId;
 use crate::core::handle::{Family, sealed};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpcon family marker.
 #[derive(Debug)]
@@ -28,7 +28,7 @@ family_verbs! {
     family Dpcon;
 
     /// `DPCON_CMDID_GET_ATTR`, no operands.
-    GetAttributes = CommandId::v1(0x004) => () {
+    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => () {
         encode |_, _frame| {}
         decode |_response| {}
     }

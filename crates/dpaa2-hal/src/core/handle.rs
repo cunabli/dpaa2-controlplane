@@ -14,10 +14,14 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::core::frame::{CommandId, Frame, McStatus, ResponseFrame, STATUS_OK, Token};
 use crate::core::portal::TransportRefusal;
-use crate::core::verb::{Verb, encoded};
+use crate::core::verb::{Capabilities, Verb, encoded};
 
 /// `*_CMDID_CLOSE`, the same base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
 pub(crate) const COMMAND_ID_CLOSE: CommandId = CommandId::v1(0x800);
+
+/// The capabilities the kernel checks before a family's OPEN or the shared CLOSE, as
+/// their whitelist rows state them (mc-portal-backend design D9).
+pub const SESSION_REQUIRES: Capabilities = Capabilities::NONE;
 
 pub(crate) mod sealed {
     pub trait Sealed {}

@@ -10,22 +10,14 @@
 //! plug still appears in the census as its object row.
 
 use dpaa2_hal::{
-    Carrier, Dpmac, DpmacAttributes, DpmacCounter, Dprc, DprcConnection, DprcObject, Endpoint,
-    Family, Handle, McStatus, ObjectType, TransportRefusal, Verb,
+    Capabilities, Carrier, Dpmac, DpmacAttributes, DpmacCounter, Dprc, DprcConnection, DprcObject,
+    Endpoint, Family, Handle, McStatus, ObjectType, SESSION_REQUIRES, TransportRefusal, Verb,
     families::dpmac::{GetAttributes, GetCounter, GetMacAddr},
     families::dprc::{GetConnection, GetObj, GetObjCount},
 };
 
 use crate::portal_judgment::{
-    CapabilityMissing, HeldCapabilities, Refusal, RowFacts, errno_of, judge, preflight,
-};
-
-/// The allowlist rows of the observe paths: `OPEN`, `CLOSE`, `GET_ATTR`,
-/// `DPMAC_GET_MAC_ADDR`, `DPMAC_GET_COUNTER`, `DPRC_GET_OBJ_COUNT`, `DPRC_GET_OBJ`, and
-/// `DPRC_GET_CONNECTION` all carry `cap_net_admin: false`
-/// (`data/dpaa2/lx2160a/gen/lx2160a.json`).
-pub(crate) const READ_ROW: RowFacts = RowFacts {
-    cap_net_admin: false,
+    CapabilityMissing, HeldCapabilities, Refusal, errno_of, judge, preflight,
 };
 
 /// Why a portal method failed.
@@ -144,15 +136,14 @@ pub(crate) fn walk<C: Carrier>(
         if containers.iter().any(|seen| seen.id == container) {
             continue;
         }
-        let objects =
-            session::<Dprc, _, _>(carrier, caps, READ_ROW, container, |dprc, carrier| {
-                let count = send(dprc, carrier, caps, READ_ROW, GetObjCount)?;
-                let objects = (0..count)
-                    .map(|index| send(dprc, carrier, caps, READ_ROW, GetObj(index)))
-                    .collect::<Result<Vec<_>, _>>()?;
-                each(dprc, carrier, &objects)?;
-                Ok(objects)
-            })?;
+        let objects = session::<Dprc, _, _>(carrier, caps, container, |dprc, carrier| {
+            let count = send(dprc, carrier, caps, GetObjCount)?;
+            let objects = (0..count)
+                .map(|index| send(dprc, carrier, caps, GetObj(index)))
+                .collect::<Result<Vec<_>, _>>()?;
+            each(dprc, carrier, &objects)?;
+            Ok(objects)
+        })?;
         pending.extend(
             objects
                 .iter()
@@ -197,10 +188,9 @@ fn observe_family<P: FamilyObserver, C: Carrier>(
     rows.iter()
         .filter(|row| listed_as::<P::Family>(row))
         .map(|row| {
-            let detail =
-                session::<P::Family, _, _>(carrier, caps, READ_ROW, row.id, |handle, carrier| {
-                    P::read_detail(handle, carrier, caps)
-                })?;
+            let detail = session::<P::Family, _, _>(carrier, caps, row.id, |handle, carrier| {
+                P::read_detail(handle, carrier, caps)
+            })?;
             let links = (0..P::INTERFACES)
                 .map(|interface| {
                     let end = Endpoint {
@@ -208,7 +198,7 @@ fn observe_family<P: FamilyObserver, C: Carrier>(
                         id: row.id,
                         interface,
                     };
-                    send(dprc, carrier, caps, READ_ROW, GetConnection(end))
+                    send(dprc, carrier, caps, GetConnection(end))
                 })
                 .collect::<Result<_, _>>()?;
             Ok(Observed {
@@ -244,8 +234,8 @@ impl FamilyObserver for DpmacObserver {
         caps: HeldCapabilities,
     ) -> Result<DpmacDetail, PortalError> {
         Ok(DpmacDetail {
-            attributes: send(handle, carrier, caps, READ_ROW, GetAttributes)?,
-            mac: send(handle, carrier, caps, READ_ROW, GetMacAddr)?,
+            attributes: send(handle, carrier, caps, GetAttributes)?,
+            mac: send(handle, carrier, caps, GetMacAddr)?,
         })
     }
 }
@@ -272,7 +262,7 @@ pub fn observe_dpmac(
     id: u32,
     counters: &[DpmacCounter],
 ) -> Result<DpmacObservation, PortalError> {
-    session::<Dpmac, _, _>(carrier, caps, READ_ROW, id, |handle, carrier| {
+    session::<Dpmac, _, _>(carrier, caps, id, |handle, carrier| {
         let DpmacDetail { attributes, mac } = DpmacObserver::read_detail(handle, carrier, caps)?;
         Ok(DpmacObservation {
             attributes,
@@ -280,8 +270,7 @@ pub fn observe_dpmac(
             counters: counters
                 .iter()
                 .map(|&counter| {
-                    send(handle, carrier, caps, READ_ROW, GetCounter(counter))
-                        .map(|value| (counter, value))
+                    send(handle, carrier, caps, GetCounter(counter)).map(|value| (counter, value))
                 })
                 .collect::<Result<_, _>>()?,
         })
@@ -289,40 +278,42 @@ pub fn observe_dpmac(
 }
 
 /// Open object `id` of family `F`, run `body` on the handle, and close it explicitly.
-/// `row` holds the open and close rows' facts. When the close itself goes unanswered,
+/// The open and close need [`SESSION_REQUIRES`]. When the close itself goes unanswered,
 /// the handle drops, so hal records the leak for the journal to drain (mc-portal-backend design D10).
 /// A `body` failure wins over a close failure.
 pub(crate) fn session<F: Family, C: Carrier, T>(
     carrier: &mut C,
     caps: HeldCapabilities,
-    row: RowFacts,
     id: u32,
     body: impl FnOnce(&mut Handle<F>, &mut C) -> Result<T, PortalError>,
 ) -> Result<T, PortalError> {
     let mut handle = settle(
-        preflight(row, caps, || Handle::<F>::open(carrier, id))?,
-        row,
+        preflight(SESSION_REQUIRES, caps, || Handle::<F>::open(carrier, id))?,
+        SESSION_REQUIRES,
         caps,
     )?;
     let used = body(&mut handle, carrier);
-    let closed = preflight(row, caps, || handle.close(carrier))?;
-    let closed = settle(closed.map_err(|(_leaked, refusal)| refusal), row, caps);
+    let closed = preflight(SESSION_REQUIRES, caps, || handle.close(carrier))?;
+    let closed = settle(
+        closed.map_err(|(_leaked, refusal)| refusal),
+        SESSION_REQUIRES,
+        caps,
+    );
     let value = used?;
     closed?;
     Ok(value)
 }
 
-/// Send `verb` on `handle` after the preflight, and type its outcome.
+/// Send `verb` on `handle` after the preflight against [`Verb::REQUIRES`], and type its outcome.
 pub(crate) fn send<V: Verb>(
     handle: &mut Handle<V::Family>,
     carrier: &mut impl Carrier,
     caps: HeldCapabilities,
-    row: RowFacts,
     verb: V,
 ) -> Result<V::Readback, PortalError> {
     settle(
-        preflight(row, caps, || handle.send(carrier, verb))?,
-        row,
+        preflight(V::REQUIRES, caps, || handle.send(carrier, verb))?,
+        V::REQUIRES,
         caps,
     )
 }
@@ -331,13 +322,17 @@ pub(crate) fn send<V: Verb>(
 /// and a carried refusal is judged from its errno.
 pub(crate) fn settle<T>(
     outcome: Result<Result<T, McStatus>, TransportRefusal>,
-    row: RowFacts,
+    required: Capabilities,
     caps: HeldCapabilities,
 ) -> Result<T, PortalError> {
     match outcome {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(status)) => Err(PortalError::Refused(Refusal::Firmware(status))),
-        Err(refusal) => Err(PortalError::Refused(judge(errno_of(&refusal), row, caps))),
+        Err(refusal) => Err(PortalError::Refused(judge(
+            errno_of(&refusal),
+            required,
+            caps,
+        ))),
     }
 }
 
@@ -358,7 +353,9 @@ mod tests {
     /// (evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L217`).
     const TOKEN: u16 = 0x0111;
 
-    const HELD: HeldCapabilities = HeldCapabilities { net_admin: true };
+    const HELD: HeldCapabilities = HeldCapabilities {
+        effective: Capabilities::NET_ADMIN,
+    };
 
     /// The positive `EACCES` the kernel returns for a firmware `AUTH_ERR`.
     const EACCES: i32 = 13;

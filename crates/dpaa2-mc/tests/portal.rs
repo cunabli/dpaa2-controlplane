@@ -18,8 +18,8 @@ use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpni, DestroyDpni, GetConnection, GetObj, GetObjCount, SetObjLabel,
 };
 use dpaa2_hal::{
-    Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Family, Frame, FslMcSysfs, ResponseFrame,
-    TransportRefusal, Verb,
+    Capabilities, Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Family, Frame, FslMcSysfs,
+    ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::PortalMc;
 use dpaa2_mc::portal_judgment::HeldCapabilities;
@@ -318,7 +318,9 @@ impl FakeMc {
     }
 }
 
-const HELD: HeldCapabilities = HeldCapabilities { net_admin: true };
+const HELD: HeldCapabilities = HeldCapabilities {
+    effective: Capabilities::NET_ADMIN,
+};
 
 /// A sysfs tree with no devices, so no object reads as driver-bound.
 fn no_bindings() -> FslMcSysfs {

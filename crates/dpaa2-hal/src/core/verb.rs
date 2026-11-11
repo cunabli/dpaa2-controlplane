@@ -11,6 +11,30 @@
 use crate::core::frame::{CommandId, Frame, ResponseFrame};
 use crate::core::handle::{Family, sealed};
 
+/// A capability set shaped like the kernel's bitmask (`include/uapi/linux/capability.h`):
+/// bit N is capability N. A fact carrier, not a judgment (mc-portal-backend design D9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capabilities(u64);
+
+impl Capabilities {
+    /// No capability.
+    pub const NONE: Self = Self(0);
+    /// `CAP_NET_ADMIN`, capability 12.
+    pub const NET_ADMIN: Self = Self(1 << 12);
+
+    /// The set whose raw kernel mask is `bits`.
+    #[must_use]
+    pub const fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+
+    /// Whether every capability in `required` is in this set.
+    #[must_use]
+    pub const fn contains(self, required: Self) -> bool {
+        self.0 & required.0 == required.0
+    }
+}
+
 /// One token-scoped MC verb of one family: a small `Copy` operand carrier.
 /// Sealed: only `family_verbs!` declarations in this crate implement it.
 pub trait Verb: sealed::Sealed + Copy {
@@ -23,6 +47,10 @@ pub trait Verb: sealed::Sealed + Copy {
     /// The command word: base above the version nibble.
     const ID: CommandId;
 
+    /// The capabilities the kernel checks before it sends this verb, as its whitelist
+    /// row states them.
+    const REQUIRES: Capabilities;
+
     /// Write the operands into the params of `frame`; the header is already
     /// stamped.
     fn encode_operands(&self, frame: &mut Frame);
@@ -34,11 +62,11 @@ pub trait Verb: sealed::Sealed + Copy {
 }
 
 /// Declare a family's verbs: one entry per verb, giving its doc, its
-/// operands (tuple fields, if any), its command word, its readback type, an
-/// operand encode, and a response decode.
+/// operands (tuple fields, if any), its command word, the capabilities it
+/// requires, its readback type, an operand encode, and a response decode.
 ///
 /// Generates one public struct and one [`Verb`] impl per entry, plus a
-/// test-only `VERBS` list of `(name, word)` that the allowlist sweep
+/// test-only `VERBS` list of `(name, word, requires)` that the allowlist sweep
 /// enumerates. One layer deep, so compile-fail diagnostics name the real
 /// types.
 macro_rules! family_verbs {
@@ -46,7 +74,7 @@ macro_rules! family_verbs {
         family $family:ty;
         $(
             $(#[$meta:meta])*
-            $verb:ident $( ( $( pub $field:ty ),+ ) )? = $id:expr => $readback:ty {
+            $verb:ident $( ( $( pub $field:ty ),+ ) )? = $id:expr, $requires:expr => $readback:ty {
                 encode |$this:pat_param, $frame:ident| $encode:block
                 decode |$response:ident| $decode:block
             }
@@ -63,6 +91,7 @@ macro_rules! family_verbs {
                 type Family = $family;
                 type Readback = $readback;
                 const ID: $crate::core::frame::CommandId = $id;
+                const REQUIRES: $crate::core::verb::Capabilities = $requires;
 
                 fn encode_operands(&self, $frame: &mut $crate::core::frame::Frame) {
                     let $this = self;
@@ -73,11 +102,15 @@ macro_rules! family_verbs {
             }
         )+
 
-        /// Every verb this family declares, as `(name, word)`, for the
-        /// allowlist sweep.
+        /// Every verb this family declares, as `(name, word, requires)`, for
+        /// the allowlist sweep.
         #[cfg(test)]
-        pub(crate) const VERBS: &[(&str, $crate::core::frame::CommandId)] =
-            &[$( (stringify!($verb), <$verb as $crate::core::verb::Verb>::ID) ),+];
+        pub(crate) const VERBS: &[(&str, $crate::core::frame::CommandId, $crate::core::verb::Capabilities)] =
+            &[$( (
+                stringify!($verb),
+                <$verb as $crate::core::verb::Verb>::ID,
+                <$verb as $crate::core::verb::Verb>::REQUIRES,
+            ) ),+];
     };
 }
 

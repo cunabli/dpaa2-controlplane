@@ -6,7 +6,7 @@
 use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpsw family marker.
 #[derive(Debug)]
@@ -134,7 +134,7 @@ family_verbs! {
     family Dpsw;
 
     /// `DPSW_CMDID_GET_ATTR` (`DPSW_CMD_V2`), no operands.
-    GetAttributes = CommandId::versioned(0x004, 2) => DpswAttributes {
+    GetAttributes = CommandId::versioned(0x004, 2), Capabilities::NONE => DpswAttributes {
         encode |_, _frame| {}
         decode |response| {
             DpswAttributes {
@@ -161,7 +161,7 @@ family_verbs! {
     /// params 0, type at 2 (`DPSW_COUNTER_TYPE`, 5 bits). The value is the le64
     /// at params byte 8 of `struct dpsw_rsp_if_get_counter`
     /// (`restool/mc_v10/fsl_dpsw_cmd.h`:213; `restool/mc_v10/dpsw.c`:482).
-    IfGetCounter(pub u16, pub DpswCounter) = CommandId::versioned(0x034, 2) => u64 {
+    IfGetCounter(pub u16, pub DpswCounter) = CommandId::versioned(0x034, 2), Capabilities::NONE => u64 {
         encode |IfGetCounter(interface, counter), frame| {
             frame.set_param_u16(0, *interface);
             frame.set_param_u8(2, *counter as u8);
@@ -172,7 +172,7 @@ family_verbs! {
     /// `DPSW_CMDID_IF_GET_TAILDROP`; the operand is the interface index,
     /// `struct dpsw_cmd_get_taildrop` `if_id` at params 4. Omitted, encoded
     /// zero: `tc` (always 0 in the captures).
-    IfGetTaildrop(pub u16) = CommandId::v1(0x0a9) => DpswTaildrop {
+    IfGetTaildrop(pub u16) = CommandId::v1(0x0a9), Capabilities::NET_ADMIN => DpswTaildrop {
         encode |IfGetTaildrop(interface), frame| {
             frame.set_param_u16(4, *interface);
         }
@@ -190,7 +190,7 @@ family_verbs! {
     /// The length is the le16 at params byte 2 of `struct
     /// dpsw_rsp_if_get_max_frame_length` (`restool/mc_v10/fsl_dpsw_cmd.h`:222;
     /// `restool/mc_v10/dpsw.c`:521).
-    IfGetMaxFrameLength(pub u16) = CommandId::v1(0x045) => u16 {
+    IfGetMaxFrameLength(pub u16) = CommandId::v1(0x045), Capabilities::NONE => u16 {
         encode |IfGetMaxFrameLength(interface), frame| {
             frame.set_param_u16(0, *interface);
         }

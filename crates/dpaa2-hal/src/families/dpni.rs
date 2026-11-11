@@ -6,7 +6,7 @@
 use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpni family marker.
 #[derive(Debug)]
@@ -110,7 +110,7 @@ family_verbs! {
     family Dpni;
 
     /// `DPNI_CMDID_GET_ATTR` (`DPNI_CMD_V6`), no operands.
-    GetAttributes = CommandId::versioned(0x004, 6) => DpniAttributes {
+    GetAttributes = CommandId::versioned(0x004, 6), Capabilities::NONE => DpniAttributes {
         encode |_, _frame| {}
         decode |response| {
             DpniAttributes {
@@ -133,7 +133,7 @@ family_verbs! {
     }
 
     /// `DPNI_CMDID_GET_LINK_STATE` (`DPNI_CMD_V2`), no operands.
-    GetLinkState = CommandId::versioned(0x215, 2) => DpniLinkState {
+    GetLinkState = CommandId::versioned(0x215, 2), Capabilities::NONE => DpniLinkState {
         encode |_, _frame| {}
         decode |response| {
             DpniLinkState {
@@ -149,7 +149,7 @@ family_verbs! {
     /// at params byte 2 (`restool/mc_v10/fsl_dpni_cmd.h`:144), and
     /// `dpni_get_primary_mac_addr` reads `mac_addr[5 - i] = rsp->mac_addr[i]`
     /// (`restool/mc_v10/dpni.c`:395).
-    GetPrimaryMac = CommandId::v1(0x225) => [u8; 6] {
+    GetPrimaryMac = CommandId::v1(0x225), Capabilities::NONE => [u8; 6] {
         encode |_, _frame| {}
         decode |response| {
             let mut mac = [0; 6];
@@ -161,7 +161,7 @@ family_verbs! {
     }
 
     /// `DPNI_CMDID_GET_MAX_FRAME_LENGTH`, no operands; dpaa2-mc reads no field.
-    GetMaxFrameLength = CommandId::v1(0x217) => () {
+    GetMaxFrameLength = CommandId::v1(0x217), Capabilities::NONE => () {
         encode |_, _frame| {}
         decode |_response| {}
     }
@@ -171,7 +171,7 @@ family_verbs! {
     /// and 1 of `struct dpni_cmd_get_statistics`. `fsl_dpni.h` documents
     /// pages 0 to 3; the board also answers pages above 3, so the page stays a
     /// plain index. dpaa2-mc reads no field.
-    GetStatistics(pub u8, pub u8) = CommandId::versioned(0x25d, 3) => () {
+    GetStatistics(pub u8, pub u8) = CommandId::versioned(0x25d, 3), Capabilities::NONE => () {
         encode |GetStatistics(page, param), frame| {
             frame.set_param_u8(0, *page);
             frame.set_param_u8(1, *param);
@@ -185,7 +185,7 @@ family_verbs! {
     /// (`restool/mc_v10/fsl_dpni_cmd.h`:139), as `dpni_set_primary_mac_addr`
     /// lays it out with `cmd_params->mac_addr[i] = mac_addr[5 - i]`
     /// (`restool/mc_v10/dpni.c`:358).
-    SetPrimaryMac(pub [u8; 6]) = CommandId::v1(0x224) => () {
+    SetPrimaryMac(pub [u8; 6]) = CommandId::v1(0x224), Capabilities::NET_ADMIN => () {
         encode |SetPrimaryMac(mac), frame| {
             for (at, byte) in mac.iter().rev().enumerate() {
                 frame.set_param_u8(2 + at, *byte);

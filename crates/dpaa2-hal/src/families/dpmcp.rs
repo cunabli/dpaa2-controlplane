@@ -6,7 +6,7 @@
 
 use crate::core::frame::CommandId;
 use crate::core::handle::{Family, sealed};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpmcp family marker.
 #[derive(Debug)]
@@ -28,7 +28,7 @@ family_verbs! {
     family Dpmcp;
 
     /// `DPMCP_CMDID_GET_ATTR`, a `DPMCP_CMD_V2` id, no operands.
-    GetAttributes = CommandId::versioned(0x004, 2) => () {
+    GetAttributes = CommandId::versioned(0x004, 2), Capabilities::NONE => () {
         encode |_, _frame| {}
         decode |_response| {}
     }

@@ -35,10 +35,8 @@ use dpaa2_hal::{
 };
 
 use crate::parse::dpmac_link_type;
-use crate::portal::{
-    self, ContainerCensus, PortalError, READ_ROW, names, parent_in, send, session, walk,
-};
-use crate::portal_judgment::{HeldCapabilities, Refusal, RowFacts};
+use crate::portal::{self, ContainerCensus, PortalError, names, parent_in, send, session, walk};
+use crate::portal_judgment::{HeldCapabilities, Refusal};
 use crate::restool::{
     DPMAC_COUNTERS_1039, classify_dpmac_counters, default_cores, dpni_opt_bit, dpni_options_mask,
     map_dpmac_eth_if,
@@ -150,23 +148,10 @@ fn create_labelled<P: FamilyActuator, C: Carrier>(
     create: P::Create,
     label: Label,
 ) -> Result<u32, PortalError> {
-    let id = send(dprc, carrier, caps, CAP_ROW, create)?;
-    send(
-        dprc,
-        carrier,
-        caps,
-        CAP_ROW,
-        SetObjLabel(P::OBJECT, id, label),
-    )?;
+    let id = send(dprc, carrier, caps, create)?;
+    send(dprc, carrier, caps, SetObjLabel(P::OBJECT, id, label))?;
     Ok(id)
 }
-
-/// The allowlist rows of the actuation verbs: `CREATE`, `DESTROY`, `DPRC_ASSIGN`,
-/// `DPRC_SET_OBJ_LABEL`, `DPRC_CONNECT`, and `DPNI_SET_PRIM_MAC` all carry
-/// `cap_net_admin: true` (`data/dpaa2/lx2160a/gen/lx2160a.json`).
-const CAP_ROW: RowFacts = RowFacts {
-    cap_net_admin: true,
-};
 
 /// The dpni plug.
 enum DpniActuator {}
@@ -285,14 +270,8 @@ impl<C: Carrier> PortalMc<C> {
         container: u32,
         body: impl FnOnce(&mut Handle<Dprc>, &mut C) -> Result<T, PortalError>,
     ) -> Result<T, Error> {
-        session::<Dprc, _, _>(
-            &mut *self.carrier.borrow_mut(),
-            self.caps,
-            READ_ROW,
-            container,
-            body,
-        )
-        .map_err(api_error)
+        session::<Dprc, _, _>(&mut *self.carrier.borrow_mut(), self.caps, container, body)
+            .map_err(api_error)
     }
 
     /// The container listing object `id` of family `F`, from one rows-only walk.
@@ -438,7 +417,6 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 dprc,
                 carrier,
                 caps,
-                CAP_ROW,
                 Assign(root, ObjectType::Dpni, dpni.into_inner(), true),
             )?;
             let end = |object, id| Endpoint {
@@ -450,7 +428,6 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 dprc,
                 carrier,
                 caps,
-                CAP_ROW,
                 Connect(
                     end(ObjectType::Dpni, dpni.into_inner()),
                     end(ObjectType::Dpmac, dpmac.into_inner()),
@@ -481,12 +458,11 @@ impl<C: Carrier> McControl for PortalMc<C> {
         session::<Dpni, _, _>(
             &mut *self.carrier.borrow_mut(),
             caps,
-            READ_ROW,
             dpni.into_inner(),
             |handle, carrier| {
-                let attributes = send(handle, carrier, caps, READ_ROW, GetAttributes)?;
+                let attributes = send(handle, carrier, caps, GetAttributes)?;
                 DpniActuator::no_mac_filter_guard(attributes)?;
-                send(handle, carrier, caps, CAP_ROW, SetPrimaryMac(mac.octets()))
+                send(handle, carrier, caps, SetPrimaryMac(mac.octets()))
             },
         )
         .map_err(api_error)
@@ -512,7 +488,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
         };
         let caps = self.caps;
         self.actuate(parent, |dprc, carrier| {
-            send(dprc, carrier, caps, CAP_ROW, DestroyDpni(dpni.into_inner()))
+            send(dprc, carrier, caps, DestroyDpni(dpni.into_inner()))
         })
     }
 

@@ -3,12 +3,12 @@
 //! On `/dev/dprc.N` an MC refusal comes back as a bare errno with no response frame,
 //! and the kernel's own fences return the same errnos (`docs/findings/mc-response-surface.md`
 //! §4.4). This module types each errno from static facts instead of guessing: the
-//! command's allowlist row facts and the process capabilities read once at startup.
+//! capabilities the verb type requires and the process capabilities read once at startup.
 //! An errno no static fact settles is [`Refusal::Ambiguous`], carrying both candidates.
 
 use std::io;
 
-use dpaa2_hal::{McStatus, TransportRefusal};
+use dpaa2_hal::{Capabilities, McStatus, TransportRefusal};
 
 // Linux errno values, `include/uapi/asm-generic/errno{,-base}.h` and `include/linux/errno.h`.
 const EPERM: i32 = 1;
@@ -26,15 +26,12 @@ const ETIMEDOUT: i32 = 110;
 const ENAVAIL: i32 = 119;
 const ENOTSUPP: i32 = 524;
 
-/// The `CAP_NET_ADMIN` bit in a capability set (`include/uapi/linux/capability.h`).
-const CAP_NET_ADMIN: u32 = 12;
-
 /// The capabilities this process holds, read once at startup and kept beside the
 /// firmware-version witness for the life of the backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeldCapabilities {
-    /// Whether the effective set holds `CAP_NET_ADMIN`.
-    pub net_admin: bool,
+    /// The effective set, as the raw kernel mask.
+    pub effective: Capabilities,
 }
 
 impl HeldCapabilities {
@@ -62,18 +59,9 @@ impl HeldCapabilities {
             .trim();
         let mask = u64::from_str_radix(hex, 16).ok()?;
         Some(Self {
-            net_admin: mask & (1 << CAP_NET_ADMIN) != 0,
+            effective: Capabilities::from_bits(mask),
         })
     }
-}
-
-/// The static facts of one command's kernel allowlist row, as the IR exports them.
-/// Only constructible words reach the portal, and the allowlist sweep proves every
-/// constructible word passes the kernel allowlist, so that fact needs no field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowFacts {
-    /// The kernel checks `CAP_NET_ADMIN` before sending this command.
-    pub cap_net_admin: bool,
 }
 
 /// A capability-requiring command refused before any ioctl, because the process
@@ -89,17 +77,17 @@ impl core::fmt::Display for CapabilityMissing {
 
 impl std::error::Error for CapabilityMissing {}
 
-/// Runs `send` only when the process holds every capability `row` requires; otherwise
+/// Runs `send` only when the process holds every capability in `required`; otherwise
 /// refuses with [`CapabilityMissing`] and `send` never runs, so no frame is sent.
 ///
 /// # Errors
-/// Returns [`CapabilityMissing`] for a `CAP_NET_ADMIN` row without the capability.
+/// Returns [`CapabilityMissing`] when a required capability is not held.
 pub fn preflight<T>(
-    row: RowFacts,
+    required: Capabilities,
     caps: HeldCapabilities,
     send: impl FnOnce() -> T,
 ) -> Result<T, CapabilityMissing> {
-    if row.cap_net_admin && !caps.net_admin {
+    if !caps.effective.contains(required) {
         return Err(CapabilityMissing);
     }
     Ok(send())
@@ -136,17 +124,17 @@ pub enum Refusal {
     },
 }
 
-/// Types the positive `errno` a failed portal ioctl returned for a command with
-/// allowlist facts `row`, sent by a process holding `caps`.
+/// Types the positive `errno` a failed portal ioctl returned for a command requiring
+/// `required`, sent by a process holding `caps`.
 #[must_use]
-pub fn judge(errno: i32, row: RowFacts, caps: HeldCapabilities) -> Refusal {
+pub fn judge(errno: i32, required: Capabilities, caps: HeldCapabilities) -> Refusal {
     let ambiguous = |status| Refusal::Ambiguous {
         firmware: status,
         transport: Transport::Kernel(errno),
     };
     match errno {
         EACCES => Refusal::Firmware(McStatus::AuthError),
-        EPERM if row.cap_net_admin && !caps.net_admin => Refusal::CapabilityGate,
+        EPERM if !caps.effective.contains(required) => Refusal::CapabilityGate,
         EPERM => Refusal::Firmware(McStatus::NoPrivilege),
         EBUSY => Refusal::Transport(Transport::Busy),
         ETIMEDOUT => Refusal::Transport(Transport::TimedOut),
@@ -178,21 +166,23 @@ pub(crate) fn errno_of(refusal: &TransportRefusal) -> i32 {
 mod tests {
     use std::cell::Cell;
 
+    use dpaa2_hal::Verb;
+    use dpaa2_hal::families::dprc::Assign;
+    use dpaa2_hal::families::dpseci::GetTxQueue;
+
     use super::*;
 
     /// The kernel's answer to an out-of-table MC status.
     const EINVAL: i32 = 22;
 
-    /// `DPRC_ASSIGN` in the IR whitelist: `cap_net_admin: true`.
-    const CAP_ROW: RowFacts = RowFacts {
-        cap_net_admin: true,
+    const CAP_ROW: Capabilities = Assign::REQUIRES;
+    const PLAIN_ROW: Capabilities = GetTxQueue::REQUIRES;
+    const HELD: HeldCapabilities = HeldCapabilities {
+        effective: Capabilities::NET_ADMIN,
     };
-    /// `DPSECI_GET_TX_QUEUE` in the IR whitelist: `cap_net_admin: false`.
-    const PLAIN_ROW: RowFacts = RowFacts {
-        cap_net_admin: false,
+    const LACKING: HeldCapabilities = HeldCapabilities {
+        effective: Capabilities::NONE,
     };
-    const HELD: HeldCapabilities = HeldCapabilities { net_admin: true };
-    const LACKING: HeldCapabilities = HeldCapabilities { net_admin: false };
 
     #[test]
     fn firmware_authorization_keeps_its_firmware_identity() {
@@ -287,10 +277,14 @@ mod tests {
     #[test]
     fn cap_eff_parses_the_net_admin_bit() {
         let status = |mask: &str| format!("Name:\tx\nCapPrm:\t0\nCapEff:\t{mask}\nCapBnd:\t0\n");
+        let full = HeldCapabilities {
+            effective: Capabilities::from_bits(0x1ff_ffff_ffff),
+        };
         assert_eq!(
             HeldCapabilities::from_status(&status("000001ffffffffff")),
-            Some(HELD)
+            Some(full)
         );
+        assert!(full.effective.contains(Capabilities::NET_ADMIN));
         assert_eq!(
             HeldCapabilities::from_status(&status("0000000000001000")),
             Some(HELD)

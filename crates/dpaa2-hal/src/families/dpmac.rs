@@ -6,7 +6,7 @@
 use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpmac family marker.
 #[derive(Debug)]
@@ -66,7 +66,7 @@ family_verbs! {
     family Dpmac;
 
     /// `DPMAC_CMDID_GET_ATTR`, no operands (`restool/mc_v10/fsl_dpmac_cmd.h`).
-    GetAttributes = CommandId::v1(0x004) => DpmacAttributes {
+    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => DpmacAttributes {
         encode |_, _frame| {}
         decode |response| {
             DpmacAttributes {
@@ -83,7 +83,7 @@ family_verbs! {
     /// holds it reversed at params byte 2 (`restool/mc_v10/fsl_dpmac_cmd.h`:117),
     /// and `dpmac_get_mac_addr_v10` reads `mac_addr[5 - i] = rsp->mac_addr[i]`
     /// (`restool/mc_v10/dpmac.c`:416-417, tag `lf-6.6.52-2.2.0`).
-    GetMacAddr = CommandId::v1(0x0c5) => [u8; 6] {
+    GetMacAddr = CommandId::v1(0x0c5), Capabilities::NONE => [u8; 6] {
         encode |_, _frame| {}
         decode |response| {
             let mut mac = [0; 6];
@@ -99,7 +99,7 @@ family_verbs! {
     /// is the le64 at params byte 8 of `struct dpmac_rsp_get_counter`
     /// (`restool/mc_v10/fsl_dpmac_cmd.h`:107); byte 0 of the answer echoes the
     /// counter type and is not read.
-    GetCounter(pub DpmacCounter) = CommandId::v1(0x0c4) => u64 {
+    GetCounter(pub DpmacCounter) = CommandId::v1(0x0c4), Capabilities::NONE => u64 {
         encode |GetCounter(counter), frame| {
             frame.set_param_u8(0, *counter as u8);
         }

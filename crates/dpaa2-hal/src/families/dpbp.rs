@@ -6,7 +6,7 @@
 use crate::core::frame::{CommandId, Frame, McStatus};
 use crate::core::handle::{Carrier, Family, answer, sealed};
 use crate::core::portal::{ApiVersion, TransportRefusal};
-use crate::core::verb::family_verbs;
+use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpbp family marker.
 #[derive(Debug)]
@@ -51,7 +51,7 @@ family_verbs! {
     family Dpbp;
 
     /// `DPBP_CMDID_GET_ATTR`, no operands.
-    GetAttributes = CommandId::v1(0x004) => () {
+    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => () {
         encode |_, _frame| {}
         decode |_response| {}
     }
