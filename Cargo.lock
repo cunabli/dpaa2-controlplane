@@ -251,6 +251,7 @@ version = "0.1.0"
 dependencies = [
  "dpaa2-api",
  "dpaa2-hal",
+ "serde_json",
  "tracing",
 ]
 

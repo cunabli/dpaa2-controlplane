@@ -5,7 +5,7 @@
 //! and close explicitly. Each family's create recipe and restool's outcome-affecting
 //! client guards live in that family's plug, cited to the restool line they mirror;
 //! restool's print-only quirks drop. Every method the portal does not carry yet
-//! returns one typed [`NotCarried`] refusal.
+//! returns one typed [`Error::NotCarried`] refusal.
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
@@ -44,26 +44,9 @@ use crate::restool::{
     map_dpmac_eth_if,
 };
 
-/// A [`McControl`] method the portal backend does not carry yet
-/// (mc-portal-backend design D13).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NotCarried {
-    /// The method or method shape that is not carried.
-    pub method: &'static str,
-}
-
-impl core::fmt::Display for NotCarried {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the portal backend does not carry `{}` yet", self.method)
-    }
-}
-
-impl std::error::Error for NotCarried {}
-
-/// The api error for an uncarried method. `Error` has no not-carried variant, so the
-/// typed refusal crosses as its text in [`Error::Backend`].
+/// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
 fn not_carried(method: &'static str) -> Error {
-    Error::Backend(NotCarried { method }.to_string())
+    Error::NotCarried { method }
 }
 
 /// The api error for a portal failure: a firmware status keeps its raw byte, a guard

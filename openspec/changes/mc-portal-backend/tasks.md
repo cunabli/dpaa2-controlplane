@@ -96,7 +96,7 @@
       over fakes; every uncarried method one typed not-carried refusal;
       verify the shared suite green on both backends with no per-backend
       forks (the 5.1 acceptance).
-- [ ] 5.2 Implement verb-owner dispatch driven by the compiled ledger
+- [x] 5.2 Implement verb-owner dispatch driven by the compiled ledger
       default plus the single global force-restool lever; verify unit
       tests cover the cross-family wire case (dpni migrated, dprc not)
       and the lever overriding every family.

@@ -61,6 +61,14 @@ pub enum Error {
         detail: String,
     },
 
+    /// The portal backend does not carry this method yet. Campaign-scoped: the variant
+    /// retires when restool demotes (mc-portal-backend design D5).
+    #[error("the portal backend does not carry `{method}` yet")]
+    NotCarried {
+        /// The method or method shape that is not carried.
+        method: &'static str,
+    },
+
     /// An I/O error occurred.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),

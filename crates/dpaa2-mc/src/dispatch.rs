@@ -1,0 +1,680 @@
+//! Verb-owner dispatch between the restool and portal backends. Each [`McControl`] method
+//! routes by the ledger family that owns its verb, through a per-family backend projection;
+//! one global lever forces every method back to restool (mc-portal-backend design D5).
+
+use std::collections::BTreeMap;
+
+use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, McControl};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::inventory::Inventory;
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::DpdmuxCfg;
+use dpaa2_api::families::dpio::{DpioCfg, Priorities};
+use dpaa2_api::families::dpmac::DpmacObservation;
+use dpaa2_api::families::dpni::{DpniCfg, LinkState};
+use dpaa2_api::families::dprc;
+use dpaa2_api::families::dpseci::DpseciCfg;
+use dpaa2_api::families::dpsw::DpswCfg;
+use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+use dpaa2_api::plan::dprc::ObservedContainer;
+
+/// The backend a ledger family rides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    /// The restool shim.
+    Restool,
+    /// The in-process MC portal.
+    Portal,
+}
+
+/// The ledger projected per family, transcribed from the exported ledger and re-derived
+/// against it by a `cfg(test)` check (mc-portal-backend design D5).
+pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
+    (Family::Dprc, Backend::Restool),
+    (Family::Dpni, Backend::Restool),
+    (Family::Dpmac, Backend::Restool),
+    (Family::Dpbp, Backend::Restool),
+    (Family::Dpio, Backend::Restool),
+    (Family::Dpcon, Backend::Restool),
+    (Family::Dpmcp, Backend::Restool),
+    (Family::Dpseci, Backend::Restool),
+    (Family::Dpsw, Backend::Restool),
+    (Family::Dpdmux, Backend::Restool),
+];
+
+/// A [`McControl`] that routes each method to the restool or the portal backend.
+#[derive(Debug)]
+pub struct DispatchMc<R, P> {
+    restool: R,
+    portal: P,
+    projection: BTreeMap<Family, Backend>,
+    force_restool: bool,
+}
+
+impl<R: McControl, P: McControl> DispatchMc<R, P> {
+    /// Routes by [`LEDGER_PROJECTION`]; `force_restool` sends every method to restool.
+    pub fn new(restool: R, portal: P, force_restool: bool) -> Self {
+        Self::with_projection(restool, portal, &LEDGER_PROJECTION, force_restool)
+    }
+
+    fn with_projection(
+        restool: R,
+        portal: P,
+        projection: &[(Family, Backend)],
+        force_restool: bool,
+    ) -> Self {
+        Self {
+            restool,
+            portal,
+            projection: projection.iter().copied().collect(),
+            force_restool,
+        }
+    }
+
+    /// The backend that carries `family`'s verbs; a family the projection omits rides restool.
+    fn owner(&self, family: Family) -> &dyn McControl {
+        if !self.force_restool && self.projection.get(&family) == Some(&Backend::Portal) {
+            &self.portal
+        } else {
+            &self.restool
+        }
+    }
+}
+
+// Child create/destroy credit the target family; wiring and census verbs ride dprc (mc-portal-backend design D4).
+impl<R: McControl, P: McControl> McControl for DispatchMc<R, P> {
+    fn observe(&self) -> Result<ObservedTopology, Error> {
+        self.owner(Family::Dprc).observe()
+    }
+
+    fn read_inventory(&self) -> Result<Inventory, Error> {
+        self.owner(Family::Dprc).read_inventory()
+    }
+
+    fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
+        self.owner(Family::Dpmac).observe_dpmac(dpmac)
+    }
+
+    fn observe_dpseci(&self, container: DprcId, dpseci: ObjectRef) -> Result<DpseciDetail, Error> {
+        self.owner(Family::Dpseci).observe_dpseci(container, dpseci)
+    }
+
+    fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
+        self.owner(Family::Dpni).create_dpni(label, cfg)
+    }
+
+    fn create_dpni_in(
+        &self,
+        container: DprcId,
+        cfg: &DpniCfg,
+        label: &ConstructName,
+    ) -> Result<DpniId, Error> {
+        self.owner(Family::Dpni)
+            .create_dpni_in(container, cfg, label)
+    }
+
+    fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
+        self.owner(Family::Dprc).connect(dpni, dpmac)
+    }
+
+    fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
+        self.owner(Family::Dprc).dprc_connect(ancestor, dpni, peer)
+    }
+
+    fn dprc_get_connection(&self, dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
+        self.owner(Family::Dprc).dprc_get_connection(dpni)
+    }
+
+    fn dpni_get_link_state(&self, dpni: DpniId) -> Result<LinkState, Error> {
+        self.owner(Family::Dpni).dpni_get_link_state(dpni)
+    }
+
+    fn set_mac(&self, dpni: DpniId, mac: MacAddr) -> Result<(), Error> {
+        self.owner(Family::Dpni).set_mac(dpni, mac)
+    }
+
+    fn set_label(&self, dpni: DpniId, label: &ConstructName) -> Result<(), Error> {
+        self.owner(Family::Dprc).set_label(dpni, label)
+    }
+
+    fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
+        self.owner(Family::Dprc).dprc_disconnect(ancestor, dpni)
+    }
+
+    fn destroy(&self, dpni: DpniId) -> Result<(), Error> {
+        self.owner(Family::Dpni).destroy(dpni)
+    }
+
+    fn observe_containers(&self) -> Result<BTreeMap<DprcId, ObservedContainer>, Error> {
+        self.owner(Family::Dprc).observe_containers()
+    }
+
+    fn observe_container(&self, id: DprcId) -> Result<Option<ObservedContainer>, Error> {
+        self.owner(Family::Dprc).observe_container(id)
+    }
+
+    fn dprc_create(
+        &self,
+        parent: DprcId,
+        options: dprc::Options,
+        label: &ConstructName,
+    ) -> Result<DprcId, Error> {
+        self.owner(Family::Dprc).dprc_create(parent, options, label)
+    }
+
+    fn dprc_destroy(&self, container: DprcId) -> Result<(), Error> {
+        self.owner(Family::Dprc).dprc_destroy(container)
+    }
+
+    fn dprc_assign(
+        &self,
+        container: DprcId,
+        object: ObjectRef,
+        child: Option<DprcId>,
+        plugged: Option<bool>,
+    ) -> Result<(), Error> {
+        self.owner(Family::Dprc)
+            .dprc_assign(container, object, child, plugged)
+    }
+
+    fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
+        self.owner(Family::Dprc)
+            .dprc_unassign(parent, child, object)
+    }
+
+    fn dprc_set_label(&self, container: DprcId, label: &ConstructName) -> Result<(), Error> {
+        self.owner(Family::Dprc).dprc_set_label(container, label)
+    }
+
+    fn dprc_set_locked(&self, child: DprcId, locked: bool) -> Result<(), Error> {
+        self.owner(Family::Dprc).dprc_set_locked(child, locked)
+    }
+
+    fn dpbp_create(
+        &self,
+        container: Option<DprcId>,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpbp).dpbp_create(container, label)
+    }
+
+    fn dpmcp_create(
+        &self,
+        container: Option<DprcId>,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpmcp).dpmcp_create(container, label)
+    }
+
+    fn dpcon_create(
+        &self,
+        container: Option<DprcId>,
+        priorities: Priorities,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpcon)
+            .dpcon_create(container, priorities, label)
+    }
+
+    fn dpio_create(
+        &self,
+        container: Option<DprcId>,
+        cfg: DpioCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpio).dpio_create(container, cfg, label)
+    }
+
+    fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
+        self.owner(object.family()).pool_destroy(object)
+    }
+
+    fn create_dpseci_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpseciCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpseci)
+            .create_dpseci_in(container, cfg, label)
+    }
+
+    fn destroy_dpseci(&self, container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
+        self.owner(Family::Dpseci).destroy_dpseci(container, dpseci)
+    }
+
+    fn observe_dpsw(&self, container: DprcId, dpsw: ObjectRef) -> Result<DpswDetail, Error> {
+        self.owner(Family::Dpsw).observe_dpsw(container, dpsw)
+    }
+
+    fn create_dpsw_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpswCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpsw)
+            .create_dpsw_in(container, cfg, label)
+    }
+
+    fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
+        self.owner(Family::Dpsw).destroy_dpsw(container, dpsw)
+    }
+
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.owner(Family::Dpdmux)
+            .create_dpdmux_in(container, cfg, label)
+    }
+
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.owner(Family::Dpdmux).destroy_dpdmux(container, dpdmux)
+    }
+
+    fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        self.owner(Family::Dpdmux).observe_dpdmux(container, dpdmux)
+    }
+
+    fn connect_switch_port(
+        &self,
+        ancestor: DprcId,
+        dpsw: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.owner(Family::Dprc)
+            .connect_switch_port(ancestor, dpsw, ifx, peer)
+    }
+
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.owner(Family::Dprc)
+            .connect_demux_port(ancestor, dpdmux, ifx, peer)
+    }
+
+    fn observe_pool(
+        &self,
+        container: Option<DprcId>,
+        family: Family,
+    ) -> Result<Vec<ObservedPoolObject>, Error> {
+        self.owner(Family::Dprc).observe_pool(container, family)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use dpaa2_api::families::dpdmux::KERNEL_CFG;
+    use dpaa2_api::families::dpseci::OptionMask;
+    use dpaa2_api::intent::compiled::Attributes;
+
+    use super::*;
+
+    const SILICON_JSON: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json");
+
+    /// Every exported ledger row as `(family, backend)`.
+    fn ledger() -> Vec<(String, String)> {
+        let ir: serde_json::Value = serde_json::from_str(SILICON_JSON).unwrap();
+        ir["ledger"]
+            .as_object()
+            .expect("the IR exports a ledger")
+            .values()
+            .map(|row| {
+                let id = row["id"].as_str().unwrap();
+                let family = id.split_once('.').map_or(id, |(family, _)| family);
+                (
+                    family.to_owned(),
+                    row["backend"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn name(backend: Backend) -> &'static str {
+        match backend {
+            Backend::Restool => "restool",
+            Backend::Portal => "portal",
+        }
+    }
+
+    /// Where `projection` disagrees with `rows`: a family whose rows are not all its backend
+    /// (a mixed family included), or a portal row of a family the projection omits.
+    fn projection_drift(
+        projection: &[(Family, Backend)],
+        rows: &[(String, String)],
+    ) -> Vec<String> {
+        let mut red = Vec::new();
+        for &(family, backend) in projection {
+            let seen: BTreeSet<&str> = rows
+                .iter()
+                .filter(|(f, _)| f == family.as_str())
+                .map(|(_, b)| b.as_str())
+                .collect();
+            if seen != BTreeSet::from([name(backend)]) {
+                red.push(format!(
+                    "{family}: projected {}, ledger {seen:?}",
+                    name(backend)
+                ));
+            }
+        }
+        for (family, backend) in rows {
+            if backend == "portal" && !projection.iter().any(|(f, _)| f.as_str() == family) {
+                red.push(format!("{family}: portal in the ledger, not projected"));
+            }
+        }
+        red
+    }
+
+    #[test]
+    fn the_projection_matches_the_exported_ledger() {
+        let red = projection_drift(&LEDGER_PROJECTION, &ledger());
+        assert!(red.is_empty(), "projection drift: {red:#?}");
+    }
+
+    #[test]
+    fn a_mixed_family_and_an_unprojected_flip_trip_the_drift_check() {
+        let rows = [
+            ("dpni".to_owned(), "portal".to_owned()),
+            ("dpni".to_owned(), "restool".to_owned()),
+            ("dpci".to_owned(), "portal".to_owned()),
+        ];
+        let red = projection_drift(&[(Family::Dpni, Backend::Portal)], &rows);
+        assert_eq!(red.len(), 2, "{red:#?}");
+    }
+
+    /// A backend whose every method fails with its tag, so a call names who carried it.
+    struct Tag(&'static str);
+
+    impl Tag {
+        fn hit<T>(&self) -> Result<T, Error> {
+            Err(Error::Backend(self.0.to_owned()))
+        }
+    }
+
+    impl McControl for Tag {
+        fn observe(&self) -> Result<ObservedTopology, Error> {
+            self.hit()
+        }
+        fn read_inventory(&self) -> Result<Inventory, Error> {
+            self.hit()
+        }
+        fn observe_dpmac(&self, _: DpmacId) -> Result<DpmacObservation, Error> {
+            self.hit()
+        }
+        fn observe_dpseci(&self, _: DprcId, _: ObjectRef) -> Result<DpseciDetail, Error> {
+            self.hit()
+        }
+        fn create_dpni(&self, _: &ConstructName, _: &DpniCfg) -> Result<DpniId, Error> {
+            self.hit()
+        }
+        fn create_dpni_in(
+            &self,
+            _: DprcId,
+            _: &DpniCfg,
+            _: &ConstructName,
+        ) -> Result<DpniId, Error> {
+            self.hit()
+        }
+        fn connect(&self, _: DpniId, _: DpmacId) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_connect(&self, _: DprcId, _: DpniId, _: ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_get_connection(&self, _: DpniId) -> Result<Option<ObjectRef>, Error> {
+            self.hit()
+        }
+        fn dpni_get_link_state(&self, _: DpniId) -> Result<LinkState, Error> {
+            self.hit()
+        }
+        fn set_mac(&self, _: DpniId, _: MacAddr) -> Result<(), Error> {
+            self.hit()
+        }
+        fn set_label(&self, _: DpniId, _: &ConstructName) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_disconnect(&self, _: DprcId, _: DpniId) -> Result<(), Error> {
+            self.hit()
+        }
+        fn destroy(&self, _: DpniId) -> Result<(), Error> {
+            self.hit()
+        }
+        fn observe_containers(&self) -> Result<BTreeMap<DprcId, ObservedContainer>, Error> {
+            self.hit()
+        }
+        fn observe_container(&self, _: DprcId) -> Result<Option<ObservedContainer>, Error> {
+            self.hit()
+        }
+        fn dprc_create(
+            &self,
+            _: DprcId,
+            _: dprc::Options,
+            _: &ConstructName,
+        ) -> Result<DprcId, Error> {
+            self.hit()
+        }
+        fn dprc_destroy(&self, _: DprcId) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_assign(
+            &self,
+            _: DprcId,
+            _: ObjectRef,
+            _: Option<DprcId>,
+            _: Option<bool>,
+        ) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_unassign(&self, _: DprcId, _: DprcId, _: ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_set_label(&self, _: DprcId, _: &ConstructName) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dprc_set_locked(&self, _: DprcId, _: bool) -> Result<(), Error> {
+            self.hit()
+        }
+        fn dpbp_create(&self, _: Option<DprcId>, _: &ConstructName) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn dpmcp_create(&self, _: Option<DprcId>, _: &ConstructName) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn dpcon_create(
+            &self,
+            _: Option<DprcId>,
+            _: Priorities,
+            _: &ConstructName,
+        ) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn dpio_create(
+            &self,
+            _: Option<DprcId>,
+            _: DpioCfg,
+            _: &ConstructName,
+        ) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn pool_destroy(&self, _: &ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn create_dpseci_in(
+            &self,
+            _: Option<DprcId>,
+            _: &DpseciCfg,
+            _: &ConstructName,
+        ) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn destroy_dpseci(&self, _: Option<DprcId>, _: &ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn observe_dpsw(&self, _: DprcId, _: ObjectRef) -> Result<DpswDetail, Error> {
+            self.hit()
+        }
+        fn create_dpsw_in(
+            &self,
+            _: Option<DprcId>,
+            _: &DpswCfg,
+            _: &ConstructName,
+        ) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn destroy_dpsw(&self, _: Option<DprcId>, _: &ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn create_dpdmux_in(
+            &self,
+            _: Option<DprcId>,
+            _: &DpdmuxCfg,
+            _: &ConstructName,
+        ) -> Result<ObjectRef, Error> {
+            self.hit()
+        }
+        fn destroy_dpdmux(&self, _: Option<DprcId>, _: &ObjectRef) -> Result<(), Error> {
+            self.hit()
+        }
+        fn observe_dpdmux(&self, _: DprcId, _: ObjectRef) -> Result<DpdmuxDetail, Error> {
+            self.hit()
+        }
+        fn connect_switch_port(
+            &self,
+            _: DprcId,
+            _: ObjectRef,
+            _: u32,
+            _: ObjectRef,
+        ) -> Result<(), Error> {
+            self.hit()
+        }
+        fn connect_demux_port(
+            &self,
+            _: DprcId,
+            _: ObjectRef,
+            _: u32,
+            _: ObjectRef,
+        ) -> Result<(), Error> {
+            self.hit()
+        }
+        fn observe_pool(
+            &self,
+            _: Option<DprcId>,
+            _: Family,
+        ) -> Result<Vec<ObservedPoolObject>, Error> {
+            self.hit()
+        }
+    }
+
+    fn dispatch(projection: &[(Family, Backend)], force_restool: bool) -> DispatchMc<Tag, Tag> {
+        DispatchMc::with_projection(Tag("restool"), Tag("portal"), projection, force_restool)
+    }
+
+    fn carrier<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
+        match result {
+            Err(Error::Backend(tag)) => tag,
+            other => panic!("no tag: {other:?}"),
+        }
+    }
+
+    /// The carrier of every trait method, in trait order.
+    fn every_carrier(mc: &impl McControl) -> Vec<String> {
+        let (rc, ni, mac) = (DprcId::new(1), DpniId::new(1), DpmacId::new(1));
+        let label = ConstructName::from("x");
+        let obj = ObjectRef::new(Family::Dpbp, 1);
+        let dpni_cfg = DpniCfg::defaults();
+        let seci = DpseciCfg::new(OptionMask::empty(), 1, vec![1]).unwrap();
+        let sw = dpaa2_api::plan::dpsw::cfg_from_attributes(&Attributes::Dpsw {
+            num_ifs: 2,
+            max_fdbs: 2,
+            max_fdb_entries: 1024,
+            per_fdb_flooding: true,
+            per_fdb_broadcast: true,
+            ctrl_if: true,
+        })
+        .unwrap();
+        vec![
+            carrier(mc.observe()),
+            carrier(mc.read_inventory()),
+            carrier(mc.observe_dpmac(mac)),
+            carrier(mc.observe_dpseci(rc, obj)),
+            carrier(mc.create_dpni(&label, &dpni_cfg)),
+            carrier(mc.create_dpni_in(rc, &dpni_cfg, &label)),
+            carrier(mc.connect(ni, mac)),
+            carrier(mc.dprc_connect(rc, ni, obj)),
+            carrier(mc.dprc_get_connection(ni)),
+            carrier(mc.dpni_get_link_state(ni)),
+            carrier(mc.set_mac(ni, MacAddr::new([0; 6]))),
+            carrier(mc.set_label(ni, &label)),
+            carrier(mc.dprc_disconnect(rc, ni)),
+            carrier(mc.destroy(ni)),
+            carrier(mc.observe_containers()),
+            carrier(mc.observe_container(rc)),
+            carrier(mc.dprc_create(rc, dprc::Options::DEFAULT, &label)),
+            carrier(mc.dprc_destroy(rc)),
+            carrier(mc.dprc_assign(rc, obj, None, None)),
+            carrier(mc.dprc_unassign(rc, rc, obj)),
+            carrier(mc.dprc_set_label(rc, &label)),
+            carrier(mc.dprc_set_locked(rc, true)),
+            carrier(mc.dpbp_create(None, &label)),
+            carrier(mc.dpmcp_create(None, &label)),
+            carrier(mc.dpcon_create(None, Priorities::new(2).unwrap(), &label)),
+            carrier(mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label)),
+            carrier(mc.pool_destroy(&obj)),
+            carrier(mc.create_dpseci_in(None, &seci, &label)),
+            carrier(mc.destroy_dpseci(None, &obj)),
+            carrier(mc.observe_dpsw(rc, obj)),
+            carrier(mc.create_dpsw_in(None, &sw, &label)),
+            carrier(mc.destroy_dpsw(None, &obj)),
+            carrier(mc.create_dpdmux_in(None, &KERNEL_CFG, &label)),
+            carrier(mc.destroy_dpdmux(None, &obj)),
+            carrier(mc.observe_dpdmux(rc, obj)),
+            carrier(mc.connect_switch_port(rc, obj, 1, obj)),
+            carrier(mc.connect_demux_port(rc, obj, 1, obj)),
+            carrier(mc.observe_pool(None, Family::Dpbp)),
+        ]
+    }
+
+    #[test]
+    fn a_migrated_dpni_creates_on_the_portal_while_dprc_wires_on_restool() {
+        let mc = dispatch(
+            &[
+                (Family::Dpni, Backend::Portal),
+                (Family::Dprc, Backend::Restool),
+            ],
+            false,
+        );
+        let cfg = DpniCfg::defaults();
+        assert_eq!(
+            carrier(mc.create_dpni(&ConstructName::from("x"), &cfg)),
+            "portal"
+        );
+        assert_eq!(
+            carrier(mc.connect(DpniId::new(1), DpmacId::new(1))),
+            "restool"
+        );
+    }
+
+    #[test]
+    fn the_lever_sends_every_method_to_restool() {
+        let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
+        assert!(
+            every_carrier(&dispatch(&all_portal, false))
+                .iter()
+                .all(|c| c == "portal")
+        );
+        let forced = every_carrier(&dispatch(&all_portal, true));
+        assert_eq!(forced, vec!["restool"; forced.len()]);
+    }
+}

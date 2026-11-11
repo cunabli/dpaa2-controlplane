@@ -410,7 +410,12 @@ fn an_uncarried_method_is_the_one_not_carried_refusal() {
     let backend = portal(FakeMc::new(State::Populated));
     let err = backend.read_inventory().expect_err("not carried");
     assert!(
-        matches!(&err, Error::Backend(text) if text.contains("does not carry `read_inventory`")),
+        matches!(
+            &err,
+            Error::NotCarried {
+                method: "read_inventory"
+            }
+        ),
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent, []);

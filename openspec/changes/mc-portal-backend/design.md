@@ -87,7 +87,13 @@ compiled sums, never trusting the data file (rule 6, the
 `ioctl_policy.rs` idiom); no markdown rendering until someone needs the
 view. Runtime default = the ledger row; the only override is the global
 force-restool incident lever (a per-family override is a state-space
-explosion with no operational story).
+explosion with no operational story). Dispatch projects the ledger per
+family under D4's verb-owner crediting: a family rides the portal only
+when every one of its rows says portal, a mixed family is refused by the
+compiled check, and the projection is a transcribed const re-derived
+from the exported ledger by a `cfg(test)` check — no IR text ships in a
+binary. An uncarried method surfaces one typed not-carried refusal
+(`Error::NotCarried`, campaign-scoped: it retires when restool demotes).
 
 **D6 — Selection is an invocation concern.** CLI/harness flag, never
 topology.toml: intent is transport-neutral by the hexagonal seam
@@ -128,7 +134,12 @@ capability-lacking verb is refused preflight in `dpaa2-mc`, never sent.
 An errno no static fact settles is a typed ambiguous outcome carrying
 both candidates, never a guess. Device-node errors, busy, and timeout
 stay transport refusals; the f59 bounded busy retry carries to the
-ioctl path in `dpaa2-mc` policy.
+ioctl path in `dpaa2-mc` policy. The capability fact rides the verb
+type: each verb declares its required-capability mask (a kernel-shaped
+bitmask; `CAP_NET_ADMIN` is the only populated bit) beside its command
+id in the family vocabulary, the test sweep re-derives every mask
+against the whitelist rows, and judgment call sites take the fact from
+the verb type, transcribing nothing.
 
 **D10 — Introspection rides the Recording journal.** The portal backend
 holds every frame as a value (the codec is pure), so the plan-rollback

@@ -81,13 +81,18 @@ references into the banked capture corpora.
 restates IR facts is generated from the IR. Code never parses a
 document.
 
-**Hand-written Rust stays the behavior canon.** The sealed command sums,
-typestates, and encoders are checked against the IR by twin-side
-re-derivation (process rule 6), never generated from it: at the current
-scale every encoder is hand-cited to its vendor header and byte-gated
-against board captures, and that verification is the proof a codegen
-path would discard. Per-family codegen, if encoder volume ever warrants
-it, is a separate decision with its own record.
+**Hand-written Rust owns the semantics; identity facts belong to the
+IR.** Descriptor data — command words, versions, sizes, capability
+requirements, backend assignments — originates in the IR and is
+incorporated into Rust idiomatically: as transcribed consts whose
+agreement with the export is re-derived by tests (process rule 6), or
+by offline generation into committed code where a generator carries it
+(the generator direction is seeded on bead dpaa2-controlplane-jrr).
+Tests use the IR to check the incorporation, whichever mechanism
+carries it. Semantic Rust — the sealed command sums, typestates, and
+encoders — stays hand-written: every encoder is hand-cited to its
+vendor header and byte-gated against board captures, and that
+verification is the proof wholesale generation would discard.
 
 ## Rejected alternatives
 

@@ -9,6 +9,7 @@
 //! The implementation lives in dedicated modules; this file only wires them up and
 //! re-exports the public surface:
 //! - [`restool`]: the [`RestoolMc`] MC shim and command recipe.
+//! - [`dispatch`]: the [`DispatchMc`] verb-owner router between restool and portal (mc-portal-backend design D5).
 //! - [`kernel`]: the [`SysfsKernel`] netdev/bind adapter.
 //! - [`pool`]: the pool-family delta→id dispatch edge (pool-objects design D2).
 //! - [`populate`]: child-container population + the VFIO handoff (pool-objects task 3.3).
@@ -19,6 +20,7 @@
 //! - [`runner`]: the [`Runner`] seam and its `restool` process implementation.
 //! - [`parse`]: pure parsers for `restool` output.
 
+pub mod dispatch;
 pub mod kernel;
 pub mod parse;
 pub mod pool;
@@ -30,13 +32,14 @@ pub mod probe;
 pub mod restool;
 pub mod runner;
 
+pub use dispatch::{Backend, DispatchMc, LEDGER_PROJECTION};
 pub use kernel::SysfsKernel;
 pub use pool::{PoolDispatch, create_dpio_seat, default_dpio_cfg, dispatch_pool_deltas};
 pub use populate::{
     ChildPopulation, dispatch_child_population, observe_link_census, plan_child_population,
     vfio_handoff,
 };
-pub use portal_backend::{NotCarried, PortalMc};
+pub use portal_backend::PortalMc;
 pub use probe::observe_bind_probe;
 pub use restool::{DEFAULT_CONTAINER, DpseciObservation, DpseciReadout, RestoolMc};
 pub use runner::{RestoolRunner, RunOutcome, Runner};
