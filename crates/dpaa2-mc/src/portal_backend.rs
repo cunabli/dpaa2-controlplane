@@ -9,6 +9,7 @@
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, McControl};
 use dpaa2_api::core::error::Error;
@@ -30,16 +31,16 @@ use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{Assign, Connect, CreateDpni, DestroyDpni, SetObjLabel};
 use dpaa2_hal::{
-    Carrier, DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, Endpoint, FslMcSysfs, Handle,
-    Label, ObjectType, Verb,
+    Carrier, DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, Endpoint, Frame, FslMcSysfs,
+    Handle, Label, ObjectType, ResponseFrame, TransportRefusal, Verb,
 };
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{self, ContainerCensus, PortalError, names, parent_in, send, session, walk};
-use crate::portal_judgment::{HeldCapabilities, Refusal};
+use crate::portal_judgment::{HeldCapabilities, Refusal, Transport};
 use crate::restool::{
-    DPMAC_COUNTERS_1039, classify_dpmac_counters, default_cores, dpni_opt_bit, dpni_options_mask,
-    map_dpmac_eth_if,
+    DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
+    default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -48,7 +49,8 @@ fn not_carried(method: &'static str) -> Error {
 }
 
 /// The api error for a portal failure: a firmware status keeps its raw byte, a guard
-/// keeps restool's message, and every other refusal is a backend failure.
+/// keeps restool's message, a busy window that never cleared is restool's typed give-up,
+/// and every other refusal is a backend failure.
 fn api_error(error: PortalError) -> Error {
     match error {
         PortalError::Refused(Refusal::Firmware(status)) => Error::McStatus {
@@ -56,6 +58,10 @@ fn api_error(error: PortalError) -> Error {
         },
         PortalError::Guard(detail) => Error::RestoolGuard {
             detail: detail.to_owned(),
+        },
+        PortalError::Refused(Refusal::Transport(Transport::Busy)) => Error::PortalBusy {
+            attempts: PORTAL_OPEN_ATTEMPTS,
+            detail: TransportRefusal::Busy.to_string(),
         },
         other => Error::Backend(format!("portal refusal: {other:?}")),
     }
@@ -227,9 +233,43 @@ impl DpniActuator {
     }
 }
 
+/// A carrier that resends a frame the portal refused as busy, within the bounds the
+/// restool shim uses (mc-portal-backend design D9, bead dpaa2-controlplane-f59). EBUSY
+/// means the MC did not run the command, whether the kernel portal or the MC's own
+/// `CMD_STATUS_BUSY` raised it (docs/findings/mc-response-surface.md §4.4), so the
+/// resend cannot double-create. A timeout is never resent: the command may have run.
+struct Retrying<C: Carrier> {
+    inner: C,
+    backoff: Duration,
+}
+
+impl<C: Carrier> Retrying<C> {
+    fn new(inner: C) -> Self {
+        Self {
+            inner,
+            backoff: PORTAL_OPEN_BACKOFF,
+        }
+    }
+}
+
+impl<C: Carrier> Carrier for Retrying<C> {
+    fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+        let mut attempt = 1;
+        loop {
+            match self.inner.carry(frame) {
+                Err(TransportRefusal::Busy) if attempt < PORTAL_OPEN_ATTEMPTS => {
+                    std::thread::sleep(self.backoff);
+                    attempt += 1;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+}
+
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
-    carrier: RefCell<C>,
+    carrier: RefCell<Retrying<C>>,
     caps: HeldCapabilities,
     root: u32,
     bus: FslMcSysfs,
@@ -241,7 +281,7 @@ impl<C: Carrier> PortalMc<C> {
     /// binding from `bus`. An unsized dpni create takes one queue per core.
     pub fn new(carrier: C, caps: HeldCapabilities, root: u32, bus: FslMcSysfs) -> Self {
         Self {
-            carrier: RefCell::new(carrier),
+            carrier: RefCell::new(Retrying::new(carrier)),
             caps,
             root,
             bus,
@@ -261,14 +301,14 @@ impl<C: Carrier> PortalMc<C> {
     /// # Panics
     /// Panics when a method holds the carrier, which no caller outside a method can see.
     pub fn carrier(&self) -> Ref<'_, C> {
-        self.carrier.borrow()
+        Ref::map(self.carrier.borrow(), |retrying| &retrying.inner)
     }
 
     /// Open the dprc session of `container`, run `body`, and close it.
     fn actuate<T>(
         &self,
         container: u32,
-        body: impl FnOnce(&mut Handle<Dprc>, &mut C) -> Result<T, PortalError>,
+        body: impl FnOnce(&mut Handle<Dprc>, &mut Retrying<C>) -> Result<T, PortalError>,
     ) -> Result<T, Error> {
         session::<Dprc, _, _>(&mut *self.carrier.borrow_mut(), self.caps, container, body)
             .map_err(api_error)
@@ -662,4 +702,106 @@ impl<C: Carrier> McControl for PortalMc<C> {
 fn label_of(field: &[u8; 16]) -> Option<ConstructName> {
     let text = field.split(|&byte| byte == 0).next().unwrap_or_default();
     (!text.is_empty()).then(|| ConstructName::from(String::from_utf8_lossy(text).as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use dpaa2_hal::Capabilities;
+
+    use super::*;
+
+    const HELD: HeldCapabilities = HeldCapabilities {
+        effective: Capabilities::NET_ADMIN,
+    };
+
+    /// A carrier that answers from a script of refusals, then with empty status-only frames.
+    struct FakeMc {
+        refusals: VecDeque<TransportRefusal>,
+        carries: usize,
+    }
+
+    impl FakeMc {
+        fn new(refusals: impl IntoIterator<Item = TransportRefusal>) -> Self {
+            Self {
+                refusals: refusals.into_iter().collect(),
+                carries: 0,
+            }
+        }
+    }
+
+    impl Carrier for FakeMc {
+        fn carry(&mut self, _frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            self.carries += 1;
+            self.refusals
+                .pop_front()
+                .map_or_else(|| Ok(ResponseFrame::new(0, 0)), Err)
+        }
+    }
+
+    /// A retrying carrier over `refusals` that does not pause between attempts.
+    fn retrying(refusals: impl IntoIterator<Item = TransportRefusal>) -> Retrying<FakeMc> {
+        Retrying {
+            inner: FakeMc::new(refusals),
+            backoff: Duration::ZERO,
+        }
+    }
+
+    /// Opens and closes one dprc session over `carrier`.
+    fn open_close(carrier: &mut Retrying<FakeMc>) -> Result<(), PortalError> {
+        session::<Dprc, _, _>(carrier, HELD, 1, |_, _| Ok(()))
+    }
+
+    // A busy window that clears in time resends the open, then closes.
+    #[test]
+    fn busy_twice_then_answered_carries_three_opens() {
+        let mut carrier = retrying([TransportRefusal::Busy, TransportRefusal::Busy]);
+        assert!(open_close(&mut carrier).is_ok());
+        assert_eq!(carrier.inner.carries, 3 + 1);
+    }
+
+    // A busy window that never clears surfaces restool's typed give-up.
+    #[test]
+    fn busy_window_exhaustion_is_portal_busy() {
+        let mut backend = PortalMc::new(
+            FakeMc::new((0..PORTAL_OPEN_ATTEMPTS).map(|_| TransportRefusal::Busy)),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+        );
+        backend.carrier.get_mut().backoff = Duration::ZERO;
+        let err = backend.observe().expect_err("the busy window never clears");
+        assert!(
+            matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
+            "{err:?}"
+        );
+        assert_eq!(backend.carrier().carries, PORTAL_OPEN_ATTEMPTS as usize);
+    }
+
+    // The busy refusal maps to the restool-equivalent typed refusal.
+    #[test]
+    fn busy_refusal_maps_to_portal_busy() {
+        let err = api_error(PortalError::Refused(Refusal::Transport(Transport::Busy)));
+        assert!(
+            matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
+            "{err:?}"
+        );
+    }
+
+    // An allowlist refusal is decided, so it is never resent.
+    #[test]
+    fn allowlist_denial_is_not_retried() {
+        let mut carrier = retrying([TransportRefusal::WhitelistDenied]);
+        assert!(open_close(&mut carrier).is_err());
+        assert_eq!(carrier.inner.carries, 1);
+    }
+
+    // A timed-out command may have run, so it is never resent.
+    #[test]
+    fn timeout_is_not_retried() {
+        let mut carrier = retrying([TransportRefusal::TimedOut]);
+        assert!(open_close(&mut carrier).is_err());
+        assert_eq!(carrier.inner.carries, 1);
+    }
 }

@@ -61,12 +61,13 @@ const PORTAL_OPEN_FAILURE: &str = "open() failed";
 
 /// How many times [`RestoolMc::run_verb`](RestoolMc) opens the portal before giving up with
 /// [`Error::PortalBusy`] — the identical verb, since nothing reached the MC (ADR-0006).
-const PORTAL_OPEN_ATTEMPTS: u32 = 5;
+/// Both backends share this bound and [`PORTAL_OPEN_BACKOFF`] (mc-portal-backend design D9).
+pub(crate) const PORTAL_OPEN_ATTEMPTS: u32 = 5;
 
 /// The pause between portal-open attempts. Short on purpose: the concurrent opener is a
 /// restool command that releases the portal in well under this window, and the exhaustion
 /// path stays sub-second. ponytail: fixed backoff; a named knob to raise if a board needs it.
-const PORTAL_OPEN_BACKOFF: std::time::Duration = std::time::Duration::from_millis(20);
+pub(crate) const PORTAL_OPEN_BACKOFF: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// The MC's own container, aliased `mc.global` by restool; only `dprc show` (and
 /// its `--resources` variant) is accepted against it (`dprc.md` mc.global section).

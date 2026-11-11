@@ -100,7 +100,7 @@
       default plus the single global force-restool lever; verify unit
       tests cover the cross-family wire case (dpni migrated, dprc not)
       and the lever overriding every family.
-- [ ] 5.3 Carry the bounded busy-portal retry and tolerance policy to the
+- [x] 5.3 Carry the bounded busy-portal retry and tolerance policy to the
       ioctl path; verify a fake `EBUSY` sequence is retried within bounds
       and exhaustion surfaces the restool-equivalent typed refusal.
 - [ ] 5.4 Extend the Recording journal entries with the raw frame pair and

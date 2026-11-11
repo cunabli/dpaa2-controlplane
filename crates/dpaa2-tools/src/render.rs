@@ -1505,10 +1505,10 @@ pub fn render_failure_policy(policy: FailurePolicy) -> String {
 /// say by whom (plan-rollback review M6; bead dpaa2-controlplane-b2g) — and under rollback the report
 /// ends stating re-apply refuses until headroom returns (plan-rollback design D6).
 ///
-/// A portal-busy give-up (restool could not open the root portal before the shim's attempt bound —
-/// the single-opener collision, ADR-0006; bead dpaa2-controlplane-f59) is rendered in honest mid-run
-/// voice, never the refusal voice: nothing reached the MC, so it is a transient the operator re-runs,
-/// not a decided refusal.
+/// A portal-busy give-up (the MC portal stayed busy for either backend's bounded window — restool's
+/// single-opener collision at `open()`, ADR-0006, or `EBUSY` on the portal carry, mc-portal-backend
+/// design D9; bead dpaa2-controlplane-f59) is rendered in honest mid-run voice, never the refusal
+/// voice: nothing reached the MC, so it is a transient the operator re-runs, not a decided refusal.
 #[must_use]
 pub fn render_failure_disposition(failure: &Error, disposition: &FailureDisposition) -> String {
     // 0x8 is the only status classified here; the fuller attribution matrix stays core-side.

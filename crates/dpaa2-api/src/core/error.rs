@@ -43,21 +43,19 @@ pub enum Error {
         detail: String,
     },
 
-    /// restool could not open the MC portal device after bounded retries: a concurrent
-    /// opener held the root `/dev/dprc.N` for the whole window. The kernel admits one
-    /// opener at a time, so a second restool fails at `open()` before any command reaches
-    /// the MC (V-CONC-1 rev 1; ADR-0006 single-writer). Because nothing reached the MC the
-    /// shim retried the identical verb (ADR-0018 — retry policy lives in `dpaa2-mc`); this
-    /// is the honest give-up once the window did not clear, never a fabricated MC verdict.
-    /// Distinct from [`Error::RestoolGuard`]: a guard is a decided refusal, this is a
-    /// transient an operator can re-run.
-    #[error(
-        "MC portal busy: restool could not open the device after {attempts} attempts: {detail}"
-    )]
+    /// The MC portal stayed busy for the whole bounded retry window, on either backend.
+    /// restool fails at `open()` while a concurrent opener holds the root `/dev/dprc.N`
+    /// (V-CONC-1 rev 1; ADR-0006 single-writer); the ioctl path sees `EBUSY` from the
+    /// kernel portal or the MC (mc-portal-backend design D9). Either way nothing ran on the
+    /// MC, so the backend resent the identical command (ADR-0018 — retry policy lives in
+    /// `dpaa2-mc`; bead dpaa2-controlplane-f59); this is the honest give-up once the window
+    /// did not clear, never a fabricated MC verdict. Distinct from [`Error::RestoolGuard`]:
+    /// a guard is a decided refusal, this is a transient an operator can re-run.
+    #[error("MC portal busy after {attempts} attempts: {detail}")]
     PortalBusy {
-        /// How many opens were attempted before giving up.
+        /// How many attempts were made before giving up.
         attempts: u32,
-        /// The verbatim restool open-failure diagnostic (e.g. `open() failed : Invalid argument`).
+        /// The verbatim busy diagnostic (e.g. restool's `open() failed : Invalid argument`).
         detail: String,
     },
 
