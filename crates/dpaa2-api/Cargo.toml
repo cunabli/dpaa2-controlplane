@@ -9,6 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+# Journal rows embed the wire captures of their session (ADR-0027).
+dpaa2-trace.workspace = true
 
 [dev-dependencies]
 # Property tests for `compile` and the witness-built plan surface (design D9, task

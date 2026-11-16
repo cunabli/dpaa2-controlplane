@@ -57,6 +57,7 @@
 
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, ObjectRef};
+use dpaa2_trace::Capture;
 
 /// The per-run mid-run failure policy, chosen by the caller at planning time and never
 /// prompted mid-run (plan-rollback design D6; spec "The mid-run failure policy is a
@@ -162,6 +163,17 @@ pub enum ActuationRecord {
     },
 }
 
+/// One journal row: the observed actuation and the ordered wire captures of the
+/// session that produced it (ADR-0027). A backend that carries no frames leaves
+/// `captures` empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JournalEntry {
+    /// The observed actuation the rollback executor reverses.
+    pub record: ActuationRecord,
+    /// The session's captures in wire order, open through close.
+    pub captures: Vec<Capture>,
+}
+
 /// The run journal: a run-scoped, append-only, in-memory record of the run's observed
 /// actuations, created at execution start and dying with the run (plan-rollback design
 /// D4). ADR-0008 is untouched — nothing persists past the run and nothing is reserved.
@@ -172,7 +184,7 @@ pub enum ActuationRecord {
 /// seam; that is not this type's concern.
 #[derive(Debug, Clone, Default)]
 pub struct RunJournal {
-    records: Vec<ActuationRecord>,
+    entries: Vec<JournalEntry>,
 }
 
 impl RunJournal {
@@ -182,39 +194,47 @@ impl RunJournal {
         Self::default()
     }
 
-    /// Appends one observed actuation. The recording layer calls this only for a verb that
-    /// succeeded (spec "A failed verb leaves no journal row").
-    pub fn append(&mut self, record: ActuationRecord) {
-        self.records.push(record);
+    /// Appends one observed actuation with its session's captures. The recording layer
+    /// calls this only for a verb that succeeded (spec "A failed verb leaves no journal row").
+    pub fn append(&mut self, record: ActuationRecord, captures: Vec<Capture>) {
+        self.entries.push(JournalEntry { record, captures });
     }
 
     /// The number of recorded actuations.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.records.len()
+        self.entries.len()
     }
 
     /// Whether the journal is empty — the rollback-of-nothing identity (spec "Rollback of
     /// an empty journal is the identity").
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.records.is_empty()
+        self.entries.is_empty()
     }
 
     /// Iterates the records in append order. The rollback executor consumes `.rev()` for
     /// the reverse-order unwind (plan-rollback design D5; the reverse is deterministic, so
     /// ORCH-I6 gains no scheduler choice).
-    pub fn iter(&self) -> std::slice::Iter<'_, ActuationRecord> {
-        self.records.iter()
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &ActuationRecord> + ExactSizeIterator {
+        self.entries.iter().map(|entry| &entry.record)
+    }
+
+    /// Iterates the whole rows, captures included, in append order (ADR-0027).
+    pub fn entries(&self) -> std::slice::Iter<'_, JournalEntry> {
+        self.entries.iter()
     }
 }
 
 impl<'a> IntoIterator for &'a RunJournal {
     type Item = &'a ActuationRecord;
-    type IntoIter = std::slice::Iter<'a, ActuationRecord>;
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, JournalEntry>,
+        fn(&'a JournalEntry) -> &'a ActuationRecord,
+    >;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.iter()
+        self.entries.iter().map(|entry| &entry.record)
     }
 }
 
@@ -589,8 +609,8 @@ mod tests {
         let second = ActuationRecord::DpniBound {
             dpni: DpniId::new(7),
         };
-        journal.append(first);
-        journal.append(second);
+        journal.append(first, Vec::new());
+        journal.append(second, Vec::new());
 
         assert_eq!(journal.len(), 2);
         let order: Vec<_> = journal.iter().copied().collect();

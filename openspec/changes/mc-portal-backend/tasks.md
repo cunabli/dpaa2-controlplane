@@ -103,9 +103,10 @@
 - [x] 5.3 Carry the bounded busy-portal retry and tolerance policy to the
       ioctl path; verify a fake `EBUSY` sequence is retried within bounds
       and exhaustion surfaces the restool-equivalent typed refusal.
-- [ ] 5.4 Extend the Recording journal entries with the raw frame pair and
-      decoded verb for portal-carried actuations; verify a recorded fake
-      run holds frames beside observed values.
+- [x] 5.4 Extend the Recording journal entries with the actuation's
+      whole-session ordered captures (family/verb named, seq-stamped) via
+      the `dpaa2-trace` vocabulary (ADR-0027); verify a recorded fake run
+      holds the captures beside observed values.
 - [ ] 5.5 Add the CLI `--southbound` selector (ledger default, force
       restool) with the lever named in run report and dry-run preview,
       and a parse refusal test for any transport key in topology intent;

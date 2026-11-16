@@ -40,6 +40,7 @@ use crate::families::dpsw::{
 use crate::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use crate::intent::compiled::Container;
 use crate::plan::dprc::ObservedContainer;
+use dpaa2_trace::{Capture, CaptureSource};
 
 /// The netdev name the fake assigns a DPNI once its PHY-backed link is up.
 fn netdev_name(id: DpniId) -> String {
@@ -1276,6 +1277,13 @@ impl McControl for FakeBackend {
             .filter(|(c, o)| *c == want && o.object.family() == family)
             .map(|(_, o)| o.clone())
             .collect())
+    }
+}
+
+/// The fake carries no frames, so every drain is empty (ADR-0027).
+impl CaptureSource for FakeBackend {
+    fn drain_captures(&self) -> Vec<Capture> {
+        Vec::new()
     }
 }
 

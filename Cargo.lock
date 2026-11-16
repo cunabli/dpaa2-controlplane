@@ -222,6 +222,7 @@ name = "dpaa2-api"
 version = "0.1.0"
 dependencies = [
  "dpaa2-api",
+ "dpaa2-trace",
  "proptest",
  "thiserror",
 ]
@@ -251,6 +252,7 @@ version = "0.1.0"
 dependencies = [
  "dpaa2-api",
  "dpaa2-hal",
+ "dpaa2-trace",
  "serde_json",
  "tracing",
 ]
@@ -267,6 +269,10 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "dpaa2-trace"
+version = "0.1.0"
 
 [[package]]
 name = "dpaa2-verify"

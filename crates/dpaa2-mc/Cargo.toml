@@ -10,6 +10,8 @@ rust-version.workspace = true
 [dependencies]
 dpaa2-api.workspace = true
 dpaa2-hal.workspace = true
+# Portal sessions are teed into wire captures (ADR-0027).
+dpaa2-trace.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

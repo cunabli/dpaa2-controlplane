@@ -174,6 +174,14 @@ impl Frame {
         Self(bytes)
     }
 
+    /// The whole frame as sent, for a wire witness (ADR-0027). A read of a value,
+    /// not an observer seam (mc-portal-backend design D10); it mints nothing, so
+    /// `Frame::command` stays the only way to build a command (ADR-0021).
+    #[must_use]
+    pub fn bytes(&self) -> [u8; FRAME_LEN] {
+        self.0
+    }
+
     /// The header status byte.
     #[must_use]
     pub fn status(&self) -> u8 {
@@ -240,6 +248,13 @@ impl ResponseFrame {
         bytes[HEADER_STATUS] = status;
         bytes[HEADER_TOKEN..HEADER_TOKEN + 2].copy_from_slice(&token.to_le_bytes());
         Self(bytes)
+    }
+
+    /// The whole answer as received, header flags included, for a wire witness
+    /// (ADR-0027).
+    #[must_use]
+    pub fn bytes(&self) -> [u8; FRAME_LEN] {
+        self.0
     }
 
     /// The header status byte.

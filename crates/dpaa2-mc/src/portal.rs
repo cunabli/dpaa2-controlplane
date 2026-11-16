@@ -5,7 +5,7 @@
 //! stale against concurrent actors. Every command passes [`preflight`] before it is
 //! sent, and every refusal is typed by [`judge`] (mc-portal-backend design D9).
 //!
-//! [`observe`] is the census engine: it walks the container tree from the root and asks
+//! `observe` is the census engine: it walks the container tree from the root and asks
 //! one plug per carried family for that family's detail and links. A family without a
 //! plug still appears in the census as its object row.
 
@@ -58,7 +58,7 @@ pub struct Observed<D> {
     pub links: Vec<DprcConnection>,
 }
 
-/// The board as one [`observe`] call read it.
+/// The board as one `observe` call read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Census {
     /// Every container reached from the root, the root first.
@@ -106,8 +106,8 @@ pub(crate) fn names<F: Family>(field: &[u8; 16]) -> bool {
 ///
 /// # Errors
 /// Returns the first [`PortalError`]; every session opened before it is closed.
-pub fn observe(
-    carrier: &mut impl Carrier,
+pub(crate) fn observe(
+    carrier: &mut impl NamedCarrier,
     caps: HeldCapabilities,
     root: u32,
 ) -> Result<Census, PortalError> {
@@ -123,7 +123,7 @@ pub fn observe(
 
 /// Walk the container tree from dprc `root`, reading each container's object rows in
 /// one dprc session and running `each` on that session before it closes.
-pub(crate) fn walk<C: Carrier>(
+pub(crate) fn walk<C: NamedCarrier>(
     carrier: &mut C,
     caps: HeldCapabilities,
     root: u32,
@@ -170,7 +170,7 @@ trait FamilyObserver {
     const INTERFACES: u16;
 
     /// Read the detail through an open session.
-    fn read_detail<C: Carrier>(
+    fn read_detail<C: NamedCarrier>(
         handle: &mut Handle<Self::Family>,
         carrier: &mut C,
         caps: HeldCapabilities,
@@ -179,7 +179,7 @@ trait FamilyObserver {
 
 /// Read every `rows` object of `P`'s family: its detail in its own session, then the
 /// far end of each interface on the container's `dprc` session.
-fn observe_family<P: FamilyObserver, C: Carrier>(
+fn observe_family<P: FamilyObserver, C: NamedCarrier>(
     dprc: &mut Handle<Dprc>,
     carrier: &mut C,
     caps: HeldCapabilities,
@@ -228,7 +228,7 @@ impl FamilyObserver for DpmacObserver {
     const OBJECT: ObjectType = ObjectType::Dpmac;
     const INTERFACES: u16 = 1;
 
-    fn read_detail<C: Carrier>(
+    fn read_detail<C: NamedCarrier>(
         handle: &mut Handle<Dpmac>,
         carrier: &mut C,
         caps: HeldCapabilities,
@@ -256,8 +256,8 @@ pub struct DpmacObservation {
 /// # Errors
 /// Returns [`PortalError`] when a command is refused or a capability is missing; the
 /// session is closed either way.
-pub fn observe_dpmac(
-    carrier: &mut impl Carrier,
+pub(crate) fn observe_dpmac(
+    carrier: &mut impl NamedCarrier,
     caps: HeldCapabilities,
     id: u32,
     counters: &[DpmacCounter],
@@ -281,18 +281,20 @@ pub fn observe_dpmac(
 /// The open and close need [`SESSION_REQUIRES`]. When the close itself goes unanswered,
 /// the handle drops, so hal records the leak for the journal to drain (mc-portal-backend design D10).
 /// A `body` failure wins over a close failure.
-pub(crate) fn session<F: Family, C: Carrier, T>(
+pub(crate) fn session<F: Family, C: NamedCarrier, T>(
     carrier: &mut C,
     caps: HeldCapabilities,
     id: u32,
     body: impl FnOnce(&mut Handle<F>, &mut C) -> Result<T, PortalError>,
 ) -> Result<T, PortalError> {
+    carrier.note(F::NAME, "open");
     let mut handle = settle(
         preflight(SESSION_REQUIRES, caps, || Handle::<F>::open(carrier, id))?,
         SESSION_REQUIRES,
         caps,
     )?;
     let used = body(&mut handle, carrier);
+    carrier.note(F::NAME, "close");
     let closed = preflight(SESSION_REQUIRES, caps, || handle.close(carrier))?;
     let closed = settle(
         closed.map_err(|(_leaked, refusal)| refusal),
@@ -304,13 +306,22 @@ pub(crate) fn session<F: Family, C: Carrier, T>(
     Ok(value)
 }
 
+/// A carrier the send seam tells which verb it carries next, so a tee can name the
+/// pair it records from the types (ADR-0027, mc-portal-backend design D10). The
+/// default ignores the names.
+pub(crate) trait NamedCarrier: Carrier {
+    /// Name the next carried frame by its ledger id halves, `family.verb`.
+    fn note(&mut self, _family: &'static str, _verb: &'static str) {}
+}
+
 /// Send `verb` on `handle` after the preflight against [`Verb::REQUIRES`], and type its outcome.
 pub(crate) fn send<V: Verb>(
     handle: &mut Handle<V::Family>,
-    carrier: &mut impl Carrier,
+    carrier: &mut impl NamedCarrier,
     caps: HeldCapabilities,
     verb: V,
 ) -> Result<V::Readback, PortalError> {
+    carrier.note(V::SUBJECT, V::NAME);
     settle(
         preflight(V::REQUIRES, caps, || handle.send(carrier, verb))?,
         V::REQUIRES,
@@ -383,6 +394,8 @@ mod tests {
             }
         }
     }
+
+    impl NamedCarrier for FakeMc {}
 
     impl Carrier for FakeMc {
         fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {

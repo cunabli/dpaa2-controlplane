@@ -80,10 +80,13 @@ the differential gate (ADR-0004 §3/§6).
 
 ### Requirement: The actuation journal records the portal frames
 The Recording journal SHALL extend each portal-carried actuation with the
-raw command frame, the raw response frame, and the decoded verb — the
-introspection seam and the trace source for live-run conformance.
+ordered captures of its whole session — each the raw command frame, the
+raw response frame, the family/verb names, and a run-scoped sequence
+number — the introspection seam and the trace source for live-run
+conformance.
 
 #### Scenario: A journaled actuation carries its frames
 - **WHEN** a plan actuates through the portal backend with recording on
-- **THEN** each journal entry holds the sent frame, the received frame,
-  and the decoded verb beside the observed-values record
+- **THEN** each journal entry holds its session's captures in wire order,
+  each with the sent frame, the received frame, the family/verb names,
+  and a sequence number, beside the observed-values record

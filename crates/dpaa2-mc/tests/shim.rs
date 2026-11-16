@@ -8,13 +8,15 @@ mod contract;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{JournalHandle, McControl, Recording};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{self, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, NumQueues, Profile};
+use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use dpaa2_mc::parse::{
     parse_dpmac_info, parse_dpni_info, parse_dpni_object_id, parse_dprc_show, parse_dpseci_info,
 };
@@ -104,6 +106,31 @@ fn read_dpseci_attributes_is_unobservable_without_portal_access() {
         .read_dpseci_attributes(DprcId::new(60_000), 0)
         .expect("a missing portal node is unobservable, never an error");
     assert!(matches!(out, DpseciReadout::Unobservable { .. }), "{out:?}");
+}
+
+// Spec "A journaled actuation carries its frames": restool carries no frames the backend
+// sees, so its row journals the observed values with no captures (ADR-0027).
+#[test]
+fn a_restool_journaled_row_carries_no_captures() {
+    let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
+    let mc = Recording::new(
+        RestoolMc::with_runner(RecordingRunner::new(), "dprc.1"),
+        Rc::clone(&journal),
+    );
+    let dpni = mc
+        .create_dpni(&ConstructName::from("wan0"), &unsized_cfg())
+        .expect("scripted create");
+    let journal = journal.borrow();
+    let rows: Vec<_> = journal.entries().collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].record,
+        ActuationRecord::DpniCreated {
+            dpni,
+            container: None
+        }
+    );
+    assert_eq!(rows[0].captures, []);
 }
 
 /// A runner that returns canned output keyed by the first two args and records the

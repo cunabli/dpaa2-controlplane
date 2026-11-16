@@ -143,8 +143,15 @@ the verb type, transcribing nothing.
 
 **D10 — Introspection rides the Recording journal.** The portal backend
 holds every frame as a value (the codec is pure), so the plan-rollback
-Recording idiom extends with the frame pair + decoded verb; `dpaa2-hal`
-stays policy-free with no observer seam. The eBPF tap stays exactly the
+Recording idiom extends with the `dpaa2-trace` capture vocabulary
+(ADR-0027): a zero-dependency leaf below `dpaa2-api` whose `Capture`
+holds the frame pair, the `family`/`verb` names stamped from the types,
+and a run-scoped `seq` stamped at the tee. The backend tees the answered
+pairs above its retry layer; `Recording` drains them through the
+`CaptureSource` seam after each successful mutating verb and embeds the
+whole session's captures (open..close) in that verb's journal row.
+`dpaa2-hal` stays policy-free with no observer seam — it exposes the
+frame bytes as a plain read. The eBPF tap stays exactly the
 D7 sitting asset it is, repurposed as the campaign's third witness
 (journal says X; the kernel boundary saw X; restool sent Y) — never a
 production feature.

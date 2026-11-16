@@ -207,8 +207,8 @@ mod tests {
     fn unwind_is_reverse_order_unbind_before_destroy() {
         let backend = FakeBackend::new();
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
-        journal.append(dpni(6));
+        journal.append(dpni(5), Vec::new());
+        journal.append(dpni(6), Vec::new());
 
         let report = execute(&journal, &backend, &backend);
 
@@ -237,11 +237,14 @@ mod tests {
         let backend = FakeBackend::new();
         let obj = ObjectRef::new(Family::Dpbp, 1);
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
-        journal.append(ActuationRecord::PoolObjectCreated {
-            object: obj,
-            container: None,
-        });
+        journal.append(dpni(5), Vec::new());
+        journal.append(
+            ActuationRecord::PoolObjectCreated {
+                object: obj,
+                container: None,
+            },
+            Vec::new(),
+        );
 
         let report = execute(&journal, &backend, &backend);
 
@@ -274,8 +277,8 @@ mod tests {
             peer: ObjectRef::new(Family::Dpmac, 7),
         };
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
-        journal.append(dangling);
+        journal.append(dpni(5), Vec::new());
+        journal.append(dangling, Vec::new());
 
         let report = execute(&journal, &backend, &backend);
 
@@ -306,8 +309,8 @@ mod tests {
             peer: ObjectRef::new(Family::Dpmac, 7),
         };
         let mut journal = RunJournal::new();
-        journal.append(created);
-        journal.append(wire);
+        journal.append(created, Vec::new());
+        journal.append(wire, Vec::new());
 
         let report = execute(&journal, &backend, &backend);
 
@@ -337,8 +340,8 @@ mod tests {
             peer: ObjectRef::new(Family::Dpmac, 7),
         };
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
-        journal.append(wire);
+        journal.append(dpni(5), Vec::new());
+        journal.append(wire, Vec::new());
 
         let report = execute(&journal, &backend, &backend);
 
@@ -369,9 +372,12 @@ mod tests {
     fn container_reversal_issues_only_the_destroy() {
         let backend = FakeBackend::new();
         let mut journal = RunJournal::new();
-        journal.append(ActuationRecord::DprcCreated {
-            dprc: DprcId::new(9),
-        });
+        journal.append(
+            ActuationRecord::DprcCreated {
+                dprc: DprcId::new(9),
+            },
+            Vec::new(),
+        );
 
         let report = execute(&journal, &backend, &backend);
 
@@ -396,8 +402,8 @@ mod tests {
             dpni: DpniId::new(5),
         };
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
-        journal.append(bound);
+        journal.append(dpni(5), Vec::new());
+        journal.append(bound, Vec::new());
 
         let disposition = apply_failure_policy(FailurePolicy::Abort, &journal, &backend, &backend);
 
@@ -419,7 +425,7 @@ mod tests {
     fn default_policy_rolls_back() {
         let backend = FakeBackend::new();
         let mut journal = RunJournal::new();
-        journal.append(dpni(5));
+        journal.append(dpni(5), Vec::new());
 
         let disposition =
             apply_failure_policy(FailurePolicy::default(), &journal, &backend, &backend);

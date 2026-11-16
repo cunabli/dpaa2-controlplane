@@ -39,6 +39,7 @@ use crate::families::dpsw::DpswCfg;
 use crate::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use crate::plan::dprc::ObservedContainer;
 use crate::plan::rollback::{ActuationRecord, RunJournal};
+use dpaa2_trace::{Capture, CaptureSource};
 
 /// A single-threaded shared handle to the run journal. Dispatch is serialized, so interior
 /// mutability under `Rc<RefCell<_>>` suffices — no `Mutex` (plan-rollback design D3).
@@ -47,7 +48,8 @@ pub type JournalHandle = Rc<RefCell<RunJournal>>;
 /// Wraps a southbound backend `B`, forwarding every verb to it and appending each successful
 /// mutating actuation to a shared [`RunJournal`] (plan-rollback design D3/D4). One generic
 /// struct serves both seams: it is [`McControl`] when `B` is, and [`KernelControl`] when `B`
-/// is, so a composed backend records both sides against one journal.
+/// is, so a composed backend records both sides against one journal. An MC row also
+/// embeds the captures the backend drains after the verb (ADR-0027); a kernel row has none.
 pub struct Recording<B> {
     backend: B,
     journal: JournalHandle,
@@ -62,12 +64,20 @@ impl<B> Recording<B> {
     }
 
     /// Appends one observed actuation. Called only on a verb that returned `Ok`.
-    fn record(&self, record: ActuationRecord) {
-        self.journal.borrow_mut().append(record);
+    fn record(&self, record: ActuationRecord, captures: Vec<Capture>) {
+        self.journal.borrow_mut().append(record, captures);
     }
 }
 
-impl<B: McControl> McControl for Recording<B> {
+impl<B: CaptureSource> Recording<B> {
+    /// Appends one observed actuation with the captures its session left in the
+    /// backend (ADR-0027). Called only on a verb that returned `Ok`.
+    fn record_session(&self, record: ActuationRecord) {
+        self.record(record, self.backend.drain_captures());
+    }
+}
+
+impl<B: McControl + CaptureSource> McControl for Recording<B> {
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.backend.observe()
     }
@@ -86,7 +96,7 @@ impl<B: McControl> McControl for Recording<B> {
 
     fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
         let dpni = self.backend.create_dpni(label, cfg)?;
-        self.record(ActuationRecord::DpniCreated {
+        self.record_session(ActuationRecord::DpniCreated {
             dpni,
             container: None,
         });
@@ -100,7 +110,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
         let dpni = self.backend.create_dpni_in(container, cfg, label)?;
-        self.record(ActuationRecord::DpniCreated {
+        self.record_session(ActuationRecord::DpniCreated {
             dpni,
             container: Some(container),
         });
@@ -110,7 +120,7 @@ impl<B: McControl> McControl for Recording<B> {
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
         self.backend.connect(dpni, dpmac)?;
         // A plain connect is issued at the root; the peer is the `dpmac.N` ref (rollback.rs mapping).
-        self.record(ActuationRecord::Connected {
+        self.record_session(ActuationRecord::Connected {
             ancestor: DprcId::ROOT,
             dpni,
             peer: ObjectRef::new(Family::Dpmac, dpmac.into_inner()),
@@ -120,7 +130,7 @@ impl<B: McControl> McControl for Recording<B> {
 
     fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
         self.backend.dprc_connect(ancestor, dpni, peer)?;
-        self.record(ActuationRecord::Connected {
+        self.record_session(ActuationRecord::Connected {
             ancestor,
             dpni,
             peer,
@@ -170,7 +180,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<DprcId, Error> {
         let dprc = self.backend.dprc_create(parent, options, label)?;
-        self.record(ActuationRecord::DprcCreated { dprc });
+        self.record_session(ActuationRecord::DprcCreated { dprc });
         Ok(dprc)
     }
 
@@ -207,7 +217,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.dpbp_create(container, label)?;
-        self.record(ActuationRecord::PoolObjectCreated { object, container });
+        self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
 
@@ -217,7 +227,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.dpmcp_create(container, label)?;
-        self.record(ActuationRecord::PoolObjectCreated { object, container });
+        self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
 
@@ -228,7 +238,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.dpcon_create(container, priorities, label)?;
-        self.record(ActuationRecord::PoolObjectCreated { object, container });
+        self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
 
@@ -239,7 +249,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.dpio_create(container, cfg, label)?;
-        self.record(ActuationRecord::PoolObjectCreated { object, container });
+        self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
 
@@ -254,7 +264,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.create_dpseci_in(container, cfg, label)?;
-        self.record(ActuationRecord::DpseciCreated { object, container });
+        self.record_session(ActuationRecord::DpseciCreated { object, container });
         Ok(object)
     }
 
@@ -273,7 +283,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.create_dpsw_in(container, cfg, label)?;
-        self.record(ActuationRecord::DpswCreated { object, container });
+        self.record_session(ActuationRecord::DpswCreated { object, container });
         Ok(object)
     }
 
@@ -288,7 +298,7 @@ impl<B: McControl> McControl for Recording<B> {
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let object = self.backend.create_dpdmux_in(container, cfg, label)?;
-        self.record(ActuationRecord::DpdmuxCreated { object, container });
+        self.record_session(ActuationRecord::DpdmuxCreated { object, container });
         Ok(object)
     }
 
@@ -309,7 +319,7 @@ impl<B: McControl> McControl for Recording<B> {
     ) -> Result<(), Error> {
         self.backend
             .connect_switch_port(ancestor, dpsw, ifx, peer)?;
-        self.record(ActuationRecord::SwitchPortConnected {
+        self.record_session(ActuationRecord::SwitchPortConnected {
             ancestor,
             dpsw,
             ifx,
@@ -341,7 +351,7 @@ impl<B: McControl> McControl for Recording<B> {
 impl<B: KernelControl> KernelControl for Recording<B> {
     fn bind(&self, dpni: DpniId) -> Result<(), Error> {
         self.backend.bind(dpni)?;
-        self.record(ActuationRecord::DpniBound { dpni });
+        self.record(ActuationRecord::DpniBound { dpni }, Vec::new());
         Ok(())
     }
 
@@ -366,19 +376,19 @@ impl<B: KernelControl> KernelControl for Recording<B> {
     // (rollback.rs mapping).
     fn vfio_set_override(&self, dprc: DprcId) -> Result<(), Error> {
         self.backend.vfio_set_override(dprc)?;
-        self.record(ActuationRecord::DprcBound { dprc });
+        self.record(ActuationRecord::DprcBound { dprc }, Vec::new());
         Ok(())
     }
 
     fn vfio_bind(&self, dprc: DprcId) -> Result<(), Error> {
         self.backend.vfio_bind(dprc)?;
-        self.record(ActuationRecord::DprcBound { dprc });
+        self.record(ActuationRecord::DprcBound { dprc }, Vec::new());
         Ok(())
     }
 
     fn dprc_kernel_bind(&self, dprc: DprcId) -> Result<(), Error> {
         self.backend.dprc_kernel_bind(dprc)?;
-        self.record(ActuationRecord::DprcBound { dprc });
+        self.record(ActuationRecord::DprcBound { dprc }, Vec::new());
         Ok(())
     }
 

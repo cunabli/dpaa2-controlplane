@@ -34,9 +34,12 @@ use dpaa2_hal::{
     Carrier, DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, Endpoint, Frame, FslMcSysfs,
     Handle, Label, ObjectType, ResponseFrame, TransportRefusal, Verb,
 };
+use dpaa2_trace::{Capture, CaptureLog, CaptureSource};
 
 use crate::parse::dpmac_link_type;
-use crate::portal::{self, ContainerCensus, PortalError, names, parent_in, send, session, walk};
+use crate::portal::{
+    self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, walk,
+};
 use crate::portal_judgment::{HeldCapabilities, Refusal, Transport};
 use crate::restool::{
     DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
@@ -147,7 +150,7 @@ trait FamilyActuator {
 
 /// The create recipe on an open `dprc` session: create, then stamp the label before
 /// any read-back window can show the object unlabelled (ADR-0010 §4).
-fn create_labelled<P: FamilyActuator, C: Carrier>(
+fn create_labelled<P: FamilyActuator, C: NamedCarrier>(
     dprc: &mut Handle<Dprc>,
     carrier: &mut C,
     caps: HeldCapabilities,
@@ -267,9 +270,47 @@ impl<C: Carrier> Carrier for Retrying<C> {
     }
 }
 
+impl<C: Carrier> NamedCarrier for Retrying<C> {}
+
+/// Records every answered pair under the names the send seam noted (ADR-0027).
+/// It sits above [`Retrying`], so a resent busy attempt never forms a pair
+/// (docs/findings/mc-response-surface.md §4.4).
+struct Teed<C: Carrier> {
+    inner: C,
+    family: &'static str,
+    verb: &'static str,
+    log: CaptureLog,
+}
+
+impl<C: Carrier> Teed<C> {
+    fn new(inner: C) -> Self {
+        Self {
+            inner,
+            family: "",
+            verb: "",
+            log: CaptureLog::new(),
+        }
+    }
+}
+
+impl<C: Carrier> Carrier for Teed<C> {
+    fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+        let response = self.inner.carry(frame)?;
+        self.log
+            .append(frame.bytes(), response.bytes(), self.family, self.verb);
+        Ok(response)
+    }
+}
+
+impl<C: Carrier> NamedCarrier for Teed<C> {
+    fn note(&mut self, family: &'static str, verb: &'static str) {
+        (self.family, self.verb) = (family, verb);
+    }
+}
+
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
-    carrier: RefCell<Retrying<C>>,
+    carrier: RefCell<Teed<Retrying<C>>>,
     caps: HeldCapabilities,
     root: u32,
     bus: FslMcSysfs,
@@ -281,7 +322,7 @@ impl<C: Carrier> PortalMc<C> {
     /// binding from `bus`. An unsized dpni create takes one queue per core.
     pub fn new(carrier: C, caps: HeldCapabilities, root: u32, bus: FslMcSysfs) -> Self {
         Self {
-            carrier: RefCell::new(Retrying::new(carrier)),
+            carrier: RefCell::new(Teed::new(Retrying::new(carrier))),
             caps,
             root,
             bus,
@@ -301,17 +342,20 @@ impl<C: Carrier> PortalMc<C> {
     /// # Panics
     /// Panics when a method holds the carrier, which no caller outside a method can see.
     pub fn carrier(&self) -> Ref<'_, C> {
-        Ref::map(self.carrier.borrow(), |retrying| &retrying.inner)
+        Ref::map(self.carrier.borrow(), |teed| &teed.inner.inner)
     }
 
-    /// Open the dprc session of `container`, run `body`, and close it.
+    /// Open the dprc session of `container`, run `body`, and close it. Captures left
+    /// by earlier traffic are discarded first, so a drain after it holds this session
+    /// alone (ADR-0027).
     fn actuate<T>(
         &self,
         container: u32,
-        body: impl FnOnce(&mut Handle<Dprc>, &mut Retrying<C>) -> Result<T, PortalError>,
+        body: impl FnOnce(&mut Handle<Dprc>, &mut Teed<Retrying<C>>) -> Result<T, PortalError>,
     ) -> Result<T, Error> {
-        session::<Dprc, _, _>(&mut *self.carrier.borrow_mut(), self.caps, container, body)
-            .map_err(api_error)
+        let mut carrier = self.carrier.borrow_mut();
+        carrier.log.drain();
+        session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(api_error)
     }
 
     /// The container listing object `id` of family `F`, from one rows-only walk.
@@ -324,6 +368,12 @@ impl<C: Carrier> PortalMc<C> {
         )
         .map_err(api_error)?;
         Ok(parent_in::<F>(&containers, id))
+    }
+}
+
+impl<C: Carrier> CaptureSource for PortalMc<C> {
+    fn drain_captures(&self) -> Vec<Capture> {
+        self.carrier.borrow_mut().log.drain()
     }
 }
 
@@ -770,7 +820,7 @@ mod tests {
             1,
             FslMcSysfs::new("dprc.1"),
         );
-        backend.carrier.get_mut().backoff = Duration::ZERO;
+        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
         let err = backend.observe().expect_err("the busy window never clears");
         assert!(
             matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
@@ -795,6 +845,36 @@ mod tests {
         let mut carrier = retrying([TransportRefusal::WhitelistDenied]);
         assert!(open_close(&mut carrier).is_err());
         assert_eq!(carrier.inner.carries, 1);
+    }
+
+    // A busy open resent below the tee forms one pair, so the session's captures
+    // name each verb once (ADR-0027, docs/findings/mc-response-surface.md §4.4).
+    #[test]
+    fn a_busy_retried_open_forms_exactly_one_pair() {
+        let mut backend = PortalMc::new(
+            FakeMc::new([TransportRefusal::Busy, TransportRefusal::Busy]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+        )
+        .with_queues(1);
+        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
+        backend
+            .create_dpni(&ConstructName::from("wan0"), &DpniCfg::defaults())
+            .expect("the busy window clears");
+        let captures = backend.drain_captures();
+        let named: Vec<_> = captures.iter().map(|c| (c.family, c.verb, c.seq)).collect();
+        assert_eq!(
+            named,
+            [
+                ("dprc", "open", 0),
+                ("dpni", "create", 1),
+                ("dprc", "set_obj_label", 2),
+                ("dprc", "close", 3),
+            ]
+        );
+        assert_eq!(backend.carrier().carries, 2 + 4);
+        assert_eq!(backend.drain_captures(), []);
     }
 
     // A timed-out command may have run, so it is never resent.

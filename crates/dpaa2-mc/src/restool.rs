@@ -45,6 +45,7 @@ use dpaa2_hal::families::dpseci::GetAttributes as DpseciGetAttributes;
 use dpaa2_hal::{
     ApiVersion, Dpseci, DpseciAttributes, Handle, McPortal, McStatus, TransportRefusal,
 };
+use dpaa2_trace::{Capture, CaptureSource};
 
 use crate::parse;
 use crate::parse::RawDpniAttr;
@@ -1557,6 +1558,13 @@ impl<R: Runner> RestoolMc<R> {
     pub fn observe_dpdmux_info(&self, dpdmux: &ObjectRef) -> Result<parse::RawDpdmuxInfo, Error> {
         let out = self.run_verb(&["dpdmux", "info", &dpdmux.to_string()])?;
         Ok(parse::parse_dpdmux_info(&out))
+    }
+}
+
+/// restool carries no frames the backend can see, so every drain is empty (ADR-0027).
+impl<R: Runner> CaptureSource for RestoolMc<R> {
+    fn drain_captures(&self) -> Vec<Capture> {
+        Vec::new()
     }
 }
 

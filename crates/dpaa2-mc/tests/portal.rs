@@ -7,11 +7,16 @@
 #[macro_use]
 mod contract;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{JournalHandle, McControl, Recording};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DpniId, MacAddr};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpni::DpniCfg;
+use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
@@ -138,6 +143,10 @@ struct FakeMc {
     dpni_options: u32,
     sent: Vec<Frame>,
     open: HashMap<u16, Opened>,
+    /// Every answered pair, shared so a test can read it past the wrapping layers.
+    wire: Rc<RefCell<Vec<(Frame, ResponseFrame)>>>,
+    /// How many creates the firmware refuses with `NO_RESOURCE` before one succeeds.
+    create_refusals: usize,
 }
 
 impl FakeMc {
@@ -147,6 +156,8 @@ impl FakeMc {
             dpni_options: 0,
             sent: Vec::new(),
             open: HashMap::new(),
+            wire: Rc::default(),
+            create_refusals: 0,
         }
     }
 
@@ -257,6 +268,7 @@ impl Carrier for FakeMc {
         } else {
             panic!("command {word:?} on unopened token {token:#06x}");
         }
+        self.wire.borrow_mut().push((frame, answer));
         Ok(answer)
     }
 }
@@ -305,6 +317,12 @@ impl FakeMc {
                 return Err(TransportRefusal::Io(std::io::Error::from_raw_os_error(
                     ENXIO,
                 )));
+            }
+            if self.create_refusals > 0 {
+                self.create_refusals -= 1;
+                // MC_CMD_STATUS_NO_RESOURCE, a firmware verdict with an answer frame.
+                *answer = ResponseFrame::new(0x8, frame.token());
+                return Ok(());
             }
             // `struct mc_rsp_create` id at params 0, synthetic dpni.7.
             answer.set_param_u32(0, 7);
@@ -421,4 +439,160 @@ fn an_uncarried_method_is_the_one_not_carried_refusal() {
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent, []);
+}
+
+/// The answered pairs a [`FakeMc`] saw, readable past the recording layer.
+type Wire = Rc<RefCell<Vec<(Frame, ResponseFrame)>>>;
+
+/// A recording portal over `mc`, its run journal, and the pairs the fake answered. An
+/// unsized create sends `num_queues` 0, as the board session below did.
+fn recorded(mc: FakeMc) -> (Recording<PortalMc<FakeMc>>, JournalHandle, Wire) {
+    let wire = Rc::clone(&mc.wire);
+    let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
+    let backend = PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(0);
+    (Recording::new(backend, Rc::clone(&journal)), journal, wire)
+}
+
+fn create_wan0(mc: &impl McControl) -> Result<DpniId, Error> {
+    mc.create_dpni(&ConstructName::from("wan0"), &DpniCfg::defaults())
+}
+
+/// One board session in the root container: open, an unsized dpni create, close
+/// (evidence `V-HARVEST-1/capture-phase-3-dprc-wiring@L12`, `@L14`, `@L16`).
+const BOARD_OPEN: [u8; 64] = [
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x51, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+const BOARD_CREATE: [u8; 64] = [
+    0x00, 0x00, 0x01, 0x00, 0x33, 0x01, 0x17, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+const BOARD_CLOSE: [u8; 64] = [
+    0x00, 0x00, 0x01, 0x00, 0x33, 0x01, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+/// A board frame under the fake's root token: the board minted 0x0133, the fake mints
+/// [`ROOT_TOKEN`], and every other byte stays the board's.
+fn under_root_token(mut captured: [u8; 64]) -> [u8; 64] {
+    if captured[4..6] != [0, 0] {
+        captured[4..6].copy_from_slice(&ROOT_TOKEN.to_le_bytes());
+    }
+    captured
+}
+
+/// The row's captures are contiguous, and each one is the pair the fake answered at
+/// its seq: the tee stamps every answered pair, so seq indexes the fake's wire.
+fn assert_witnessed(entry: &JournalEntry, wire: &[(Frame, ResponseFrame)]) {
+    let first = entry.captures.first().expect("a session").seq;
+    for (offset, capture) in (0..).zip(&entry.captures) {
+        assert_eq!(capture.seq, first + offset, "contiguous seqs");
+        let (command, response) = wire[usize::try_from(capture.seq).expect("small seq")];
+        assert_eq!(capture.command, command.bytes(), "seq {}", capture.seq);
+        assert_eq!(capture.response, response.bytes(), "seq {}", capture.seq);
+    }
+}
+
+fn names(entry: &JournalEntry) -> Vec<(&'static str, &'static str)> {
+    entry
+        .captures
+        .iter()
+        .map(|capture| (capture.family, capture.verb))
+        .collect()
+}
+
+/// A labelled create's session as the portal sends it; the create is filed under
+/// its target family (mc-portal-backend design D4).
+const LABELLED_CREATE: [(&str, &str); 4] = [
+    ("dprc", "open"),
+    ("dpni", "create"),
+    ("dprc", "set_obj_label"),
+    ("dprc", "close"),
+];
+
+// Spec "A journaled actuation carries its frames": the row holds the observed id and
+// its whole session, named, in wire order, byte-equal to the board's frames.
+#[test]
+fn a_journaled_create_carries_its_whole_session() {
+    let (mc, journal, wire) = recorded(FakeMc::new(State::Populated));
+    let dpni = create_wan0(&mc).expect("create");
+    let journal = journal.borrow();
+    let rows: Vec<&JournalEntry> = journal.entries().collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].record,
+        ActuationRecord::DpniCreated {
+            dpni,
+            container: None
+        }
+    );
+    assert_eq!(names(rows[0]), LABELLED_CREATE);
+    assert_witnessed(rows[0], &wire.borrow());
+    let commands: Vec<[u8; 64]> = rows[0].captures.iter().map(|c| c.command).collect();
+    assert_eq!(commands[0], BOARD_OPEN);
+    assert_eq!(commands[1], under_root_token(BOARD_CREATE));
+    assert_eq!(commands[3], under_root_token(BOARD_CLOSE));
+    // `struct dprc_cmd_set_obj_label`: the created id at params 0, label at 8, type at 24.
+    let (stamp, _) = wire.borrow()[usize::try_from(rows[0].captures[2].seq).expect("small")];
+    assert_eq!(
+        (stamp.param_u32(0), name_at(&stamp, 8), name_at(&stamp, 24)),
+        (7, "wan0".to_owned(), "dpni".to_owned())
+    );
+}
+
+// Spec "A failed verb leaves no journal row": the refused create's session is answered,
+// so it consumes seqs, but it journals nothing and leaves nothing in the next row.
+#[test]
+fn a_refused_create_leaves_no_row_no_residue_and_a_seq_gap() {
+    let mut fake = FakeMc::new(State::Populated);
+    fake.create_refusals = 1;
+    let (mc, journal, wire) = recorded(fake);
+    let err = create_wan0(&mc).expect_err("refused by the firmware");
+    assert!(matches!(err, Error::McStatus { status: 0x8 }), "{err:?}");
+    assert_eq!(journal.borrow().len(), 0);
+    let refused = wire.borrow().len();
+    // Open, the refused create, and the close all answered.
+    assert_eq!(refused, 3);
+
+    create_wan0(&mc).expect("create");
+    let journal = journal.borrow();
+    let rows: Vec<&JournalEntry> = journal.entries().collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(names(rows[0]), LABELLED_CREATE);
+    assert_eq!(
+        rows[0].captures[0].seq, 3,
+        "the refused session's seqs are a gap"
+    );
+    assert_witnessed(rows[0], &wire.borrow());
+}
+
+// Spec "A journaled actuation carries its frames": an observe between actuations
+// journals nothing and leaks nothing into the next row, but it consumes seqs.
+#[test]
+fn an_observe_between_actuations_journals_nothing_but_consumes_seqs() {
+    let (mc, journal, wire) = recorded(FakeMc::new(State::Populated));
+    create_wan0(&mc).expect("create");
+    mc.observe().expect("observe");
+    let observed = wire.borrow().len();
+    assert!(observed > 4, "the observe was carried");
+
+    create_wan0(&mc).expect("create");
+    let journal = journal.borrow();
+    let rows: Vec<&JournalEntry> = journal.entries().collect();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(names(row), LABELLED_CREATE);
+        assert_witnessed(row, &wire.borrow());
+    }
+    assert_eq!(rows[0].captures[0].seq, 0);
+    assert_eq!(
+        usize::try_from(rows[1].captures[0].seq).expect("small"),
+        observed
+    );
 }
