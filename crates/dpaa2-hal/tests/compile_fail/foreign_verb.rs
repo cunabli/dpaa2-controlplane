@@ -10,6 +10,7 @@ impl Verb for Forged {
     type Readback = ();
     const ID: CommandId = CommandId::versioned(0x0c3, 2);
     const REQUIRES: Capabilities = Capabilities::NONE;
+    const NAME: &'static str = "forged";
 
     fn encode_operands(&self, _frame: &mut Frame) {}
 

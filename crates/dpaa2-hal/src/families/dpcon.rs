@@ -28,7 +28,7 @@ family_verbs! {
     family Dpcon;
 
     /// `DPCON_CMDID_GET_ATTR`, no operands.
-    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => () {
+    GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => () {
         encode |_, _frame| {}
         decode |_response| {}
     }

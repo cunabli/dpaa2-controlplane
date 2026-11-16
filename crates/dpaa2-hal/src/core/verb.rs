@@ -47,6 +47,16 @@ pub trait Verb: sealed::Sealed + Copy {
     /// The command word: base above the version nibble.
     const ID: CommandId;
 
+    /// The verb half of the ledger id, as the IR spells it (`get_attr`).
+    /// Captures and journals stamp it with no runtime lookup
+    /// (mc-portal-backend design D10); the ledger check re-derives it (ADR-0026).
+    const NAME: &'static str;
+
+    /// The family half of the ledger id. Defaults to the carrying family; a
+    /// dprc child create or destroy names its target family, as the ledger
+    /// files it (mc-portal-backend design D4). The carrying token stays in the frame.
+    const SUBJECT: &'static str = <Self::Family as Family>::NAME;
+
     /// The capabilities the kernel checks before it sends this verb, as its whitelist
     /// row states them.
     const REQUIRES: Capabilities;
@@ -62,11 +72,12 @@ pub trait Verb: sealed::Sealed + Copy {
 }
 
 /// Declare a family's verbs: one entry per verb, giving its doc, its
-/// operands (tuple fields, if any), its command word, the capabilities it
+/// operands (tuple fields, if any), its ledger name (and subject, when it
+/// differs from the family), its command word, the capabilities it
 /// requires, its readback type, an operand encode, and a response decode.
 ///
 /// Generates one public struct and one [`Verb`] impl per entry, plus a
-/// test-only `VERBS` list of `(name, word, requires)` that the allowlist sweep
+/// test-only `VERBS` list of `(ident, word, requires, subject, name)` that the allowlist sweep
 /// enumerates. One layer deep, so compile-fail diagnostics name the real
 /// types.
 macro_rules! family_verbs {
@@ -74,7 +85,7 @@ macro_rules! family_verbs {
         family $family:ty;
         $(
             $(#[$meta:meta])*
-            $verb:ident $( ( $( pub $field:ty ),+ ) )? = $id:expr, $requires:expr => $readback:ty {
+            $verb:ident $( ( $( pub $field:ty ),+ ) )? as $name:literal $( of $subject:literal )? = $id:expr, $requires:expr => $readback:ty {
                 encode |$this:pat_param, $frame:ident| $encode:block
                 decode |$response:ident| $decode:block
             }
@@ -92,6 +103,8 @@ macro_rules! family_verbs {
                 type Readback = $readback;
                 const ID: $crate::core::frame::CommandId = $id;
                 const REQUIRES: $crate::core::verb::Capabilities = $requires;
+                const NAME: &'static str = $name;
+                $( const SUBJECT: &'static str = $subject; )?
 
                 fn encode_operands(&self, $frame: &mut $crate::core::frame::Frame) {
                     let $this = self;
@@ -102,14 +115,16 @@ macro_rules! family_verbs {
             }
         )+
 
-        /// Every verb this family declares, as `(name, word, requires)`, for
-        /// the allowlist sweep.
+        /// Every verb this family declares, as `(ident, word, requires,
+        /// subject, name)`, for the allowlist sweep and the ledger check.
         #[cfg(test)]
-        pub(crate) const VERBS: &[(&str, $crate::core::frame::CommandId, $crate::core::verb::Capabilities)] =
+        pub(crate) const VERBS: &[(&str, $crate::core::frame::CommandId, $crate::core::verb::Capabilities, &str, &str)] =
             &[$( (
                 stringify!($verb),
                 <$verb as $crate::core::verb::Verb>::ID,
                 <$verb as $crate::core::verb::Verb>::REQUIRES,
+                <$verb as $crate::core::verb::Verb>::SUBJECT,
+                <$verb as $crate::core::verb::Verb>::NAME,
             ) ),+];
     };
 }

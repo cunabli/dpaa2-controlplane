@@ -77,9 +77,15 @@ fn sent_word(send: impl FnOnce(&mut Recorder)) -> CommandId {
 /// Every family's declared verbs.
 type FamilyVerbs = (
     &'static str,
-    &'static [(&'static str, CommandId, Capabilities)],
+    &'static [(
+        &'static str,
+        CommandId,
+        Capabilities,
+        &'static str,
+        &'static str,
+    )],
 );
-const FAMILY_VERBS: [FamilyVerbs; 10] = [
+pub(super) const FAMILY_VERBS: [FamilyVerbs; 10] = [
     ("dprc", super::dprc::VERBS),
     ("dpmac", super::dpmac::VERBS),
     ("dpbp", super::dpbp::VERBS),
@@ -99,7 +105,7 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         words.extend(
             verbs
                 .iter()
-                .map(|(verb, id, _)| (format!("{family} {verb}"), *id)),
+                .map(|(verb, id, ..)| (format!("{family} {verb}"), *id)),
         );
     }
     words.extend([
@@ -179,7 +185,7 @@ fn every_verb_requires_what_its_row_states() {
         checked.extend(
             verbs
                 .iter()
-                .map(|(verb, id, requires)| (format!("{family} {verb}"), *id, *requires)),
+                .map(|(verb, id, requires, ..)| (format!("{family} {verb}"), *id, *requires)),
         );
     }
     checked.extend(

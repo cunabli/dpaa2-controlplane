@@ -370,7 +370,7 @@ family_verbs! {
     family Dprc;
 
     /// `DPRC_CMDID_GET_ATTR`, no operands (`fsl_dprc_cmd.h`).
-    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => DprcAttributes {
+    GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => DprcAttributes {
         encode |_, _frame| {}
         decode |response| {
             DprcAttributes {
@@ -385,14 +385,14 @@ family_verbs! {
     /// `DPRC_CMDID_GET_OBJ_COUNT`, no operands (`fsl_dprc_cmd.h`). The count is
     /// the le32 at params byte 4 of `struct dprc_rsp_get_obj_count`
     /// (`restool/mc_v10/fsl_dprc_cmd.h`:152; `restool/mc_v10/dprc.c`:480).
-    GetObjCount = CommandId::v1(0x159), Capabilities::NONE => u32 {
+    GetObjCount as "get_obj_count" = CommandId::v1(0x159), Capabilities::NONE => u32 {
         encode |_, _frame| {}
         decode |response| { response.param_u32(4) }
     }
 
     /// `DPRC_CMDID_GET_OBJ`: the object index at params 0 of `struct
     /// dprc_cmd_get_obj`, below the [`GetObjCount`] answer.
-    GetObj(pub u32) = CommandId::v1(0x15a), Capabilities::NONE => DprcObject {
+    GetObj(pub u32) as "get_obj" = CommandId::v1(0x15a), Capabilities::NONE => DprcObject {
         encode |GetObj(index), frame| {
             frame.set_param_u32(0, *index);
         }
@@ -415,7 +415,7 @@ family_verbs! {
     /// `DPRC_CMDID_GET_POOL_COUNT`, no operands (`fsl_dprc_cmd.h`). The count
     /// is the le32 at params byte 0 of `struct dprc_rsp_get_pool_count`
     /// (`restool/mc_v10/fsl_dprc_cmd.h`:139; `restool/mc_v10/dprc.c`:400).
-    GetPoolCount = CommandId::v1(0x16a), Capabilities::NONE => u32 {
+    GetPoolCount as "get_pool_count" = CommandId::v1(0x16a), Capabilities::NONE => u32 {
         encode |_, _frame| {}
         decode |response| { response.param_u32(0) }
     }
@@ -424,7 +424,7 @@ family_verbs! {
     /// dprc_cmd_get_pool`. The readback is the pool type, NUL-padded, raw from
     /// params byte 8 of `struct dprc_rsp_get_pool`
     /// (`restool/mc_v10/fsl_dprc_cmd.h`:147; `restool/mc_v10/dprc.c`:445-446).
-    GetPool(pub u32) = CommandId::v1(0x169), Capabilities::NONE => [u8; 16] {
+    GetPool(pub u32) as "get_pool" = CommandId::v1(0x169), Capabilities::NONE => [u8; 16] {
         encode |GetPool(index), frame| {
             frame.set_param_u32(0, *index);
         }
@@ -435,7 +435,7 @@ family_verbs! {
     /// dprc_cmd_get_res_count`. The count is the le32 at params byte 0 of
     /// `struct dprc_rsp_get_res_count` (`restool/mc_v10/fsl_dprc_cmd.h`:181;
     /// `restool/mc_v10/dprc.c`:578).
-    GetResCount(pub ResourceType) = CommandId::v1(0x15b), Capabilities::NONE => u32 {
+    GetResCount(pub ResourceType) as "get_res_count" = CommandId::v1(0x15b), Capabilities::NONE => u32 {
         encode |GetResCount(ResourceType(name)), frame| {
             set_bytes(frame, 8, name);
         }
@@ -444,7 +444,7 @@ family_verbs! {
 
     /// `DPRC_CMDID_GET_CONNECTION`: endpoint 1 in `struct
     /// dprc_cmd_get_connection`.
-    GetConnection(pub Endpoint) = CommandId::v1(0x16c), Capabilities::NONE => DprcConnection {
+    GetConnection(pub Endpoint) as "get_connection" = CommandId::v1(0x16c), Capabilities::NONE => DprcConnection {
         encode |GetConnection(endpoint), frame| {
             set_endpoint(frame, 0, 8, *endpoint);
         }
@@ -463,7 +463,7 @@ family_verbs! {
     /// `DPRC_RES_REQ_OPT_PLUGGED`. `struct dprc_cmd_assign` with
     /// `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0 (`fsl_dprc.h`). Omitted:
     /// `DPRC_RES_REQ_OPT_ALIGNED` and counted resource assigns.
-    Assign(pub u32, pub ObjectType, pub u32, pub bool) = CommandId::v1(0x157), Capabilities::NET_ADMIN => () {
+    Assign(pub u32, pub ObjectType, pub u32, pub bool) as "assign" = CommandId::v1(0x157), Capabilities::NET_ADMIN => () {
         encode |Assign(container, object, id, plugged), frame| {
             // DPRC_RES_REQ_OPT_EXPLICIT 0x1, DPRC_RES_REQ_OPT_PLUGGED 0x4 (fsl_dprc.h).
             frame.set_param_u32(0, *container);
@@ -478,7 +478,7 @@ family_verbs! {
     /// container giving it back, object type, object id (`id_base_align`).
     /// `struct dprc_cmd_unassign` with `DPRC_RES_REQ_OPT_EXPLICIT` and `num` 0
     /// (`fsl_dprc.h`). Omitted: other options and counted resource unassigns.
-    Unassign(pub u32, pub ObjectType, pub u32) = CommandId::v1(0x158), Capabilities::NET_ADMIN => () {
+    Unassign(pub u32, pub ObjectType, pub u32) as "unassign" = CommandId::v1(0x158), Capabilities::NET_ADMIN => () {
         encode |Unassign(container, object, id), frame| {
             frame.set_param_u32(0, *container);
             frame.set_param_u32(4, 0x1); // DPRC_RES_REQ_OPT_EXPLICIT (fsl_dprc.h)
@@ -490,7 +490,7 @@ family_verbs! {
 
     /// `DPRC_CMDID_SET_OBJ_LABEL`; operands: object type, object id, new label
     /// (`struct dprc_cmd_set_obj_label`).
-    SetObjLabel(pub ObjectType, pub u32, pub Label) = CommandId::v1(0x161), Capabilities::NET_ADMIN => () {
+    SetObjLabel(pub ObjectType, pub u32, pub Label) as "set_obj_label" = CommandId::v1(0x161), Capabilities::NET_ADMIN => () {
         encode |SetObjLabel(object, id, label), frame| {
             frame.set_param_u32(0, *id);
             set_bytes(frame, 8, &label.0);
@@ -501,7 +501,7 @@ family_verbs! {
 
     /// `DPRC_CMDID_CONNECT`: `struct dprc_cmd_connect`. Omitted, encoded
     /// zero: `max_rate`, `committed_rate`.
-    Connect(pub Endpoint, pub Endpoint) = CommandId::v1(0x167), Capabilities::NET_ADMIN => () {
+    Connect(pub Endpoint, pub Endpoint) as "connect" = CommandId::v1(0x167), Capabilities::NET_ADMIN => () {
         encode |Connect(first, second), frame| {
             set_endpoint(frame, 0, 16, *first);
             set_endpoint(frame, 8, 40, *second);
@@ -510,7 +510,7 @@ family_verbs! {
     }
 
     /// `DPRC_CMDID_DISCONNECT`: `struct dprc_cmd_disconnect`.
-    Disconnect(pub Endpoint) = CommandId::v1(0x168), Capabilities::NET_ADMIN => () {
+    Disconnect(pub Endpoint) as "disconnect" = CommandId::v1(0x168), Capabilities::NET_ADMIN => () {
         encode |Disconnect(endpoint), frame| {
             // struct dprc_cmd_disconnect widens interface_id to u32.
             frame.set_param_u32(0, endpoint.id);
@@ -528,7 +528,7 @@ family_verbs! {
     /// container id, the le32 at params byte 8 of `struct
     /// dprc_rsp_create_container` (`restool/mc_v10/fsl_dprc_cmd.h`:99;
     /// `restool/mc_v10/dprc.c`:141).
-    CreateContainer(pub u32, pub Label) = CommandId::versioned(0x151, 2), Capabilities::NET_ADMIN => u32 {
+    CreateContainer(pub u32, pub Label) as "create_cont" = CommandId::versioned(0x151, 2), Capabilities::NET_ADMIN => u32 {
         encode |CreateContainer(options, label), frame| {
             frame.set_param_u32(0, *options);
             frame.set_param_u32(4, u32::from(u16::MAX)); // DPRC_GET_ICID_FROM_POOL
@@ -540,7 +540,7 @@ family_verbs! {
 
     /// `DPRC_CMDID_DESTROY_CONT`: the child container id in `struct
     /// dprc_cmd_destroy_container`.
-    DestroyContainer(pub u32) = CommandId::v1(0x152), Capabilities::NET_ADMIN => () {
+    DestroyContainer(pub u32) as "destroy_cont" = CommandId::v1(0x152), Capabilities::NET_ADMIN => () {
         encode |DestroyContainer(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -548,13 +548,13 @@ family_verbs! {
     }
 
     /// `DPBP_CMDID_CREATE`, no operands (`fsl_dpbp_cmd.h`); reads back the new id.
-    CreateDpbp = CommandId::v1(0x904), Capabilities::NET_ADMIN => u32 {
+    CreateDpbp as "create" of "dpbp" = CommandId::v1(0x904), Capabilities::NET_ADMIN => u32 {
         encode |_, _frame| {}
         decode |response| { object_id(response) }
     }
 
     /// `DPBP_CMDID_DESTROY`: `struct dpbp_cmd_destroy` object id.
-    DestroyDpbp(pub u32) = CommandId::v1(0x984), Capabilities::NET_ADMIN => () {
+    DestroyDpbp(pub u32) as "destroy" of "dpbp" = CommandId::v1(0x984), Capabilities::NET_ADMIN => () {
         encode |DestroyDpbp(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -563,7 +563,7 @@ family_verbs! {
 
     /// `DPCON_CMDID_CREATE`: the number of priorities in `struct
     /// dpcon_cmd_create` (`fsl_dpcon_cmd.h`); reads back the new id.
-    CreateDpcon(pub u8) = CommandId::v1(0x908), Capabilities::NET_ADMIN => u32 {
+    CreateDpcon(pub u8) as "create" of "dpcon" = CommandId::v1(0x908), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpcon(num_priorities), frame| {
             frame.set_param_u8(0, *num_priorities);
         }
@@ -571,7 +571,7 @@ family_verbs! {
     }
 
     /// `DPCON_CMDID_DESTROY`: `struct dpcon_cmd_destroy` object id.
-    DestroyDpcon(pub u32) = CommandId::v1(0x988), Capabilities::NET_ADMIN => () {
+    DestroyDpcon(pub u32) as "destroy" of "dpcon" = CommandId::v1(0x988), Capabilities::NET_ADMIN => () {
         encode |DestroyDpcon(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -581,7 +581,7 @@ family_verbs! {
     /// `DPMCP_CMDID_CREATE` (`DPMCP_CMD_V2`): `struct dpmcp_cmd_create` with
     /// `DPMCP_GET_PORTAL_ID_FROM_POOL` (`fsl_dpmcp.h`); reads back the new id.
     /// Omitted: explicit portal id, `options`.
-    CreateDpmcp = CommandId::versioned(0x90b, 2), Capabilities::NET_ADMIN => u32 {
+    CreateDpmcp as "create" of "dpmcp" = CommandId::versioned(0x90b, 2), Capabilities::NET_ADMIN => u32 {
         encode |_, frame| {
             // DPMCP_GET_PORTAL_ID_FROM_POOL (-1) at portal_id.
             frame.set_param_u32(0, u32::MAX);
@@ -590,7 +590,7 @@ family_verbs! {
     }
 
     /// `DPMCP_CMDID_DESTROY`: `struct dpmcp_cmd_destroy` object id.
-    DestroyDpmcp(pub u32) = CommandId::v1(0x98b), Capabilities::NET_ADMIN => () {
+    DestroyDpmcp(pub u32) as "destroy" of "dpmcp" = CommandId::v1(0x98b), Capabilities::NET_ADMIN => () {
         encode |DestroyDpmcp(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -599,7 +599,7 @@ family_verbs! {
 
     /// `DPIO_CMDID_CREATE`: `struct dpio_cmd_create` (`fsl_dpio_cmd.h`); reads
     /// back the new id.
-    CreateDpio(pub DpioCreate) = CommandId::v1(0x903), Capabilities::NET_ADMIN => u32 {
+    CreateDpio(pub DpioCreate) as "create" of "dpio" = CommandId::v1(0x903), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpio(cfg), frame| {
             frame.set_param_u8(2, cfg.channel_mode as u8);
             frame.set_param_u8(4, cfg.num_priorities);
@@ -608,7 +608,7 @@ family_verbs! {
     }
 
     /// `DPIO_CMDID_DESTROY`: `struct dpio_cmd_destroy` object id (`fsl_dpio_cmd.h`).
-    DestroyDpio(pub u32) = CommandId::v1(0x983), Capabilities::NET_ADMIN => () {
+    DestroyDpio(pub u32) as "destroy" of "dpio" = CommandId::v1(0x983), Capabilities::NET_ADMIN => () {
         encode |DestroyDpio(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -617,7 +617,7 @@ family_verbs! {
 
     /// `DPNI_CMDID_CREATE` (`DPNI_CMD_V7`): `struct dpni_cmd_create`
     /// (`fsl_dpni_cmd.h`); reads back the new id.
-    CreateDpni(pub DpniCreate) = CommandId::versioned(0x901, 7), Capabilities::NET_ADMIN => u32 {
+    CreateDpni(pub DpniCreate) as "create" of "dpni" = CommandId::versioned(0x901, 7), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpni(cfg), frame| {
             frame.set_param_u32(0, cfg.options);
             frame.set_param_u8(4, cfg.num_queues);
@@ -632,7 +632,7 @@ family_verbs! {
     }
 
     /// `DPNI_CMDID_DESTROY`: `struct dpni_cmd_destroy` object id.
-    DestroyDpni(pub u32) = CommandId::v1(0x981), Capabilities::NET_ADMIN => () {
+    DestroyDpni(pub u32) as "destroy" of "dpni" = CommandId::v1(0x981), Capabilities::NET_ADMIN => () {
         encode |DestroyDpni(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -641,7 +641,7 @@ family_verbs! {
 
     /// `DPSW_CMDID_CREATE` (`DPSW_CMD_V3`): `struct dpsw_cmd_create`
     /// (`fsl_dpsw_cmd.h`); reads back the new id.
-    CreateDpsw(pub DpswCreate) = CommandId::versioned(0x902, 3), Capabilities::NET_ADMIN => u32 {
+    CreateDpsw(pub DpswCreate) as "create" of "dpsw" = CommandId::versioned(0x902, 3), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpsw(cfg), frame| {
             frame.set_param_u16(0, cfg.num_ifs);
             frame.set_param_u8(2, cfg.max_fdbs);
@@ -656,7 +656,7 @@ family_verbs! {
     }
 
     /// `DPSW_CMDID_DESTROY`: `struct dpsw_cmd_destroy` object id.
-    DestroyDpsw(pub u32) = CommandId::v1(0x982), Capabilities::NET_ADMIN => () {
+    DestroyDpsw(pub u32) as "destroy" of "dpsw" = CommandId::v1(0x982), Capabilities::NET_ADMIN => () {
         encode |DestroyDpsw(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -665,7 +665,7 @@ family_verbs! {
 
     /// `DPDMUX_CMDID_CREATE` (`DPDMUX_CMD_V4`): `struct dpdmux_cmd_create`
     /// (`fsl_dpdmux_cmd.h`); reads back the new id.
-    CreateDpdmux(pub DpdmuxCreate) = CommandId::versioned(0x906, 4), Capabilities::NET_ADMIN => u32 {
+    CreateDpdmux(pub DpdmuxCreate) as "create" of "dpdmux" = CommandId::versioned(0x906, 4), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpdmux(cfg), frame| {
             frame.set_param_u8(0, cfg.method as u8);
             frame.set_param_u16(2, cfg.num_ifs);
@@ -677,7 +677,7 @@ family_verbs! {
     }
 
     /// `DPDMUX_CMDID_DESTROY`: `struct dpdmux_cmd_destroy` object id.
-    DestroyDpdmux(pub u32) = CommandId::v1(0x986), Capabilities::NET_ADMIN => () {
+    DestroyDpdmux(pub u32) as "destroy" of "dpdmux" = CommandId::v1(0x986), Capabilities::NET_ADMIN => () {
         encode |DestroyDpdmux(id), frame| {
             frame.set_param_u32(0, *id);
         }
@@ -686,7 +686,7 @@ family_verbs! {
 
     /// `DPSECI_CMDID_CREATE` (`DPSECI_CMD_V3`): `struct dpseci_cmd_create`
     /// (`fsl_dpseci_cmd.h`); reads back the new id.
-    CreateDpseci(pub DpseciCreate) = CommandId::versioned(0x909, 3), Capabilities::NET_ADMIN => u32 {
+    CreateDpseci(pub DpseciCreate) as "create" of "dpseci" = CommandId::versioned(0x909, 3), Capabilities::NET_ADMIN => u32 {
         encode |CreateDpseci(cfg), frame| {
             set_bytes(frame, 0, &cfg.priorities);
             frame.set_param_u8(8, cfg.num_tx_queues);
@@ -696,7 +696,7 @@ family_verbs! {
     }
 
     /// `DPSECI_CMDID_DESTROY`: `struct dpseci_cmd_destroy` object id.
-    DestroyDpseci(pub u32) = CommandId::v1(0x989), Capabilities::NET_ADMIN => () {
+    DestroyDpseci(pub u32) as "destroy" of "dpseci" = CommandId::v1(0x989), Capabilities::NET_ADMIN => () {
         encode |DestroyDpseci(id), frame| {
             frame.set_param_u32(0, *id);
         }

@@ -75,7 +75,7 @@ family_verbs! {
     family Dpseci;
 
     /// `DPSECI_CMDID_GET_ATTR`, no operands.
-    GetAttributes = CommandId::v1(0x004), Capabilities::NONE => DpseciAttributes {
+    GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => DpseciAttributes {
         encode |_, _frame| {}
         decode |response| {
             DpseciAttributes {
@@ -90,7 +90,7 @@ family_verbs! {
     /// `DPSECI_CMDID_GET_TX_QUEUE`; the operand is the queue index, relative
     /// to the object's configured count, at params 5 of `struct
     /// dpseci_cmd_get_queue`.
-    GetTxQueue(pub u8) = CommandId::v1(0x197), Capabilities::NONE => TxQueue {
+    GetTxQueue(pub u8) as "get_tx_queue" = CommandId::v1(0x197), Capabilities::NONE => TxQueue {
         encode |GetTxQueue(queue), frame| {
             frame.set_param_u8(5, *queue);
         }

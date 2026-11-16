@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::whitelist_sweep::every_word;
+use super::whitelist_sweep::{FAMILY_VERBS, every_word};
 
 /// The silicon export: it carries the ledger rows.
 const SILICON_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
@@ -86,23 +86,11 @@ fn encoded() -> Encoded {
             "sweep label names no family: {label}"
         );
         encoded.insert((family.to_owned(), id.raw()));
-        // The catalogue files a child's create/destroy under its target family (mc-portal-backend design D4).
-        if let Some(("dprc", variant)) = label.split_once(' ') {
-            let ident: String = variant
-                .chars()
-                .take_while(char::is_ascii_alphanumeric)
-                .collect();
-            let target = ident
-                .strip_prefix("Create")
-                .or_else(|| ident.strip_prefix("Destroy"))
-                .map(str::to_ascii_lowercase);
-            if let Some(target) = target.filter(|target| target != "container") {
-                assert!(
-                    target.starts_with("dp") && target.bytes().all(|b| b.is_ascii_lowercase()),
-                    "dprc lifecycle variant names no family: {label}"
-                );
-                encoded.insert((target, id.raw()));
-            }
+    }
+    // A dprc child's create/destroy also counts for its subject, the target family (mc-portal-backend design D4).
+    for (_, verbs) in FAMILY_VERBS {
+        for (_, id, _, subject, _) in verbs {
+            encoded.insert(((*subject).to_owned(), id.raw()));
         }
     }
     encoded
@@ -168,6 +156,20 @@ fn version_disagreements(
     red
 }
 
+/// Compiled verbs with no ledger row, as `subject.name`, in sweep order: the
+/// catalogue gap (bead dpaa2-controlplane-ogz). Shrinks as rows land.
+const ROWLESS: [&str; 9] = [
+    "dprc.get_pool_count",
+    "dprc.get_pool",
+    "dprc.set_obj_label",
+    "dpmac.get_counter",
+    "dpsw.if_get_counter",
+    "dpsw.if_get_taildrop",
+    "dpsw.if_get_max_frame_length",
+    "dpdmux.if_get_counter",
+    "dpdmux.get_max_frame_length",
+];
+
 fn row(id: &str, version: u8, backend: &str, evidence: usize) -> LedgerRow {
     LedgerRow {
         id: id.to_owned(),
@@ -182,6 +184,20 @@ fn the_exported_ledger_covers_the_catalogue() {
     let (ledger, catalogue) = (ledger(), catalogue());
     let ids: HashSet<&str> = ledger.iter().map(|row| row.id.as_str()).collect();
     assert_eq!(ids, catalogue.keys().map(String::as_str).collect());
+}
+
+// A misspelt name or subject drops its verb out of the ledger, so it shows up
+// here next to the pinned gap (mc-portal-backend design D10).
+#[test]
+fn every_verb_names_its_ledger_row() {
+    let ids: HashSet<String> = ledger().into_iter().map(|row| row.id).collect();
+    let rowless: Vec<String> = FAMILY_VERBS
+        .iter()
+        .flat_map(|(_, verbs)| verbs.iter())
+        .map(|(_, _, _, subject, name)| format!("{subject}.{name}"))
+        .filter(|id| !ids.contains(id))
+        .collect();
+    assert_eq!(rowless, ROWLESS);
 }
 
 #[test]

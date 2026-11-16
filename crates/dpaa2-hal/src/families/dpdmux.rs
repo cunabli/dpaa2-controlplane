@@ -74,7 +74,7 @@ family_verbs! {
 
     /// `DPDMUX_CMDID_GET_ATTR` (`DPDMUX_CMD_V2`), no operands. The V3 and V4
     /// forms wait for a capture.
-    GetAttributes = CommandId::versioned(0x004, 2), Capabilities::NONE => DpdmuxAttributes {
+    GetAttributes as "get_attr" = CommandId::versioned(0x004, 2), Capabilities::NONE => DpdmuxAttributes {
         encode |_, _frame| {}
         decode |response| {
             DpdmuxAttributes {
@@ -94,7 +94,7 @@ family_verbs! {
     /// `counter_type` at 2. The value is the le64 at params byte 8 of `struct
     /// dpdmux_rsp_if_get_counter` (`restool/mc_v10/fsl_dpdmux_cmd.h`:82;
     /// `restool/mc_v10/dpdmux.c`:398).
-    IfGetCounter(pub u16, pub DpdmuxCounter) = CommandId::v1(0x0b2), Capabilities::NONE => u64 {
+    IfGetCounter(pub u16, pub DpdmuxCounter) as "if_get_counter" = CommandId::v1(0x0b2), Capabilities::NONE => u64 {
         encode |IfGetCounter(interface, counter), frame| {
             frame.set_param_u16(0, *interface);
             frame.set_param_u8(2, *counter as u8);
@@ -107,7 +107,7 @@ family_verbs! {
     /// length is the le16 at params byte 0 of `struct
     /// dpdmux_rsp_get_max_frame_len` (`restool/mc_v10/fsl_dpdmux_cmd.h`:152;
     /// `restool/mc_v10/dpdmux.c`:440), written over the command's `if_id`.
-    GetMaxFrameLength(pub u16) = CommandId::v1(0x0a2), Capabilities::NONE => u16 {
+    GetMaxFrameLength(pub u16) as "get_max_frame_length" = CommandId::v1(0x0a2), Capabilities::NONE => u16 {
         encode |GetMaxFrameLength(interface), frame| {
             frame.set_param_u16(0, *interface);
         }
