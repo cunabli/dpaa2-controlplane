@@ -8,7 +8,7 @@
 //! enumerates. Because the type and its sweep entry come from one list, no
 //! verb exists unswept.
 
-use crate::core::frame::{CommandId, Frame, ResponseFrame};
+use crate::core::frame::{CommandId, FRAME_LEN, Frame, HEADER_TOKEN, ResponseFrame};
 use crate::core::handle::{Family, sealed};
 
 /// A capability set shaped like the kernel's bitmask (`include/uapi/linux/capability.h`):
@@ -86,8 +86,8 @@ pub trait Verb: sealed::Sealed + Copy {
 /// decode, and a response decode. The inverse arm is mandatory, so no verb
 /// exists without it (bead dpaa2-controlplane-lah.21).
 ///
-/// Generates one public struct and one [`Verb`] impl per entry, plus a
-/// test-only `VERBS` list of `(ident, word, requires, subject, name)` that the allowlist sweep
+/// Generates one public struct and one [`Verb`] impl per entry, the
+/// family's [`Rerender`] dispatcher `rerender`, plus a test-only `VERBS` list of `(ident, word, requires, subject, name)` that the allowlist sweep
 /// enumerates. One layer deep, so compile-fail diagnostics name the real
 /// types.
 macro_rules! family_verbs {
@@ -128,6 +128,21 @@ macro_rules! family_verbs {
             }
         )+
 
+        /// Re-render a captured command frame through this family's verbs:
+        /// match its command base, decode its operands, and encode them back
+        /// on the send path (mc-portal-backend design D15).
+        #[must_use]
+        pub fn rerender(command: &[u8; 64]) -> $crate::core::verb::Rerender {
+            let frame = $crate::core::frame::Frame(*command);
+            let base = frame.command_id().base();
+            $(
+                if base == <$verb as $crate::core::verb::Verb>::ID.base() {
+                    return $crate::core::verb::rerendered::<$verb>(&frame);
+                }
+            )+
+            $crate::core::verb::Rerender::NotInFamily
+        }
+
         /// Every verb this family declares, as `(ident, word, requires,
         /// subject, name)`, for the allowlist sweep and the ledger check.
         #[cfg(test)]
@@ -143,6 +158,55 @@ macro_rules! family_verbs {
 }
 
 pub(crate) use family_verbs;
+
+/// One captured command frame re-rendered through its family's typed verbs,
+/// the byte-differential's per-frame input (mc-portal-backend design D15;
+/// bead dpaa2-controlplane-lah.21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rerender {
+    /// No verb of the family carries the frame's command base.
+    NotInFamily,
+    /// A verb matched, but its declared operand bytes have no value of its
+    /// operand type ([`Verb::decode_operands`] answered `None`).
+    OutOfDomain {
+        /// The verb's ledger subject.
+        subject: &'static str,
+        /// The verb's ledger name.
+        name: &'static str,
+    },
+    /// The verb matched and re-rendered.
+    Rendered {
+        /// The verb's ledger subject.
+        subject: &'static str,
+        /// The verb's ledger name.
+        name: &'static str,
+        /// The captured frame with its token re-encoded to the canonical 0.
+        canonical: [u8; FRAME_LEN],
+        /// The frame the verb sends under token 0, built from the decoded
+        /// operands; the header carries the compiled command word, so a
+        /// captured version nibble that differs diverges here.
+        rendered: [u8; FRAME_LEN],
+    },
+}
+
+/// Re-render `frame` as verb `C`: decode its operands and send-encode them
+/// under token 0 beside the token-canonical capture.
+pub(crate) fn rerendered<C: Verb>(frame: &Frame) -> Rerender {
+    let Some(verb) = C::decode_operands(frame) else {
+        return Rerender::OutOfDomain {
+            subject: C::SUBJECT,
+            name: C::NAME,
+        };
+    };
+    let mut canonical = frame.0;
+    canonical[HEADER_TOKEN..HEADER_TOKEN + 2].fill(0);
+    Rerender::Rendered {
+        subject: C::SUBJECT,
+        name: C::NAME,
+        canonical,
+        rendered: encoded(&verb, 0).0,
+    }
+}
 
 /// Build the frame a verb sends under `token`.
 pub(crate) fn encoded<C: Verb>(verb: &C, token: u16) -> Frame {

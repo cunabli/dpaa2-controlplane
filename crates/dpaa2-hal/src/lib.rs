@@ -21,7 +21,7 @@ pub use crate::core::handle::{
     Carrier, Family, Handle, LeakRecord, SESSION_REQUIRES, drain_leaked_handles,
 };
 pub use crate::core::portal::{ApiVersion, McPortal, TransportRefusal};
-pub use crate::core::verb::{Capabilities, Verb};
+pub use crate::core::verb::{Capabilities, Rerender, Verb};
 pub use families::dpbp::Dpbp;
 pub use families::dpcon::Dpcon;
 pub use families::dpdmux::{Dpdmux, DpdmuxAttributes, DpdmuxCounter};

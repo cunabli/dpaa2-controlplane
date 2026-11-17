@@ -324,7 +324,7 @@ mod tests {
     use super::*;
     use crate::core::frame::{ResponseFrame, STATUS_OK};
     use crate::core::handle::Handle;
-    use crate::core::verb::{Verb, answer_with};
+    use crate::core::verb::{Rerender, Verb, answer_with};
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -728,5 +728,49 @@ mod tests {
         assert_eq!(DpmacCounter::EgrPfc7 as u8, 61);
         assert_eq!(DpmacCounter::from_code(61), Some(DpmacCounter::EgrPfc7));
         assert_eq!(DpmacCounter::from_code(62), None);
+    }
+
+    /// The re-render dispatcher answers all three ways on a captured frame:
+    /// rendered byte-equal once the token is canonical, out of domain for a
+    /// counter past the enum, and not in the family for a non-verb word. A
+    /// version nibble the compiled id does not carry diverges in the header
+    /// (mc-portal-backend design D15).
+    #[test]
+    fn rerender_answers_rendered_out_of_domain_and_not_in_family() {
+        let Rerender::Rendered {
+            name,
+            canonical,
+            rendered,
+            ..
+        } = rerender(&GET_COUNTER_ING_ALL_FRAME)
+        else {
+            panic!("a captured get_counter re-renders");
+        };
+        assert_eq!(name, "get_counter");
+        assert_eq!(&canonical[4..6], &[0, 0]);
+        assert_eq!(canonical, rendered);
+
+        let mut v2 = GET_COUNTER_ING_ALL_FRAME;
+        v2[6] = 0x42;
+        let Rerender::Rendered {
+            canonical,
+            rendered,
+            ..
+        } = rerender(&v2)
+        else {
+            panic!("the base still matches");
+        };
+        assert_ne!(canonical[6], rendered[6]);
+
+        let mut wide = GET_COUNTER_ING_ALL_FRAME;
+        wide[8] = 200;
+        assert_eq!(
+            rerender(&wide),
+            Rerender::OutOfDomain {
+                subject: "dpmac",
+                name: "get_counter"
+            }
+        );
+        assert_eq!(rerender(&GET_API_VERSION), Rerender::NotInFamily);
     }
 }
