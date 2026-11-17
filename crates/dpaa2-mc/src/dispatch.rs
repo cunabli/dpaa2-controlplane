@@ -19,6 +19,7 @@ use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::DpswCfg;
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
+use dpaa2_trace::{Capture, CaptureSource};
 
 /// The backend a ledger family rides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +81,16 @@ impl<R: McControl, P: McControl> DispatchMc<R, P> {
         } else {
             &self.restool
         }
+    }
+}
+
+/// Drains the restool leg, then the portal leg. The portal leg carries the frames (ADR-0027);
+/// restool's drain is empty today (mc-portal-backend task 5.5).
+impl<R: CaptureSource, P: CaptureSource> CaptureSource for DispatchMc<R, P> {
+    fn drain_captures(&self) -> Vec<Capture> {
+        let mut captures = self.restool.drain_captures();
+        captures.extend(self.portal.drain_captures());
+        captures
     }
 }
 
@@ -577,6 +588,18 @@ mod tests {
         }
     }
 
+    impl CaptureSource for Tag {
+        fn drain_captures(&self) -> Vec<Capture> {
+            vec![Capture {
+                seq: 0,
+                command: [0; 64],
+                response: [0; 64],
+                family: self.0,
+                verb: "open",
+            }]
+        }
+    }
+
     fn dispatch(projection: &[(Family, Backend)], force_restool: bool) -> DispatchMc<Tag, Tag> {
         DispatchMc::with_projection(Tag("restool"), Tag("portal"), projection, force_restool)
     }
@@ -676,5 +699,15 @@ mod tests {
         );
         let forced = every_carrier(&dispatch(&all_portal, true));
         assert_eq!(forced, vec!["restool"; forced.len()]);
+    }
+
+    #[test]
+    fn a_drain_carries_the_restool_leg_then_the_portal_leg() {
+        let families: Vec<_> = dispatch(&LEDGER_PROJECTION, false)
+            .drain_captures()
+            .iter()
+            .map(|c| c.family)
+            .collect();
+        assert_eq!(families, ["restool", "portal"]);
     }
 }

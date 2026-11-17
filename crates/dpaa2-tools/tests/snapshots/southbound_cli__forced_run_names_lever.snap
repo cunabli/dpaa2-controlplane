@@ -1,0 +1,8 @@
+---
+source: crates/dpaa2-tools/tests/southbound_cli.rs
+expression: text
+---
+southbound: restool forced by --southbound restool — the portal was bypassed and migrated ledger defaults did not apply
+  dprc: restool
+  dpni: restool
+  dpmac: restool

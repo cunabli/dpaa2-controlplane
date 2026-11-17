@@ -1470,6 +1470,25 @@ fn render_counters(out: &mut String, counters: &CounterReadout) {
     }
 }
 
+/// Renders the southbound lever line and one row per family naming the backend its verbs ride.
+/// Anchor: mc-portal-backend task 5.5; provisioning-cli spec "The incident lever is visible in
+/// the run report". `rows` pairs each family name with the backend name actually used.
+#[must_use]
+pub fn render_southbound(forced: bool, rows: &[(&str, &str)]) -> String {
+    let mut out = if forced {
+        "southbound: restool forced by --southbound restool — the portal was bypassed and \
+         migrated ledger defaults did not apply\n"
+            .to_owned()
+    } else {
+        "southbound: ledger default — each family rides the backend the migration ledger names\n"
+            .to_owned()
+    };
+    for (family, backend) in rows {
+        let _ = writeln!(out, "  {family}: {backend}");
+    }
+    out
+}
+
 /// Renders the one-line mid-run failure-policy preview the dry-run prints last.
 /// Anchor: plan-rollback design D6; spec "The dry-run output SHALL state the run's selected
 /// policy" — the operator sees the failure disposition the run would execute under beside the

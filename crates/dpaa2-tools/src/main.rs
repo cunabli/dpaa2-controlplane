@@ -23,12 +23,15 @@ use dpaa2_api::plan::Class;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
 use dpaa2_api::plan::rollback_exec::apply_failure_policy;
-use dpaa2_mc::{RestoolMc, SysfsKernel};
+use dpaa2_hal::{FslMcSysfs, McPortal};
+use dpaa2_mc::portal_judgment::HeldCapabilities;
+use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
 use dpaa2_tools::engine::{
     self, ContainerOutcome, ConvergeConfig, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
 use dpaa2_tools::{StatusReport, complete_kernel, link, render, status};
+use dpaa2_trace::CaptureSource;
 
 /// Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
 #[derive(Parser, Debug)]
@@ -42,8 +45,26 @@ struct Cli {
     #[arg(long, default_value = dpaa2_mc::DEFAULT_CONTAINER, global = true)]
     container: String,
 
+    /// The southbound strategy (mc-portal-backend design D6): `ledger` (default) routes each
+    /// family by the migration ledger; `restool` forces every family to restool and never opens
+    /// the portal.
+    #[arg(long, value_enum, default_value_t = SouthboundArg::Ledger, global = true)]
+    southbound: SouthboundArg,
+
     #[command(subcommand)]
     command: Command,
+}
+
+/// The `--southbound` strategy (mc-portal-backend design D6; provisioning-cli spec "Southbound
+/// selection is an invocation concern"): chosen per invocation, never read from topology intent.
+/// A CLI-side mirror so `dpaa2-api` stays free of the `clap` dependency.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+enum SouthboundArg {
+    /// Each family rides the backend the migration ledger defaults it to (the default).
+    #[default]
+    Ledger,
+    /// Every family rides restool and the portal is never opened (the incident lever).
+    Restool,
 }
 
 /// The `--allow` gate value (ADR-0015 decision 12): the maximum disruption class an
@@ -164,11 +185,73 @@ fn main() -> ExitCode {
     }
 }
 
-#[allow(clippy::too_many_lines)] // one linear block per operator subcommand, by design
+/// Seats the southbound the invocation selects, then runs the subcommand (mc-portal-backend
+/// task 5.5; mc-portal-backend design D6). The portal opens only when the ledger routes a
+/// family to it and the lever is
+/// off; a failure to open it is refused before any verb. Otherwise plain restool is seated, which
+/// routes identically when no family is migrated.
 fn run(cli: &Cli) -> Result<ExitCode, Error> {
-    let mc = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), cli.container.clone());
+    let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), cli.container.clone());
     let kernel = SysfsKernel::new(cli.container.clone());
+    let forced = cli.southbound == SouthboundArg::Restool;
+    let portal_needed = !forced && LEDGER_PROJECTION.iter().any(|(_, b)| *b == Backend::Portal);
+    if !portal_needed {
+        return run_with(restool, kernel, cli);
+    }
+    match open_portal(&cli.container) {
+        Ok(portal) => run_with(DispatchMc::new(restool, portal, false), kernel, cli),
+        Err(why) => {
+            println!(
+                "refused: the ledger routes families to the portal, but {why}; nothing ran.\n\
+                 re-run with `--southbound restool` to bypass the portal."
+            );
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
 
+/// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming the
+/// failing step on any error.
+fn open_portal(container: &str) -> Result<PortalMc<McPortal>, String> {
+    let root = container
+        .rsplit_once('.')
+        .and_then(|(_, n)| n.parse::<u32>().ok())
+        .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
+    let device = format!("/dev/{container}");
+    let portal = McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
+    let capabilities = HeldCapabilities::read()
+        .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
+    Ok(PortalMc::new(
+        portal,
+        capabilities,
+        root,
+        FslMcSysfs::new(container),
+    ))
+}
+
+/// Each family paired with the backend its verbs ride: the ledger's, or restool for every family
+/// under the lever (mc-portal-backend task 5.5).
+fn southbound_rows(forced: bool) -> Vec<(&'static str, &'static str)> {
+    LEDGER_PROJECTION
+        .iter()
+        .map(|&(family, backend)| {
+            let used = if forced || backend == Backend::Restool {
+                "restool"
+            } else {
+                "portal"
+            };
+            (family.as_str(), used)
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_lines)] // one linear block per operator subcommand, by design
+fn run_with<M: McControl + CaptureSource>(
+    mc: M,
+    kernel: SysfsKernel,
+    cli: &Cli,
+) -> Result<ExitCode, Error> {
+    let forced = cli.southbound == SouthboundArg::Restool;
     match &cli.command {
         Command::Scan => {
             let observed = engine::observe(&mc, &kernel)?;
@@ -253,6 +336,10 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
             })
         }
         Command::DryRun { prune, on_failure } => {
+            print!(
+                "{}",
+                render::render_southbound(forced, &southbound_rows(forced))
+            );
             let Some((intent, compiled)) = compile_intent(&mc, &cli.config)? else {
                 return Ok(ExitCode::FAILURE);
             };
@@ -320,17 +407,23 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
             no_link,
             link_dir,
             on_failure,
-        } => Ok(run_ensure(
-            mc,
-            kernel,
-            cli,
-            *deadline,
-            *prune,
-            *allow,
-            *no_link,
-            link_dir,
-            *on_failure,
-        )),
+        } => {
+            print!(
+                "{}",
+                render::render_southbound(forced, &southbound_rows(forced))
+            );
+            Ok(run_ensure(
+                mc,
+                kernel,
+                cli,
+                *deadline,
+                *prune,
+                *allow,
+                *no_link,
+                link_dir,
+                *on_failure,
+            ))
+        }
     }
 }
 
@@ -340,8 +433,8 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
 /// converge phase's `?` bubbles to — applies the planning-time policy over the journal here,
 /// not per phase. The policy is the `--on-failure` flag's value, threaded from the `ensure` arm.
 #[allow(clippy::too_many_arguments)]
-fn run_ensure(
-    mc: RestoolMc<dpaa2_mc::RestoolRunner>,
+fn run_ensure<M: McControl + CaptureSource>(
+    mc: M,
     kernel: SysfsKernel,
     cli: &Cli,
     deadline: u64,
@@ -903,7 +996,19 @@ mod tests {
 
     use dpaa2_tools::complete_kernel;
 
-    use super::{Cli, Command, OnFailureArg};
+    use super::{Cli, Command, OnFailureArg, SouthboundArg, southbound_rows};
+
+    /// No flag rides the ledger; `--southbound restool` forces restool on every family row
+    /// (mc-portal-backend task 5.5; design D6).
+    #[test]
+    fn southbound_defaults_to_ledger_and_the_lever_forces_restool() {
+        let cli = Cli::try_parse_from(["dpaa2ctl", "dry-run"]).expect("dry-run parses");
+        assert_eq!(cli.southbound, SouthboundArg::Ledger);
+        let cli = Cli::try_parse_from(["dpaa2ctl", "ensure", "--southbound", "restool"])
+            .expect("ensure --southbound restool parses");
+        assert_eq!(cli.southbound, SouthboundArg::Restool);
+        assert!(southbound_rows(true).iter().all(|(_, b)| *b == "restool"));
+    }
 
     /// The `--on-failure` flag defaults to rollback on `ensure` (plan-rollback design D6).
     #[test]

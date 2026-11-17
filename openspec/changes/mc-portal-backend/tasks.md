@@ -107,7 +107,7 @@
       whole-session ordered captures (family/verb named, seq-stamped) via
       the `dpaa2-trace` vocabulary (ADR-0027); verify a recorded fake run
       holds the captures beside observed values.
-- [ ] 5.5 Add the CLI `--southbound` selector (ledger default, force
+- [x] 5.5 Add the CLI `--southbound` selector (ledger default, force
       restool) with the lever named in run report and dry-run preview,
       and a parse refusal test for any transport key in topology intent;
       verify CLI integration tests cover all three.
