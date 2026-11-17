@@ -85,6 +85,19 @@ pub enum ObjectType {
 }
 
 impl ObjectType {
+    /// Every object type, for the name-to-type operand decode.
+    const ALL: [Self; 9] = [
+        Self::Dpbp,
+        Self::Dpcon,
+        Self::Dpdmux,
+        Self::Dpio,
+        Self::Dpmac,
+        Self::Dpmcp,
+        Self::Dpni,
+        Self::Dprc,
+        Self::Dpsw,
+    ];
+
     fn name(self) -> &'static str {
         match self {
             Self::Dpbp => "dpbp",
@@ -348,6 +361,45 @@ fn set_endpoint(frame: &mut Frame, at: usize, type_at: usize, endpoint: Endpoint
     set_bytes(frame, type_at, endpoint.object.name().as_bytes());
 }
 
+/// Read `struct dprc_cmd_get_connection` / `dprc_cmd_connect` endpoint 1
+/// back, the inverse of [`set_endpoint`].
+fn endpoint_at(frame: &Frame, at: usize, type_at: usize) -> Option<Endpoint> {
+    Some(Endpoint {
+        object: object_at(frame, type_at)?,
+        id: frame.param_u32(at),
+        interface: frame.param_u16(at + 4),
+    })
+}
+
+/// The 16 raw bytes of a command's name field at params `at`.
+fn field16(frame: &Frame, at: usize) -> [u8; 16] {
+    core::array::from_fn(|offset| frame.param_u8(at + offset))
+}
+
+/// The text of a NUL-padded name field: the bytes before the first NUL, with
+/// every byte after it zero, as the encode pads it. `None` when there is no
+/// NUL, a non-zero pad byte, or non-UTF-8 text.
+fn field_text(field: &[u8; 16]) -> Option<&str> {
+    let len = field.iter().position(|&byte| byte == 0)?;
+    field[len..].iter().all(|&byte| byte == 0).then_some(())?;
+    core::str::from_utf8(&field[..len]).ok()
+}
+
+/// The object type named at params `at`, or `None` for a name outside the
+/// closed vocabulary.
+fn object_at(frame: &Frame, at: usize) -> Option<ObjectType> {
+    let field = field16(frame, at);
+    let text = field_text(&field)?;
+    ObjectType::ALL
+        .into_iter()
+        .find(|object| object.name() == text)
+}
+
+/// The label at params `at`, through [`Label`]'s validated constructor.
+fn label_at(frame: &Frame, at: usize) -> Option<Label> {
+    Label::try_from(field_text(&field16(frame, at))?).ok()
+}
+
 /// The 16 raw bytes of a NUL-padded name field at params `at`.
 fn name_at(response: &ResponseFrame, at: usize) -> [u8; 16] {
     core::array::from_fn(|offset| response.param_u8(at + offset))
@@ -372,6 +424,7 @@ family_verbs! {
     /// `DPRC_CMDID_GET_ATTR`, no operands (`fsl_dprc_cmd.h`).
     GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => DprcAttributes {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DprcAttributes {
                 container_id: response.param_u32(0),
@@ -387,6 +440,7 @@ family_verbs! {
     /// (`restool/mc_v10/fsl_dprc_cmd.h`:152; `restool/mc_v10/dprc.c`:480).
     GetObjCount as "get_obj_count" = CommandId::v1(0x159), Capabilities::NONE => u32 {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| { response.param_u32(4) }
     }
 
@@ -396,6 +450,7 @@ family_verbs! {
         encode |GetObj(index), frame| {
             frame.set_param_u32(0, *index);
         }
+        decode_operands |frame| { Some(GetObj(frame.param_u32(0))) }
         decode |response| {
             DprcObject {
                 id: response.param_u32(4),
@@ -417,6 +472,7 @@ family_verbs! {
     /// (`restool/mc_v10/fsl_dprc_cmd.h`:139; `restool/mc_v10/dprc.c`:400).
     GetPoolCount as "get_pool_count" = CommandId::v1(0x16a), Capabilities::NONE => u32 {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| { response.param_u32(0) }
     }
 
@@ -428,6 +484,7 @@ family_verbs! {
         encode |GetPool(index), frame| {
             frame.set_param_u32(0, *index);
         }
+        decode_operands |frame| { Some(GetPool(frame.param_u32(0))) }
         decode |response| { name_at(response, 8) }
     }
 
@@ -439,6 +496,10 @@ family_verbs! {
         encode |GetResCount(ResourceType(name)), frame| {
             set_bytes(frame, 8, name);
         }
+        decode_operands |frame| {
+            let field = field16(frame, 8);
+            Some(GetResCount(ResourceType::try_from(field_text(&field)?).ok()?))
+        }
         decode |response| { response.param_u32(0) }
     }
 
@@ -448,6 +509,7 @@ family_verbs! {
         encode |GetConnection(endpoint), frame| {
             set_endpoint(frame, 0, 8, *endpoint);
         }
+        decode_operands |frame| { Some(GetConnection(endpoint_at(frame, 0, 8)?)) }
         decode |response| {
             DprcConnection {
                 ep2_id: response.param_u32(24),
@@ -471,6 +533,14 @@ family_verbs! {
             frame.set_param_u32(12, *id);
             set_bytes(frame, 16, object.name().as_bytes());
         }
+        decode_operands |frame| {
+            let plugged = match frame.param_u32(4) {
+                0x5 => true,
+                0x1 => false,
+                _ => return None,
+            };
+            Some(Assign(frame.param_u32(0), object_at(frame, 16)?, frame.param_u32(12), plugged))
+        }
         decode |_response| {}
     }
 
@@ -485,6 +555,9 @@ family_verbs! {
             frame.set_param_u32(12, *id);
             set_bytes(frame, 16, object.name().as_bytes());
         }
+        decode_operands |frame| {
+            Some(Unassign(frame.param_u32(0), object_at(frame, 16)?, frame.param_u32(12)))
+        }
         decode |_response| {}
     }
 
@@ -496,6 +569,9 @@ family_verbs! {
             set_bytes(frame, 8, &label.0);
             set_bytes(frame, 24, object.name().as_bytes());
         }
+        decode_operands |frame| {
+            Some(SetObjLabel(object_at(frame, 24)?, frame.param_u32(0), label_at(frame, 8)?))
+        }
         decode |_response| {}
     }
 
@@ -505,6 +581,9 @@ family_verbs! {
         encode |Connect(first, second), frame| {
             set_endpoint(frame, 0, 16, *first);
             set_endpoint(frame, 8, 40, *second);
+        }
+        decode_operands |frame| {
+            Some(Connect(endpoint_at(frame, 0, 16)?, endpoint_at(frame, 8, 40)?))
         }
         decode |_response| {}
     }
@@ -516,6 +595,14 @@ family_verbs! {
             frame.set_param_u32(0, endpoint.id);
             frame.set_param_u32(4, u32::from(endpoint.interface));
             set_bytes(frame, 8, endpoint.object.name().as_bytes());
+        }
+        decode_operands |frame| {
+            // A non-zero high half has no u16 interface; refuse, never truncate.
+            Some(Disconnect(Endpoint {
+                object: object_at(frame, 8)?,
+                id: frame.param_u32(0),
+                interface: u16::try_from(frame.param_u32(4)).ok()?,
+            }))
         }
         decode |_response| {}
     }
@@ -535,6 +622,7 @@ family_verbs! {
             frame.set_param_u32(12, u32::MAX); // DPRC_GET_PORTAL_ID_FROM_POOL
             set_bytes(frame, 16, &label.0);
         }
+        decode_operands |frame| { Some(CreateContainer(frame.param_u32(0), label_at(frame, 16)?)) }
         decode |response| { response.param_u32(8) }
     }
 
@@ -544,12 +632,14 @@ family_verbs! {
         encode |DestroyContainer(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyContainer(frame.param_u32(0))) }
         decode |_response| {}
     }
 
     /// `DPBP_CMDID_CREATE`, no operands (`fsl_dpbp_cmd.h`); reads back the new id.
     CreateDpbp as "create" of "dpbp" = CommandId::v1(0x904), Capabilities::NET_ADMIN => u32 {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| { object_id(response) }
     }
 
@@ -558,6 +648,7 @@ family_verbs! {
         encode |DestroyDpbp(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpbp(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -567,6 +658,7 @@ family_verbs! {
         encode |CreateDpcon(num_priorities), frame| {
             frame.set_param_u8(0, *num_priorities);
         }
+        decode_operands |frame| { Some(CreateDpcon(frame.param_u8(0))) }
         decode |response| { object_id(response) }
     }
 
@@ -575,6 +667,7 @@ family_verbs! {
         encode |DestroyDpcon(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpcon(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -586,6 +679,7 @@ family_verbs! {
             // DPMCP_GET_PORTAL_ID_FROM_POOL (-1) at portal_id.
             frame.set_param_u32(0, u32::MAX);
         }
+        decode_operands |_frame| { Some(Self) }
         decode |response| { object_id(response) }
     }
 
@@ -594,6 +688,7 @@ family_verbs! {
         encode |DestroyDpmcp(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpmcp(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -604,6 +699,17 @@ family_verbs! {
             frame.set_param_u8(2, cfg.channel_mode as u8);
             frame.set_param_u8(4, cfg.num_priorities);
         }
+        decode_operands |frame| {
+            let channel_mode = match frame.param_u8(2) {
+                0 => DpioChannelMode::NoChannel,
+                1 => DpioChannelMode::LocalChannel,
+                _ => return None,
+            };
+            Some(CreateDpio(DpioCreate {
+                channel_mode,
+                num_priorities: frame.param_u8(4),
+            }))
+        }
         decode |response| { object_id(response) }
     }
 
@@ -612,6 +718,7 @@ family_verbs! {
         encode |DestroyDpio(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpio(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -628,6 +735,18 @@ family_verbs! {
             frame.set_param_u16(12, cfg.fs_entries);
             frame.set_param_u8(16, cfg.num_cgs);
         }
+        decode_operands |frame| {
+            Some(CreateDpni(DpniCreate {
+                options: frame.param_u32(0),
+                num_queues: frame.param_u8(4),
+                num_tcs: frame.param_u8(5),
+                num_ceetm_ch: frame.param_u8(7),
+                vlan_filter_entries: frame.param_u8(8),
+                qos_entries: frame.param_u8(10),
+                fs_entries: frame.param_u16(12),
+                num_cgs: frame.param_u8(16),
+            }))
+        }
         decode |response| { object_id(response) }
     }
 
@@ -636,6 +755,7 @@ family_verbs! {
         encode |DestroyDpni(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpni(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -652,6 +772,29 @@ family_verbs! {
             frame.set_param_u16(12, cfg.fdb_aging_time);
             frame.set_param_u16(14, cfg.max_fdb_mc_groups);
         }
+        decode_operands |frame| {
+            let repl_cfg = frame.param_u8(5);
+            let flooding = match repl_cfg & 0xf {
+                0 => DpswFlooding::PerVlan,
+                1 => DpswFlooding::PerFdb,
+                _ => return None,
+            };
+            let broadcast = match repl_cfg >> 4 {
+                0 => DpswBroadcast::PerObject,
+                1 => DpswBroadcast::PerFdb,
+                _ => return None,
+            };
+            Some(CreateDpsw(DpswCreate {
+                num_ifs: frame.param_u16(0),
+                max_fdbs: frame.param_u8(2),
+                flooding,
+                broadcast,
+                max_vlans: frame.param_u16(8),
+                max_fdb_entries: frame.param_u16(10),
+                fdb_aging_time: frame.param_u16(12),
+                max_fdb_mc_groups: frame.param_u16(14),
+            }))
+        }
         decode |response| { object_id(response) }
     }
 
@@ -660,6 +803,7 @@ family_verbs! {
         encode |DestroyDpsw(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpsw(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -673,6 +817,24 @@ family_verbs! {
             frame.set_param_u16(10, cfg.max_mc_groups);
             set_bytes(frame, 16, &cfg.options.to_le_bytes());
         }
+        decode_operands |frame| {
+            let method = match frame.param_u8(0) {
+                0 => DpdmuxMethod::None,
+                1 => DpdmuxMethod::CVlanMac,
+                2 => DpdmuxMethod::Mac,
+                3 => DpdmuxMethod::CVlan,
+                4 => DpdmuxMethod::SVlan,
+                5 => DpdmuxMethod::Custom,
+                _ => return None,
+            };
+            Some(CreateDpdmux(DpdmuxCreate {
+                method,
+                num_ifs: frame.param_u16(2),
+                max_dmat_entries: frame.param_u16(8),
+                max_mc_groups: frame.param_u16(10),
+                options: u64::from_le_bytes(core::array::from_fn(|at| frame.param_u8(16 + at))),
+            }))
+        }
         decode |response| { object_id(response) }
     }
 
@@ -681,6 +843,7 @@ family_verbs! {
         encode |DestroyDpdmux(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpdmux(frame.param_u32(0))) }
         decode |_response| {}
     }
 
@@ -692,6 +855,13 @@ family_verbs! {
             frame.set_param_u8(8, cfg.num_tx_queues);
             frame.set_param_u8(9, cfg.num_rx_queues);
         }
+        decode_operands |frame| {
+            Some(CreateDpseci(DpseciCreate {
+                priorities: core::array::from_fn(|at| frame.param_u8(at)),
+                num_tx_queues: frame.param_u8(8),
+                num_rx_queues: frame.param_u8(9),
+            }))
+        }
         decode |response| { object_id(response) }
     }
 
@@ -700,6 +870,7 @@ family_verbs! {
         encode |DestroyDpseci(id), frame| {
             frame.set_param_u32(0, *id);
         }
+        decode_operands |frame| { Some(DestroyDpseci(frame.param_u32(0))) }
         decode |_response| {}
     }
 }
@@ -710,7 +881,7 @@ mod tests {
     use crate::core::frame::STATUS_OK;
     use crate::core::handle::{Carrier, Handle};
     use crate::core::portal::TransportRefusal;
-    use crate::core::verb::{Verb, answer_with};
+    use crate::core::verb::{Verb, answer_with, encoded};
 
     /// Records every sent frame and answers each one OK under `token`.
     struct Recorder {
@@ -748,10 +919,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dprc session under `token`.
-    fn sent<C: Verb<Family = Dprc>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dprc> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     /// A fixture's verb, sent under the token the fixture's capture names.
@@ -2193,5 +2368,40 @@ mod tests {
             ResourceType::try_from("b\0p"),
             Err(NameRefusal::InteriorNul)
         );
+    }
+
+    /// Declared bytes outside an operand's domain decode to `None`, never a
+    /// guess (bead dpaa2-controlplane-lah.21).
+    #[test]
+    fn out_of_domain_operand_bytes_decode_to_none() {
+        let dpni = Endpoint {
+            object: ObjectType::Dpni,
+            id: 1,
+            interface: 0,
+        };
+        // A name outside the closed object vocabulary.
+        let mut frame = encoded(&Disconnect(dpni), 0);
+        set_bytes(&mut frame, 8, b"dpseci");
+        assert_eq!(Disconnect::decode_operands(&frame), None);
+        // A wire interface id past u16.
+        let mut frame = encoded(&Disconnect(dpni), 0);
+        frame.set_param_u32(4, 0x1_0000);
+        assert_eq!(Disconnect::decode_operands(&frame), None);
+        // An options word neither Assign encode writes.
+        let mut frame = encoded(&Assign(1, ObjectType::Dpni, 2, false), 0);
+        frame.set_param_u32(4, 0x3);
+        assert_eq!(Assign::decode_operands(&frame), None);
+        // A label field with no NUL.
+        let mut frame = encoded(&CreateContainer(0, Label::try_from("x").unwrap()), 0);
+        set_bytes(&mut frame, 16, &[b'x'; 16]);
+        assert_eq!(CreateContainer::decode_operands(&frame), None);
+        // A channel mode past the enum.
+        let cfg = DpioCreate {
+            channel_mode: DpioChannelMode::NoChannel,
+            num_priorities: 1,
+        };
+        let mut frame = encoded(&CreateDpio(cfg), 0);
+        frame.set_param_u8(2, 2);
+        assert_eq!(CreateDpio::decode_operands(&frame), None);
     }
 }

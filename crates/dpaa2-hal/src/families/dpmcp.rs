@@ -30,6 +30,7 @@ family_verbs! {
     /// `DPMCP_CMDID_GET_ATTR`, a `DPMCP_CMD_V2` id, no operands.
     GetAttributes as "get_attr" = CommandId::versioned(0x004, 2), Capabilities::NONE => () {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |_response| {}
     }
 }
@@ -78,10 +79,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dpmcp session under `token`.
-    fn sent<C: Verb<Family = Dpmcp>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dpmcp> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     // Each fixture names its capture by evidence id `<suite>/<stem>@L<line>`.

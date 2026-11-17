@@ -68,6 +68,7 @@ family_verbs! {
     /// `DPMAC_CMDID_GET_ATTR`, no operands (`restool/mc_v10/fsl_dpmac_cmd.h`).
     GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => DpmacAttributes {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DpmacAttributes {
                 eth_if: response.param_u8(0),
@@ -85,6 +86,7 @@ family_verbs! {
     /// (`restool/mc_v10/dpmac.c`:416-417, tag `lf-6.6.52-2.2.0`).
     GetMacAddr as "get_mac_addr" = CommandId::v1(0x0c5), Capabilities::NONE => [u8; 6] {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             let mut mac = [0; 6];
             for (i, byte) in mac.iter_mut().rev().enumerate() {
@@ -103,6 +105,7 @@ family_verbs! {
         encode |GetCounter(counter), frame| {
             frame.set_param_u8(0, *counter as u8);
         }
+        decode_operands |frame| { Some(GetCounter(DpmacCounter::from_code(frame.param_u8(0))?)) }
         decode |response| {
             response.param_u64(8)
         }
@@ -242,6 +245,80 @@ pub enum DpmacCounter {
     EgrPfc7,
 }
 
+impl DpmacCounter {
+    /// Every counter, for the byte-to-counter operand decode.
+    const ALL: [Self; 62] = [
+        Self::IngFrame64,
+        Self::IngFrame127,
+        Self::IngFrame255,
+        Self::IngFrame511,
+        Self::IngFrame1023,
+        Self::IngFrame1518,
+        Self::IngFrame1519Max,
+        Self::IngFrag,
+        Self::IngJabber,
+        Self::IngFrameDiscard,
+        Self::IngAlignErr,
+        Self::EgrUndersized,
+        Self::IngOversized,
+        Self::IngValidPauseFrame,
+        Self::EgrValidPauseFrame,
+        Self::IngByte,
+        Self::IngMcastFrame,
+        Self::IngBcastFrame,
+        Self::IngAllFrame,
+        Self::IngUcastFrame,
+        Self::IngErrFrame,
+        Self::EgrByte,
+        Self::EgrMcastFrame,
+        Self::EgrBcastFrame,
+        Self::EgrUcastFrame,
+        Self::EgrErrFrame,
+        Self::IngGoodFrame,
+        Self::EgrGoodFrame,
+        Self::EgrFrame64,
+        Self::EgrFrame127,
+        Self::EgrFrame255,
+        Self::EgrFrame511,
+        Self::EgrFrame1023,
+        Self::EgrFrame1518,
+        Self::EgrFrame1519Max,
+        Self::IngAllByte,
+        Self::IngFcsErr,
+        Self::IngVlanFrame,
+        Self::IngUndersized,
+        Self::IngControlFrame,
+        Self::IngFrameDiscardNotTrunc,
+        Self::EgrAllByte,
+        Self::EgrFcsErr,
+        Self::EgrVlanFrame,
+        Self::EgrAllFrame,
+        Self::EgrControlFrame,
+        Self::IngPfc0,
+        Self::IngPfc1,
+        Self::IngPfc2,
+        Self::IngPfc3,
+        Self::IngPfc4,
+        Self::IngPfc5,
+        Self::IngPfc6,
+        Self::IngPfc7,
+        Self::EgrPfc0,
+        Self::EgrPfc1,
+        Self::EgrPfc2,
+        Self::EgrPfc3,
+        Self::EgrPfc4,
+        Self::EgrPfc5,
+        Self::EgrPfc6,
+        Self::EgrPfc7,
+    ];
+
+    /// The counter whose id is `code`, or `None` outside the enum (bead
+    /// dpaa2-controlplane-lah.21).
+    fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|counter| *counter as u8 == code)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,10 +362,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dpmac session under `token`.
-    fn sent<C: Verb<Family = Dpmac>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dpmac> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     /// evidence `V-DPSW-5/capture-02-step-1-flat-converge@L216`.
@@ -645,5 +726,7 @@ mod tests {
         assert_eq!(DpmacCounter::IngAllFrame as u8, 18);
         assert_eq!(DpmacCounter::EgrGoodFrame as u8, 27);
         assert_eq!(DpmacCounter::EgrPfc7 as u8, 61);
+        assert_eq!(DpmacCounter::from_code(61), Some(DpmacCounter::EgrPfc7));
+        assert_eq!(DpmacCounter::from_code(62), None);
     }
 }

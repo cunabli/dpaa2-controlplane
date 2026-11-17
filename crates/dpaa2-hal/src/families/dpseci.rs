@@ -77,6 +77,7 @@ family_verbs! {
     /// `DPSECI_CMDID_GET_ATTR`, no operands.
     GetAttributes as "get_attr" = CommandId::v1(0x004), Capabilities::NONE => DpseciAttributes {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DpseciAttributes {
                 id: response.param_u32(0),
@@ -94,6 +95,7 @@ family_verbs! {
         encode |GetTxQueue(queue), frame| {
             frame.set_param_u8(5, *queue);
         }
+        decode_operands |frame| { Some(GetTxQueue(frame.param_u8(5))) }
         decode |response| {
             TxQueue {
                 fqid: response.param_u32(4),
@@ -146,10 +148,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dpseci session under `token`.
-    fn sent<C: Verb<Family = Dpseci>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dpseci> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     /// A fixture's verb, sent under the token the fixture's capture names.

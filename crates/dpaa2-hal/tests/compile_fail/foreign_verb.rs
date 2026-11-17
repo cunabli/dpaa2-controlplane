@@ -14,6 +14,10 @@ impl Verb for Forged {
 
     fn encode_operands(&self, _frame: &mut Frame) {}
 
+    fn decode_operands(_frame: &Frame) -> Option<Self> {
+        None
+    }
+
     fn decode(_response: &ResponseFrame) {}
 }
 

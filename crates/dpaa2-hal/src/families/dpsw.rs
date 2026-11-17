@@ -136,6 +136,7 @@ family_verbs! {
     /// `DPSW_CMDID_GET_ATTR` (`DPSW_CMD_V2`), no operands.
     GetAttributes as "get_attr" = CommandId::versioned(0x004, 2), Capabilities::NONE => DpswAttributes {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DpswAttributes {
                 num_ifs: response.param_u16(0),
@@ -166,6 +167,9 @@ family_verbs! {
             frame.set_param_u16(0, *interface);
             frame.set_param_u8(2, *counter as u8);
         }
+        decode_operands |frame| {
+            Some(IfGetCounter(frame.param_u16(0), DpswCounter::from_code(frame.param_u8(2))?))
+        }
         decode |response| { response.param_u64(8) }
     }
 
@@ -176,6 +180,7 @@ family_verbs! {
         encode |IfGetTaildrop(interface), frame| {
             frame.set_param_u16(4, *interface);
         }
+        decode_operands |frame| { Some(IfGetTaildrop(frame.param_u16(4))) }
         decode |response| {
             DpswTaildrop {
                 oal_en: response.param_u16(8),
@@ -194,6 +199,7 @@ family_verbs! {
         encode |IfGetMaxFrameLength(interface), frame| {
             frame.set_param_u16(0, *interface);
         }
+        decode_operands |frame| { Some(IfGetMaxFrameLength(frame.param_u16(0))) }
         decode |response| { response.param_u16(2) }
     }
 }
@@ -229,6 +235,31 @@ pub enum DpswCounter {
     EgrStpFrameDiscard = 0xb,
     /// `DPSW_CNT_ING_NO_BUFFER_DISCARD`.
     IngNoBufferDiscard = 0xc,
+}
+
+impl DpswCounter {
+    /// Every counter, for the byte-to-counter operand decode.
+    const ALL: [Self; 13] = [
+        Self::IngFrame,
+        Self::IngByte,
+        Self::IngFltrFrame,
+        Self::IngFrameDiscard,
+        Self::IngMcastFrame,
+        Self::IngMcastByte,
+        Self::IngBcastFrame,
+        Self::IngBcastBytes,
+        Self::EgrFrame,
+        Self::EgrByte,
+        Self::EgrFrameDiscard,
+        Self::EgrStpFrameDiscard,
+        Self::IngNoBufferDiscard,
+    ];
+
+    /// The counter whose id is `code`, or `None` outside the enum (bead
+    /// dpaa2-controlplane-lah.21).
+    fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|counter| *counter as u8 == code)
+    }
 }
 
 #[cfg(test)]
@@ -274,10 +305,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dpsw session under `token`.
-    fn sent<C: Verb<Family = Dpsw>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dpsw> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     /// A fixture's verb, sent under the token the fixture's capture names.

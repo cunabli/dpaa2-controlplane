@@ -65,6 +65,14 @@ pub trait Verb: sealed::Sealed + Copy {
     /// stamped.
     fn encode_operands(&self, frame: &mut Frame);
 
+    /// Read the operands back from the params of a command `frame`: the
+    /// inverse of [`Verb::encode_operands`] and the byte-differential's
+    /// re-render source (mc-portal-backend design D12, D15; bead
+    /// dpaa2-controlplane-lah.21). Reads declared operand bytes only. `None`
+    /// when the declared operand bytes have no value of the operand type;
+    /// never a guess.
+    fn decode_operands(frame: &Frame) -> Option<Self>;
+
     /// Decode the OK `response`. Reads declared fields only: the uapi hands
     /// back the caller's buffer, so undeclared bytes echo the command
     /// (`docs/findings/mc-response-surface.md` §4.4).
@@ -74,7 +82,9 @@ pub trait Verb: sealed::Sealed + Copy {
 /// Declare a family's verbs: one entry per verb, giving its doc, its
 /// operands (tuple fields, if any), its ledger name (and subject, when it
 /// differs from the family), its command word, the capabilities it
-/// requires, its readback type, an operand encode, and a response decode.
+/// requires, its readback type, an operand encode, its inverse operand
+/// decode, and a response decode. The inverse arm is mandatory, so no verb
+/// exists without it (bead dpaa2-controlplane-lah.21).
 ///
 /// Generates one public struct and one [`Verb`] impl per entry, plus a
 /// test-only `VERBS` list of `(ident, word, requires, subject, name)` that the allowlist sweep
@@ -87,6 +97,7 @@ macro_rules! family_verbs {
             $(#[$meta:meta])*
             $verb:ident $( ( $( pub $field:ty ),+ ) )? as $name:literal $( of $subject:literal )? = $id:expr, $requires:expr => $readback:ty {
                 encode |$this:pat_param, $frame:ident| $encode:block
+                decode_operands |$command:ident| $operands:block
                 decode |$response:ident| $decode:block
             }
         )+
@@ -110,6 +121,8 @@ macro_rules! family_verbs {
                     let $this = self;
                     $encode
                 }
+
+                fn decode_operands($command: &$crate::core::frame::Frame) -> Option<Self> $operands
 
                 fn decode($response: &$crate::core::frame::ResponseFrame) -> $readback $decode
             }

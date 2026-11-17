@@ -112,6 +112,7 @@ family_verbs! {
     /// `DPNI_CMDID_GET_ATTR` (`DPNI_CMD_V6`), no operands.
     GetAttributes as "get_attr" = CommandId::versioned(0x004, 6), Capabilities::NONE => DpniAttributes {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DpniAttributes {
                 options: response.param_u32(0),
@@ -135,6 +136,7 @@ family_verbs! {
     /// `DPNI_CMDID_GET_LINK_STATE` (`DPNI_CMD_V2`), no operands.
     GetLinkState as "get_link_state" = CommandId::versioned(0x215, 2), Capabilities::NONE => DpniLinkState {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             DpniLinkState {
                 flags: response.param_u8(4),
@@ -151,6 +153,7 @@ family_verbs! {
     /// (`restool/mc_v10/dpni.c`:395).
     GetPrimaryMac as "get_prim_mac" = CommandId::v1(0x225), Capabilities::NONE => [u8; 6] {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |response| {
             let mut mac = [0; 6];
             for (i, byte) in mac.iter_mut().rev().enumerate() {
@@ -163,6 +166,7 @@ family_verbs! {
     /// `DPNI_CMDID_GET_MAX_FRAME_LENGTH`, no operands; dpaa2-mc reads no field.
     GetMaxFrameLength as "get_max_frame_length" = CommandId::v1(0x217), Capabilities::NONE => () {
         encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
         decode |_response| {}
     }
 
@@ -176,6 +180,7 @@ family_verbs! {
             frame.set_param_u8(0, *page);
             frame.set_param_u8(1, *param);
         }
+        decode_operands |frame| { Some(GetStatistics(frame.param_u8(0), frame.param_u8(1))) }
         decode |_response| {}
     }
 
@@ -190,6 +195,9 @@ family_verbs! {
             for (at, byte) in mac.iter().rev().enumerate() {
                 frame.set_param_u8(2 + at, *byte);
             }
+        }
+        decode_operands |frame| {
+            Some(SetPrimaryMac(core::array::from_fn(|at| frame.param_u8(7 - at))))
         }
         decode |_response| {}
     }
@@ -238,10 +246,14 @@ mod tests {
     }
 
     /// The frame `verb` sends inside a dpni session under `token`.
-    fn sent<C: Verb<Family = Dpni>>(token: u16, verb: C) -> Frame {
-        session(1, token, |handle, recorder| {
+    fn sent<C: Verb<Family = Dpni> + core::fmt::Debug + PartialEq>(token: u16, verb: C) -> Frame {
+        let frame = session(1, token, |handle, recorder| {
             handle.send(recorder, verb).unwrap().unwrap();
-        })[1]
+        })[1];
+        // The inverse, pinned against the same bytes the fixture pins the
+        // encode to (bead dpaa2-controlplane-lah.21).
+        assert_eq!(C::decode_operands(&frame), Some(verb));
+        frame
     }
 
     /// A fixture's verb, sent under the token the fixture's capture names.
