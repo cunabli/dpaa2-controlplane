@@ -254,7 +254,7 @@ fn single_plug_flip(prev: &WorldView, next: &WorldView) -> Option<(ResidentId, b
 }
 
 /// The fixed MC status each [`Attribution`] arm predicts (review M6 / PASS2-F1;
-/// `ResidentPlugged` is `0x10`, outside the 0x4/0x6/0x8 matrix). The two non-MC arms are
+/// `ResidentPlugged` is `0xa`, outside the 0x4/0x6/0x8 matrix). The two non-MC arms are
 /// unreachable from `attribute_mc` over a matrix refusal, so meeting one is a finding.
 fn attribution_status(file: &str, step: usize, attr: &Attribution) -> u8 {
     match attr {
@@ -270,7 +270,7 @@ fn attribution_status(file: &str, step: usize, attr: &Attribution) -> u8 {
         }
         | Attribution::LockGate
         | Attribution::PluggedMove => 4,
-        Attribution::ResidentPlugged => 0x10,
+        Attribution::ResidentPlugged => 0xa,
         Attribution::FaceNotAssignable | Attribution::RestoolClientGuard { .. } => {
             finding(file, step, &format!("{attr:?} is not an MC-status refusal"))
         }

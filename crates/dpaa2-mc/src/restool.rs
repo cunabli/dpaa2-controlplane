@@ -2914,7 +2914,7 @@ mod tests {
         // core to judge (design D4; ADR-0003), never a scraped string.
         let runner = ScriptedRunner::new(vec![(
             "dprc assign dprc.1 --object=dpbp.0 --child=dprc.2",
-            refused("error: dprc_assign() failed: No privilege (0x4)"),
+            refused("MC error: No privilege (status 0x4)"),
         )]);
         let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
         let err = mc
@@ -2962,13 +2962,13 @@ mod tests {
         let mc_ebusy = RestoolMc::with_runner(
             ScriptedRunner::new(vec![(
                 "dprc destroy dprc.2",
-                refused("error: dprc_destroy() failed: Device is busy (0x10)"),
+                refused("MC error: Device is busy (status 0xa)"),
             )]),
             DEFAULT_CONTAINER,
         );
         assert!(matches!(
             mc_ebusy.dprc_destroy(DprcId::new(2)).expect_err("ebusy"),
-            Error::McStatus { status: 0x10 }
+            Error::McStatus { status: 0xa }
         ));
 
         let client_guard = RestoolMc::with_runner(
@@ -3060,7 +3060,7 @@ mod tests {
         // McStatus is never retried — one invocation, raw byte surfaced (bead f59).
         let runner = ScriptedRunner::new(vec![(
             "dprc destroy dprc.2",
-            refused("error: dprc_destroy() failed: resources exhausted (0x8)"),
+            refused("MC error: No resources (status 0x8)"),
         )]);
         let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
         let err = mc.dprc_destroy(DprcId::new(2)).expect_err("status");
@@ -3698,13 +3698,13 @@ mod tests {
         // A driver-bound dpbp destroy bounces with an MC status (`docs/baseline/dpbp.md`).
         let runner = ScriptedRunner::new(vec![(
             "dpbp destroy dpbp.3",
-            refused("error: dpbp_destroy() failed: Device is busy (0x10)"),
+            refused("MC error: Device is busy (status 0xa)"),
         )]);
         let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
         assert!(matches!(
             mc.pool_destroy(&ObjectRef::new(Family::Dpbp, 3))
                 .expect_err("busy"),
-            Error::McStatus { status: 0x10 }
+            Error::McStatus { status: 0xa }
         ));
     }
 
@@ -3977,13 +3977,13 @@ mod tests {
         // presence read — the dpni/pool destroy precedent (the typed refusal shape).
         let runner = ScriptedRunner::new(vec![(
             "dpseci destroy dpseci.4",
-            refused("error: dpseci_destroy() failed: Device is busy (0x10)"),
+            refused("MC error: Device is busy (status 0xa)"),
         )]);
         let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
         assert!(matches!(
             mc.destroy_dpseci(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpseci, 4))
                 .expect_err("busy"),
-            Error::McStatus { status: 0x10 }
+            Error::McStatus { status: 0xa }
         ));
     }
 

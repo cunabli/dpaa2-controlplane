@@ -38,18 +38,22 @@ pub fn parse_dprc_id(stdout: &str) -> Option<DprcId> {
         .find_map(|tok| parse_indexed(tok.trim_end_matches([',', ':']), "dprc."))
 }
 
-/// Extracts the MC status byte from a failed `restool` dprc invocation's output.
+/// Extracts the MC status byte from a failed `restool` invocation's output.
 ///
-/// restool surfaces an MC firmware refusal with the status in parentheses, e.g.
-/// `... (0x6)` (`docs/baseline/dprc.md` unknown-register #3: Configuration error
-/// `0x6`, No resources `0x8`, No privilege `0x4`). Returns the parsed byte, or `None`
-/// when no such token is present — the signal the shim reads as a client-side guard,
-/// which fires before any MC command and so carries no MC status
-/// (`docs/baseline/dprc.md` DPRC-I3). The adapter only extracts the raw byte; the
-/// core judges its meaning (design D4; ADR-0003).
+/// restool prints an MC firmware refusal as `MC error: <text> (status 0xN)`
+/// (`restool/restool.c`:332-353, `ERROR_PRINTF` at `restool/common/utils.h`:50-57);
+/// the shorthand `<text> (0xN)` of `docs/baseline/dprc.md` unknown-register #3 parses
+/// too. Returns the parsed byte, or `None` when no such token is present — the signal
+/// the shim reads as a client-side guard, which fires before any MC command and so
+/// carries no MC status (`docs/baseline/dprc.md` DPRC-I3). A value past one byte is
+/// restool's default arm printing a raw negative errno, not a status, so it is `None`
+/// too. The adapter only extracts the raw byte; the core judges its meaning
+/// (design D4; ADR-0003).
 #[must_use]
 pub fn parse_mc_status(output: &str) -> Option<u8> {
-    let start = output.find("(0x")? + 3;
+    let start = ["(status 0x", "(0x"]
+        .iter()
+        .find_map(|tag| output.find(tag).map(|at| at + tag.len()))?;
     let hex: String = output[start..]
         .chars()
         .take_while(char::is_ascii_hexdigit)
@@ -1006,10 +1010,26 @@ dpni.7          wan0            plugged
 
     #[test]
     fn mc_status_extracts_the_parenthesized_byte() {
-        // The three refusal shapes restool prints (unknown-register #3).
-        assert_eq!(parse_mc_status("Configuration error (0x6)"), Some(6));
+        // restool's printed shape, then the baseline shorthand (unknown-register #3).
+        assert_eq!(
+            parse_mc_status("MC error: Configuration error (status 0x6)"),
+            Some(6)
+        );
+        assert_eq!(
+            parse_mc_status("MC error: Device is busy (status 0xa)"),
+            Some(0xa)
+        );
         assert_eq!(parse_mc_status("No resources (0x8)"), Some(8));
         assert_eq!(parse_mc_status("No privilege (0x4)"), Some(4));
+    }
+
+    #[test]
+    fn mc_status_absent_when_restool_prints_a_raw_errno() {
+        // restool's default arm hands back -ENOENT, printed as an out-of-byte value.
+        assert_eq!(
+            parse_mc_status("MC error: Unknown MC error (status 0xfffffffe)"),
+            None
+        );
     }
 
     #[test]

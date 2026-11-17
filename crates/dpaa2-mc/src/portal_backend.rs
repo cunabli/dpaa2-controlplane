@@ -54,7 +54,7 @@ fn not_carried(method: &'static str) -> Error {
 /// The api error for a portal failure: a firmware status keeps its raw byte, a guard
 /// keeps restool's message, a busy window that never cleared is restool's typed give-up,
 /// and every other refusal is a backend failure.
-fn api_error(error: PortalError) -> Error {
+pub(crate) fn api_error(error: PortalError) -> Error {
     match error {
         PortalError::Refused(Refusal::Firmware(status)) => Error::McStatus {
             status: status.code(),

@@ -962,7 +962,7 @@ impl McControl for FakeBackend {
     }
 
     // A plugged resident — seeded, or a pool object homed in the container — bounces destroy
-    // `-EBUSY` (MC `0x10`); the eviction law unplugs first (ADR-0007 §3; ADR-0020 §3).
+    // `-EBUSY` (MC `0xa`); the eviction law unplugs first (ADR-0007 §3; ADR-0020 §3).
     fn dprc_destroy(&self, container: DprcId) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         let seeded_resident = st
@@ -974,7 +974,7 @@ impl McControl for FakeBackend {
             .iter()
             .any(|(c, o)| *c == container && o.plugged);
         if seeded_resident || pool_resident {
-            return Err(Error::McStatus { status: 0x10 });
+            return Err(Error::McStatus { status: 0xa });
         }
         st.audit.push(format!("dprc_destroy:{container}"));
         st.containers.remove(&container);
@@ -983,7 +983,7 @@ impl McControl for FakeBackend {
         Ok(())
     }
 
-    // `--plugged=0` is the reclaim unplug probe: the MC refuses it `-EBUSY` (`0x10`) when the object is drawn — the in-use refusal IS the drawn signal (pool-objects design D10).
+    // `--plugged=0` is the reclaim unplug probe: the MC refuses it `-EBUSY` (`0xa`) when the object is drawn — the in-use refusal IS the drawn signal (pool-objects design D10).
     fn dprc_assign(
         &self,
         _container: DprcId,
@@ -1015,7 +1015,7 @@ impl McControl for FakeBackend {
         let in_use = st.in_use.contains(&object);
         if let Some((_, obj)) = st.pool_objects.iter_mut().find(|(_, o)| o.object == object) {
             if !plugged && (obj.drawn || in_use) {
-                return Err(Error::McStatus { status: 0x10 });
+                return Err(Error::McStatus { status: 0xa });
             }
             obj.plugged = plugged;
         }
@@ -1501,7 +1501,7 @@ mod tests {
     }
 
     // A homed pool row reads back as a plugged resident so the eviction law unplugs it before
-    // destroy; still plugged, destroy bounces `0x10` (pool-objects design D11; ADR-0007 §3).
+    // destroy; still plugged, destroy bounces `0xa` (pool-objects design D11; ADR-0007 §3).
     #[test]
     fn homed_pool_row_observes_as_resident_and_gates_destroy() {
         let container = DprcId::new(5);
@@ -1543,7 +1543,7 @@ mod tests {
         assert!(
             matches!(
                 backend.dprc_destroy(container),
-                Err(Error::McStatus { status: 0x10 })
+                Err(Error::McStatus { status: 0xa })
             ),
             "destroy bounces while the pool row is plugged"
         );

@@ -21,6 +21,8 @@
 //! - [`parse`]: pure parsers for `restool` output.
 
 pub mod dispatch;
+#[cfg(test)]
+mod error_surface;
 pub mod kernel;
 pub mod parse;
 pub mod pool;

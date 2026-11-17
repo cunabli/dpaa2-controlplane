@@ -181,7 +181,7 @@ pub enum Attribution {
     /// emptied or destroyed): the assign/create is unrepresentable at the type level
     /// (F4), so the plan declines to emit it — no MC command is issued.
     FaceNotAssignable,
-    /// A destroy bounced `-EBUSY` (MC `0x10`) because a resident is still plugged — the
+    /// A destroy bounced `-EBUSY` (MC `0xa`) because a resident is still plugged — the
     /// plan-layer twin of the typestate [`crate::families::dprc::Teardown::ResidentPlugged`],
     /// outside the 0x4/0x6/0x8 matrix (review M1; `docs/baseline/dprc.md` DPRC-I2).
     ResidentPlugged,
@@ -271,9 +271,9 @@ pub fn attribute_mc(refusal: Refusal, options: Options, verb: Verb) -> Attributi
 #[must_use]
 pub fn attribute_refusal(error: &Error, options: Options, verb: Verb) -> Option<Attribution> {
     match error {
-        // A destroy against a still-plugged resident bounces `-EBUSY` (MC `0x10`), the one
+        // A destroy against a still-plugged resident bounces `-EBUSY` (MC `0xa`), the one
         // teardown refusal outside the 0x4/0x6/0x8 matrix (review M1; `docs/baseline/dprc.md` DPRC-I2).
-        Error::McStatus { status: 0x10 } => Some(Attribution::ResidentPlugged),
+        Error::McStatus { status: 0xa } => Some(Attribution::ResidentPlugged),
         Error::McStatus { status } => {
             Refusal::from_status(*status).map(|r| attribute_mc(r, options, verb))
         }

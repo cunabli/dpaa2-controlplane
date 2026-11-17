@@ -13,10 +13,11 @@
 //! (mc-backend spec requirement 1).
 //!
 //! The two reclaim halves split on how they treat a busy refusal. The managed destroy path
-//! discovers a per-victim draw: the MC's in-use refusal (`McStatus` `0x10`) on the unplug probe
-//! is an observation, so the pass skips the held victim, tries the next free candidate, and
-//! reports the typed [`ShrinkBelowDraw`] on [`PoolDispatch::refusal`] only when the free
-//! candidates run out (pool-objects design D10). The foreign PRUNE path keeps its fail-fast
+//! discovers a per-victim draw: the MC's in-use refusal (`McStatus` `0xa`, BUSY) on the unplug
+//! probe is an observation, so the pass skips the held victim, tries the next free candidate,
+//! and reports the typed [`ShrinkBelowDraw`] on [`PoolDispatch::refusal`] only when the free
+//! candidates run out (pool-objects design D10). An earlier `0x10` here was EBUSY's errno (16)
+//! recorded as a status; the MC status for busy is `0xa` (`restool/mc_v10/fsl_mc_cmd.h`:91). The foreign PRUNE path keeps its fail-fast
 //! raw behavior — its count-level below-draw fold is a tracked refinement (ADR-0020).
 //!
 //! # Fail-fast, no rollback chain
@@ -82,7 +83,7 @@ pub struct PoolDispatch {
     /// The foreign-free objects a prune reclaimed (the model's `pruneAt`).
     pub pruned: Vec<ObjectRef>,
     /// The board-proven below-draw refusal the managed destroy pass discovered — `Some` only
-    /// when every free managed candidate was held (`McStatus` `0x10`) and the destroy quota
+    /// when every free managed candidate was held (`McStatus` `0xa`) and the destroy quota
     /// stayed unmet; the caller judges it, it is never an [`Error`] (pool-objects design D10).
     pub refusal: Option<ShrinkBelowDraw>,
     /// The post-dispatch census, re-observed from the board (read-back, not exit status).
@@ -97,7 +98,7 @@ pub struct PoolDispatch {
 ///   takes the baseline default of 2 priorities; counts are the only plan input in 3.1).
 /// - **destroy**: `deltas.destroy` victims drawn from ALL the free ours-judged rows — never a
 ///   DPL-born or foreign one — each reclaimed through the unplug probe. The pass discovers
-///   then judges: a victim the MC refuses to unplug (`McStatus` `0x10`) is held, so it is
+///   then judges: a victim the MC refuses to unplug (`McStatus` `0xa`) is held, so it is
 ///   skipped and the next candidate tried; only an exhausted candidate set with the quota
 ///   unmet proves the below-draw refusal, reported on [`PoolDispatch::refusal`] — never an
 ///   [`Error`] (pool-objects design D10).
@@ -125,7 +126,7 @@ pub struct PoolDispatch {
 /// # Errors
 /// Returns the first [`Error`] any create, destroy, or observation verb raises (the typed
 /// `McStatus`/`RestoolGuard`/`Backend` funnel is inherited from the shim), except the managed
-/// unplug's `McStatus` `0x10`, which is discovered as the drawn signal. Objects already created
+/// unplug's `McStatus` `0xa`, which is discovered as the drawn signal. Objects already created
 /// this pass are left in place for the next converge pass to build on.
 #[allow(clippy::too_many_arguments)] // the requirement joins the count→id inputs, all read-only
 pub fn dispatch_pool_deltas<M: McControl>(
@@ -153,7 +154,7 @@ pub fn dispatch_pool_deltas<M: McControl>(
         let rows = mc.observe_pool(container, family.family())?;
 
         // Managed destroy discovers then judges: try EVERY free candidate, skip a held one
-        // (McStatus 0x10), and an exhausted set with the quota unmet proves the refusal (pool-objects design D10).
+        // (McStatus 0xa), and an exhausted set with the quota unmet proves the refusal (pool-objects design D10).
         if deltas.destroy > 0 {
             let quota = usize::try_from(deltas.destroy).unwrap_or(0);
             let candidates =
@@ -164,7 +165,7 @@ pub fn dispatch_pool_deltas<M: McControl>(
                 }
                 match reclaim(mc, container, victim) {
                     Ok(()) => destroyed.push(victim.object),
-                    Err(Error::McStatus { status: 0x10 }) => {}
+                    Err(Error::McStatus { status: 0xa }) => {}
                     Err(e) => return Err(e),
                 }
             }
@@ -281,7 +282,7 @@ fn select_reclaimable<'a>(
 /// allocatable ⟺ plugged ∧ allocator-bound). A plugged victim is unplugged first (`dprc
 /// assign --plugged=0`); the MC refusing that unplug because the object is in use IS the
 /// per-victim drawn signal — read from the board, never inferred from a proxy. The managed
-/// destroy caller treats that `McStatus` `0x10` as an observation: it skips the held victim,
+/// destroy caller treats that `McStatus` `0xa` as an observation: it skips the held victim,
 /// tries the next candidate, and surfaces the typed
 /// [`ShrinkBelowDraw`](dpaa2_api::families::pool_lifecycle::ShrinkBelowDraw) only when the free
 /// candidates run out (a refusal, not data loss). A cleared (or already-unplugged) victim is

@@ -111,7 +111,7 @@
       restool) with the lever named in run report and dry-run preview,
       and a parse refusal test for any transport key in topology intent;
       verify CLI integration tests cover all three.
-- [ ] 5.6 Author the error corpus as an IR resident (the errno table
+- [x] 5.6 Author the error corpus as an IR resident (the errno table
       with kernel and restool provenance, plus per-family policy rows)
       and replay it through both backends' error mapping; verify each
       row's typed errors are equal or match its recorded divergence

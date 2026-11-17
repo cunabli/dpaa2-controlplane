@@ -472,7 +472,7 @@ fn declared_consumer_is_torn_down_once_intent_empties() {
 
 #[test]
 fn plugged_resident_orphan_prune_is_refused_not_aborted() {
-    // Plugged resident → destroy is -EBUSY/MC 0x10 (docs/baseline/dprc.md DPRC-I2); sound per-candidate refusal is dprc-hardening task 3.3 / PASS3-F5.
+    // Plugged resident → destroy is -EBUSY/MC 0xa (docs/baseline/dprc.md DPRC-I2); sound per-candidate refusal is dprc-hardening task 3.3 / PASS3-F5.
     let compiled = compiled_empty();
     let mut orphan = orphan_container("plugged-orphan", Options::DEFAULT, Container::Root);
     orphan

@@ -176,7 +176,7 @@ pub enum PruneOutcome {
         items: BTreeMap<DprcId, PruneItem>,
     },
     /// Both gates held but a candidate could not be torn down: a locked container (its
-    /// destroy is lock-stripped) or a still-plugged resident (`-EBUSY`, MC `0x10`). The
+    /// destroy is lock-stripped) or a still-plugged resident (`-EBUSY`, MC `0xa`). The
     /// refusal is typed, never a pass abort, and the survivor is named
     /// (review M1; `docs/baseline/dprc.md` DPRC-I11 lock face / DPRC-I2).
     Refused {
@@ -434,7 +434,7 @@ pub fn prune_containers<M: McControl, K: KernelControl>(
 }
 
 /// Dispatches every step of one candidate's teardown, returning the typed [`Attribution`]
-/// when a step is refused (MC `0x10` -EBUSY plugged resident, or a `0x4` lock strip)
+/// when a step is refused (MC `0xa` -EBUSY plugged resident, or a `0x4` lock strip)
 /// rather than aborting the whole prune pass (review M1; PASS3-F5). A non-attributable
 /// backend error still propagates.
 fn dispatch_candidate_teardown<M: McControl>(
