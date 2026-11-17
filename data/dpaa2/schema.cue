@@ -121,6 +121,79 @@ import (
 	rows: {for id, _ in verbs {(id): {}}}
 }
 
+// How the portal's typed refusal relates to restool's for one corpus row:
+// equal, or a divergence strictly more informative than restool's
+// (mc-portal-backend design D14).
+#Direction: "equal" | "ambiguity-preserved" | "never-reached-the-firmware" | "typed-over-silent-success"
+
+// A row verdict: a direction, or an undecidable busy/timeout pair the kernel
+// hands one errno for either side (mc-portal-backend design D14).
+#Verdict: #Direction | "kernel-or-firmware-busy" | "kernel-or-firmware-timeout"
+
+// One errno-table row, authored: the errno a failed portal ioctl returns,
+// restool's reverse guess and the stderr line it prints, and the recorded
+// verdict. Citations run the three-link chain (status enum, kernel
+// status-to-errno, restool errno-to-status); evidence takes harvested
+// witness ids in place (mc-portal-backend design D14).
+#ErrnoRow: {
+	case!: =~"^[a-z0-9-]+$"
+	errno!: {
+		name!:   =~"^E[A-Z]+$"
+		number!: uint & >=1
+	}
+	// restool's status guess, or "none" where its default arm returns the
+	// raw error.
+	restool!: {
+		guess!:   (uint8 & <=0xc) | "none"
+		message!: string
+	}
+	verdict!:   #Verdict
+	rationale?: string
+	provenance!: [string, ...string]
+	evidence: [...#Evidence]
+	// EPERM is the kernel capability gate or firmware NO_PRIVILEGE; the
+	// capability the process holds settles it.
+	if errno.name == "EPERM" {
+		capability_held!: bool
+	}
+	if verdict == "kernel-or-firmware-busy" {
+		errno: name: "EBUSY"
+	}
+	if verdict == "kernel-or-firmware-timeout" {
+		errno: name: "ETIMEDOUT"
+	}
+
+	// Both candidates of an undecidable pair: the firmware status restool
+	// guesses and the portal's transport reading.
+	if verdict == "kernel-or-firmware-busy" || verdict == "kernel-or-firmware-timeout" {
+		candidates!: {
+			firmware:   restool.guess
+			transport!: "busy" | "timed-out"
+		}
+	}
+}
+
+// One family-scoped policy row: a refusal restool and the portal handle
+// differently, each side in one plain sentence (mc-portal-backend design D14).
+#PolicyRow: {
+	case!:    =~"^[a-z0-9-]+$"
+	family!:  =~"^dp[a-z]+$"
+	restool!: string
+	portal!:  string
+	verdict!: #Direction
+	provenance!: [string, ...string]
+	evidence: [...#Evidence]
+}
+
+// The error-surface corpus: the errno table plus the policy rows, case ids
+// unique across both.
+#ErrorSurface: {
+	errno: [...#ErrnoRow]
+	policy: [...#PolicyRow]
+	_cases: list.Concat([[for r in errno {r.case}], [for r in policy {r.case}]])
+	_cases: list.UniqueItems()
+}
+
 // One restool invocation the adapter, model driver, or suite harness
 // renders, traced call by call to the MC command it emits (ADR-0026).
 #Invocation: {

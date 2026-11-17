@@ -36,3 +36,14 @@ ledger: dpaa2.#Ledger & {"verbs": verbs, rows: {
 	}
 	"dpni.open": {backend: "restool"}
 }}
+
+errors: dpaa2.#ErrorSurface & {
+	errno: [
+		{case: "eperm-capability-held", errno: {name: "EPERM", number: 1}, capability_held: true, restool: {guess: 0x4, message: "MC error: No privilege (status 0x4)"}, verdict: "equal", provenance: ["restool.c:298-326"]
+			evidence: [{id: "fixture/capture@L1", file: "models/board/fixture.log", line: 1, provenance: pin}]
+		},
+		{case: "ebusy", errno: {name: "EBUSY", number: 16}, restool: {guess: 0xa, message: "MC error: Device is busy (status 0xa)"}, verdict: "kernel-or-firmware-busy", candidates: transport: "busy", provenance: ["restool.c:298-326"]},
+		{case: "enoent", errno: {name: "ENOENT", number: 2}, restool: {guess: "none", message: "MC error: Unknown MC error (status 0xfffffffe)"}, verdict: "never-reached-the-firmware", provenance: ["restool.c:298-326"]},
+	]
+	policy: [{case: "dpni-no-mac-filter", family: "dpni", restool: "exits 0.", portal: "refuses.", verdict: "typed-over-silent-success", provenance: ["dpni_commands.c:2031-2041"]}]
+}

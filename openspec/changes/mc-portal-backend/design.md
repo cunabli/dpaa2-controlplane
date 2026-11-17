@@ -203,6 +203,42 @@ objects (backend dispatch is D5's ledger seam) and no guard framework
 before a third bespoke guard appears. A method not yet carried returns
 one typed not-carried refusal.
 
+**D14 — The error gate replays an authored corpus; divergence is
+recorded and directional.** No refusal trace is capturable: the kernel
+converts an MC refusal to a bare errno and never copies the frame back
+(`docs/findings/mc-response-surface.md` §4.4), so both backends' typed
+errors are pure functions of the same errno and the corpus is authored,
+total over the errno domain — one family-independent errno table plus
+per-family policy rows (the dpni NO_MAC_FILTER refusal, the dpmac
+counter-refusal semantics), never a sampled per-family trace matrix.
+The table is an IR resident with a three-link provenance chain per row:
+the firmware status enumeration as the kernel's status enum spells it,
+the kernel's status-to-errno conversion, and restool's errno-to-status
+reverse guess; the evidence field accepts source citations or harvested
+witness ids, so a provoked-refusal sitting upgrades rows in place.
+Equality is judged on the typed `dpaa2-api` error after each leg's full
+mapping. A row's verdict is `equal` or one of five recorded divergence
+classes, each naming what the reader faces: `ambiguity-preserved`
+(restool collapses an ambiguous errno to a guess; the portal keeps both
+candidates); `never-reached-the-firmware` (the portal types the refusal
+at its true seam — its own capability preflight or the kernel fence —
+where restool reports a firmware error for a command the firmware never
+saw); `typed-over-silent-success` (the portal types a refusal restool
+buries in a success exit); `kernel-or-firmware-busy` and
+`kernel-or-firmware-timeout` (the kernel hands both causes the same
+errno and never copies the frame back, so no userspace observer can
+tell which side refused — and no triage is needed: every candidate is
+the same retryable condition and the bounded retry is the remedy; the
+row records both candidates, and splits into kernel- and firmware-
+verdicts only when an observer that can decide — a captured status
+word, a frame copy-back — lands as evidence on the row). A divergence
+outside the enum fails the suite, and so does a recorded divergence
+that replays equal — the suite re-derives both legs from the row,
+never trusting the record (the twin-side re-derivation discipline). The fidelity claim lives in the mapping
+layer; the CLI keeps graceful operator error handling, and
+operator-facing surfacing of the divergence record rides the
+differential surface (D7), not this gate.
+
 ## Risks / Trade-offs
 
 - [Post-migration fixtures are self-referential: the tap recorded

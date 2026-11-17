@@ -67,16 +67,36 @@ typed refusal the restool path surfaces.
 - **THEN** the command is retried and the run proceeds once the portal
   frees, matching the restool path's observed behavior
 
-### Requirement: Portal refusals render the same typed errors as restool
-For every frozen error trace of a migrated family, the typed refusal
-produced through the portal's status mapping SHALL equal the one produced
-through the restool shim's parse — the "equivalent error surfaces" half of
-the differential gate (ADR-0004 §3/§6).
+### Requirement: Portal refusals equal restool's, or diverge recorded-better
+The error corpus is authored, never captured: the kernel converts every
+MC refusal to a bare errno and never copies the response frame back, so
+both backends derive their typed refusal from the same errno and each
+leg's mapping is a pure function over the corpus rows. For every row of
+the authored error corpus — the errno table plus each migrated family's
+policy rows — the typed error produced through the portal's judgment
+SHALL equal the one produced through the restool shim's parse, or SHALL
+diverge only with a recorded verdict from the closed class list: a
+strictly-more-informative direction (ambiguity preserved where restool
+collapses it to a guess; a refusal typed at its true seam where restool
+reports a firmware error the firmware never saw; a refusal typed where
+restool buries it in a success exit), or an undecidable busy/timeout
+pair where every candidate is the same retryable condition and the
+bounded retry is the remedy — the "equivalent error surfaces" half of
+the differential gate (ADR-0004 §3/§6). A divergence outside those
+classes is a gate failure, and so is a recorded divergence that replays
+equal.
 
-#### Scenario: Frozen error traces agree across backends
-- **WHEN** a family's frozen refusal traces replay through both backends'
+#### Scenario: Corpus rows agree across backends
+- **WHEN** the authored error corpus replays through both backends'
   error mapping
-- **THEN** the resulting typed refusals are equal case by case
+- **THEN** each row's typed errors are equal, or match that row's
+  recorded divergence direction, case by case
+
+#### Scenario: A stale divergence record fails the gate
+- **WHEN** a corpus row recorded as diverging replays with equal typed
+  errors on both legs
+- **THEN** the gate fails naming the row, so the record never outlives
+  the divergence it witnesses
 
 ### Requirement: The actuation journal records the portal frames
 The Recording journal SHALL extend each portal-carried actuation with the
