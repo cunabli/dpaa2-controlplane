@@ -4,11 +4,12 @@
 //! width against its token-canonical capture.
 //!
 //! Matching is per command, never per stream, so restool's open, version,
-//! and close chatter is just more frames: re-rendered when a verb carries
-//! them, out of gate otherwise. Only CMD frames are diffed; RSP decode
-//! fidelity is owned by the hal's 5.1 decode fixtures.
+//! and close chatter is just more frames, classified as chatter from a closed
+//! word set. Only CMD frames are diffed; RSP decode fidelity is owned by the
+//! hal's 5.1 decode fixtures. The verdict is a total partition with laws
+//! over its sums, so residue fails even when every matched frame is clean.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use dpaa2_hal::families::{dpbp, dpcon, dpdmux, dpio, dpmac, dpmcp, dpni, dprc, dpseci, dpsw};
 use dpaa2_hal::{
@@ -19,6 +20,38 @@ use super::capture::Corpus;
 
 /// `*_CMDID_CLOSE`, base 0x800 in every `restool/mc_v10/fsl_*_cmd.h`.
 const CLOSE_BASE: u16 = 0x800;
+
+/// Token-0 chatter words outside every family's verbs, by command base: each
+/// family's `GET_API_VERSION` and `DPMNG_CMDID_GET_VERSION`, as the IR verb
+/// catalogue spells their words (`data/dpaa2/gen/dpaa2.json`). dprc has no
+/// catalogued `GET_API_VERSION`.
+const CHATTER: [(u16, &str); 10] = [
+    (0xa04, "dpbp"),
+    (0xa08, "dpcon"),
+    (0xa06, "dpdmux"),
+    (0xa03, "dpio"),
+    (0xa0c, "dpmac"),
+    (0xa0b, "dpmcp"),
+    (0xa01, "dpni"),
+    (0xa09, "dpseci"),
+    (0xa02, "dpsw"),
+    (0x831, "dpmng"),
+];
+
+/// The 16-byte string fields, as frame offsets, of the verbs whose captures
+/// carry them. restool copies its whole uninitialized buffers, so bytes past
+/// each NUL are capture artifact and are zeroed before decode and diff (the
+/// 3.2 label-field mask rule; bead dpaa2-controlplane-lah.21). The hal decode
+/// stays strict. A field here that is not a string fires the ADR-0026
+/// per-verb layout trigger.
+const STRING_FIELDS: [(&str, u16, &[usize]); 3] = [
+    // set_obj_label: label at params 8, obj_type at params 24.
+    ("dprc", 0x161, &[16, 32]),
+    // create_cont: label at params 16.
+    ("dprc", 0x151, &[24]),
+    // get_res_count: type at params 8.
+    ("dprc", 0x15b, &[16]),
+];
 
 /// One family the differential can attribute to: its name, its OPEN
 /// command base, and its re-render dispatcher.
@@ -62,8 +95,10 @@ pub enum Outcome {
     /// A verb carries the command word but the captured operand bytes have
     /// no typed value: a real restool frame the vocabulary cannot express.
     Undecodable,
-    /// No verb carries the command word (OPEN, CLOSE, version queries, and
-    /// any word outside the typed vocabulary).
+    /// Bracketing chatter from the closed set: OPEN, CLOSE, a family's
+    /// `GET_API_VERSION`, or the firmware `GET_VERSION`.
+    Chatter,
+    /// An attributed frame no verb and no chatter word carries: residue.
     OutOfGate,
 }
 
@@ -94,12 +129,25 @@ pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
             .as_slice()
             .try_into()
             .map_err(|_| format!("command {at}: frame is not 64 bytes"))?;
-        let family = if let Some(opened) = FAMILIES.iter().find(|f| f.open == base) {
+        let chatter = |family| Report {
+            family: Some(family),
+            verb: None,
+            outcome: Outcome::Chatter,
+        };
+        if let Some(opened) = FAMILIES.iter().find(|f| f.open == base) {
             if step.ret == 0 && step.rsp[2] == 0 {
                 live.insert(u16::from_le_bytes([step.rsp[4], step.rsp[5]]), opened);
             }
-            Some(opened)
-        } else if step.token == 0 {
+            rows.push(chatter(opened.name));
+            continue;
+        }
+        if step.token == 0
+            && let Some((_, family)) = CHATTER.iter().find(|(word, _)| *word == base)
+        {
+            rows.push(chatter(family));
+            continue;
+        }
+        let family = if step.token == 0 {
             let mut carriers = FAMILIES
                 .iter()
                 .filter(|f| (f.rerender)(cmd) != Rerender::NotInFamily);
@@ -116,6 +164,8 @@ pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
             })?;
             if base == CLOSE_BASE {
                 live.remove(&step.token);
+                rows.push(chatter(owner.name));
+                continue;
             }
             Some(owner)
         };
@@ -124,7 +174,25 @@ pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
     Ok(rows)
 }
 
-/// The row for one frame attributed to `family`.
+/// The capture with every string field's bytes past its NUL zeroed, for the
+/// verbs [`STRING_FIELDS`] names.
+fn masked(family: &str, cmd: &[u8; 64]) -> [u8; 64] {
+    let mut cmd = *cmd;
+    let base = u16::from_le_bytes([cmd[6], cmd[7]]) >> 4;
+    let fields = STRING_FIELDS
+        .iter()
+        .filter(|(owner, word, _)| *owner == family && *word == base)
+        .flat_map(|(_, _, starts)| starts.iter());
+    for &start in fields {
+        let field = &mut cmd[start..start + 16];
+        if let Some(nul) = field.iter().position(|&b| b == 0) {
+            field[nul..].fill(0);
+        }
+    }
+    cmd
+}
+
+/// The row for one frame attributed to `family`; `None` is unattributed.
 fn judge(family: Option<&Row>, cmd: &[u8; 64]) -> Report {
     let Some(family) = family else {
         return Report {
@@ -133,7 +201,7 @@ fn judge(family: Option<&Row>, cmd: &[u8; 64]) -> Report {
             outcome: Outcome::OutOfGate,
         };
     };
-    let (verb, outcome) = match (family.rerender)(cmd) {
+    let (verb, outcome) = match (family.rerender)(&masked(family.name, cmd)) {
         Rerender::NotInFamily => (None, Outcome::OutOfGate),
         Rerender::OutOfDomain { subject, name } => (Some((subject, name)), Outcome::Undecodable),
         Rerender::Rendered {
@@ -155,6 +223,153 @@ fn judge(family: Option<&Row>, cmd: &[u8; 64]) -> Report {
         verb,
         outcome,
     }
+}
+
+/// The partition's bucket counts over a run (mc-portal-backend design D15).
+/// Every report lands in exactly one bucket.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Summary {
+    /// Re-rendered byte-equal.
+    pub clean: usize,
+    /// Re-rendered with a differing byte.
+    pub diverged: usize,
+    /// Matched a verb whose operand bytes have no typed value.
+    pub undecodable: usize,
+    /// Bracketing chatter from the closed word set.
+    pub chatter: usize,
+    /// Attributed to a family, yet no verb or chatter word carries it.
+    pub out_of_gate: usize,
+    /// Attributed to no family.
+    pub unattributed: usize,
+}
+
+impl Summary {
+    /// Adds `reports` into the bucket counts.
+    pub fn add(&mut self, reports: &[Report]) {
+        for report in reports {
+            let bucket = match (report.family, report.outcome) {
+                (None, _) => &mut self.unattributed,
+                (_, Outcome::Clean) => &mut self.clean,
+                (_, Outcome::Diverged { .. }) => &mut self.diverged,
+                (_, Outcome::Undecodable) => &mut self.undecodable,
+                (_, Outcome::Chatter) => &mut self.chatter,
+                (_, Outcome::OutOfGate) => &mut self.out_of_gate,
+            };
+            *bucket += 1;
+        }
+    }
+
+    /// Every frame counted.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.clean
+            + self.diverged
+            + self.undecodable
+            + self.chatter
+            + self.out_of_gate
+            + self.unattributed
+    }
+
+    /// The conservation laws: the buckets sum to the pinned corpus total, no
+    /// frame diverges, and no residue is out of gate or unattributed.
+    ///
+    /// # Errors
+    ///
+    /// Names the first broken law.
+    pub fn check(&self, pinned_total: usize) -> Result<(), String> {
+        if self.total() != pinned_total {
+            return Err(format!(
+                "buckets sum to {}, pinned {pinned_total}",
+                self.total()
+            ));
+        }
+        if self.diverged != 0 {
+            return Err(format!("{} frames diverged", self.diverged));
+        }
+        if self.out_of_gate != 0 || self.unattributed != 0 {
+            return Err(format!(
+                "residue: {} out of gate, {} unattributed",
+                self.out_of_gate, self.unattributed
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Every verb the family dispatchers compile, as ledger `(subject, name)`:
+/// each dispatcher is probed with every command base, so the set comes from
+/// the same one list that declares the verbs.
+#[must_use]
+pub fn compiled_verbs() -> BTreeSet<(&'static str, &'static str)> {
+    let mut verbs = BTreeSet::new();
+    for family in &FAMILIES {
+        for base in 0..0x1000u16 {
+            let mut frame = [0u8; 64];
+            frame[6..8].copy_from_slice(&((base << 4) | 1).to_le_bytes());
+            match (family.rerender)(&frame) {
+                Rerender::NotInFamily => {}
+                Rerender::OutOfDomain { subject, name }
+                | Rerender::Rendered { subject, name, .. } => {
+                    verbs.insert((subject, name));
+                }
+            }
+        }
+    }
+    verbs
+}
+
+/// The uncovered law, both ways: every compiled verb with no corpus instance
+/// is named in `allowlist`, and every allowlist entry is a compiled verb with
+/// no corpus instance (mc-portal-backend design D15).
+///
+/// # Errors
+///
+/// Names a newly uncovered verb or a stale allowlist entry.
+pub fn check_uncovered(
+    covered: &BTreeSet<(&str, &str)>,
+    allowlist: &[(&str, &str)],
+) -> Result<(), String> {
+    let compiled = compiled_verbs();
+    for verb in compiled.iter().filter(|v| !covered.contains(*v)) {
+        if !allowlist.contains(verb) {
+            return Err(format!(
+                "{verb:?} has no corpus instance and is not allowlisted"
+            ));
+        }
+    }
+    for entry in allowlist {
+        if covered.contains(entry) || !compiled.contains(entry) {
+            return Err(format!("allowlist entry {entry:?} is stale"));
+        }
+    }
+    Ok(())
+}
+
+/// The ledger cross-foot: every undecodable verb is a restool-backed row of
+/// the IR ledger (`ledger` is the lx2160a export's JSON; ADR-0026), so no
+/// portal-backed verb carries a frame its vocabulary cannot express.
+///
+/// # Errors
+///
+/// Names an undecodable verb with no ledger row or a non-restool backend, or
+/// a ledger that does not parse.
+pub fn check_ledger<'a>(
+    undecodable: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ledger: &str,
+) -> Result<(), String> {
+    let ir: serde_json::Value = serde_json::from_str(ledger).map_err(|e| e.to_string())?;
+    for (subject, name) in undecodable {
+        let id = format!("{subject}.{name}");
+        match ir["ledger"][&id]["backend"].as_str() {
+            Some("restool") => {}
+            other => {
+                return Err(format!(
+                    "undecodable {id} is backed by {other:?}, not restool"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

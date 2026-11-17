@@ -120,7 +120,7 @@
 
 ## 6. Differential machinery (D7)
 
-- [ ] 6.1 Build the offline byte-differential: decode banked `.mc`
+- [x] 6.1 Build the offline byte-differential: decode banked `.mc`
       captures, match per command by mnemonic+operands, diff portal-
       rendered frames, report family/verb/first-diverging-byte; verify it
       passes on a correct family and names the byte on a seeded encoder

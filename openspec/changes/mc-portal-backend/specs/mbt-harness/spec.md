@@ -32,6 +32,21 @@ close chatter is not reproduced). This gate SHALL run with no board.
 - **THEN** the offline differential fails naming the family, verb, and
   first diverging byte
 
+#### Scenario: Every frame is accounted or the gate fails
+- **WHEN** the differential finishes a run over the banked corpus and the
+  portal-renderable verb set
+- **THEN** every corpus frame and every renderable verb lands in exactly
+  one named bucket, the bucket sums equal the pinned totals, and any
+  unexplained residue fails the gate even when all matched frames diff
+  clean
+
+#### Scenario: An uncovered verb is reported, never passed
+- **WHEN** a portal-renderable verb has no corpus instance to diff
+  against
+- **THEN** the gate reports it as a named uncovered row from the pinned
+  allowlist — a new uncovered verb fails until named there, and a stale
+  allowlist entry for a verb that has gained coverage also fails
+
 ### Requirement: The live differential compares settled observed state
 The campaign's board leg SHALL run the same plan through each backend
 sequentially (run, observe, tear down, run, observe) and diff the two

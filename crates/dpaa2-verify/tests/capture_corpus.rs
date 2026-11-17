@@ -4,10 +4,10 @@
 
 use std::path::PathBuf;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_verify::board::capture::Corpus;
-use dpaa2_verify::board::differential::{Outcome, Report, diff};
+use dpaa2_verify::board::differential::{Outcome, Summary, check_ledger, check_uncovered, diff};
 
 /// Every `*.mc` under `models/board/`, the per-suite `corpus/` files and the
 /// loose hand-banked fixtures alike.
@@ -57,53 +57,152 @@ fn parsed(rel: &str) -> Corpus {
     Corpus::parse(&std::fs::read_to_string(path).expect("read banked capture")).expect("parses")
 }
 
-/// The proving four carry zero divergence over the whole banked corpus;
-/// the other families run and are counted but not judged until the R3
-/// partition pins them (mc-portal-backend design D15; bead
-/// dpaa2-controlplane-lah.21).
-#[test]
-fn the_differential_runs_clean_over_the_proving_families() {
-    let mut tally: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    let mut diverged = Vec::new();
-    for path in capture_files() {
-        let text = std::fs::read_to_string(&path).expect("read banked capture");
-        let rows = diff(&Corpus::parse(&text).expect("parses"))
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for (
-            at,
-            Report {
-                family,
-                verb,
-                outcome,
-            },
-        ) in rows.into_iter().enumerate()
-        {
-            let kind = match outcome {
-                Outcome::Diverged { byte } => format!("diverged@{byte}"),
-                other => format!("{other:?}"),
-            };
-            let entry = tally
-                .entry(format!("{:8} {verb:?} {kind}", family.unwrap_or("-")))
-                .or_insert_with(|| (0, format!("{}#{at}", path.display())));
-            entry.0 += 1;
-            if matches!(outcome, Outcome::Diverged { .. })
-                && matches!(family, Some("dpmac" | "dprc" | "dpni" | "dpio"))
-            {
-                diverged.push(format!(
-                    "{}#{at} {family:?} {verb:?} {outcome:?}",
-                    path.display()
-                ));
+/// The lx2160a IR export carrying the migration ledger (ADR-0026).
+const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json");
+
+/// Compiled verbs with no banked instance, named so a new gap fails until
+/// listed and a filled one fails as stale (mc-portal-backend design D15).
+/// Empty: every compiled verb has a corpus instance. The vum gaps (dpio,
+/// dpcon, dpmcp `GET_API_VERSION`) are not compiled verbs, so they cannot
+/// appear here.
+const UNCOVERED: &[(&str, &str)] = &[];
+
+/// Every banked capture, parsed.
+fn banked() -> Vec<Corpus> {
+    capture_files()
+        .iter()
+        .map(|path| {
+            Corpus::parse(&std::fs::read_to_string(path).expect("read banked capture"))
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        })
+        .collect()
+}
+
+/// One differential run: the partition, the verb-matched frame count, the
+/// covered verbs, and the undecodable verbs with their counts.
+struct Run {
+    summary: Summary,
+    verb_frames: usize,
+    covered: BTreeSet<(&'static str, &'static str)>,
+    undecodable: BTreeMap<(&'static str, &'static str), usize>,
+}
+
+fn run(corpora: &[Corpus]) -> Run {
+    let mut out = Run {
+        summary: Summary::default(),
+        verb_frames: 0,
+        covered: BTreeSet::new(),
+        undecodable: BTreeMap::new(),
+    };
+    for corpus in corpora {
+        let reports = diff(corpus).expect("token-coherent corpus");
+        out.summary.add(&reports);
+        for report in &reports {
+            if let Some(verb) = report.verb {
+                out.verb_frames += 1;
+                out.covered.insert(verb);
+                if report.outcome == Outcome::Undecodable {
+                    *out.undecodable.entry(verb).or_default() += 1;
+                }
             }
         }
     }
-    for (key, (count, example)) in &tally {
-        eprintln!("{key} {count} e.g. {example}");
+    out
+}
+
+/// The conservation law over the whole banked corpus: every frame lands in
+/// one bucket, the buckets foot to the R1 pinned total, nothing diverges,
+/// no residue remains, the uncovered set is the allowlist, and every
+/// undecodable verb is a restool-backed ledger row (mc-portal-backend design
+/// D15; bead dpaa2-controlplane-lah.21).
+#[test]
+fn the_banked_corpus_conserves_every_frame() {
+    let run = run(&banked());
+    assert_eq!(
+        run.summary,
+        Summary {
+            clean: 90_609,
+            diverged: 0,
+            undecodable: 1,
+            chatter: 8_504,
+            out_of_gate: 0,
+            unattributed: 0,
+        }
+    );
+    run.summary.check(99_114).expect("conservation laws");
+    assert_eq!(run.verb_frames, 90_610);
+    assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
+    // The one create_cont restool sent with an empty label: `Label` refuses
+    // empty text even after the string-field mask.
+    assert_eq!(
+        run.undecodable,
+        BTreeMap::from([(("dprc", "create_cont"), 1)])
+    );
+    check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");
+    check_ledger(run.undecodable.keys().copied(), LEDGER).expect("ledger cross-foot");
+}
+
+/// The dprc list bracket, a small real slice for the negative tests.
+fn bracket() -> Corpus {
+    parsed("V-DPSW-2/capture-dprc-list.mc")
+}
+
+/// Leak class: a frame no verb or chatter word carries is out-of-gate
+/// residue, and the law trips even though every matched frame is clean.
+#[test]
+fn an_unknown_command_word_trips_the_residue_law() {
+    let mut corpus = bracket();
+    let pinned = corpus.steps.len();
+    corpus.steps[2].cmd[6..8].copy_from_slice(&0x0ff1u16.to_le_bytes());
+    corpus.steps[2].cmd_id = 0x0ff1;
+    let run = run(&[corpus]);
+    assert_eq!(run.summary.out_of_gate, 1);
+    assert!(run.summary.check(pinned).unwrap_err().contains("residue"));
+}
+
+/// Leak class: a slice that lost a frame no longer foots to its pinned
+/// total. Shown on a copy; the real pins are untouched.
+#[test]
+fn a_missing_frame_trips_the_pinned_total() {
+    let mut corpus = bracket();
+    let pinned = corpus.steps.len();
+    corpus.steps.remove(3);
+    let run = run(&[corpus]);
+    assert!(run.summary.check(pinned).unwrap_err().contains("pinned"));
+}
+
+/// Leak class: a corpus that loses every instance of a covered verb makes
+/// it newly uncovered, which fails until allowlisted; an allowlist entry
+/// for a covered verb fails as stale.
+#[test]
+fn losing_a_covered_verb_trips_the_uncovered_law() {
+    let mut corpora = banked();
+    for corpus in &mut corpora {
+        corpus.steps.retain(|step| step.cmd_id >> 4 != 0x224);
     }
+    let run = run(&corpora);
+    let err = check_uncovered(&run.covered, UNCOVERED).unwrap_err();
+    assert!(err.contains("set_prim_mac"), "{err}");
+    let named = [("dpni", "set_prim_mac"), ("dprc", "get_obj")];
+    let stale = check_uncovered(&run.covered, &named).unwrap_err();
     assert!(
-        diverged.is_empty(),
-        "proving-family divergence: {diverged:#?}"
+        stale.contains("get_obj") && stale.contains("stale"),
+        "{stale}"
     );
 }
+
+/// Leak class: an undecodable frame on a verb the ledger backs by the
+/// portal, or does not list at all, fails the cross-foot. The portal row is
+/// synthetic because every real row is restool-backed today.
+#[test]
+fn an_undecodable_portal_verb_trips_the_ledger_cross_foot() {
+    let portal = r#"{"ledger":{"dprc.create_cont":{"backend":"portal"}}}"#;
+    let err = check_ledger([("dprc", "create_cont")], portal).unwrap_err();
+    assert!(err.contains("portal"), "{err}");
+    assert!(check_ledger([("dprc", "set_obj_label")], LEDGER).is_err());
+}
+
+// Leak class seeded drift: `a_seeded_drift_names_family_verb_and_byte`.
 
 /// A byte the typed layout does not place, seeded into a real dpmac
 /// `get_counter` frame, is named by family, verb, and index. A flipped
@@ -126,8 +225,8 @@ fn a_seeded_drift_names_family_verb_and_byte() {
 }
 
 /// Per-command matching has no sequence to align: in a bracketed `dprc
-/// list` slice the `GET_CONTAINER_ID`, `OPEN`, and `CLOSE` chatter is ordinary
-/// out-of-gate frames and only the verbs are diffed, all clean.
+/// list` slice the firmware `GET_VERSION`, `OPEN`, and `CLOSE` frames are
+/// chatter and only the verbs are diffed, all clean.
 #[test]
 fn bracketing_chatter_causes_no_failure() {
     let rows = diff(&parsed("V-DPSW-2/capture-dprc-list.mc")).expect("coherent");
@@ -135,11 +234,11 @@ fn bracketing_chatter_causes_no_failure() {
     assert_eq!(
         outcomes,
         [
-            Outcome::OutOfGate,
-            Outcome::OutOfGate,
+            Outcome::Chatter,
+            Outcome::Chatter,
             Outcome::Clean,
             Outcome::Clean,
-            Outcome::OutOfGate,
+            Outcome::Chatter,
         ]
     );
     assert_eq!(rows[2].verb, Some(("dprc", "get_obj_count")));

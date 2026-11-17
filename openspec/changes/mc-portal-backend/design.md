@@ -239,6 +239,35 @@ layer; the CLI keeps graceful operator error handling, and
 operator-facing surfacing of the divergence record rides the
 differential surface (D7), not this gate.
 
+**D15 — The byte-differential canonicalizes through the typed codec and
+settles a conservation law.** The offline differ never masks bytes: both
+the banked capture frame and the portal-rendered frame pass the typed
+header codec, which re-encodes the session-contingent token field to a
+canonical value, and the diff is then full-width verbatim — a token
+written at a wrong offset still fires on the unmasked stray. Token
+entropy is preserved intra-corpus: a captured frame's token must equal
+the token minted by the OPEN response of its own bracket, and the
+portal's token its own OPEN; cross-session token equality is noise and
+is never compared. Matching is the header command id (mnemonic via the
+IR verb catalogue) plus unmasked operand equality, with the 3.2 label
+MASK rule inherited; an unmatched portal frame reports the nearest
+same-id candidate's family, verb, and first diverging byte. Reporting
+stays byte-indexed: field-name reports require per-verb layout rows,
+which ADR-0026 excludes until the recorded trigger (per-verb masks
+proliferating beyond labels) fires. The verdict is a total partition
+with pinned sums — every corpus frame lands in exactly one bucket
+(matched, bracketing chatter, unrenderable-by-the-portal, out-of-gate,
+unattributed), every portal-renderable verb in exactly one (matched,
+diverged, uncovered), the renderable set re-derived from the compiled
+sums so a new encoder cannot skip the gate. The laws: bucket sums equal
+the pinned corpus totals, matched counts agree from both sides,
+unattributed is zero, every unrenderable verb is a restool-backed
+ledger row, and the uncovered set equals its pinned allowlist exactly —
+a new uncovered verb fails until named, a stale entry fails as covered
+(the D14 stale-record discipline). Residue anywhere fails the gate even
+when every matched frame diffs clean: what the gate does not assert is
+named and counted, never silently dropped.
+
 ## Risks / Trade-offs
 
 - [Post-migration fixtures are self-referential: the tap recorded
