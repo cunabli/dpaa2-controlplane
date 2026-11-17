@@ -133,7 +133,7 @@ impl Corpus {
 }
 
 /// Splits a `<n> <escaped 64 bytes>` tail into the leading integer and the
-/// decoded frame, erroring when the frame is not exactly 64 bytes.
+/// decoded 64-byte frame.
 fn split_field(rest: &str, at: usize) -> Result<(i64, Vec<u8>), String> {
     let (num, payload) = rest
         .split_once(' ')
@@ -141,40 +141,53 @@ fn split_field(rest: &str, at: usize) -> Result<(i64, Vec<u8>), String> {
     let n: i64 = num
         .parse()
         .map_err(|_| format!("line {at}: bad integer {num:?}"))?;
-    let bytes = unescape(payload, at)?;
-    if bytes.len() != FRAME_LEN {
-        return Err(format!(
-            "line {at}: decoded {} bytes, expected {FRAME_LEN}",
-            bytes.len()
-        ));
-    }
-    Ok((n, bytes))
+    Ok((n, unescape(payload, at)?))
 }
 
-/// Decodes one bpftrace `%r` byte field. A printable ASCII byte is literal,
-/// backslash included as a single `\`; every other byte is `\xNN`. Decode is
-/// greedy: a `\` is a hex escape only when `xHH` (two hex digits) follows,
-/// otherwise it is a literal 0x5c. That makes the format ambiguous — a frame
-/// byte run `[0x5c, b'x', hex, hex]` renders identically to one escaped byte
-/// and so decodes one byte short. Decode can only lose length, never gain it,
-/// so the caller's 64-byte frame law catches the collision as a loud error,
-/// never a silent mis-parse (board-observed, v0.23.2, 2026-10-18).
+/// Decodes one bpftrace `%r` byte field into its 64-byte frame under rule R3
+/// (bead dpaa2-controlplane-lah.21). A raw `\` is always one 0x5c byte, so a
+/// doubled `\\xNN` is `[0x5c, NN]`. The one ambiguous spelling is a `\xHH`
+/// run: one escaped byte, or a raw 0x5c then printable `xHH`, three bytes
+/// longer. Reading every run as an escape gives the shortest decode, and the
+/// 64-byte frame law fixes how many runs must be literal. Only "none" or
+/// "all" names one reading; any other count has zero or several 64-byte
+/// readings and fails loudly naming the line.
 fn unescape(s: &str, at: usize) -> Result<Vec<u8>, String> {
-    let bad = || format!("line {at}: malformed byte escape");
     let b = s.as_bytes();
+    let is_run = |i: usize| {
+        b[i] == b'\\'
+            && b.get(i + 1) == Some(&b'x')
+            && i + 3 < b.len()
+            && hexpair(b[i + 2], b[i + 3]).is_some()
+    };
+    // A run holds no backslash past its first byte, so runs never overlap.
+    let runs = (0..b.len()).filter(|&i| is_run(i)).count();
+    let shortest = b.len() - 3 * runs;
+    let literal = match FRAME_LEN.checked_sub(shortest) {
+        Some(0) => false,
+        Some(d) if runs > 0 && d == 3 * runs => true,
+        Some(d) if d % 3 == 0 && d / 3 < runs => {
+            return Err(format!(
+                "line {at}: several readings of the byte field are {FRAME_LEN} bytes \
+                 ({} of {runs} \\xHH runs literal)",
+                d / 3
+            ));
+        }
+        _ => {
+            return Err(format!(
+                "line {at}: no reading of the byte field gives the expected {FRAME_LEN} bytes \
+                 ({runs} \\xHH runs, shortest {shortest})"
+            ));
+        }
+    };
     let mut out = Vec::with_capacity(FRAME_LEN);
     let mut i = 0;
     while i < b.len() {
-        if b[i] != b'\\' {
-            out.push(b[i]);
-            i += 1;
-        } else if b.get(i + 1) == Some(&b'x') {
-            let hi = *b.get(i + 2).ok_or_else(bad)?;
-            let lo = *b.get(i + 3).ok_or_else(bad)?;
-            out.push(hexpair(hi, lo).ok_or_else(bad)?);
+        if !literal && is_run(i) {
+            out.push(hexpair(b[i + 2], b[i + 3]).unwrap_or_default());
             i += 4;
         } else {
-            out.push(b'\\');
+            out.push(b[i]);
             i += 1;
         }
     }
@@ -692,14 +705,19 @@ mod tests {
     }
 
     proptest::proptest! {
-        /// Full-domain inversion, minus the format's own lossy collision: a
-        /// 0x5c immediately followed by 0x78 renders as `\x…`, the same text as
-        /// one `\xHH` escape, so that pair is irreversibly ambiguous by the
-        /// grammar's design and is filtered out (the 64-byte frame law is its
-        /// runtime backstop). Every other byte vector round-trips exactly.
+        /// Every 64-byte frame with a unique 64-byte reading round-trips. A
+        /// frame holding both a literal `[0x5c, x, hex, hex]` run and an
+        /// escaped byte has several 64-byte readings (rule R3, bead
+        /// dpaa2-controlplane-lah.21), so only that case is filtered out.
         #[test]
-        fn unescape_inverts_the_reference_escape(bytes: Vec<u8>) {
-            proptest::prop_assume!(!bytes.windows(2).any(|w| w == [0x5c, 0x78]));
+        fn unescape_inverts_the_reference_escape(
+            bytes in proptest::collection::vec(proptest::prelude::any::<u8>(), FRAME_LEN)
+        ) {
+            let literal_run = bytes.windows(4).any(|w| {
+                w[0] == 0x5c && w[1] == b'x' && hexpair(w[2], w[3]).is_some()
+            });
+            let escaped_byte = bytes.iter().any(|b| !(0x20..=0x7e).contains(b));
+            proptest::prop_assume!(!(literal_run && escaped_byte));
             let escaped: String = bytes.iter().map(|&b| escape_byte(b)).collect();
             proptest::prop_assert_eq!(unescape(&escaped, 1).unwrap(), bytes);
         }
@@ -845,16 +863,32 @@ mod tests {
         );
     }
 
-    /// The format's inherent collision is caught loudly, never silent: a frame
-    /// whose bytes are `[0x5c, b'x', b'0', b'0']` escapes to the same text as a
-    /// single `\x00`, so it decodes one byte short and the 64-byte frame law
-    /// rejects it by name (board grammar ambiguity, v0.23.2).
+    /// The 64-byte frame law settles a `\xHH` run that can only be literal: a
+    /// frame of printables holding `[0x5c, b'x', b'4', b'1']` reads one byte
+    /// short as an escape, so the one 64-byte reading is the literal one
+    /// (rule R3, bead dpaa2-controlplane-lah.21).
     #[test]
-    fn an_ambiguous_backslash_x_run_fails_loudly_short() {
+    fn a_backslash_x_run_settled_by_length_parses_literal() {
+        let esc = |f: &[u8; FRAME_LEN]| -> String { f.iter().map(|&b| escape_byte(b)).collect() };
+        let mut cmd = [b'a'; FRAME_LEN];
+        cmd[8..12].copy_from_slice(b"\\x41");
+        let text = format!("CMD fd=3 {}\nRSP ret=0 {}\n", esc(&cmd), esc(&cmd));
+        let corpus = Corpus::parse(&text).expect("length settles the run");
+        assert_eq!(corpus.steps[0].cmd, cmd.to_vec());
+    }
+
+    /// The genuinely unsettleable collision fails loudly, naming the line: a
+    /// frame `[0x5c, b'x', b'0', b'0']` then zeros has 61 `\x00` runs, one of
+    /// which must be literal, so 61 readings are 64 bytes. A bare short field
+    /// has no 64-byte reading at all.
+    #[test]
+    fn an_ambiguous_backslash_x_run_fails_loudly() {
         let esc = |f: &[u8; FRAME_LEN]| -> String { f.iter().map(|&b| escape_byte(b)).collect() };
         let cmd = frame(&[0x5c, 0x78, 0x30, 0x30]);
         let err = Corpus::parse(&format!("CMD fd=3 {}", esc(&cmd))).unwrap_err();
-        assert!(err.contains("expected 64"), "{err}");
+        assert!(err.contains("line 1: several readings"), "{err}");
+        let err = Corpus::parse(&format!("CMD fd=3 {}", "\\x00".repeat(63))).unwrap_err();
+        assert!(err.contains("line 1: no reading"), "{err}");
     }
 
     /// The self-test verdict tells the two refusals apart: a grammar breach
