@@ -40,7 +40,7 @@ use dpaa2_hal::families::dprc::{
 use dpaa2_hal::{
     Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
     DpniAttributes, DpniCreate, Dprc, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding,
-    Endpoint, Frame, FslMcSysfs, Handle, Label, McStatus, ObjectType, ResponseFrame,
+    Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus, ObjectType, ResponseFrame,
     TransportRefusal, Verb,
 };
 use dpaa2_trace::{Capture, CaptureLog, CaptureSource};
@@ -321,6 +321,32 @@ pub struct PortalMc<C: Carrier> {
     root: u32,
     bus: FslMcSysfs,
     queues: u8,
+}
+
+impl PortalMc<McPortal> {
+    /// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming
+    /// the failing step on any error. Shared by every CLI that seats the portal.
+    ///
+    /// # Errors
+    /// Returns the failing step: a container name that is not `dprc.N`, the device open,
+    /// or the held-capabilities read.
+    pub fn open(container: &str) -> Result<Self, String> {
+        let root = container
+            .rsplit_once('.')
+            .and_then(|(_, n)| n.parse::<u32>().ok())
+            .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
+        let device = format!("/dev/{container}");
+        let portal =
+            McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
+        let capabilities = HeldCapabilities::read()
+            .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
+        Ok(Self::new(
+            portal,
+            capabilities,
+            root,
+            FslMcSysfs::new(container),
+        ))
+    }
 }
 
 impl<C: Carrier> PortalMc<C> {

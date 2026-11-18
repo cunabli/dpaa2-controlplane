@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand, ValueEnum};
+use dpaa2_verify::board::driver::Southbound;
 use dpaa2_verify::board::generate::{self, Hook, RecoveryGuarantee, SuiteKind, SuiteSpec};
 use dpaa2_verify::board::safety::{RunClass, TrafficClass};
 use dpaa2_verify::board::verdict::{self, Verdict};
@@ -29,6 +30,18 @@ enum ClassArg {
     LinkSignaling,
     /// Frames emitted.
     TrafficBearing,
+}
+
+/// The `--southbound` forcing of a drive run (mc-portal-backend design D8, D16):
+/// the dpaa2-tools 5.5 spelling, plus `portal` for the campaign's forced leg.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum SouthboundArg {
+    /// Each family rides the backend the migration ledger defaults it to.
+    Ledger,
+    /// Every family rides restool; the portal is never opened.
+    Restool,
+    /// Every ledger family rides the portal.
+    Portal,
 }
 
 impl From<ClassArg> for TrafficClass {
@@ -174,6 +187,14 @@ enum Command {
         /// Transcript file (JSON lines, appended as steps complete).
         #[arg(long)]
         transcript: PathBuf,
+        /// Which backend carries the trace's MC steps; named on every
+        /// transcript line. Suites never name a transport.
+        #[arg(long, value_enum, default_value_t = SouthboundArg::Ledger)]
+        southbound: SouthboundArg,
+        /// Flip one ledger family off its ledger backend, the rest on the
+        /// ledger default (the migration campaign shape).
+        #[arg(long, conflicts_with = "southbound")]
+        southbound_flip: Option<String>,
     },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
@@ -484,13 +505,27 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             flagged,
             promoted,
             transcript,
+            southbound,
+            southbound_flip,
         } => {
+            let southbound = match (southbound_flip, southbound) {
+                (Some(name), _) => Southbound::flip(
+                    dpaa2_api::core::family::ALL_FAMILIES
+                        .into_iter()
+                        .find(|f| f.as_str() == name)
+                        .ok_or_else(|| format!("unknown family `{name}`"))?,
+                )?,
+                (None, SouthboundArg::Ledger) => Southbound::Ledger,
+                (None, SouthboundArg::Restool) => Southbound::Restool,
+                (None, SouthboundArg::Portal) => Southbound::Portal,
+            };
             let cfg = dpaa2_verify::board::driver::DriveConfig {
                 run: RunClass {
                     class: class.into(),
                     flagged,
                 },
                 learning: !promoted,
+                southbound,
             };
             let mut out = std::fs::OpenOptions::new()
                 .create(true)
@@ -534,16 +569,36 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 let json = std::fs::read_to_string(&trace)
                     .map_err(|e| format!("reading {}: {e}", trace.display()))?;
                 let parsed = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?;
-                // Trace steps actuate through the restool leg of the wire
-                // port (mc-portal-backend design D16); read-back stays on `board`.
-                dpaa2_verify::board::driver::drive_trace(
-                    &parsed,
-                    cfg,
-                    &dpaa2_mc::RestoolMc::new(),
-                    &mut board,
-                    &mut StdinPrompt,
-                    &mut out,
-                )?
+                // Trace steps actuate through the wire port, routed by the
+                // forcing (mc-portal-backend design D16); read-back stays on
+                // `board`. The portal opens only when a family rides it.
+                let restool = dpaa2_mc::RestoolMc::new();
+                if southbound.needs_portal() {
+                    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+                    let wire = dpaa2_mc::DispatchMc::with_projection(
+                        restool,
+                        portal,
+                        &southbound.projection(),
+                        false,
+                    );
+                    dpaa2_verify::board::driver::drive_trace(
+                        &parsed,
+                        cfg,
+                        &wire,
+                        &mut board,
+                        &mut StdinPrompt,
+                        &mut out,
+                    )?
+                } else {
+                    dpaa2_verify::board::driver::drive_trace(
+                        &parsed,
+                        cfg,
+                        &restool,
+                        &mut board,
+                        &mut StdinPrompt,
+                        &mut out,
+                    )?
+                }
             };
             // Whatever the outcome, keep the kernel log from the marker
             // on beside the transcript: the driver's rescan markers and

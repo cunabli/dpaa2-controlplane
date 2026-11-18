@@ -23,8 +23,6 @@ use dpaa2_api::plan::Class;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
 use dpaa2_api::plan::rollback_exec::apply_failure_policy;
-use dpaa2_hal::{FslMcSysfs, McPortal};
-use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
 use dpaa2_tools::engine::{
     self, ContainerOutcome, ConvergeConfig, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
@@ -198,7 +196,7 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
     if !portal_needed {
         return run_with(restool, kernel, cli);
     }
-    match open_portal(&cli.container) {
+    match PortalMc::open(&cli.container) {
         Ok(portal) => run_with(DispatchMc::new(restool, portal, false), kernel, cli),
         Err(why) => {
             println!(
@@ -208,25 +206,6 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
             Ok(ExitCode::FAILURE)
         }
     }
-}
-
-/// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming the
-/// failing step on any error.
-fn open_portal(container: &str) -> Result<PortalMc<McPortal>, String> {
-    let root = container
-        .rsplit_once('.')
-        .and_then(|(_, n)| n.parse::<u32>().ok())
-        .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
-    let device = format!("/dev/{container}");
-    let portal = McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
-    let capabilities = HeldCapabilities::read()
-        .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
-    Ok(PortalMc::new(
-        portal,
-        capabilities,
-        root,
-        FslMcSysfs::new(container),
-    ))
 }
 
 /// Each family paired with the backend its verbs ride: the ledger's, or restool for every family

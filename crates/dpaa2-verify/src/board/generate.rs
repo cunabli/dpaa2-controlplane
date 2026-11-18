@@ -440,8 +440,9 @@ pub struct ReferenceStep {
     pub cites: String,
 }
 
-/// One step of the offline-diffable plan.
+/// One step of the offline-diffable plan; unknown keys refuse, as on the plan.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlanStep {
     /// Step index (matches the script's step numbers and result files).
     pub index: usize,
@@ -481,8 +482,11 @@ pub struct PlanStep {
     pub reference: Option<String>,
 }
 
-/// The offline-diffable suite plan.
+/// The offline-diffable suite plan. Unknown keys refuse, so no transport or
+/// backend key can ride a plan (mc-portal-backend design D16; the
+/// provisioning-cli "Intent files carry no transport" pattern).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SuitePlan {
     /// Scenario id.
     pub id: String,

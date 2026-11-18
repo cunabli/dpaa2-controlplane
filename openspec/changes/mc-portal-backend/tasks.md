@@ -140,7 +140,7 @@
       against the fake backend with verdicts on read-back alone, raw
       restool output in the transcript, and committed batch scripts
       regenerating byte-identically.
-- [ ] 6.2b Add the backend-forcing selector flag (whole run or one
+- [x] 6.2b Add the backend-forcing selector flag (whole run or one
       family, either backend) named in the transcript, suites naming only
       actions; verify the same frozen suite file, hash-pinned, runs under
       both forced backends against the fake MC with no suite edit and

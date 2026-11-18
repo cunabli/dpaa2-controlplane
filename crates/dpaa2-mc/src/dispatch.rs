@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, McControl};
+use dpaa2_api::contract::{
+    Actuated, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Inventory;
@@ -54,13 +56,16 @@ pub struct DispatchMc<R, P> {
     force_restool: bool,
 }
 
-impl<R: McControl, P: McControl> DispatchMc<R, P> {
+impl<R, P> DispatchMc<R, P> {
     /// Routes by [`LEDGER_PROJECTION`]; `force_restool` sends every method to restool.
     pub fn new(restool: R, portal: P, force_restool: bool) -> Self {
         Self::with_projection(restool, portal, &LEDGER_PROJECTION, force_restool)
     }
 
-    fn with_projection(
+    /// Routes by `projection` instead of the ledger: the harness's forcing lever, a whole
+    /// run onto one backend or the ledger with one family flipped
+    /// (mc-portal-backend design D8, D16). A family `projection` omits rides restool.
+    pub fn with_projection(
         restool: R,
         portal: P,
         projection: &[(Family, Backend)],
@@ -74,12 +79,45 @@ impl<R: McControl, P: McControl> DispatchMc<R, P> {
         }
     }
 
+    /// Whether `family`'s verbs ride the portal.
+    fn on_portal(&self, family: Family) -> bool {
+        !self.force_restool && self.projection.get(&family) == Some(&Backend::Portal)
+    }
+}
+
+impl<R: McControl, P: McControl> DispatchMc<R, P> {
     /// The backend that carries `family`'s verbs; a family the projection omits rides restool.
     fn owner(&self, family: Family) -> &dyn McControl {
-        if !self.force_restool && self.projection.get(&family) == Some(&Backend::Portal) {
+        if self.on_portal(family) {
             &self.portal
         } else {
             &self.restool
+        }
+    }
+}
+
+/// Each primitive routes by the family that owns its verb, as the intent verbs do: a child
+/// create or destroy credits its target family, a MAC write rides dpni, and wiring,
+/// plugging, and the rescan ride dprc (mc-portal-backend design D4, D16).
+impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        let family = match step {
+            Primitive::Create { family, .. } => *family,
+            Primitive::Destroy { object } => object.family(),
+            Primitive::SetMac { .. } => Family::Dpni,
+            Primitive::CreateContainer { .. }
+            | Primitive::Assign { .. }
+            | Primitive::Unassign { .. }
+            | Primitive::SetPlugged { .. }
+            | Primitive::Connect { .. }
+            | Primitive::Disconnect { .. }
+            | Primitive::Rescan
+            | Primitive::SetLocked { .. } => Family::Dprc,
+        };
+        if self.on_portal(family) {
+            self.portal.actuate(step)
+        } else {
+            self.restool.actuate(step)
         }
     }
 }
@@ -588,6 +626,15 @@ mod tests {
         }
     }
 
+    impl WireControl for Tag {
+        fn actuate(&self, _: &Primitive) -> Actuated {
+            Actuated {
+                outcome: Ok(self.hit()),
+                evidence: Vec::new(),
+            }
+        }
+    }
+
     impl CaptureSource for Tag {
         fn drain_captures(&self) -> Vec<Capture> {
             vec![Capture {
@@ -687,6 +734,72 @@ mod tests {
             carrier(mc.connect(DpniId::new(1), DpmacId::new(1))),
             "restool"
         );
+    }
+
+    /// The carrier of one primitive.
+    fn wire_carrier(mc: &impl WireControl, step: &Primitive) -> String {
+        match mc.actuate(step).outcome {
+            Ok(r) => carrier(r),
+            Err(e) => panic!("no tag: {e:?}"),
+        }
+    }
+
+    // One family flipped onto the portal: its creates, destroys, and MAC writes ride the
+    // portal, while every dprc-owned step and every other family stays on restool
+    // (mc-portal-backend design D8, D16).
+    #[test]
+    fn primitives_route_by_the_owning_family() {
+        let flipped = LEDGER_PROJECTION.map(|(family, backend)| {
+            (
+                family,
+                if family == Family::Dpni {
+                    Backend::Portal
+                } else {
+                    backend
+                },
+            )
+        });
+        let mc = dispatch(&flipped, false);
+        let dpni = ObjectRef::new(Family::Dpni, 1);
+        let on_portal = [
+            Primitive::Create {
+                family: Family::Dpni,
+                container: DprcId::ROOT,
+                flags: None,
+            },
+            Primitive::Destroy { object: dpni },
+            Primitive::SetMac {
+                dpni: DpniId::new(1),
+                mac: MacAddr::new([0; 6]),
+            },
+        ];
+        for step in &on_portal {
+            assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
+        }
+        let on_restool = [
+            Primitive::Create {
+                family: Family::Dpbp,
+                container: DprcId::ROOT,
+                flags: None,
+            },
+            Primitive::SetPlugged {
+                container: DprcId::ROOT,
+                object: dpni,
+                plugged: true,
+            },
+            Primitive::Rescan,
+            Primitive::Create {
+                family: Family::Dpci,
+                container: DprcId::ROOT,
+                flags: None,
+            },
+        ];
+        for step in &on_restool {
+            assert_eq!(wire_carrier(&mc, step), "restool", "{step:?}");
+        }
+        for step in on_portal.iter().chain(&on_restool) {
+            assert_eq!(wire_carrier(&dispatch(&flipped, true), step), "restool");
+        }
     }
 
     #[test]

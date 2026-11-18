@@ -25,6 +25,7 @@
 //! that alone decides the verdict (mc-portal-backend design D16).
 
 use dpaa2_api::contract::{Actuated, Applied, Evidence, WireControl};
+use dpaa2_mc::{Backend, LEDGER_PROJECTION};
 
 use crate::board::adapter::{
     Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe,
@@ -93,6 +94,88 @@ pub trait BoardIo {
     fn settle(&mut self);
 }
 
+/// Which backend each family's wire primitives ride for one trace run: the
+/// `--southbound` lever (mc-portal-backend design D8, D16). Named on every
+/// transcript line; suites and plans never carry it, so one frozen suite runs
+/// unedited under any forcing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Southbound {
+    /// Each family rides the backend the migration ledger defaults it to.
+    Ledger,
+    /// Every family rides restool; the portal is never opened.
+    Restool,
+    /// Every ledger family rides the portal.
+    Portal,
+    /// The ledger default with this one family flipped: the campaign shape.
+    /// Built through [`Southbound::flip`], which admits ledger families only.
+    Flip(Family),
+}
+
+impl Southbound {
+    /// The ledger default with `family` flipped to the other backend.
+    ///
+    /// # Errors
+    ///
+    /// Fails for a family outside the migration ledger: it has no portal
+    /// leg to flip onto.
+    pub fn flip(family: Family) -> Result<Self, String> {
+        if LEDGER_PROJECTION.iter().any(|(f, _)| *f == family) {
+            Ok(Self::Flip(family))
+        } else {
+            Err(format!(
+                "{family} is not a migration-ledger family; only ledger families flip"
+            ))
+        }
+    }
+
+    /// The per-family projection this forcing routes by.
+    #[must_use]
+    pub fn projection(self) -> Vec<(Family, Backend)> {
+        LEDGER_PROJECTION
+            .iter()
+            .map(|&(family, ledger)| {
+                let backend = match self {
+                    Self::Restool => Backend::Restool,
+                    Self::Portal => Backend::Portal,
+                    Self::Flip(flipped) if flipped == family => match ledger {
+                        Backend::Restool => Backend::Portal,
+                        Backend::Portal => Backend::Restool,
+                    },
+                    Self::Ledger | Self::Flip(_) => ledger,
+                };
+                (family, backend)
+            })
+            .collect()
+    }
+
+    /// Whether any family rides the portal, so the portal must be opened.
+    #[must_use]
+    pub fn needs_portal(self) -> bool {
+        self.projection().iter().any(|(_, b)| *b == Backend::Portal)
+    }
+}
+
+impl std::fmt::Display for Southbound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ledger => f.write_str("ledger"),
+            Self::Restool => f.write_str("restool"),
+            Self::Portal => f.write_str("portal"),
+            Self::Flip(family) => {
+                let to = self
+                    .projection()
+                    .iter()
+                    .find(|(fam, _)| fam == family)
+                    .map_or("restool", |(_, b)| match b {
+                        Backend::Restool => "restool",
+                        Backend::Portal => "portal",
+                    });
+                write!(f, "ledger, {family} flipped to {to}")
+            }
+        }
+    }
+}
+
 /// Driver configuration for one run.
 #[derive(Debug, Clone, Copy)]
 pub struct DriveConfig {
@@ -101,6 +184,9 @@ pub struct DriveConfig {
     /// Per-step confirmation. `false` is only honored for scenarios the
     /// owning change has promoted; root-container scenarios override it.
     pub learning: bool,
+    /// The backend forcing the wire port was built with, named on every
+    /// trace transcript line.
+    pub southbound: Southbound,
 }
 
 /// One transcript line: the action, what was driven, what the model
@@ -117,6 +203,9 @@ pub struct StepRecord {
     /// The wire primitive's typed outcome, auxiliary evidence only.
     #[serde(default)]
     pub outcome: Option<String>,
+    /// The run's backend forcing ([`Southbound`]), as the operator chose it.
+    #[serde(default)]
+    pub southbound: String,
     /// The backend's raw runs for the wire primitive, verbatim.
     #[serde(default)]
     pub raw: Vec<RawRun>,
@@ -249,6 +338,7 @@ pub fn drive_trace(
             title: title.clone(),
             commands: Vec::new(),
             outcome: None,
+            southbound: cfg.southbound.to_string(),
             raw: Vec::new(),
             awaited: None,
             instruction: None,
@@ -868,6 +958,7 @@ mod tests {
             flagged: false,
         },
         learning: true,
+        southbound: Southbound::Restool,
     };
 
     /// Prompt double: scripted decisions, keeps every question asked and
