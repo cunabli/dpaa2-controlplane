@@ -16,37 +16,13 @@ mkdir -p "$RESULTS"
 # saves everything after it to dmesg.txt, so rescan markers (ADR-0008)
 # and probe refusals are files, not operator memory.
 KMSG="dpaa2-verify V-POOL-7 pid $$"
-echo "$KMSG start" > /dev/kmsg 2>/dev/null || true
-save_dmesg() {
-  dmesg 2>/dev/null | awk -v m="$KMSG start" 'w || index($0, m) { w = 1 } w' > "$RESULTS/dmesg.txt"
-  [ -s "$RESULTS/dmesg.txt" ] || dmesg > "$RESULTS/dmesg.txt" 2>&1 || true
-}
-
-# --- independent safety self-check (ADR-0003 §4) ---
-# The execution side refuses total-deny references even if a script was
-# hand-edited after generation.
-if grep -nE 'dpmac[.]3([^0-9]|$)|dpmac[.]17([^0-9]|$)|dpni[.]0([^0-9]|$)' "$0" | grep -v safety-self-check; then
-  echo "refusing: total-deny object referenced in this script" >&2  # safety-self-check
-  exit 1
-fi
-
-# --- helpers ---
-# Exit status stays auxiliary evidence only; conformance is judged on
-# read-back (DPNI-I6, DPMAC-I8). stderr is where restool prints the MC
-# status text (e.g. `No privilege (status 0x4)`), which until now lived
-# only in ADR prose, so it is kept per step in step-N-err.txt.
-# keep_err N: append the last command's stderr to step-N-err.txt and still show it
-keep_err() { tee -a "$RESULTS/step-$1-err.txt" < "$RESULTS/.err" >&2; }
-# run N cmd...: echo, execute, append the exit code to step-N-exit.txt.
-run() { n="$1"; shift; echo "+ $*"; "$@" 2>"$RESULTS/.err"; rc=$?; keep_err "$n"; echo $rc >> "$RESULTS/step-$n-exit.txt"; }
-# run_create N cmd...: like run, but prints the created object's name.
-run_create() { n="$1"; shift; echo "+ $*" >&2; out="$("$@" 2>"$RESULTS/.err")"; rc=$?; keep_err "$n"; echo $rc >> "$RESULTS/step-$n-exit.txt"; echo "$out"; }
-# sysfs_write N path value
-sysfs_write() { n="$1"; echo "+ echo $3 > $2"; sh -c "echo $3 > $2" 2>"$RESULTS/.err"; rc=$?; keep_err "$n"; echo $rc >> "$RESULTS/step-$n-exit.txt"; }
-# probe N M cmd...: capture read-back output, never fail the script.
-probe() { n="$1"; m="$2"; shift 2; echo "+ (probe) $*"; "$@" > "$RESULTS/step-$n-probe-$m.txt" 2>"$RESULTS/.err" || true; keep_err "$n"; }
-# probe_link N M path: capture a sysfs driver link (empty = unbound).
-probe_link() { n="$1"; m="$2"; readlink "$3" > "$RESULTS/step-$n-probe-$m.txt" 2>/dev/null || true; }
+# --- harness library (bead dpaa2-controlplane-bhd) ---
+# The kernel-log window, the safety self-check and the step helpers live in
+# models/board/harness-lib.sh; a sitting copies the suite directory and the
+# library together, keeping the library one level above the suite.
+LIB="$(dirname "$0")/../harness-lib.sh"
+[ -r "$LIB" ] || { echo "refusing: harness library missing: $LIB (copy models/board/harness-lib.sh with the suite)" >&2; exit 1; }
+. "$LIB"
 # pool_capture FILE: snapshot MC-global resource pools (ADR-0011), best-effort.
 pool_capture() { restool dprc show mc.global --resources > "$RESULTS/$1" 2>/dev/null || true; }
 
@@ -59,22 +35,10 @@ case "$kernel" in 6.6.52*) ;; *) echo "refusing: kernel is not 6.6.52: $kernel" 
 
 # --- unconditional teardown (ADR-0003 §6) ---
 teardown() {
-  [ -n "${OBJ_dpni_0:-}" ] && [ -e "/sys/bus/fsl-mc/devices/${OBJ_dpni_0}/driver" ] && echo "${OBJ_dpni_0}" > "/sys/bus/fsl-mc/devices/${OBJ_dpni_0}/driver/unbind" 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpni_0:-}" ] && restool dprc assign dprc.1 --object="${OBJ_dpni_0}" --plugged=0 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpni_0:-}" ] && restool dpni destroy "${OBJ_dpni_0}" 2>>"$RESULTS/teardown.log" || true
-  sleep 2
-  [ -n "${OBJ_dpcon_0:-}" ] && [ -e "/sys/bus/fsl-mc/devices/${OBJ_dpcon_0}/driver" ] && echo "${OBJ_dpcon_0}" > "/sys/bus/fsl-mc/devices/${OBJ_dpcon_0}/driver/unbind" 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpcon_0:-}" ] && restool dprc assign dprc.1 --object="${OBJ_dpcon_0}" --plugged=0 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpcon_0:-}" ] && restool dpcon destroy "${OBJ_dpcon_0}" 2>>"$RESULTS/teardown.log" || true
-  sleep 2
-  [ -n "${OBJ_dpbp_0:-}" ] && [ -e "/sys/bus/fsl-mc/devices/${OBJ_dpbp_0}/driver" ] && echo "${OBJ_dpbp_0}" > "/sys/bus/fsl-mc/devices/${OBJ_dpbp_0}/driver/unbind" 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpbp_0:-}" ] && restool dprc assign dprc.1 --object="${OBJ_dpbp_0}" --plugged=0 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpbp_0:-}" ] && restool dpbp destroy "${OBJ_dpbp_0}" 2>>"$RESULTS/teardown.log" || true
-  sleep 2
-  [ -n "${OBJ_dpmcp_0:-}" ] && [ -e "/sys/bus/fsl-mc/devices/${OBJ_dpmcp_0}/driver" ] && echo "${OBJ_dpmcp_0}" > "/sys/bus/fsl-mc/devices/${OBJ_dpmcp_0}/driver/unbind" 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpmcp_0:-}" ] && restool dprc assign dprc.1 --object="${OBJ_dpmcp_0}" --plugged=0 2>>"$RESULTS/teardown.log" || true
-  [ -n "${OBJ_dpmcp_0:-}" ] && restool dpmcp destroy "${OBJ_dpmcp_0}" 2>>"$RESULTS/teardown.log" || true
-  sleep 2
+  teardown_obj dpni "${OBJ_dpni_0:-}" "dprc.1" 1 -
+  teardown_obj dpcon "${OBJ_dpcon_0:-}" "dprc.1" 1 -
+  teardown_obj dpbp "${OBJ_dpbp_0:-}" "dprc.1" 1 -
+  teardown_obj dpmcp "${OBJ_dpmcp_0:-}" "dprc.1" 1 -
   save_dmesg
 }
 trap teardown EXIT
@@ -140,7 +104,7 @@ pool_capture step-8-pool.txt
 
 # step 9: KernelBind { obj: ObjRef { fam: Dpni, num: 0 } }
 # awaited: the kernel probes plugged bus-visible objects on its own; observe the driver link
-sleep 1
+bind_settle /sys/bus/fsl-mc/devices/${OBJ_dpni_0}/driver ${OBJ_dpni_0}
 # expect: dpni_0 driver_bound=true
 probe_link 9 0 /sys/bus/fsl-mc/devices/${OBJ_dpni_0}/driver
 pool_capture step-9-pool.txt

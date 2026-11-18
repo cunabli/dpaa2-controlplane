@@ -240,10 +240,9 @@ Reading the boot dpseci's driver link is still worth doing as a
 post-sitting health check, and any anomaly still means rebooting before
 the next sitting.
 
-The five batch-2 scripts on disk predate that settle. They are passed
-evidence and were deliberately not rewritten, so anyone re-running one
-must regenerate it first — otherwise the old, unspaced teardown is what
-executes.
+The five batch-2 scripts predated that settle when they ran; they have
+since been regenerated with the rest (bead dpaa2-controlplane-bhd), so the
+spaced teardown is what executes now.
 
 Connecting a switch-family object to a dpmac wakes the mac driver on
 the peer: both sittings logged the dpmac configuring its link mode the
@@ -316,8 +315,16 @@ Each module's header records its freeze command. Then:
 cargo run -p dpaa2-verify -- generate --trace models/board/<ID>/<t>.itf.json --id <ID> --out models/board/<ID>
 ```
 
-(V-RECOVERY-1 adds `--recovery-verification`.) Offline diff after a
-sitting:
+(V-RECOVERY-1 adds `--recovery-verification`.) A generated script carries
+only the suite's own lines and sources `models/board/harness-lib.sh` for the
+kernel-log window, the safety self-check, the step helpers and the teardown
+ladder (bead dpaa2-controlplane-bhd). It finds the library one directory above
+its own and refuses by name when it is missing, so a sitting copies the suite
+directory together with the library. The library is hand-blessed: a plumbing
+change is one reviewed edit there, never a mass regeneration. Committed suites
+are byte-pinned by `crates/dpaa2-verify/tests/board_artifacts.rs`; regenerate
+them all with `WRITE_SUITES=1 cargo test -p dpaa2-verify --test board_artifacts`.
+Offline diff after a sitting:
 
 ```sh
 cargo run -p dpaa2-verify -- diff --plan models/board/<ID>/<ID>.plan.json --results results/<dir>
@@ -1145,6 +1152,8 @@ change close as a single tarball of the whole `results/` tree
 entry of that change in `VERDICTS.json` names the same archive; from the
 next change on, each sitting is archived on its own as above.
 Scripts generated from now on also leave `step-N-err.txt`
-per step and `dmesg.txt` from the teardown — committed passed scripts
-predate that and are not rewritten, so regenerate before re-running one
-(as the rule above already says).
+per step and `dmesg.txt` from the teardown. Every committed generated
+suite was regenerated once onto the harness library (bead
+dpaa2-controlplane-bhd) and is byte-pinned to its frozen trace, so a
+committed script is always the current generator's output — except
+V-LINK-5, retired with its answer and left in its committed bytes.

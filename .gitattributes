@@ -8,3 +8,59 @@
 # evidence, banked verbatim); linguist-generated keeps them out of the
 # GitHub language stats and collapses them in PR diffs
 models/board/**/*.mc linguist-generated
+
+# generated board suites (bead dpaa2-controlplane-bhd): rendered from their
+# frozen traces and byte-pinned by tests/board_artifacts.rs; the hand-blessed
+# models/board/harness-lib.sh and the suite hooks are not listed
+models/board/V-CEIL-1/V-CEIL-1.sh linguist-generated
+models/board/V-CONC-1/V-CONC-1.sh linguist-generated
+models/board/V-DPCI-1/V-DPCI-1.sh linguist-generated
+models/board/V-DPCI-2/V-DPCI-2.sh linguist-generated
+models/board/V-DPDMAI-2/V-DPDMAI-2.sh linguist-generated
+models/board/V-DPDMAI-2/V-DPDMAI-2-postboot.sh linguist-generated
+models/board/V-DPDMUX-1/V-DPDMUX-1.sh linguist-generated
+models/board/V-DPDMUX-2/V-DPDMUX-2.sh linguist-generated
+models/board/V-DPDMUX-3/V-DPDMUX-3.sh linguist-generated
+models/board/V-DPIO-1/V-DPIO-1.sh linguist-generated
+models/board/V-DPNI-10/V-DPNI-10.sh linguist-generated
+models/board/V-DPNI-1/V-DPNI-1.sh linguist-generated
+models/board/V-DPNI-3/V-DPNI-3.sh linguist-generated
+models/board/V-DPNI-5/V-DPNI-5.sh linguist-generated
+models/board/V-DPNI-6/V-DPNI-6.sh linguist-generated
+models/board/V-DPNI-7/V-DPNI-7.sh linguist-generated
+models/board/V-DPNI-8/V-DPNI-8.sh linguist-generated
+models/board/V-DPNI-9/V-DPNI-9.sh linguist-generated
+models/board/V-DPRC-1/V-DPRC-1.sh linguist-generated
+models/board/V-DPRC-2-NOALLOC-1/V-DPRC-2-NOALLOC-1.sh linguist-generated
+models/board/V-DPRC-2-NOCREATE-1/V-DPRC-2-NOCREATE-1.sh linguist-generated
+models/board/V-DPRC-2-NOSPAWN-1/V-DPRC-2-NOSPAWN-1.sh linguist-generated
+models/board/V-DPRC-2-PL-1/V-DPRC-2-PL-1.sh linguist-generated
+models/board/V-DPRC-2-TOPO-1/V-DPRC-2-TOPO-1.sh linguist-generated
+models/board/V-DPRC-3/V-DPRC-3.sh linguist-generated
+models/board/V-DPRC-5/V-DPRC-5.sh linguist-generated
+models/board/V-DPRC-6/V-DPRC-6.sh linguist-generated
+models/board/V-DPRC-7/V-DPRC-7.sh linguist-generated
+models/board/V-DPRC-8/V-DPRC-8.sh linguist-generated
+models/board/V-DPSW-1/V-DPSW-1.sh linguist-generated
+models/board/V-DPSW-4/V-DPSW-4.sh linguist-generated
+models/board/V-GENDPL-1/V-GENDPL-1.sh linguist-generated
+models/board/V-LIFE-DPDCEI-1/V-LIFE-DPDCEI-1.sh linguist-generated
+models/board/V-LIFE-DPDMAI-1/V-LIFE-DPDMAI-1.sh linguist-generated
+models/board/V-LIFE-DPIO-1/V-LIFE-DPIO-1.sh linguist-generated
+models/board/V-LIFE-DPNI-1/V-LIFE-DPNI-1.sh linguist-generated
+models/board/V-LIFE-DPSECI-1/V-LIFE-DPSECI-1.sh linguist-generated
+models/board/V-LINK-1/V-LINK-1.sh linguist-generated
+models/board/V-LINK-2/V-LINK-2.sh linguist-generated
+models/board/V-LINK-4/V-LINK-4.sh linguist-generated
+models/board/V-LINK-5/V-LINK-5.sh linguist-generated
+models/board/V-POOL-1/V-POOL-1.sh linguist-generated
+models/board/V-POOL-2/V-POOL-2.sh linguist-generated
+models/board/V-POOL-3/V-POOL-3.sh linguist-generated
+models/board/V-POOL-4/V-POOL-4.sh linguist-generated
+models/board/V-POOL-5/V-POOL-5.sh linguist-generated
+models/board/V-POOL-7/V-POOL-7.sh linguist-generated
+models/board/V-READBACK-1/V-READBACK-1.sh linguist-generated
+models/board/V-RECOVERY-1/V-RECOVERY-1.sh linguist-generated
+models/board/V-RECOVERY-1/V-RECOVERY-1-postboot.sh linguist-generated
+models/board/V-TRAF-0/V-TRAF-0.sh linguist-generated
+models/board/V-TRAF-1/V-TRAF-1.sh linguist-generated

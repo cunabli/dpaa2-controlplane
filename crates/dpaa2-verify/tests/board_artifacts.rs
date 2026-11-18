@@ -5,11 +5,15 @@
 //! safety envelope — fails here rather than on the board, in front of an
 //! operator, mid-sitting.
 
+mod board_suites;
+
 use std::path::PathBuf;
 
 use dpaa2_verify::board::adapter::{CreateArgs, parse_mbt_trace};
 use dpaa2_verify::board::driver::{check_plan, parse_probe_plan};
-use dpaa2_verify::board::generate::{RecoveryGuarantee, SuiteKind, SuiteSpec, generate};
+use dpaa2_verify::board::generate::{
+    RecoveryGuarantee, SuiteKind, SuiteSpec, generate, generate_inline,
+};
 use dpaa2_verify::board::safety::{RunClass, TrafficClass};
 
 /// Every committed artifact whose name ends in `suffix`, one per
@@ -113,11 +117,9 @@ fn committed_probe_plans_parse_and_clear_the_envelope() {
     }
 }
 
-/// Committed passed scripts predate the per-step stderr and kernel-log
-/// capture and are deliberately not rewritten (the README's regenerate
-/// rule), so the guarantee is checked on a fresh regeneration of a
-/// committed trace: the emitter names both the per-step `step-N-err.txt`
-/// and the teardown's `dmesg.txt`.
+/// The per-step `step-N-err.txt` and the teardown's `dmesg.txt` ride the
+/// harness library every regenerated suite sources (bead
+/// dpaa2-controlplane-bhd): the script sources it, the library names both.
 #[test]
 fn a_committed_trace_regenerates_with_stderr_and_kernel_log_capture() {
     let path = format!(
@@ -143,8 +145,261 @@ fn a_committed_trace_regenerates_with_stderr_and_kernel_log_capture() {
         references: Vec::new(),
     };
     let suite = generate(&spec, &trace, RecoveryGuarantee::Verified).expect("generate");
-    assert!(suite.script.contains("step-$1-err.txt"), "{}", suite.script);
-    assert!(suite.script.contains("dmesg.txt"), "{}", suite.script);
+    assert!(suite.script.contains(". \"$LIB\""), "{}", suite.script);
+    let lib = std::fs::read_to_string(board_suites::repo().join(LIB)).expect("read the library");
+    assert!(lib.contains("step-$1-err.txt"), "{lib}");
+    assert!(lib.contains("dmesg.txt"), "{lib}");
+}
+
+/// The hand-blessed harness library every generated suite sources.
+const LIB: &str = "models/board/harness-lib.sh";
+
+/// The library's section the generator never inlined: everything from this
+/// marker on is the teardown ladder the data lines call.
+const LIB_ROWS: &str = "\n# --- teardown rows (bead dpaa2-controlplane-bhd) ---\n";
+
+/// Suites left in their committed bytes, by name and reason: they no longer
+/// regenerate from their frozen trace and are not regenerated over.
+const RETIRED: [(&str, &str); 1] = [(
+    "V-LINK-5",
+    "retired with its answer; its trace was re-frozen from the amended model, \
+     which no longer reaches the unplug step the committed script drives",
+)];
+
+/// Committed plans the current generator would render differently, left
+/// unregenerated pending a re-bless (bead dpaa2-controlplane-bhd). A plan that
+/// regenerates byte-identical must leave this list.
+const PLAN_DRIFT: [&str; 12] = [
+    "V-DPCI-1",
+    "V-DPDMUX-1",
+    "V-DPNI-1",
+    "V-DPRC-1",
+    "V-DPSW-1",
+    "V-LIFE-DPDCEI-1",
+    "V-LIFE-DPDMAI-1",
+    "V-LIFE-DPIO-1",
+    "V-LIFE-DPNI-1",
+    "V-LIFE-DPSECI-1",
+    "V-LINK-5",
+    "V-RECOVERY-1",
+];
+
+/// The text between `first` (a whole line) and the end of the line opening
+/// with `last`, inclusive.
+fn section<'a>(text: &'a str, first: &str, last: &str) -> Option<(usize, &'a str)> {
+    let start = text.find(first)?;
+    let tail = &text[start..];
+    let last_at = tail.find(last)?;
+    let end = last_at + tail[last_at..].find('\n')? + 1;
+    Some((start, &tail[..end]))
+}
+
+/// One created object's teardown as `(family, var, parent, unbind, sever)`.
+type Row = (String, String, String, bool, String);
+
+/// The rows a split script's data lines carry.
+fn data_rows(teardown: &str) -> Vec<Row> {
+    teardown
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("teardown_obj "))
+        .map(|rest| {
+            let t: Vec<&str> = rest.split_whitespace().collect();
+            let unquote = |s: &str| s.trim_matches('"').replace(":-}", "}");
+            (
+                t[0].to_owned(),
+                unquote(t[1]),
+                unquote(t[2]),
+                t[3] == "1",
+                t[4].to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The rows an inline teardown's per-object command lines carry.
+fn inline_rows(teardown: &str) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut open: Option<Row> = None;
+    for line in teardown.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("[ -n \"") else {
+            continue;
+        };
+        let var = rest.split(":-}").next().unwrap_or_default().to_owned() + "}";
+        let row = open.get_or_insert_with(|| {
+            (
+                String::new(),
+                var.clone(),
+                "-".to_owned(),
+                false,
+                "-".to_owned(),
+            )
+        });
+        let run = line.rsplit("&& ").next().unwrap_or_default();
+        if let Some(r) = run.strip_prefix("restool dprc disconnect ") {
+            r.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .clone_into(&mut row.4);
+        } else if line.contains("driver/unbind") {
+            row.3 = true;
+        } else if line.contains("--plugged=0") {
+            let after = run.strip_prefix("restool dprc assign ").unwrap_or_default();
+            after
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .clone_into(&mut row.2);
+        } else if let Some(r) = run.strip_prefix("restool ") {
+            r.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .clone_into(&mut row.0);
+            rows.extend(open.take());
+        }
+    }
+    rows
+}
+
+/// Reconstruction equality (bead dpaa2-controlplane-bhd): for every committed
+/// suite, the split script with the library's moved text spliced back over its
+/// source block, and its teardown rows rendered inline, is byte-identical to
+/// the inline rendering — the library is literally the text the generator
+/// inlined, and every data line carries exactly the facts its inline
+/// scaffold did.
+#[test]
+fn the_harness_library_is_the_inline_plumbing_moved_verbatim() {
+    let lib = std::fs::read_to_string(board_suites::repo().join(LIB)).expect("read the library");
+    let moved = &lib[..lib.find(LIB_ROWS).expect("the teardown-rows marker")];
+    let suites = board_suites::committed();
+    assert_eq!(suites.len(), 50, "every trace-anchored committed suite");
+    for c in &suites {
+        let split = c.regenerate();
+        let inline = generate_inline(&c.spec, &c.trace, RecoveryGuarantee::Verified)
+            .unwrap_or_else(|e| panic!("{}: {e}", c.id));
+        let (at, source) = section(&split.script, "# --- harness library", ". \"$LIB\"")
+            .unwrap_or_else(|| panic!("{}: no source block", c.id));
+        let mut spliced = format!(
+            "{}{moved}{}",
+            &split.script[..at],
+            &split.script[at + source.len()..]
+        );
+        let first = "teardown() {\n";
+        let last = "trap teardown EXIT";
+        if let (Some((s_at, s_td)), Some((_, i_td))) = (
+            section(&spliced, first, last),
+            section(&inline.script, first, last),
+        ) {
+            assert_eq!(
+                data_rows(s_td),
+                inline_rows(i_td),
+                "{}: teardown rows",
+                c.id
+            );
+            let reconnects = |t: &str| {
+                t.lines()
+                    .filter(|l| {
+                        l.contains("teardown_reconnect ") || l.starts_with("  restool dprc connect")
+                    })
+                    .count()
+            };
+            assert_eq!(reconnects(s_td), reconnects(i_td), "{}: reconnects", c.id);
+            spliced = format!(
+                "{}{i_td}{}",
+                &spliced[..s_at],
+                &spliced[s_at + s_td.len()..]
+            );
+        }
+        assert_eq!(spliced, inline.script, "{}: reconstruction", c.id);
+        assert_eq!(split.postboot, inline.postboot, "{}: postboot", c.id);
+        assert_eq!(split.plan, inline.plan, "{}: plan", c.id);
+    }
+}
+
+/// The board-visible command lines of a script: every restool invocation a
+/// step runs or probes, and every sysfs write.
+fn command_lines(script: &str) -> Vec<&str> {
+    script
+        .lines()
+        .map(str::trim_start)
+        .filter(|l| {
+            let step = ["run ", "probe ", "sysfs_write "]
+                .iter()
+                .any(|p| l.starts_with(p))
+                || l.contains("$(run_create ");
+            step && (l.contains(" restool ") || l.starts_with("sysfs_write "))
+        })
+        .collect()
+}
+
+/// Step-body identity across the cut (bead dpaa2-controlplane-bhd): with the
+/// plumbing stripped, the split and inline shapes issue the same command
+/// lines, in order, for every committed suite.
+#[test]
+fn split_and_inline_scripts_issue_the_same_command_lines() {
+    for c in board_suites::committed() {
+        let split = c.regenerate();
+        let inline = generate_inline(&c.spec, &c.trace, RecoveryGuarantee::Verified)
+            .unwrap_or_else(|e| panic!("{}: {e}", c.id));
+        assert_eq!(
+            command_lines(&split.script),
+            command_lines(&inline.script),
+            "{}",
+            c.id
+        );
+        assert!(!command_lines(&split.script).is_empty(), "{}", c.id);
+    }
+}
+
+/// The byte pin (bead dpaa2-controlplane-bhd): every committed generated suite
+/// is exactly what its frozen trace and plan regenerate, script and post-boot
+/// half alike, so generator-vs-blessed drift cannot accumulate silently. The
+/// retired suites are named, never skipped quietly; drifted plans are pinned
+/// by an allowlist that fails when it goes stale. Regenerate the scripts with
+/// `WRITE_SUITES=1 cargo test -p dpaa2-verify --test board_artifacts`.
+#[test]
+fn every_committed_suite_regenerates_byte_for_byte() {
+    let write = std::env::var("WRITE_SUITES").is_ok();
+    let mut drifted = Vec::new();
+    for c in board_suites::committed() {
+        if RETIRED.iter().any(|(id, _)| *id == c.id) {
+            assert!(PLAN_DRIFT.contains(&c.id.as_str()), "{}", c.id);
+            continue;
+        }
+        let suite = c.regenerate();
+        if write {
+            std::fs::write(c.script_path(), &suite.script).expect("write script");
+            if let Some(postboot) = &suite.postboot {
+                std::fs::write(c.postboot_path(), postboot).expect("write post-boot");
+            }
+            continue;
+        }
+        let committed = std::fs::read_to_string(c.script_path()).expect("read script");
+        assert_eq!(
+            suite.script, committed,
+            "{}.sh is generated — regenerate with WRITE_SUITES=1",
+            c.id
+        );
+        if let Some(postboot) = &suite.postboot {
+            let committed = std::fs::read_to_string(c.postboot_path()).expect("read post-boot");
+            assert_eq!(postboot, &committed, "{}-postboot.sh is generated", c.id);
+        }
+        let plan = serde_json::to_string_pretty(&suite.plan).expect("serialize plan");
+        let committed_plan =
+            std::fs::read_to_string(c.dir.join(format!("{}.plan.json", c.id))).expect("read plan");
+        if plan != committed_plan {
+            drifted.push(c.id.clone());
+        }
+    }
+    if !write {
+        let mut expected: Vec<String> = PLAN_DRIFT
+            .iter()
+            .filter(|id| !RETIRED.iter().any(|(r, _)| r == *id))
+            .map(|id| (*id).to_owned())
+            .collect();
+        expected.sort();
+        drifted.sort();
+        assert_eq!(drifted, expected, "the plan-drift allowlist is exact");
+    }
 }
 
 /// An expected-refusal probe step parses, carries the status name,
@@ -256,4 +511,37 @@ fn committed_board_traces_parse() {
         let json = std::fs::read_to_string(&path).expect("read committed trace");
         parse_mbt_trace(&json).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     }
+}
+
+/// `.gitattributes` marks exactly the generated suite scripts
+/// linguist-generated (bead dpaa2-controlplane-bhd): every committed suite's
+/// script and post-boot half, and nothing hand-written beside them.
+#[test]
+fn gitattributes_marks_exactly_the_generated_scripts() {
+    let attrs = std::fs::read_to_string(board_suites::repo().join(".gitattributes"))
+        .expect("read .gitattributes");
+    let mut marked: Vec<String> = attrs
+        .lines()
+        .filter_map(|l| l.strip_suffix(" linguist-generated"))
+        .filter(|p| {
+            std::path::Path::new(p)
+                .extension()
+                .is_some_and(|e| e == "sh")
+        })
+        .map(str::to_owned)
+        .collect();
+    marked.sort();
+    let mut generated: Vec<String> = Vec::new();
+    for c in board_suites::committed() {
+        for path in [c.script_path(), c.postboot_path()] {
+            if path.exists() {
+                let rel = path
+                    .strip_prefix(board_suites::repo())
+                    .expect("in the repo");
+                generated.push(rel.display().to_string());
+            }
+        }
+    }
+    generated.sort();
+    assert_eq!(marked, generated);
 }

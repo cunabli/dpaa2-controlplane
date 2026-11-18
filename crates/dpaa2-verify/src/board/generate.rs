@@ -731,6 +731,39 @@ bind_settle() {{ p="$1"; d="$2"; i=0; while [ "$i" -lt 10 ]; do readlink "$p" >/
     )
 }
 
+/// The first line of the shared plumbing the harness library carries.
+const LIB_FIRST: &str = "echo \"$KMSG start\" > /dev/kmsg 2>/dev/null || true\n";
+
+/// The opening of the last line the harness library carries.
+const LIB_LAST: &str = "\nbind_settle() {";
+
+/// What the script runs in place of the plumbing the library carries:
+/// locate it beside the suite directory, refuse by name when it is missing,
+/// and source it (bead dpaa2-controlplane-bhd).
+const LIB_SOURCE: &str = r#"# --- harness library (bead dpaa2-controlplane-bhd) ---
+# The kernel-log window, the safety self-check and the step helpers live in
+# models/board/harness-lib.sh; a sitting copies the suite directory and the
+# library together, keeping the library one level above the suite.
+LIB="$(dirname "$0")/../harness-lib.sh"
+[ -r "$LIB" ] || { echo "refusing: harness library missing: $LIB (copy models/board/harness-lib.sh with the suite)" >&2; exit 1; }
+. "$LIB"
+"#;
+
+/// Cuts the library's text out of an inline preamble and puts the source
+/// block in its place: from the kernel-log marker line through the
+/// `bind_settle` helper line, the plumbing every suite shares verbatim.
+fn split_preamble(inline: &str) -> Result<String, String> {
+    let missing = || "internal: preamble lost the harness-library cut markers".to_owned();
+    let start = inline.find(LIB_FIRST).ok_or_else(missing)?;
+    let last = inline[start..].find(LIB_LAST).ok_or_else(missing)? + start + 1;
+    let end = inline[last..].find('\n').ok_or_else(missing)? + last + 1;
+    Ok(format!(
+        "{}{LIB_SOURCE}{}",
+        &inline[..start],
+        &inline[end..]
+    ))
+}
+
 /// The `pool_capture` helper, emitted only for a `--pool-record` suite
 /// (ADR-0011's per-step pool instrument): snapshot the MC-global resource
 /// pools to a file, best-effort, never failing the script. The pool
@@ -838,8 +871,8 @@ fn postboot_script(id: &str, absence: bool) -> String {
     let clean_msg = if absence {
         "reboot-persistence diff clean: the reboot restored the pre-mutation state"
     } else {
-        "recovery diff clean: the reboot restored the pre-mutation state\n  \
-         echo \"guarantee verified - commit models/board/RECOVERY-VERIFIED to unblock mutating suites\""
+        "recovery diff clean: the reboot restored the pre-mutation state\"\n  \
+         echo \"guarantee verified - commit models/board/RECOVERY-VERIFIED to unblock mutating suites"
     };
     format!(
         r#"#!/bin/sh
@@ -963,7 +996,21 @@ fn check_reboot_persistence(trace: &MbtTrace) -> Result<(), String> {
     Ok(())
 }
 
-/// Generates one suite from a model trace.
+/// How a script carries its shared plumbing (bead dpaa2-controlplane-bhd).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Every helper and teardown scaffold inlined: the shape suites had
+    /// before the harness library, kept so its equality to the split shape
+    /// spliced with the library stays provable.
+    Inline,
+    /// The helpers sourced from `models/board/harness-lib.sh`, teardown as
+    /// one data line per created object.
+    Split,
+}
+
+/// Generates one suite from a model trace. The script sources the shared
+/// harness library (`models/board/harness-lib.sh`; bead
+/// dpaa2-controlplane-bhd) and carries only the suite's own lines.
 ///
 /// # Errors
 ///
@@ -973,11 +1020,36 @@ fn check_reboot_persistence(trace: &MbtTrace) -> Result<(), String> {
 /// guarantee is unverified, on a recovery-verification trace that
 /// mutates outside its scratch set, and on traces the adapter cannot
 /// map (e.g. actions in containers restool cannot reach).
-#[allow(clippy::too_many_lines)] // one linear emission walk, by design
 pub fn generate(
     spec: &SuiteSpec,
     trace: &MbtTrace,
     recovery: RecoveryGuarantee,
+) -> Result<Suite, String> {
+    generate_shaped(spec, trace, recovery, Shape::Split)
+}
+
+/// [`generate`] in the pre-library inline shape: the reference the
+/// reconstruction-equality test splices the library back against
+/// (bead dpaa2-controlplane-bhd). Not for emitting suites.
+///
+/// # Errors
+///
+/// As [`generate`].
+#[doc(hidden)]
+pub fn generate_inline(
+    spec: &SuiteSpec,
+    trace: &MbtTrace,
+    recovery: RecoveryGuarantee,
+) -> Result<Suite, String> {
+    generate_shaped(spec, trace, recovery, Shape::Inline)
+}
+
+#[allow(clippy::too_many_lines)] // one linear emission walk, by design
+fn generate_shaped(
+    spec: &SuiteSpec,
+    trace: &MbtTrace,
+    recovery: RecoveryGuarantee,
+    shape: Shape,
 ) -> Result<Suite, String> {
     safety::check_trace(spec.run, trace).map_err(|v| v.to_string())?;
     for (&idx, name) in &spec.expected_refusals {
@@ -1264,44 +1336,67 @@ pub fn generate(
             // objects are unplugged first, best-effort: a root-container
             // object still holding a kernel driver refuses destroy, and
             // the unplug is what triggers its unbind.
-            if obj.fam != crate::board::adapter::Family::Dprc
-                && let Some(parent) = parent
-            {
-                // A root-container object may be driver-bound by teardown
-                // time — after `dprc sync` the kernel's fsl_mc_allocator
-                // claims free pool companions — and restool refuses
-                // `--plugged=0` on anything holding a driver. Unbind it
-                // first if it is bound; child-container objects never are
-                // (DPRC-I6), so they skip this.
-                if root.as_deref() == Some(parent.as_str()) {
-                    // A dpni the trace both connected to a dpmac and
-                    // kernel-bound must have its edge severed *before* the
-                    // unbind (ADR-0008 §8): an unbind-then-destroy leaves
-                    // the standalone MAC driver's deferred re-attach with
-                    // the edge still there, and the port stays driverless
-                    // until a reboot. A disconnect while still bound runs
-                    // the re-attach with the edge gone, and the standalone
-                    // driver binds at once.
-                    let connected_bound_dpni = obj.fam == crate::board::adapter::Family::Dpni
-                        && pre
-                            .objs
-                            .get(obj)
-                            .is_some_and(|o| o.bind == crate::board::adapter::BindView::Kernel)
-                        && pre
-                            .peer_of(*obj)
-                            .is_some_and(|p| p.obj.fam == crate::board::adapter::Family::Dpmac);
-                    if connected_bound_dpni && let Some(root) = root.as_ref() {
-                        let _ = writeln!(
-                            trap,
-                            "  # sever the dpmac edge before unbinding (ADR-0008 §8)\n  [ -n \"${{{var}:-}}\" ] && echo '+ restool dprc disconnect {root} --endpoint=\"${{{var}}}\"' >> \"$RESULTS/teardown.log\" && restool dprc disconnect {root} --endpoint=\"${{{var}}}\" {log} || true"
-                        );
-                    }
-                    let dev = format!("/sys/bus/fsl-mc/devices/${{{var}}}");
-                    let _ = writeln!(
-                        trap,
-                        "  [ -n \"${{{var}:-}}\" ] && [ -e \"{dev}/driver\" ] && echo '+ echo \"${{{var}}}\" > \"{dev}/driver/unbind\"' >> \"$RESULTS/teardown.log\" && echo \"${{{var}}}\" > \"{dev}/driver/unbind\" {log} || true"
-                    );
-                }
+            let unplug_in = parent
+                .as_ref()
+                .filter(|_| obj.fam != crate::board::adapter::Family::Dprc);
+            // A root-container object may be driver-bound by teardown
+            // time — after `dprc sync` the kernel's fsl_mc_allocator
+            // claims free pool companions — and restool refuses
+            // `--plugged=0` on anything holding a driver. Unbind it
+            // first if it is bound; child-container objects never are
+            // (DPRC-I6), so they skip this.
+            let unbind = unplug_in.is_some_and(|p| root.as_deref() == Some(p.as_str()));
+            // A dpni the trace both connected to a dpmac and kernel-bound
+            // must have its edge severed *before* the unbind (ADR-0008 §8):
+            // an unbind-then-destroy leaves the standalone MAC driver's
+            // deferred re-attach with the edge still there, and the port
+            // stays driverless until a reboot. A disconnect while still
+            // bound runs the re-attach with the edge gone, and the
+            // standalone driver binds at once.
+            let sever = (unbind
+                && obj.fam == crate::board::adapter::Family::Dpni
+                && pre
+                    .objs
+                    .get(obj)
+                    .is_some_and(|o| o.bind == crate::board::adapter::BindView::Kernel)
+                && pre
+                    .peer_of(*obj)
+                    .is_some_and(|p| p.obj.fam == crate::board::adapter::Family::Dpmac))
+            .then_some(root.as_ref())
+            .flatten();
+            if shape == Shape::Split {
+                // One data line per created object; `teardown_obj` in the
+                // harness library runs the ladder above (bead
+                // dpaa2-controlplane-bhd).
+                let unset_safe = |container: &str| {
+                    container
+                        .strip_suffix('}')
+                        .map_or_else(|| container.to_owned(), |c| format!("{c}:-}}"))
+                };
+                let _ = writeln!(
+                    trap,
+                    "  teardown_obj {} \"${{{var}:-}}\" \"{}\" {} {}",
+                    obj.fam.as_str(),
+                    unplug_in.map_or_else(|| "-".to_owned(), |p| unset_safe(p)),
+                    u8::from(unbind),
+                    sever.map_or("-", String::as_str),
+                );
+                continue;
+            }
+            if let Some(root) = sever {
+                let _ = writeln!(
+                    trap,
+                    "  # sever the dpmac edge before unbinding (ADR-0008 §8)\n  [ -n \"${{{var}:-}}\" ] && echo '+ restool dprc disconnect {root} --endpoint=\"${{{var}}}\"' >> \"$RESULTS/teardown.log\" && restool dprc disconnect {root} --endpoint=\"${{{var}}}\" {log} || true"
+                );
+            }
+            if unbind {
+                let dev = format!("/sys/bus/fsl-mc/devices/${{{var}}}");
+                let _ = writeln!(
+                    trap,
+                    "  [ -n \"${{{var}:-}}\" ] && [ -e \"{dev}/driver\" ] && echo '+ echo \"${{{var}}}\" > \"{dev}/driver/unbind\"' >> \"$RESULTS/teardown.log\" && echo \"${{{var}}}\" > \"{dev}/driver/unbind\" {log} || true"
+                );
+            }
+            if let Some(parent) = unplug_in {
                 let _ = writeln!(
                     trap,
                     "  [ -n \"${{{var}:-}}\" ] && echo '+ restool dprc assign {parent} --object=\"${{{var}}}\" --plugged=0' >> \"$RESULTS/teardown.log\" && restool dprc assign {parent} --object=\"${{{var}}}\" --plugged=0 {log} || true"
@@ -1341,6 +1436,10 @@ pub fn generate(
             else {
                 return Err("cannot restore a severed boot edge: unresolved endpoint".to_owned());
             };
+            if shape == Shape::Split {
+                let _ = writeln!(trap, "  teardown_reconnect {root} {a} {b}");
+                continue;
+            }
             let _ = writeln!(
                 trap,
                 "  # restore boot wiring severed by this suite (reference-environment edge)\n  \
@@ -1356,15 +1455,11 @@ pub fn generate(
     };
 
     let hook = spec.hook.as_ref().map_or_else(String::new, hook_block);
-    let script = format!(
-        "{}{}{}{}{}{}",
-        preamble(spec, cap_steps),
-        capture,
-        trap,
-        body,
-        hook,
-        footer
-    );
+    let preamble = match shape {
+        Shape::Inline => preamble(spec, cap_steps),
+        Shape::Split => split_preamble(&preamble(spec, cap_steps))?,
+    };
+    let script = format!("{preamble}{capture}{trap}{body}{hook}{footer}");
     safety::check_text(spec.run, &script).map_err(|v| v.to_string())?;
     if let Some(ref p) = postboot {
         safety::check_text(spec.run, p).map_err(|v| v.to_string())?;
@@ -1695,7 +1790,7 @@ mod tests {
                 post,
             }],
         };
-        let s = generate(
+        let s = generate_inline(
             &spec(SuiteKind::Standard),
             &trace,
             RecoveryGuarantee::Verified,
@@ -1741,7 +1836,7 @@ mod tests {
                 },
             ],
         };
-        let s = generate(
+        let s = generate_inline(
             &spec(SuiteKind::Standard),
             &trace,
             RecoveryGuarantee::Verified,
@@ -1836,7 +1931,7 @@ mod tests {
                 },
             ],
         };
-        let s = generate(
+        let s = generate_inline(
             &spec(SuiteKind::Standard),
             &trace,
             RecoveryGuarantee::Verified,
@@ -1853,6 +1948,22 @@ mod tests {
         assert!(disconnect < unbind, "disconnect must precede the unbind");
         assert!(unbind < unplug, "unbind must precede the unplug");
         sh_parses(&s);
+
+        // The split shape carries the same ladder as one data line: root
+        // parent, unbind on, sever at the root (bead dpaa2-controlplane-bhd).
+        let split = generate(
+            &spec(SuiteKind::Standard),
+            &trace,
+            RecoveryGuarantee::Verified,
+        )
+        .unwrap()
+        .script;
+        assert!(
+            split.contains("  teardown_obj dpni \"${OBJ_dpni_101:-}\" \"dprc.1\" 1 dprc.1\n"),
+            "{split}"
+        );
+        assert!(!split.contains("dprc disconnect"), "{split}");
+        sh_parses(&split);
     }
 
     /// A created dpni with no dpmac peer is not disconnected in teardown —
@@ -1943,7 +2054,7 @@ mod tests {
                 },
             ],
         };
-        let s = generate(
+        let s = generate_inline(
             &spec(SuiteKind::Standard),
             &trace,
             RecoveryGuarantee::Verified,
@@ -2052,7 +2163,7 @@ mod tests {
 
     #[test]
     fn scripts_are_reviewable_and_guarded() {
-        let suite = generate(
+        let suite = generate_inline(
             &spec(SuiteKind::Standard),
             &scratch_trace(),
             RecoveryGuarantee::Verified,
@@ -2089,7 +2200,7 @@ mod tests {
     /// The recovery suite has no trap, so its footer saves the log.
     #[test]
     fn steps_keep_stderr_and_the_trap_saves_the_kernel_log() {
-        let s = generate(
+        let s = generate_inline(
             &spec(SuiteKind::Standard),
             &scratch_trace(),
             RecoveryGuarantee::Verified,
@@ -2111,7 +2222,7 @@ mod tests {
         // the kernel log before the reboot that is its teardown.
         let mut scratch = scratch_trace();
         scratch.steps.pop();
-        let rec = generate(
+        let rec = generate_inline(
             &spec(SuiteKind::RecoveryVerification),
             &scratch,
             RecoveryGuarantee::Unverified,
@@ -2242,7 +2353,7 @@ mod tests {
             class: TrafficClass::LinkSignaling,
             flagged: true,
         };
-        let s = generate(&spec, &trace, RecoveryGuarantee::Verified)
+        let s = generate_inline(&spec, &trace, RecoveryGuarantee::Verified)
             .unwrap()
             .script;
 
@@ -2258,6 +2369,18 @@ mod tests {
         assert!(s.contains("restool dprc disconnect dprc.1 --endpoint=dpni.1"));
 
         sh_parses(&s);
+
+        // Split, the restore is one library call after the object rows
+        // (bead dpaa2-controlplane-bhd).
+        let split = generate(&spec, &trace, RecoveryGuarantee::Verified)
+            .unwrap()
+            .script;
+        let row = split.find("  teardown_obj dpbp ").expect("the dpbp row");
+        let restore = split
+            .find("  teardown_reconnect dprc.1 dpni.1 dpmac.7\n")
+            .expect("the restore row");
+        assert!(row < restore, "{split}");
+        sh_parses(&split);
     }
 
     #[test]
