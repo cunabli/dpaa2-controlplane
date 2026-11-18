@@ -19,10 +19,10 @@ const EBADF: i32 = 9;
 const ENOMEM: i32 = 12;
 const EACCES: i32 = 13;
 const EFAULT: i32 = 14;
-const EBUSY: i32 = 16;
+pub(crate) const EBUSY: i32 = 16;
 const ENODEV: i32 = 19;
 const ENOTTY: i32 = 25;
-const ETIMEDOUT: i32 = 110;
+pub(crate) const ETIMEDOUT: i32 = 110;
 const ENAVAIL: i32 = 119;
 const ENOTSUPP: i32 = 524;
 

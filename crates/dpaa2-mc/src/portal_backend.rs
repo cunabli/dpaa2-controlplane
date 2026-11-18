@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dpaa2_api::contract::{
-    Actuated, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -31,10 +31,17 @@ use dpaa2_api::families::dpsw::DpswCfg;
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, SetPrimaryMac};
-use dpaa2_hal::families::dprc::{Assign, Connect, CreateDpni, DestroyDpni, SetObjLabel};
+use dpaa2_hal::families::dprc::{
+    Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
+    CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
+    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect, SetObjLabel,
+    Unassign,
+};
 use dpaa2_hal::{
-    Carrier, DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, Endpoint, Frame, FslMcSysfs,
-    Handle, Label, ObjectType, ResponseFrame, TransportRefusal, Verb,
+    Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
+    DpniAttributes, DpniCreate, Dprc, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding,
+    Endpoint, Frame, FslMcSysfs, Handle, Label, McStatus, ObjectType, ResponseFrame,
+    TransportRefusal, Verb,
 };
 use dpaa2_trace::{Capture, CaptureLog, CaptureSource};
 
@@ -42,7 +49,7 @@ use crate::parse::dpmac_link_type;
 use crate::portal::{
     self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, walk,
 };
-use crate::portal_judgment::{HeldCapabilities, Refusal, Transport};
+use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport};
 use crate::restool::{
     DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
     default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
@@ -67,6 +74,17 @@ pub(crate) fn api_error(error: PortalError) -> Error {
         PortalError::Refused(Refusal::Transport(Transport::Busy)) => Error::PortalBusy {
             attempts: PORTAL_OPEN_ATTEMPTS,
             detail: TransportRefusal::Busy.to_string(),
+        },
+        PortalError::Refused(Refusal::Ambiguous {
+            firmware,
+            transport,
+        }) => Error::PortalAmbiguous {
+            errno: match transport {
+                Transport::Busy => EBUSY,
+                Transport::TimedOut => ETIMEDOUT,
+                Transport::Kernel(errno) => errno,
+            },
+            status: firmware.map(McStatus::code),
         },
         other => Error::Backend(format!("portal refusal: {other:?}")),
     }
@@ -222,20 +240,6 @@ impl DpniActuator {
         }
         Ok(())
     }
-
-    /// restool refuses to destroy a dpni bound to a driver (`restool/dpni_commands.c`:1955,
-    /// `in_use` at `restool/restool.c`:587-615).
-    fn in_use_guard(bus: &FslMcSysfs, dpni: DpniId) -> Result<(), Error> {
-        let name = dpni.to_string();
-        match bus.device_driver(&name)? {
-            Some(driver) => Err(Error::RestoolGuard {
-                detail: format!(
-                    "{name} cannot be destroyed because it is bound to driver {driver}"
-                ),
-            }),
-            None => Ok(()),
-        }
-    }
 }
 
 /// A carrier that resends a frame the portal refused as busy, within the bounds the
@@ -350,7 +354,7 @@ impl<C: Carrier> PortalMc<C> {
     /// Open the dprc session of `container`, run `body`, and close it. Captures left
     /// by earlier traffic are discarded first, so a drain after it holds this session
     /// alone (ADR-0027).
-    fn actuate<T>(
+    fn in_dprc<T>(
         &self,
         container: u32,
         body: impl FnOnce(&mut Handle<Dprc>, &mut Teed<Retrying<C>>) -> Result<T, PortalError>,
@@ -379,28 +383,294 @@ impl<C: Carrier> CaptureSource for PortalMc<C> {
     }
 }
 
-/// No wire primitive rides the portal yet; the skeleton over the hal's typed verbs lands
-/// in its own round (mc-portal-backend design D16). Restool create flags are refused by
-/// name even then: the portal never parses them (bead dpaa2-controlplane-lah.22.3).
+// ---- wire-primitive leg (mc-portal-backend design D16) ----
+//
+// Each primitive is one dprc session carrying the hal's typed verbs through the same
+// `send` a real actuation uses. Steps the portal has no verb for keep the typed
+// not-carried refusal, named per step shape.
+
+/// The hal object type a dprc verb names for `family`. `None` where the hal names
+/// none: dpseci has no `ObjectType`, and the restool-forever families have no portal
+/// vocabulary at all.
+const fn object_type(family: Family) -> Option<ObjectType> {
+    match family {
+        Family::Dpbp => Some(ObjectType::Dpbp),
+        Family::Dpcon => Some(ObjectType::Dpcon),
+        Family::Dpdmux => Some(ObjectType::Dpdmux),
+        Family::Dpio => Some(ObjectType::Dpio),
+        Family::Dpmac => Some(ObjectType::Dpmac),
+        Family::Dpmcp => Some(ObjectType::Dpmcp),
+        Family::Dpni => Some(ObjectType::Dpni),
+        Family::Dprc => Some(ObjectType::Dprc),
+        Family::Dpsw => Some(ObjectType::Dpsw),
+        Family::Dpseci
+        | Family::Dpaiop
+        | Family::Dpci
+        | Family::Dpdcei
+        | Family::Dpdmai
+        | Family::Dprtc
+        | Family::Dpdbg => None,
+    }
+}
+
+/// The hal endpoint of a wire endpoint; the bare object is interface 0.
+fn hal_endpoint(endpoint: dpaa2_api::core::model::Endpoint) -> Option<Endpoint> {
+    Some(Endpoint {
+        object: object_type(endpoint.object().family())?,
+        id: endpoint.object().ordinal(),
+        interface: u16::try_from(endpoint.interface().unwrap_or(0)).ok()?,
+    })
+}
+
+/// restool refuses to destroy, re-plug, or move an object a driver holds
+/// (`in_use` at `restool/restool.c`:587-615; `restool/dprc_commands.c`:1534, 1564).
+fn in_use_guard(bus: &FslMcSysfs, object: &str, situation: &str) -> Result<(), Error> {
+    match bus.device_driver(object)? {
+        Some(driver) => Err(Error::RestoolGuard {
+            detail: format!(
+                "{object} cannot be {situation} because it is bound to driver {driver}"
+            ),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// One row per family the portal creates and destroys as a dprc child: the hal family
+/// that lists it, the create a flag-less suite step sends, and the destroy verb. The
+/// create operands are what restool sends for the default table
+/// ([`crate::wire::default_create_flags`]) over its zeroed cfg (`memset` in each
+/// `restool/<family>_commands.c` create). The verbs differ only in operands, so one
+/// table generates the three dispatchers; dprc is no row, its container verbs differ
+/// in kind (mc-portal-backend design D16).
+macro_rules! child_lifecycle {
+    ($( $family:ident: $hal:ty, $create:expr, $destroy:ident; )+) => {
+        /// The families [`child_lifecycle`] rows carry.
+        const CHILD_FAMILIES: &[Family] = &[$( Family::$family ),+];
+
+        /// The flag-less create of `family` on the open `dprc`, `None` off the table.
+        fn create_child<C: NamedCarrier>(
+            dprc: &mut Handle<Dprc>,
+            carrier: &mut C,
+            caps: HeldCapabilities,
+            family: Family,
+        ) -> Option<Result<u32, PortalError>> {
+            match family {
+                $( Family::$family => Some(send(dprc, carrier, caps, $create)), )+
+                _ => None,
+            }
+        }
+
+        /// The destroy of `family.id` on its parent's open `dprc`, `None` off the table.
+        fn destroy_child<C: NamedCarrier>(
+            dprc: &mut Handle<Dprc>,
+            carrier: &mut C,
+            caps: HeldCapabilities,
+            family: Family,
+            id: u32,
+        ) -> Option<Result<(), PortalError>> {
+            match family {
+                $( Family::$family => Some(send(dprc, carrier, caps, $destroy(id))), )+
+                _ => None,
+            }
+        }
+
+        impl<C: Carrier> PortalMc<C> {
+            /// The container listing `family.id`, `None` outside the table and dprc.
+            fn child_parent(&self, family: Family, id: u32) -> Option<Result<Option<u32>, Error>> {
+                match family {
+                    $( Family::$family => Some(self.parent_of::<$hal>(id)), )+
+                    Family::Dprc => Some(self.parent_of::<Dprc>(id)),
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+child_lifecycle! {
+    Dpbp: dpaa2_hal::Dpbp, CreateDpbp, DestroyDpbp;
+    Dpmcp: dpaa2_hal::Dpmcp, CreateDpmcp, DestroyDpmcp;
+    // `--num-priorities=2`.
+    Dpcon: dpaa2_hal::Dpcon, CreateDpcon(2), DestroyDpcon;
+    // `--channel-mode=DPIO_LOCAL_CHANNEL --num-priorities=8`.
+    Dpio: dpaa2_hal::Dpio, CreateDpio(DpioCreate {
+        channel_mode: DpioChannelMode::LocalChannel,
+        num_priorities: 8,
+    }), DestroyDpio;
+    // A bare create: every operand zero.
+    Dpni: Dpni, CreateDpni(DpniCreate {
+        options: 0,
+        num_queues: 0,
+        num_tcs: 0,
+        num_ceetm_ch: 0,
+        vlan_filter_entries: 0,
+        qos_entries: 0,
+        fs_entries: 0,
+        num_cgs: 0,
+    }), DestroyDpni;
+    // `--num-queues=2 --priorities=2,4`: restool sets both queue counts.
+    Dpseci: dpaa2_hal::Dpseci, CreateDpseci(DpseciCreate {
+        priorities: [2, 4, 0, 0, 0, 0, 0, 0],
+        num_tx_queues: 2,
+        num_rx_queues: 2,
+    }), DestroyDpseci;
+    // `--num-ifs=2 --flooding-cfg=DPSW_FLOODING_PER_FDB --broadcast-cfg=DPSW_BROADCAST_PER_FDB`.
+    Dpsw: dpaa2_hal::Dpsw, CreateDpsw(DpswCreate {
+        num_ifs: 2,
+        max_fdbs: 0,
+        flooding: DpswFlooding::PerFdb,
+        broadcast: DpswBroadcast::PerFdb,
+        max_vlans: 0,
+        max_fdb_entries: 0,
+        fdb_aging_time: 0,
+        max_fdb_mc_groups: 0,
+    }), DestroyDpsw;
+    // `--num-ifs=1`; restool defaults the method to C_VLAN_MAC.
+    Dpdmux: dpaa2_hal::Dpdmux, CreateDpdmux(DpdmuxCreate {
+        method: DpdmuxMethod::CVlanMac,
+        num_ifs: 1,
+        max_dmat_entries: 0,
+        max_mc_groups: 0,
+        options: 0,
+    }), DestroyDpdmux;
+}
+
+impl<C: Carrier> PortalMc<C> {
+    /// One primitive's outcome, or the not-carried shape name.
+    fn wire_step(&self, step: &Primitive) -> Result<Applied, Error> {
+        let caps = self.caps;
+        match step {
+            Primitive::CreateContainer { flags: Some(_), .. }
+            | Primitive::Create { flags: Some(_), .. } => {
+                Err(not_carried("create with restool create flags"))
+            }
+            Primitive::Create {
+                family,
+                container,
+                flags: None,
+            } if CHILD_FAMILIES.contains(family) => {
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    create_child(dprc, carrier, caps, *family).transpose()
+                })?;
+                let id = id.ok_or_else(|| not_carried("wire create"))?;
+                Ok(Applied::Created(ObjectRef::new(*family, id)))
+            }
+            Primitive::Destroy { object } => self.wire_destroy(*object).map(|()| Applied::Done),
+            Primitive::SetMac { dpni, mac } => {
+                McControl::set_mac(self, *dpni, *mac).map(|()| Applied::Done)
+            }
+            Primitive::SetPlugged {
+                container,
+                object,
+                plugged,
+            } => {
+                let ty =
+                    object_type(object.family()).ok_or_else(|| not_carried("wire set plugged"))?;
+                in_use_guard(&self.bus, &object.to_string(), "changed plugged state")?;
+                let target = container.into_inner();
+                self.in_dprc(target, |dprc, carrier| {
+                    send(
+                        dprc,
+                        carrier,
+                        caps,
+                        Assign(target, ty, object.ordinal(), *plugged),
+                    )
+                })
+                .map(|()| Applied::Done)
+            }
+            Primitive::Assign {
+                parent,
+                object,
+                child,
+            } => {
+                let ty = object_type(object.family()).ok_or_else(|| not_carried("wire assign"))?;
+                in_use_guard(&self.bus, &object.to_string(), "moved")?;
+                self.in_dprc(parent.into_inner(), |dprc, carrier| {
+                    send(
+                        dprc,
+                        carrier,
+                        caps,
+                        Assign(child.into_inner(), ty, object.ordinal(), false),
+                    )
+                })
+                .map(|()| Applied::Done)
+            }
+            Primitive::Unassign {
+                parent,
+                object,
+                child,
+            } => {
+                let ty =
+                    object_type(object.family()).ok_or_else(|| not_carried("wire unassign"))?;
+                in_use_guard(&self.bus, &object.to_string(), "moved")?;
+                self.in_dprc(parent.into_inner(), |dprc, carrier| {
+                    send(
+                        dprc,
+                        carrier,
+                        caps,
+                        Unassign(child.into_inner(), ty, object.ordinal()),
+                    )
+                })
+                .map(|()| Applied::Done)
+            }
+            Primitive::Connect { ancestor, a, b } => {
+                let (Some(a), Some(b)) = (hal_endpoint(*a), hal_endpoint(*b)) else {
+                    return Err(not_carried("wire connect"));
+                };
+                self.in_dprc(ancestor.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, Connect(a, b))
+                })
+                .map(|()| Applied::Done)
+            }
+            Primitive::Disconnect { ancestor, endpoint } => {
+                let endpoint =
+                    hal_endpoint(*endpoint).ok_or_else(|| not_carried("wire disconnect"))?;
+                self.in_dprc(ancestor.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, Disconnect(endpoint))
+                })
+                .map(|()| Applied::Done)
+            }
+            // The hal's container create needs a label and restool's flag-less create
+            // sends none; the rescan is a bus write, never an MC command; the hal
+            // carries no set-locked verb; the other families have no create verb.
+            Primitive::CreateContainer { flags: None, .. } => {
+                Err(not_carried("wire create container"))
+            }
+            Primitive::Create { .. } => Err(not_carried("wire create")),
+            Primitive::Rescan => Err(not_carried("wire rescan")),
+            Primitive::SetLocked { .. } => Err(not_carried("wire set locked")),
+        }
+    }
+
+    /// restool's destroy order: the driver guard, the existence check, then the verb on
+    /// the parent (`restool/dpni_commands.c`:1955-1975, `find_obj` at `restool/restool.c`:473).
+    fn wire_destroy(&self, object: ObjectRef) -> Result<(), Error> {
+        let family = object.family();
+        let Some(parent) = self.child_parent(family, object.ordinal()) else {
+            return Err(not_carried("wire destroy"));
+        };
+        in_use_guard(&self.bus, &object.to_string(), "destroyed")?;
+        let Some(parent) = parent? else {
+            return Err(Error::RestoolGuard {
+                detail: format!("{object} does not exist"),
+            });
+        };
+        let (caps, id) = (self.caps, object.ordinal());
+        self.in_dprc(parent, |dprc, carrier| {
+            if family == Family::Dprc {
+                return send(dprc, carrier, caps, DestroyContainer(id)).map(Some);
+            }
+            destroy_child(dprc, carrier, caps, family, id).transpose()
+        })?
+        .ok_or_else(|| not_carried("wire destroy"))
+    }
+}
+
 impl<C: Carrier> WireControl for PortalMc<C> {
     fn actuate(&self, step: &Primitive) -> Actuated {
-        let method = match step {
-            Primitive::CreateContainer { flags: Some(_), .. }
-            | Primitive::Create { flags: Some(_), .. } => "create with restool create flags",
-            Primitive::CreateContainer { .. } => "wire create container",
-            Primitive::Create { .. } => "wire create",
-            Primitive::SetMac { .. } => "wire set mac",
-            Primitive::Assign { .. } => "wire assign",
-            Primitive::Unassign { .. } => "wire unassign",
-            Primitive::SetPlugged { .. } => "wire set plugged",
-            Primitive::Connect { .. } => "wire connect",
-            Primitive::Disconnect { .. } => "wire disconnect",
-            Primitive::Rescan => "wire rescan",
-            Primitive::SetLocked { .. } => "wire set locked",
-            Primitive::Destroy { .. } => "wire destroy",
-        };
+        // Frames ride the capture log (ADR-0027); the transcript evidence is restool's.
         Actuated {
-            outcome: Ok(Err(not_carried(method))),
+            outcome: crate::wire::nest(self.wire_step(step)),
             evidence: Vec::new(),
         }
     }
@@ -511,7 +781,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
         let create = DpniActuator::create(cfg, self.queues)?;
         // The dpni plugs in `connect`, after any `set_mac`, as the restool backend orders it.
         let caps = self.caps;
-        self.actuate(self.root, |dprc, carrier| {
+        self.in_dprc(self.root, |dprc, carrier| {
             create_labelled::<DpniActuator, _>(dprc, carrier, caps, create, label)
         })
         .map(DpniId::new)
@@ -531,7 +801,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
         // <root> --object=dpni.N --plugged=1` rides the parent's token with the same
         // container as target (`restool/dprc_commands.c`:1432-1438).
         let (caps, root) = (self.caps, self.root);
-        self.actuate(root, |dprc, carrier| {
+        self.in_dprc(root, |dprc, carrier| {
             send(
                 dprc,
                 carrier,
@@ -598,7 +868,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     fn destroy(&self, dpni: DpniId) -> Result<(), Error> {
         // restool's order: the driver guard, the existence check, then the parent
         // (`restool/dpni_commands.c`:1955-1975, `get_parent_dprc_id` at :1894).
-        DpniActuator::in_use_guard(&self.bus, dpni)?;
+        in_use_guard(&self.bus, &dpni.to_string(), "destroyed")?;
         let Some(parent) = self.parent_of::<Dpni>(dpni.into_inner())? else {
             // `find_obj` (`restool/restool.c`:473).
             return Err(Error::RestoolGuard {
@@ -606,7 +876,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
             });
         };
         let caps = self.caps;
-        self.actuate(parent, |dprc, carrier| {
+        self.in_dprc(parent, |dprc, carrier| {
             send(dprc, carrier, caps, DestroyDpni(dpni.into_inner()))
         })
     }
@@ -787,7 +1057,7 @@ fn label_of(field: &[u8; 16]) -> Option<ConstructName> {
 mod tests {
     use std::collections::VecDeque;
 
-    use dpaa2_hal::Capabilities;
+    use dpaa2_hal::{Capabilities, CommandId, Family as _};
 
     use super::*;
 
@@ -868,6 +1138,26 @@ mod tests {
         );
     }
 
+    // An errno the kernel pre-judged from an MC status stays a typed ambiguous refusal
+    // (mc-portal-backend design D9; V-FLIP-DPMAC-1 rev1).
+    #[test]
+    fn ambiguous_refusal_maps_to_portal_ambiguous() {
+        let err = api_error(PortalError::Refused(Refusal::Ambiguous {
+            firmware: Some(McStatus::InvalidState),
+            transport: Transport::Kernel(19),
+        }));
+        assert!(
+            matches!(
+                err,
+                Error::PortalAmbiguous {
+                    errno: 19,
+                    status: Some(0x0c)
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
     // An allowlist refusal is decided, so it is never resent.
     #[test]
     fn allowlist_denial_is_not_retried() {
@@ -940,5 +1230,416 @@ mod tests {
             a.outcome
         );
         assert_eq!(backend.carrier().carries, 0);
+    }
+
+    // ---- wire-primitive leg (mc-portal-backend design D16) ----
+
+    /// The token every echo session answers with.
+    const ECHO_TOKEN: u16 = 0x0042;
+
+    /// The id every echoed create reads back.
+    const CREATED: u32 = 42;
+
+    /// An echo-seeding carrier: each answer starts from the request's params, as the
+    /// uapi hands the caller's buffer back. Opens mint one token, `GET_OBJ` lists
+    /// `rows` in every container, creates read back [`CREATED`], and a command whose
+    /// word is `refuse` answers that firmware status.
+    struct EchoMc {
+        rows: Vec<(&'static str, u32)>,
+        refuse: Option<(CommandId, u8)>,
+        sent: Vec<Frame>,
+    }
+
+    impl EchoMc {
+        fn new(rows: Vec<(&'static str, u32)>) -> Self {
+            Self {
+                rows,
+                refuse: None,
+                sent: Vec::new(),
+            }
+        }
+
+        /// The sent frames other than session opens and closes and the census walk.
+        fn verbs(&self) -> Vec<Frame> {
+            let chatter = [
+                Dprc::OPEN,
+                Dpni::OPEN,
+                CommandId::v1(0x800),
+                dpaa2_hal::families::dprc::GetObjCount::ID,
+                dpaa2_hal::families::dprc::GetObj::ID,
+            ];
+            self.sent
+                .iter()
+                .filter(|f| !chatter.contains(&f.command_id()))
+                .copied()
+                .collect()
+        }
+    }
+
+    impl Carrier for EchoMc {
+        fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            self.sent.push(frame);
+            let word = frame.command_id();
+            if let Some((refused, status)) = self.refuse
+                && refused == word
+            {
+                return Ok(ResponseFrame::new(status, frame.token()));
+            }
+            let mut answer = ResponseFrame::new(0, frame.token());
+            for at in 0..56 {
+                answer.set_param_u8(at, frame.param_u8(at));
+            }
+            if word == Dprc::OPEN || word == Dpni::OPEN {
+                answer = ResponseFrame::new(0, ECHO_TOKEN);
+            } else if word == dpaa2_hal::families::dprc::GetObjCount::ID {
+                answer.set_param_u32(4, u32::try_from(self.rows.len()).expect("rows"));
+            } else if word == dpaa2_hal::families::dprc::GetObj::ID {
+                let (ty, id) = self.rows[frame.param_u32(0) as usize];
+                answer.set_param_u32(4, id);
+                answer.set_param_u32(12, 0);
+                for at in 0..16 {
+                    answer.set_param_u8(24 + at, *ty.as_bytes().get(at).unwrap_or(&0));
+                    answer.set_param_u8(40 + at, 0);
+                }
+            } else if CREATES.contains(&word) {
+                answer.set_param_u32(0, CREATED);
+            }
+            Ok(answer)
+        }
+    }
+
+    /// Every child-create word the table sends.
+    const CREATES: [CommandId; 8] = [
+        CreateDpbp::ID,
+        CreateDpmcp::ID,
+        CreateDpcon::ID,
+        CreateDpio::ID,
+        CreateDpni::ID,
+        CreateDpseci::ID,
+        CreateDpsw::ID,
+        CreateDpdmux::ID,
+    ];
+
+    fn echo_portal(rows: Vec<(&'static str, u32)>) -> PortalMc<EchoMc> {
+        let mut backend = PortalMc::new(
+            EchoMc::new(rows),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+        );
+        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
+        backend
+    }
+
+    fn api_endpoint(
+        family: Family,
+        id: u32,
+        interface: Option<u32>,
+    ) -> dpaa2_api::core::model::Endpoint {
+        dpaa2_api::core::model::Endpoint::new(ObjectRef::new(family, id), interface)
+    }
+
+    // Every ledger family the hal can create and destroy rides the portal: the create
+    // sends restool's flag-less operands and reads back the id, the destroy finds the
+    // parent and sends the family's verb there.
+    #[test]
+    fn the_portal_creates_and_destroys_every_table_family() {
+        for &family in CHILD_FAMILIES {
+            let backend = echo_portal(vec![(family.as_str(), 3)]);
+            let created = backend.actuate(&Primitive::Create {
+                family,
+                container: DprcId::ROOT,
+                flags: None,
+            });
+            assert!(
+                matches!(created.outcome, Ok(Ok(Applied::Created(o))) if o == ObjectRef::new(family, CREATED)),
+                "{family:?}: {:?}",
+                created.outcome
+            );
+            let destroyed = backend.actuate(&Primitive::Destroy {
+                object: ObjectRef::new(family, 3),
+            });
+            assert!(
+                matches!(destroyed.outcome, Ok(Ok(Applied::Done))),
+                "{family:?}"
+            );
+            let verbs = backend.carrier().verbs();
+            assert_eq!(verbs.len(), 2, "{family:?}: one create, one destroy");
+            assert!(CREATES.contains(&verbs[0].command_id()), "{family:?}");
+            assert_eq!(
+                verbs[1].param_u32(0),
+                3,
+                "{family:?}: the destroy names the id"
+            );
+        }
+    }
+
+    // The flag-less create operands are restool's default table over its zeroed cfg,
+    // read back through the hal's own operand decode.
+    #[test]
+    fn flagless_creates_send_the_restool_default_operands() {
+        let backend = echo_portal(vec![]);
+        for family in [
+            Family::Dpio,
+            Family::Dpsw,
+            Family::Dpseci,
+            Family::Dpcon,
+            Family::Dpdmux,
+        ] {
+            backend.actuate(&Primitive::Create {
+                family,
+                container: DprcId::ROOT,
+                flags: None,
+            });
+        }
+        let verbs = backend.carrier().verbs();
+        assert_eq!(
+            CreateDpio::decode_operands(&verbs[0]),
+            Some(CreateDpio(DpioCreate {
+                channel_mode: DpioChannelMode::LocalChannel,
+                num_priorities: 8,
+            }))
+        );
+        let Some(CreateDpsw(dpsw)) = CreateDpsw::decode_operands(&verbs[1]) else {
+            panic!("a dpsw create");
+        };
+        assert_eq!(
+            (dpsw.num_ifs, dpsw.flooding, dpsw.broadcast),
+            (2, DpswFlooding::PerFdb, DpswBroadcast::PerFdb)
+        );
+        let Some(CreateDpseci(dpseci)) = CreateDpseci::decode_operands(&verbs[2]) else {
+            panic!("a dpseci create");
+        };
+        assert_eq!(
+            (
+                dpseci.num_tx_queues,
+                dpseci.num_rx_queues,
+                &dpseci.priorities[..2]
+            ),
+            (2, 2, &[2, 4][..])
+        );
+        assert_eq!(
+            CreateDpcon::decode_operands(&verbs[3]),
+            Some(CreateDpcon(2))
+        );
+        let Some(CreateDpdmux(dpdmux)) = CreateDpdmux::decode_operands(&verbs[4]) else {
+            panic!("a dpdmux create");
+        };
+        assert_eq!((dpdmux.method, dpdmux.num_ifs), (DpdmuxMethod::CVlanMac, 1));
+    }
+
+    // Plug, move, connect, disconnect, and MAC ride their hal verbs on the right token
+    // with the right operands; a switch endpoint keeps its interface.
+    #[test]
+    fn the_portal_carries_the_topology_primitives() {
+        let backend = echo_portal(vec![]);
+        let child = DprcId::new(2);
+        let dpni = ObjectRef::new(Family::Dpni, 5);
+        let steps = [
+            Primitive::SetPlugged {
+                container: child,
+                object: dpni,
+                plugged: true,
+            },
+            Primitive::Assign {
+                parent: DprcId::ROOT,
+                object: dpni,
+                child,
+            },
+            Primitive::Unassign {
+                parent: DprcId::ROOT,
+                object: dpni,
+                child,
+            },
+            Primitive::Connect {
+                ancestor: DprcId::ROOT,
+                a: api_endpoint(Family::Dpsw, 0, Some(1)),
+                b: api_endpoint(Family::Dpmac, 4, None),
+            },
+            Primitive::Disconnect {
+                ancestor: DprcId::ROOT,
+                endpoint: api_endpoint(Family::Dpni, 5, None),
+            },
+            Primitive::SetMac {
+                dpni: DpniId::new(5),
+                mac: MacAddr::new([2, 0, 0, 0, 0, 1]),
+            },
+        ];
+        for step in &steps {
+            let a = backend.actuate(step);
+            assert!(
+                matches!(a.outcome, Ok(Ok(Applied::Done))),
+                "{step:?}: {:?}",
+                a.outcome
+            );
+        }
+        let verbs = backend.carrier().verbs();
+        assert_eq!(
+            Assign::decode_operands(&verbs[0]),
+            Some(Assign(2, ObjectType::Dpni, 5, true))
+        );
+        assert_eq!(
+            Assign::decode_operands(&verbs[1]),
+            Some(Assign(2, ObjectType::Dpni, 5, false))
+        );
+        assert_eq!(
+            Unassign::decode_operands(&verbs[2]),
+            Some(Unassign(2, ObjectType::Dpni, 5))
+        );
+        let end = |object, id, interface| Endpoint {
+            object,
+            id,
+            interface,
+        };
+        assert_eq!(
+            Connect::decode_operands(&verbs[3]),
+            Some(Connect(
+                end(ObjectType::Dpsw, 0, 1),
+                end(ObjectType::Dpmac, 4, 0)
+            ))
+        );
+        assert_eq!(
+            Disconnect::decode_operands(&verbs[4]),
+            Some(Disconnect(end(ObjectType::Dpni, 5, 0)))
+        );
+        // The MAC write reads the attributes first for restool's NO_MAC_FILTER guard.
+        assert_eq!(verbs[5].command_id(), GetAttributes::ID);
+        assert_eq!(
+            SetPrimaryMac::decode_operands(&verbs[6]),
+            Some(SetPrimaryMac([2, 0, 0, 0, 0, 1]))
+        );
+    }
+
+    // Steps outside the portal vocabulary keep the typed refusal, named per step
+    // shape, and send nothing.
+    #[test]
+    fn uncarried_steps_refuse_typed_and_send_nothing() {
+        let backend = echo_portal(vec![]);
+        let mut steps: Vec<(Primitive, &str)> = Vec::new();
+        for family in [
+            Family::Dpdbg,
+            Family::Dprtc,
+            Family::Dpci,
+            Family::Dpdmai,
+            Family::Dpdcei,
+            Family::Dpaiop,
+            Family::Dpmac,
+            Family::Dprc,
+        ] {
+            steps.push((
+                Primitive::Create {
+                    family,
+                    container: DprcId::ROOT,
+                    flags: None,
+                },
+                "wire create",
+            ));
+        }
+        for family in [
+            Family::Dpdbg,
+            Family::Dprtc,
+            Family::Dpci,
+            Family::Dpdmai,
+            Family::Dpdcei,
+        ] {
+            steps.push((
+                Primitive::Destroy {
+                    object: ObjectRef::new(family, 0),
+                },
+                "wire destroy",
+            ));
+        }
+        let flags = || {
+            Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
+                "--x".to_owned(),
+            ]))
+        };
+        steps.extend([
+            (
+                Primitive::CreateContainer {
+                    parent: DprcId::ROOT,
+                    flags: None,
+                },
+                "wire create container",
+            ),
+            (
+                Primitive::CreateContainer {
+                    parent: DprcId::ROOT,
+                    flags: flags(),
+                },
+                "create with restool create flags",
+            ),
+            (
+                Primitive::Create {
+                    family: Family::Dpni,
+                    container: DprcId::ROOT,
+                    flags: flags(),
+                },
+                "create with restool create flags",
+            ),
+            (Primitive::Rescan, "wire rescan"),
+            (
+                Primitive::SetLocked {
+                    container: DprcId::new(2),
+                    locked: true,
+                },
+                "wire set locked",
+            ),
+            (
+                Primitive::Connect {
+                    ancestor: DprcId::ROOT,
+                    a: api_endpoint(Family::Dpseci, 0, None),
+                    b: api_endpoint(Family::Dpni, 5, None),
+                },
+                "wire connect",
+            ),
+            (
+                Primitive::SetPlugged {
+                    container: DprcId::ROOT,
+                    object: ObjectRef::new(Family::Dpci, 0),
+                    plugged: true,
+                },
+                "wire set plugged",
+            ),
+        ]);
+        for (step, name) in &steps {
+            let a = backend.actuate(step);
+            assert!(
+                matches!(a.outcome, Ok(Err(Error::NotCarried { method })) if method == *name),
+                "{step:?}: {:?}",
+                a.outcome
+            );
+        }
+        assert!(
+            backend.carrier().sent.is_empty(),
+            "no refused step reaches the carrier"
+        );
+    }
+
+    // A firmware refusal stays the typed inner status; an absent object is restool's
+    // existence guard, both decided before any verdict.
+    #[test]
+    fn portal_refusals_stay_typed() {
+        let mut backend = echo_portal(vec![]);
+        backend.carrier.get_mut().inner.inner.refuse = Some((CreateDpbp::ID, 0x8));
+        let a = backend.actuate(&Primitive::Create {
+            family: Family::Dpbp,
+            container: DprcId::ROOT,
+            flags: None,
+        });
+        assert!(
+            matches!(a.outcome, Ok(Err(Error::McStatus { status: 0x8 }))),
+            "{:?}",
+            a.outcome
+        );
+
+        let a = backend.actuate(&Primitive::Destroy {
+            object: ObjectRef::new(Family::Dpbp, 9),
+        });
+        assert!(
+            matches!(&a.outcome, Ok(Err(Error::RestoolGuard { detail })) if detail == "dpbp.9 does not exist"),
+            "{:?}",
+            a.outcome
+        );
     }
 }

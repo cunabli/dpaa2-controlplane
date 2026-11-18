@@ -58,7 +58,7 @@ pub fn default_create_flags(family: Family) -> &'static [&'static str] {
 
 /// Splits a restool error into the nested outcome: spawn, signal, and portal-busy
 /// failures decided nothing and ride the outer `Err`; everything else is a refusal.
-fn nest(r: Result<Applied, Error>) -> Result<Result<Applied, Error>, Error> {
+pub(crate) fn nest(r: Result<Applied, Error>) -> Result<Result<Applied, Error>, Error> {
     match r {
         Err(e @ (Error::Backend(_) | Error::Io(_) | Error::PortalBusy { .. })) => Err(e),
         other => Ok(other),
@@ -408,6 +408,20 @@ mod tests {
             a.outcome
         );
         assert_eq!(a.evidence.len(), 1);
+    }
+
+    /// An ambiguous portal refusal was decided, so it nests inner, never on the
+    /// transport channel (mc-portal-backend design D9).
+    #[test]
+    fn nest_keeps_an_ambiguous_portal_refusal_inner() {
+        let out = nest(Err(Error::PortalAmbiguous {
+            errno: 19,
+            status: Some(0x0c),
+        }));
+        assert!(
+            matches!(out, Ok(Err(Error::PortalAmbiguous { errno: 19, .. }))),
+            "{out:?}"
+        );
     }
 
     fn mc_signal() -> RestoolMc<Echo> {

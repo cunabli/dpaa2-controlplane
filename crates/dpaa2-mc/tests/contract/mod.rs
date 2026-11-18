@@ -83,13 +83,17 @@ pub fn create_returns_the_read_back_id_and_stamps_the_label<M: McControl>(b: &Ba
     );
 }
 
-/// A refused create surfaces as `Error::Backend` and stamps no label.
+/// A refused create surfaces as `Error::Backend`, or on the portal as the typed ambiguous
+/// refusal its errno-only answer yields (mc-portal-backend design D9), and stamps no label.
 pub fn create_refusal_is_a_typed_failure_with_no_stamp<M: McControl>(b: &Backend<M>) {
     let mc = (b.build)(State::DpniCreateRefused);
     let err = mc
         .create_dpni(&ConstructName::from("wan0"), &DpniCfg::defaults())
         .expect_err("dpni create refused");
-    assert!(matches!(err, Error::Backend(_)), "got {err:?}");
+    assert!(
+        matches!(err, Error::Backend(_) | Error::PortalAmbiguous { .. }),
+        "got {err:?}"
+    );
     assert_eq!((b.labels_stamped)(&mc), Vec::<(DpniId, String)>::new());
 }
 

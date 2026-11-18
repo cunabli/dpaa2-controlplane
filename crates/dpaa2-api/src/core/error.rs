@@ -59,6 +59,22 @@ pub enum Error {
         detail: String,
     },
 
+    /// The portal refused, but the kernel pre-judged the MC status into an errno and
+    /// copied no response back, so whether the firmware or the kernel answered is
+    /// undecidable (mc-portal-backend design D9). It stays typed rather than folding into
+    /// a backend failure, as the six-verdict precedent in `dpaa2-mc`'s equivalence module
+    /// rules for the kernel-vs-firmware pair. Distinct from [`Error::McStatus`], a status
+    /// the backend actually surfaced, and from [`Error::PortalBusy`], where nothing was
+    /// decided.
+    #[error("MC portal refused with errno {errno} and no status copied back")]
+    PortalAmbiguous {
+        /// The errno the failed portal ioctl returned.
+        errno: i32,
+        /// The MC status byte the errno statically maps back to, when exactly one does;
+        /// re-derived, never copied back.
+        status: Option<u8>,
+    },
+
     /// The portal backend does not carry this method yet. Campaign-scoped: the variant
     /// retires when restool demotes (mc-portal-backend design D5).
     #[error("the portal backend does not carry `{method}` yet")]
