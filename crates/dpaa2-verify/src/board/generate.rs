@@ -3170,4 +3170,173 @@ mod tests {
             }
         }
     }
+
+    /// Cross-rendering equivalence (bead dpaa2-controlplane-bhd): the batch
+    /// renderer kept beside the wire port must say what the canonical
+    /// translation says. Every frozen trace under `models/board/` walks both
+    /// ways, step by step, forward from the model only.
+    mod cross_rendering {
+        use std::cell::RefCell;
+
+        use dpaa2_api::contract::fake::FakeWire;
+        use dpaa2_api::contract::{Applied, WireControl};
+        use dpaa2_api::core::error::Error;
+        use dpaa2_hal::{Carrier, Dpni, Dprc, Family as _, Frame, ResponseFrame, TransportRefusal};
+
+        use super::super::{Cmd, Drive, drive};
+        use crate::board::adapter::{
+            Actuation, Binding, CreateArgs, MbtTrace, actuation, created_object, parse_mbt_trace,
+        };
+
+        /// Answers every invocation with exit 0 and keeps each argv: the
+        /// canonical restool rendering of a primitive.
+        #[derive(Default)]
+        struct Recorder(RefCell<Vec<Vec<String>>>);
+
+        impl dpaa2_mc::Runner for Recorder {
+            fn run(&self, args: &[&str]) -> Result<String, Error> {
+                Ok(self.run_capture(args)?.stdout)
+            }
+
+            fn run_capture(&self, args: &[&str]) -> Result<dpaa2_mc::RunOutcome, Error> {
+                self.0
+                    .borrow_mut()
+                    .push(args.iter().map(|a| (*a).to_owned()).collect());
+                let stdout = if args.first() == Some(&"--script") {
+                    format!("{}.1\n", args[1])
+                } else {
+                    String::new()
+                };
+                Ok(dpaa2_mc::RunOutcome {
+                    stdout,
+                    stderr: String::new(),
+                    code: Some(0),
+                })
+            }
+        }
+
+        /// An echo-seeding portal carrier: answers start from the request's
+        /// params and every session open mints one token.
+        struct Echo;
+
+        impl Carrier for Echo {
+            fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+                let word = frame.command_id();
+                if word == Dprc::OPEN || word == Dpni::OPEN {
+                    return Ok(ResponseFrame::new(0, 0x0042));
+                }
+                let mut answer = ResponseFrame::new(0, frame.token());
+                for at in 0..56 {
+                    answer.set_param_u8(at, frame.param_u8(at));
+                }
+                Ok(answer)
+            }
+        }
+
+        /// family, verb, then the remaining arguments order-free: restool
+        /// takes its options in any order, and the two renderings order
+        /// `unassign`'s `--child`/`--object` differently.
+        fn normal(argv: &[String]) -> (Vec<String>, Vec<String>) {
+            let argv: Vec<String> = argv
+                .iter()
+                .filter(|a| a.as_str() != "--script")
+                .cloned()
+                .collect();
+            let (head, rest) = argv.split_at(argv.len().min(2));
+            let mut rest = rest.to_vec();
+            rest.sort();
+            (head.to_vec(), rest)
+        }
+
+        fn frozen_traces() -> Vec<(String, MbtTrace)> {
+            let board = format!("{}/../../models/board", env!("CARGO_MANIFEST_DIR"));
+            let mut found = Vec::new();
+            for dir in std::fs::read_dir(&board).expect("models/board").flatten() {
+                for file in std::fs::read_dir(dir.path())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                {
+                    let path = file.path();
+                    if path.to_string_lossy().ends_with(".itf.json") {
+                        let json = std::fs::read_to_string(&path).expect("read trace");
+                        if let Ok(trace) = parse_mbt_trace(&json) {
+                            found.push((path.display().to_string(), trace));
+                        }
+                    }
+                }
+            }
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            found
+        }
+
+        #[test]
+        fn the_batch_renderer_corresponds_to_the_wire_translation() {
+            let traces = frozen_traces();
+            assert!(traces.len() >= 50, "the frozen traces were found");
+            let (mut wired, mut refused, mut carried) = (0, 0, 0);
+            for (path, trace) in &traces {
+                let mut names = Binding::seed(&trace.init);
+                for (i, step) in trace.steps.iter().enumerate() {
+                    let at = format!("{path} step {i} {:?}", step.action);
+                    let pre = if i == 0 {
+                        &trace.init
+                    } else {
+                        &trace.steps[i - 1].post
+                    };
+                    let batch = drive(&step.action, pre, &names);
+                    let wire = actuation(&step.action, pre, &names, &CreateArgs::default());
+                    match (batch, wire) {
+                        (Ok(Drive::Await(a)), Ok(Actuation::Await(b))) => assert_eq!(a, b, "{at}"),
+                        (Ok(Drive::Cmds(cmds)), Ok(Actuation::Sysfs(writes))) => {
+                            let writes: Vec<Cmd> = writes.into_iter().map(Cmd::from).collect();
+                            assert_eq!(cmds, writes, "{at}");
+                        }
+                        (Ok(Drive::Cmds(cmds)), Ok(Actuation::Wire(p))) => {
+                            let [Cmd::Restool(argv)] = cmds.as_slice() else {
+                                panic!("{at}: an MC step renders one restool line: {cmds:?}");
+                            };
+                            let restool = dpaa2_mc::RestoolMc::with_runner(
+                                Recorder::default(),
+                                dpaa2_mc::DEFAULT_CONTAINER,
+                            );
+                            let a = restool.actuate(&p);
+                            assert!(matches!(a.outcome, Ok(Ok(_))), "{at}: {:?}", a.outcome);
+                            let canonical = restool.runner().0.borrow().clone();
+                            assert_eq!(canonical.len(), 1, "{at}");
+                            assert_eq!(normal(argv), normal(&canonical[0]), "{at}");
+
+                            let fake = FakeWire::new(1).actuate(&p);
+                            assert!(matches!(fake.outcome, Ok(Ok(_))), "{at}");
+                            let portal = dpaa2_mc::PortalMc::new(
+                                Echo,
+                                dpaa2_mc::portal_judgment::HeldCapabilities {
+                                    effective: dpaa2_hal::Capabilities::NET_ADMIN,
+                                },
+                                1,
+                                dpaa2_hal::FslMcSysfs::new("dprc.1"),
+                            );
+                            match portal.actuate(&p).outcome {
+                                Ok(Ok(Applied::Done | Applied::Created(_))) => carried += 1,
+                                Ok(Err(Error::NotCarried { .. })) => refused += 1,
+                                Ok(Err(_)) => {}
+                                Err(e) => panic!("{at}: portal transport {e:?}"),
+                            }
+                            wired += 1;
+                        }
+                        (Err(_), Err(_)) => {}
+                        (batch, wire) => panic!("{at}: batch {batch:?} vs wire {wire:?}"),
+                    }
+                    if let Some(o) = created_object(pre, &step.post) {
+                        names.bind_symbolic(o, o.to_string());
+                    }
+                }
+            }
+            assert!(wired > 100, "MC steps compared: {wired}");
+            assert!(
+                carried > 0 && refused > 0,
+                "carried {carried}, refused {refused}"
+            );
+        }
+    }
 }

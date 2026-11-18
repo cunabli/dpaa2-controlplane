@@ -9,7 +9,10 @@ mod board_suites;
 
 use std::path::PathBuf;
 
-use dpaa2_verify::board::adapter::{CreateArgs, parse_mbt_trace};
+use dpaa2_verify::board::adapter::{
+    Actuation, Binding, CreateArgs, MbtTrace, ModelAction, actuation, created_object,
+    parse_mbt_trace,
+};
 use dpaa2_verify::board::driver::{check_plan, parse_probe_plan};
 use dpaa2_verify::board::generate::{
     RecoveryGuarantee, SuiteKind, SuiteSpec, generate, generate_inline,
@@ -544,4 +547,182 @@ fn gitattributes_marks_exactly_the_generated_scripts() {
     }
     generated.sort();
     assert_eq!(marked, generated);
+}
+
+/// How a script accounted for one trace step.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Accounted {
+    /// `# step N:` headers.
+    headers: usize,
+    /// `run N` / `run_create N` lines.
+    runs: usize,
+    /// `sysfs_write N` lines.
+    writes: usize,
+    /// `# awaited:` lines inside the step's block.
+    awaits: usize,
+}
+
+/// The step index a driving line names, and whether it is a sysfs write.
+fn driving(line: &str) -> Option<(usize, bool)> {
+    let l = line.trim_start();
+    let (rest, sysfs) = if let Some(r) = l.strip_prefix("run ") {
+        (r, false)
+    } else if let Some(r) = l.strip_prefix("sysfs_write ") {
+        (r, true)
+    } else {
+        let at = l.find("\"$(run_create ")?;
+        (&l[at + "\"$(run_create ".len()..], false)
+    };
+    Some((rest.split_whitespace().next()?.parse().ok()?, sysfs))
+}
+
+/// Per-step accounting of a script, plus every driving line whose index
+/// names no step (or sits under another step's header).
+fn account(script: &str, steps: usize) -> (Vec<Accounted>, Vec<String>) {
+    let mut per = (0..steps).map(|_| Accounted::default()).collect::<Vec<_>>();
+    let mut orphans = Vec::new();
+    let mut current: Option<usize> = None;
+    for line in script.lines() {
+        if let Some(rest) = line.strip_prefix("# step ") {
+            let n: Option<usize> = rest.split(':').next().and_then(|n| n.parse().ok());
+            current = n;
+            match n.and_then(|n| per.get_mut(n)) {
+                Some(a) => a.headers += 1,
+                None => orphans.push(line.to_owned()),
+            }
+        } else if line.starts_with("# awaited:") {
+            match current.and_then(|n| per.get_mut(n)) {
+                Some(a) => a.awaits += 1,
+                None => orphans.push(line.to_owned()),
+            }
+        } else if let Some((n, sysfs)) = driving(line) {
+            match per.get_mut(n).filter(|_| current == Some(n)) {
+                Some(a) if sysfs => a.writes += 1,
+                Some(a) => a.runs += 1,
+                None => orphans.push(line.to_owned()),
+            }
+        }
+    }
+    (per, orphans)
+}
+
+/// The accounting the trace demands of step `i`, re-derived from the model
+/// through the adapter's own translation, never read from the script.
+fn demanded(trace: &MbtTrace, i: usize, names: &Binding) -> Accounted {
+    let pre = if i == 0 {
+        &trace.init
+    } else {
+        &trace.steps[i - 1].post
+    };
+    let leg = actuation(&trace.steps[i].action, pre, names, &CreateArgs::default())
+        .unwrap_or_else(|e| panic!("step {i}: {e}"));
+    let mut a = Accounted {
+        headers: 1,
+        ..Accounted::default()
+    };
+    match leg {
+        Actuation::Wire(_) => a.runs = 1,
+        Actuation::Sysfs(writes) => a.writes = writes.len(),
+        Actuation::Await(_) => a.awaits = 1,
+    }
+    a
+}
+
+/// The trace-conservation law (bead dpaa2-controlplane-bhd): a generated
+/// script is the plan rendered and nothing else. For every committed suite,
+/// re-derived from its frozen trace: each step owns exactly one header and
+/// exactly its driving lines — one run line for an MC step, its writes for a
+/// sysfs step, none but an await line for a board-side step; each create owns
+/// exactly one `created.txt` record and, under a teardown trap, exactly one
+/// `teardown_obj` row; each severed boot edge owns exactly one restore row;
+/// and no line names a step, object, or edge the trace does not.
+#[test]
+fn every_trace_step_and_create_is_accounted_in_its_script() {
+    let suites = board_suites::committed();
+    assert_eq!(suites.len(), 50);
+    for c in &suites {
+        let script = c.regenerate().script;
+        let trace = &c.trace;
+        let mut names = Binding::seed(&trace.init);
+        let mut demanded_steps = Vec::new();
+        let mut creates = Vec::new();
+        let mut severed = 0;
+        for i in 0..trace.steps.len() {
+            let pre = if i == 0 {
+                &trace.init
+            } else {
+                &trace.steps[i - 1].post
+            };
+            if let ModelAction::DisconnectEdge { e } = &trace.steps[i].action
+                && let Some(peer) = pre.peer_of(e.obj)
+                && trace.init.objs.contains_key(&e.obj)
+                && trace.init.objs.contains_key(&peer.obj)
+            {
+                severed += 1;
+            }
+            demanded_steps.push(demanded(trace, i, &names));
+            if let Some(o) = created_object(pre, &trace.steps[i].post) {
+                names.bind_symbolic(o, o.to_string());
+                creates.push(o);
+            }
+        }
+        let (per, orphans) = account(&script, trace.steps.len());
+        assert!(
+            orphans.is_empty(),
+            "{}: unaccounted lines {orphans:?}",
+            c.id
+        );
+        assert_eq!(per, demanded_steps, "{}: per-step accounting", c.id);
+
+        let count = |needle: &str| script.matches(needle).count();
+        let trap = c.spec.kind == SuiteKind::Standard;
+        for o in &creates {
+            let var = format!("OBJ_{}_{}", o.fam.as_str(), o.num);
+            assert_eq!(
+                count(&format!("{var}=\"$(run_create ")),
+                1,
+                "{}: {var}",
+                c.id
+            );
+            assert_eq!(
+                count(&format!("${{{var}}}\" >> \"$RESULTS/created.txt\"")),
+                1,
+                "{}: {var} record",
+                c.id
+            );
+            let row = format!("  teardown_obj {} \"${{{var}:-}}\" ", o.fam.as_str());
+            assert_eq!(count(&row), usize::from(trap), "{}: {var} teardown", c.id);
+        }
+        let rows = count("  teardown_obj ");
+        assert_eq!(rows, if trap { creates.len() } else { 0 }, "{}: rows", c.id);
+        assert_eq!(
+            count("  teardown_reconnect "),
+            severed,
+            "{}: restores",
+            c.id
+        );
+    }
+}
+
+/// V-LINK-5 stands in [`RETIRED`] because its committed script breaks the
+/// conservation law against its re-frozen trace — a driving line naming a
+/// step the trace no longer has — while the trace itself still renders a
+/// conserved script.
+#[test]
+fn the_retired_suite_breaks_conservation_against_its_trace() {
+    let c = board_suites::committed()
+        .into_iter()
+        .find(|c| c.id == "V-LINK-5")
+        .expect("V-LINK-5");
+    assert!(RETIRED.iter().any(|(id, _)| *id == c.id));
+    let committed = std::fs::read_to_string(c.script_path()).expect("read script");
+    let (_, orphans) = account(&committed, c.trace.steps.len());
+    assert!(
+        orphans
+            .iter()
+            .any(|l| l.contains("run 14 restool dprc assign")),
+        "{orphans:?}"
+    );
+    let (_, regenerated) = account(&c.regenerate().script, c.trace.steps.len());
+    assert!(regenerated.is_empty(), "{regenerated:?}");
 }
