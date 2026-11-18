@@ -13,13 +13,13 @@ use std::path::Path;
 
 use dpaa2_api::contract::{
     DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
-    DpswIfFace, McControl,
+    DpswIfFace, Evidence, McControl, RestoolInvocation,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
 use dpaa2_api::core::inventory::{Availability, Ceiling, DpmacOffer, Inventory};
 use dpaa2_api::core::model::{
-    DpmacId, DpniId, DprcId, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
+    DpmacId, DpniId, DprcId, Endpoint, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::{
@@ -1203,6 +1203,134 @@ pub(crate) fn classify_dpmac_counters(rows: &[(String, u64)]) -> CounterReadout 
     }
 }
 
+// ---- shared argv builders (mc-portal-backend design D16) ----
+// The intent verbs and the wire primitives (`crate::wire`) both render through these, so
+// restool ergonomics stay single-sourced across the two ports.
+
+/// `dprc sync`: the root bus rescan.
+pub(crate) const SYNC_ARGV: [&str; 2] = ["dprc", "sync"];
+
+fn owned(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// `restool --script <family> create [flags…] --container=<c>`: the create shape whose
+/// `--script` output is the bare created name.
+pub(crate) fn script_create_argv(
+    family: Family,
+    flags: &[&str],
+    container: impl std::fmt::Display,
+) -> Vec<String> {
+    let mut argv = owned(&["--script", family.as_str(), "create"]);
+    argv.extend(owned(flags));
+    argv.push(format!("--container={container}"));
+    argv
+}
+
+/// `dprc assign <container> --object=<o> [--child=<c>] [--plugged=<0|1>]`: one verb bears
+/// both the re-parent and the plug face.
+pub(crate) fn assign_argv(
+    container: impl std::fmt::Display,
+    object: impl std::fmt::Display,
+    child: Option<DprcId>,
+    plugged: Option<bool>,
+) -> Vec<String> {
+    let mut argv = vec![
+        "dprc".to_owned(),
+        "assign".to_owned(),
+        container.to_string(),
+        format!("--object={object}"),
+    ];
+    if let Some(child) = child {
+        argv.push(format!("--child={child}"));
+    }
+    if let Some(plugged) = plugged {
+        argv.push(format!("--plugged={}", u8::from(plugged)));
+    }
+    argv
+}
+
+/// `dprc unassign <parent> --child=<c> --object=<o>`: pulls `object` up out of `child`.
+pub(crate) fn unassign_argv(parent: DprcId, child: DprcId, object: ObjectRef) -> Vec<String> {
+    vec![
+        "dprc".to_owned(),
+        "unassign".to_owned(),
+        parent.to_string(),
+        format!("--child={child}"),
+        format!("--object={object}"),
+    ]
+}
+
+/// `dprc connect <ancestor> --endpoint1=<a> --endpoint2=<b>`.
+pub(crate) fn connect_argv(
+    ancestor: impl std::fmt::Display,
+    a: impl std::fmt::Display,
+    b: impl std::fmt::Display,
+) -> Vec<String> {
+    vec![
+        "dprc".to_owned(),
+        "connect".to_owned(),
+        ancestor.to_string(),
+        format!("--endpoint1={a}"),
+        format!("--endpoint2={b}"),
+    ]
+}
+
+/// `dprc disconnect <ancestor> --endpoint=<e>`: singular, since either end names the
+/// whole edge.
+pub(crate) fn disconnect_argv(
+    ancestor: impl std::fmt::Display,
+    endpoint: impl std::fmt::Display,
+) -> Vec<String> {
+    vec![
+        "dprc".to_owned(),
+        "disconnect".to_owned(),
+        ancestor.to_string(),
+        format!("--endpoint={endpoint}"),
+    ]
+}
+
+/// `dprc set-locked <container> --locked=<0|1>`.
+pub(crate) fn set_locked_argv(container: DprcId, locked: bool) -> Vec<String> {
+    vec![
+        "dprc".to_owned(),
+        "set-locked".to_owned(),
+        container.to_string(),
+        format!("--locked={}", u8::from(locked)),
+    ]
+}
+
+/// `dpni update <dpni> --mac-addr=<mac>`, the one post-create attribute restool mutates.
+pub(crate) fn set_mac_argv(dpni: DpniId, mac: dpaa2_api::core::model::MacAddr) -> Vec<String> {
+    vec![
+        "dpni".to_owned(),
+        "update".to_owned(),
+        dpni.to_string(),
+        format!("--mac-addr={mac}"),
+    ]
+}
+
+/// `<family> destroy <object>`.
+pub(crate) fn destroy_argv(family: Family, object: impl std::fmt::Display) -> Vec<String> {
+    vec![
+        family.as_str().to_owned(),
+        "destroy".to_owned(),
+        object.to_string(),
+    ]
+}
+
+/// The typed reference of a created object from a `--script` create's output: the family
+/// is the caller's, only the ordinal is read back.
+pub(crate) fn created_ref(family: Family, out: &str) -> Result<ObjectRef, Error> {
+    let obj = parse::parse_object_ref(out)
+        .ok_or_else(|| Error::Parse(format!("no object id in `{}`", out.trim())))?;
+    let ordinal = obj
+        .rsplit_once('.')
+        .and_then(|(_, n)| n.parse::<u32>().ok())
+        .ok_or_else(|| Error::Parse(format!("no ordinal in created `{obj}`")))?;
+    Ok(ObjectRef::new(family, ordinal))
+}
+
 /// `restool`-backed [`McControl`] implementation.
 ///
 /// Generic over [`Runner`] so parsing and command construction are testable with
@@ -1308,11 +1436,7 @@ impl<R: Runner> RestoolMc<R> {
         container: Option<DprcId>,
     ) -> Result<ObjectRef, Error> {
         let obj = self.create_and_plug(create_args, label, container)?;
-        let ordinal = obj
-            .rsplit_once('.')
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .ok_or_else(|| Error::Parse(format!("no ordinal in created `{obj}`")))?;
-        Ok(ObjectRef::new(family, ordinal))
+        created_ref(family, &obj)
     }
 
     /// `restool dprc set-label <obj> --label=<name>` (ADR-0010 §4; ADR-0015 decision 9):
@@ -1329,13 +1453,7 @@ impl<R: Runner> RestoolMc<R> {
     /// carried, else the shim's own root. A child-targeted create must plug in that child,
     /// not the root (pool-objects task 3.3; DPRC-I3: allocation never crosses a container).
     fn assign_plugged(&self, obj: &str, container: &str) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "assign",
-            container,
-            &format!("--object={obj}"),
-            "--plugged=1",
-        ])?;
+        self.run_argv(&assign_argv(container, obj, None, Some(true)))?;
         Ok(())
     }
 
@@ -1346,8 +1464,14 @@ impl<R: Runner> RestoolMc<R> {
 
     /// Forces a bus rescan; issued after every mutation (design recipe).
     fn sync(&self) -> Result<(), Error> {
-        self.run_verb(&["dprc", "sync"])?;
+        self.run_verb(&SYNC_ARGV)?;
         Ok(())
+    }
+
+    /// [`Self::run_verb`] over an owned argv, as the shared builders render it.
+    fn run_argv(&self, argv: &[String]) -> Result<String, Error> {
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.run_verb(&arg_refs)
     }
 
     /// The single exit every [`McControl`] verb funnels through: it runs one restool
@@ -1379,10 +1503,27 @@ impl<R: Runner> RestoolMc<R> {
     /// (DPRC-I3) — stays a hard, un-retried [`Error::RestoolGuard`]; an [`Error::McStatus`]
     /// is never retried (a status means a command DID reach the MC).
     fn run_verb(&self, args: &[&str]) -> Result<String, Error> {
+        self.run_verb_into(args, &mut Vec::new())
+    }
+
+    /// [`Self::run_verb`], keeping every attempt's raw run in `evidence` so the wire
+    /// primitives surface restool's own text beside the typed outcome
+    /// (mc-portal-backend design D16).
+    pub(crate) fn run_verb_into(
+        &self,
+        args: &[&str],
+        evidence: &mut Vec<Evidence>,
+    ) -> Result<String, Error> {
         let mut attempt = 0u32;
         loop {
             attempt += 1;
             let out = self.runner.run_capture(args)?;
+            evidence.push(Evidence::Restool(RestoolInvocation {
+                argv: owned(args),
+                stdout: out.stdout.clone(),
+                stderr: out.stderr.clone(),
+                code: out.code,
+            }));
             if out.code == Some(0) {
                 return Ok(out.stdout);
             }
@@ -1832,24 +1973,12 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // always runs against an unplugged DPNI (design recipe: create -> [set-mac]
         // -> plug+connect -> sync). A root dpni plugs in the shim's own container.
         self.assign_plugged(&dpni.to_string(), &self.container)?;
-        self.run_verb(&[
-            "dprc",
-            "connect",
-            &self.container,
-            &format!("--endpoint1={dpni}"),
-            &format!("--endpoint2={dpmac}"),
-        ])?;
+        self.run_argv(&connect_argv(&self.container, dpni, dpmac))?;
         self.sync()
     }
 
     fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "connect",
-            &ancestor.to_string(),
-            &format!("--endpoint1={dpni}"),
-            &format!("--endpoint2={peer}"),
-        ])?;
+        self.run_argv(&connect_argv(ancestor, dpni, peer))?;
         self.sync()
     }
 
@@ -1870,12 +1999,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // defaults to assert mode, so this is reached only when a port opts into
         // actuate; it always runs before the DPNI is plugged, since plugging is now
         // deferred to `connect()`.
-        self.run_verb(&[
-            "dpni",
-            "update",
-            &dpni.to_string(),
-            &format!("--mac-addr={mac}"),
-        ])?;
+        self.run_argv(&set_mac_argv(dpni, mac))?;
         self.sync()
     }
 
@@ -1898,17 +2022,12 @@ impl<R: Runner> McControl for RestoolMc<R> {
     /// the kernel bus.
     fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
         // Renders the passed ancestor, not self.container (ancestor-explicit).
-        self.run_verb(&[
-            "dprc",
-            "disconnect",
-            &ancestor.to_string(),
-            &format!("--endpoint={dpni}"),
-        ])?;
+        self.run_argv(&disconnect_argv(ancestor, dpni))?;
         Ok(())
     }
 
     fn destroy(&self, dpni: DpniId) -> Result<(), Error> {
-        self.run_verb(&["dpni", "destroy", &dpni.to_string()])?;
+        self.run_argv(&destroy_argv(Family::Dpni, dpni))?;
         self.sync()
     }
 
@@ -1937,7 +2056,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     }
 
     fn dprc_destroy(&self, container: DprcId) -> Result<(), Error> {
-        self.run_verb(&["dprc", "destroy", &container.to_string()])?;
+        self.run_argv(&destroy_argv(Family::Dprc, container))?;
         Ok(())
     }
 
@@ -1951,32 +2070,12 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // One `dprc assign` bears both faces: `--child` re-parents, `--plugged` sets
         // driver-binding. A plugged object cannot be moved — restool refuses that
         // client-side (DPRC-I3), surfaced by `run_verb` as `Error::RestoolGuard`.
-        let container = container.to_string();
-        let mut args: Vec<String> = vec![
-            "dprc".into(),
-            "assign".into(),
-            container,
-            format!("--object={object}"),
-        ];
-        if let Some(child) = child {
-            args.push(format!("--child={child}"));
-        }
-        if let Some(plugged) = plugged {
-            args.push(format!("--plugged={}", u8::from(plugged)));
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.run_verb(&args)?;
+        self.run_argv(&assign_argv(container, object, child, plugged))?;
         Ok(())
     }
 
     fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "unassign",
-            &parent.to_string(),
-            &format!("--child={child}"),
-            &format!("--object={object}"),
-        ])?;
+        self.run_argv(&unassign_argv(parent, child, object))?;
         Ok(())
     }
 
@@ -1991,12 +2090,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     }
 
     fn dprc_set_locked(&self, child: DprcId, locked: bool) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "set-locked",
-            &child.to_string(),
-            &format!("--locked={}", u8::from(locked)),
-        ])?;
+        self.run_argv(&set_locked_argv(child, locked))?;
         Ok(())
     }
 
@@ -2007,13 +2101,9 @@ impl<R: Runner> McControl for RestoolMc<R> {
     ) -> Result<ObjectRef, Error> {
         // dpbp has zero create options (`docs/baseline/dpbp.md` "Option inventory": the
         // `dpbp_cfg.options` placeholder is discarded by the flib) — only `--container`.
-        let arg = format!("--container={}", self.container_name(container));
-        self.pool_create(
-            Family::Dpbp,
-            &["--script", "dpbp", "create", &arg],
-            label,
-            container,
-        )
+        let argv = script_create_argv(Family::Dpbp, &[], self.container_name(container));
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.pool_create(Family::Dpbp, &arg_refs, label, container)
     }
 
     fn dpmcp_create(
@@ -2024,13 +2114,9 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // dpmcp takes no create option the reconciler sets (`docs/baseline/dpmcp.md`
         // "Option inventory"): its one option token and pool-assigned portal id are left
         // at restool defaults, so the create is bare but for `--container`.
-        let arg = format!("--container={}", self.container_name(container));
-        self.pool_create(
-            Family::Dpmcp,
-            &["--script", "dpmcp", "create", &arg],
-            label,
-            container,
-        )
+        let argv = script_create_argv(Family::Dpmcp, &[], self.container_name(container));
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.pool_create(Family::Dpmcp, &arg_refs, label, container)
     }
 
     fn dpcon_create(
@@ -2042,14 +2128,10 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // `--num-priorities` is dpcon's sole create option (`docs/baseline/dpcon.md`
         // "Option inventory": 1–8, default 2), rendered ahead of `--container` as the
         // dprc-script recipe does.
-        let arg = format!("--container={}", self.container_name(container));
         let prio = format!("--num-priorities={}", priorities.get());
-        self.pool_create(
-            Family::Dpcon,
-            &["--script", "dpcon", "create", &prio, &arg],
-            label,
-            container,
-        )
+        let argv = script_create_argv(Family::Dpcon, &[&prio], self.container_name(container));
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.pool_create(Family::Dpcon, &arg_refs, label, container)
     }
 
     fn dpio_create(
@@ -2076,7 +2158,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // only per-family datum destroy needs (pool-objects design D2). A driver-bound
         // object bounces as a typed `McStatus` through `run_verb` (the free-only shrink
         // backstop; `docs/baseline/dpbp.md`).
-        self.run_verb(&[object.family().as_str(), "destroy", &object.to_string()])?;
+        self.run_argv(&destroy_argv(object.family(), object))?;
         self.sync()
     }
 
@@ -2096,7 +2178,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
     // can report success while the object survives (`docs/baseline/dpseci.md` "Silent-failure notes").
     fn destroy_dpseci(&self, container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
-        self.run_verb(&[Family::Dpseci.as_str(), "destroy", &dpseci.to_string()])?;
+        self.run_argv(&destroy_argv(Family::Dpseci, dpseci))?;
         self.sync()?;
         let show = self.run_verb(&["dprc", "show", &self.container_name(container)])?;
         let survived = parse::parse_dprc_rows(&show)
@@ -2148,7 +2230,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
     // exits 0 while the object survives (`docs/baseline/dpsw.md` "Silent-failure notes"). Mirrors `destroy_dpseci`.
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
-        self.run_verb(&[Family::Dpsw.as_str(), "destroy", &dpsw.to_string()])?;
+        self.run_argv(&destroy_argv(Family::Dpsw, dpsw))?;
         self.sync()?;
         let show = self.run_verb(&["dprc", "show", &self.container_name(container)])?;
         let survived = parse::parse_dprc_rows(&show)
@@ -2188,7 +2270,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
     // exits 0 while the object survives (DPDMUX-I7; `docs/baseline/dpdmux.md` "Silent-failure notes").
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
-        self.run_verb(&[Family::Dpdmux.as_str(), "destroy", &dpdmux.to_string()])?;
+        self.run_argv(&destroy_argv(Family::Dpdmux, dpdmux))?;
         self.sync()?;
         let show = self.run_verb(&["dprc", "show", &self.container_name(container)])?;
         let survived = parse::parse_dprc_rows(&show)
@@ -2221,13 +2303,11 @@ impl<R: Runner> McControl for RestoolMc<R> {
         ifx: u32,
         peer: ObjectRef,
     ) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "connect",
-            &ancestor.to_string(),
-            &format!("--endpoint1={dpsw}.{ifx}"),
-            &format!("--endpoint2={peer}"),
-        ])?;
+        self.run_argv(&connect_argv(
+            ancestor,
+            Endpoint::new(dpsw, Some(ifx)),
+            peer,
+        ))?;
         self.sync()
     }
 
@@ -2241,13 +2321,11 @@ impl<R: Runner> McControl for RestoolMc<R> {
         ifx: u32,
         peer: ObjectRef,
     ) -> Result<(), Error> {
-        self.run_verb(&[
-            "dprc",
-            "connect",
-            &ancestor.to_string(),
-            &format!("--endpoint1={dpdmux}.{ifx}"),
-            &format!("--endpoint2={peer}"),
-        ])?;
+        self.run_argv(&connect_argv(
+            ancestor,
+            Endpoint::new(dpdmux, Some(ifx)),
+            peer,
+        ))?;
         self.sync()
     }
 

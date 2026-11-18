@@ -125,9 +125,26 @@
       rendered frames, report family/verb/first-diverging-byte; verify it
       passes on a correct family and names the byte on a seeded encoder
       drift, with restool bracketing chatter causing no failure.
-- [ ] 6.2 Add the harness backend-forcing selector with suites unchanged;
-      verify the same frozen suite file runs under both forced backends
-      byte-identical.
+- [x] 6.2a Reshape the online harness actuation onto the wire-primitive
+      port (D16): the primitive seam trait with backend-routed and
+      fake-backed implementations (portal leg macro-skeleton over the
+      hal verbs, restool leg in dpaa2-mc reusing the intent adapter's
+      builders), the online argv drive path and its actuation-side
+      parsers deleted while the batch-script generator keeps its scoped
+      argv renderer, and the primitive-port gaps closed (dpdbg/dprtc and
+      dpci/dpdmai/dpdcei create and destroy, root bus rescan,
+      endpoint-pair connect with an interface-qualified endpoint
+      newtype) restool-carried with the portal refusing typed, raw
+      `create_args` passing through restool and refusing typed under a
+      forced portal; verify the reshaped driver walks a frozen suite
+      against the fake backend with verdicts on read-back alone, raw
+      restool output in the transcript, and committed batch scripts
+      regenerating byte-identically.
+- [ ] 6.2b Add the backend-forcing selector flag (whole run or one
+      family, either backend) named in the transcript, suites naming only
+      actions; verify the same frozen suite file, hash-pinned, runs under
+      both forced backends against the fake MC with no suite edit and
+      equal verdicts.
 - [ ] 6.3 Build the live differential driver: sequential two-run
       (run/observe/teardown × 2) with the standing settle discipline
       before each observation, diffing censuses and refusal surfaces, a

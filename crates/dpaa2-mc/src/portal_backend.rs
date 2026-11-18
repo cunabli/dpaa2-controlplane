@@ -11,7 +11,9 @@ use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, McControl};
+use dpaa2_api::contract::{
+    Actuated, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Inventory;
@@ -374,6 +376,33 @@ impl<C: Carrier> PortalMc<C> {
 impl<C: Carrier> CaptureSource for PortalMc<C> {
     fn drain_captures(&self) -> Vec<Capture> {
         self.carrier.borrow_mut().log.drain()
+    }
+}
+
+/// No wire primitive rides the portal yet; the skeleton over the hal's typed verbs lands
+/// in its own round (mc-portal-backend design D16). Restool create flags are refused by
+/// name even then: the portal never parses them (bead dpaa2-controlplane-lah.22.3).
+impl<C: Carrier> WireControl for PortalMc<C> {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        let method = match step {
+            Primitive::CreateContainer { flags: Some(_), .. }
+            | Primitive::Create { flags: Some(_), .. } => "create with restool create flags",
+            Primitive::CreateContainer { .. } => "wire create container",
+            Primitive::Create { .. } => "wire create",
+            Primitive::SetMac { .. } => "wire set mac",
+            Primitive::Assign { .. } => "wire assign",
+            Primitive::Unassign { .. } => "wire unassign",
+            Primitive::SetPlugged { .. } => "wire set plugged",
+            Primitive::Connect { .. } => "wire connect",
+            Primitive::Disconnect { .. } => "wire disconnect",
+            Primitive::Rescan => "wire rescan",
+            Primitive::SetLocked { .. } => "wire set locked",
+            Primitive::Destroy { .. } => "wire destroy",
+        };
+        Actuated {
+            outcome: Ok(Err(not_carried(method))),
+            evidence: Vec::new(),
+        }
     }
 }
 
@@ -883,5 +912,33 @@ mod tests {
         let mut carrier = retrying([TransportRefusal::TimedOut]);
         assert!(open_close(&mut carrier).is_err());
         assert_eq!(carrier.inner.carries, 1);
+    }
+
+    // A portal-forced create naming raw restool flags is refused typed, the limitation
+    // named, and nothing reaches the carrier (mc-portal-backend design D16).
+    #[test]
+    fn restool_create_flags_refuse_by_name_on_the_portal() {
+        let backend = PortalMc::new(FakeMc::new([]), HELD, 1, FslMcSysfs::new("dprc.1"));
+        let a = WireControl::actuate(
+            &backend,
+            &Primitive::Create {
+                family: Family::Dpio,
+                container: DprcId::ROOT,
+                flags: Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
+                    "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
+                ])),
+            },
+        );
+        assert!(
+            matches!(
+                a.outcome,
+                Ok(Err(Error::NotCarried {
+                    method: "create with restool create flags"
+                }))
+            ),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(backend.carrier().carries, 0);
     }
 }

@@ -210,7 +210,7 @@ fn word(v: &Value) -> u16 {
 
 // --- verb catalogues ------------------------------------------------
 
-/// The `<fam> <verb>` keys the model driver's [`crate::board::adapter::drive_with`]
+/// The `<fam> <verb>` keys the batch renderer (`crate::board::generate`)
 /// renders for `action`; empty for the actions the board takes on its own
 /// (they issue no restool command).
 #[must_use]

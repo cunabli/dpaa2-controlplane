@@ -7,10 +7,11 @@
 //!   objects before any script is emitted (boot-born model ids name the
 //!   real objects; runtime creates are board-named later and covered by
 //!   the second layer);
-//! - **execution** — [`check_cmd`] scans every rendered command (restool
-//!   argv and sysfs paths alike) immediately before it runs, so a
-//!   forbidden reference refuses even if it appears in a hand-edited or
-//!   foreign script.
+//! - **execution** — the online driver screens every typed step
+//!   ([`check_primitive`], [`check_sysfs`]) immediately before it runs, and
+//!   [`check_cmd`] scans a batch script's rendered commands, so a forbidden
+//!   reference refuses even if it appears in a hand-edited or foreign
+//!   script (mc-portal-backend design D16).
 //!
 //! Port safety survives model bugs and prompt mistakes alike because it
 //! is enforced where scripts are generated *and* where they execute —
@@ -18,7 +19,10 @@
 
 use std::fmt;
 
-use crate::board::adapter::{Cmd, MbtTrace, ObjRef};
+use dpaa2_api::contract::Primitive;
+
+use crate::board::adapter::{MbtTrace, ObjRef, SysfsWrite};
+use crate::board::generate::Cmd;
 
 /// ADR-0003 §5: every scenario declares exactly one traffic class.
 ///
@@ -203,6 +207,69 @@ pub fn check_cmd(run: RunClass, cmd: &Cmd) -> Result<(), Violation> {
     }
 }
 
+/// The online execution-side wrapper at typed-step granularity: checks
+/// every object and endpoint a wire primitive names, and any verbatim
+/// create flags it carries, immediately before it runs
+/// (mc-portal-backend design D16).
+///
+/// # Errors
+///
+/// Returns the named violation on the first breach.
+pub fn check_primitive(run: RunClass, step: &Primitive) -> Result<(), Violation> {
+    let mut refs: Vec<String> = Vec::new();
+    let mut flags: &[String] = &[];
+    match step {
+        Primitive::CreateContainer { parent, flags: f } => {
+            refs.push(parent.to_string());
+            flags = f.as_ref().map_or(&[], |f| f.as_slice());
+        }
+        Primitive::Create {
+            container,
+            flags: f,
+            ..
+        } => {
+            refs.push(container.to_string());
+            flags = f.as_ref().map_or(&[], |f| f.as_slice());
+        }
+        Primitive::SetMac { dpni, .. } => refs.push(dpni.to_string()),
+        Primitive::Assign {
+            parent,
+            object,
+            child,
+        }
+        | Primitive::Unassign {
+            parent,
+            object,
+            child,
+        } => refs.extend([parent.to_string(), object.to_string(), child.to_string()]),
+        Primitive::SetPlugged {
+            container, object, ..
+        } => refs.extend([container.to_string(), object.to_string()]),
+        Primitive::Connect { ancestor, a, b } => {
+            refs.extend([ancestor.to_string(), a.to_string(), b.to_string()]);
+        }
+        Primitive::Disconnect { ancestor, endpoint } => {
+            refs.extend([ancestor.to_string(), endpoint.to_string()]);
+        }
+        Primitive::Rescan => {}
+        Primitive::SetLocked { container, .. } => refs.push(container.to_string()),
+        Primitive::Destroy { object } => refs.push(object.to_string()),
+    }
+    refs.extend(flags.iter().cloned());
+    check_text(run, &refs.join(" "))
+}
+
+/// The online execution-side wrapper for the kernel-side leg: checks one
+/// sysfs write's path and value.
+///
+/// # Errors
+///
+/// Returns the named violation on the first breach.
+pub fn check_sysfs(run: RunClass, write: &SysfsWrite) -> Result<(), Violation> {
+    check_text(run, &write.path)?;
+    check_text(run, &write.value)
+}
+
 /// The generation-side gate: checks every object a model trace
 /// references before any script is emitted. Only boot-born ids (present
 /// in the trace's initial state) are screened: those name the real
@@ -335,6 +402,41 @@ mod tests {
 
         // Port-suffixed endpoint references are still caught.
         assert!(scan_text("--endpoint1=dpmac.3.0").is_err());
+    }
+
+    /// The typed online screen sees the same references the argv scan did:
+    /// a connect naming total-deny dpmac.3 refuses, port-suffixed endpoints
+    /// included, and a smuggled `--uart` flag refuses too.
+    #[test]
+    fn typed_steps_are_screened_like_rendered_commands() {
+        use dpaa2_api::contract::RestoolCreateFlags;
+        use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
+
+        let connect = |peer: Endpoint| Primitive::Connect {
+            ancestor: DprcId::ROOT,
+            a: Endpoint::new(ObjectRef::new(Family::Dpni, 5), None),
+            b: peer,
+        };
+        let dpmac3 = ObjectRef::new(Family::Dpmac, 3);
+        let err = check_primitive(LIFECYCLE, &connect(Endpoint::new(dpmac3, None))).unwrap_err();
+        assert!(err.to_string().contains("dpmac.3"), "{err}");
+        assert!(check_primitive(LIFECYCLE, &connect(Endpoint::new(dpmac3, Some(0)))).is_err());
+        let dpmac7 = Endpoint::new(ObjectRef::new(Family::Dpmac, 7), None);
+        assert!(check_primitive(LIFECYCLE, &connect(dpmac7)).is_err());
+        assert!(check_primitive(LINK_FLAGGED, &connect(dpmac7)).is_ok());
+
+        let create = Primitive::Create {
+            family: Family::Dpdbg,
+            container: DprcId::ROOT,
+            flags: Some(RestoolCreateFlags::new(vec!["--uart=1".to_owned()])),
+        };
+        assert!(check_primitive(LIFECYCLE, &create).is_err());
+
+        let write = SysfsWrite {
+            path: "/sys/bus/fsl-mc/devices/dpni.0/driver_override".to_owned(),
+            value: "vfio-fsl-mc".to_owned(),
+        };
+        assert!(check_sysfs(LIFECYCLE, &write).is_err());
     }
 
     #[test]

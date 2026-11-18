@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::contract::{
-    DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
-    DpswIfFace, KernelControl, McControl,
+    Actuated, Applied, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail,
+    DpswIfDetail, DpswIfFace, KernelControl, McControl, Primitive, WireControl,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -1379,6 +1379,66 @@ impl KernelControl for FakeBackend {
             .audit
             .push(format!("unbind_current:{object}"));
         Ok(())
+    }
+}
+
+/// A hardware-free [`WireControl`] double (mc-portal-backend design D16): it names each
+/// created object with the next ordinal from one counter, keeps every step it was asked to
+/// take, and — when built [`refusing`](Self::refusing) — refuses every step with one MC
+/// status. It carries no wire, so it surfaces no evidence.
+#[derive(Debug)]
+pub struct FakeWire {
+    next: std::cell::Cell<u32>,
+    steps: RefCell<Vec<Primitive>>,
+    refusal: Option<u8>,
+}
+
+impl FakeWire {
+    /// A fake that carries every step, numbering creates from `first`.
+    #[must_use]
+    pub fn new(first: u32) -> Self {
+        Self {
+            next: std::cell::Cell::new(first),
+            steps: RefCell::new(Vec::new()),
+            refusal: None,
+        }
+    }
+
+    /// A fake that refuses every step with MC `status`.
+    #[must_use]
+    pub fn refusing(status: u8) -> Self {
+        Self {
+            refusal: Some(status),
+            ..Self::new(0)
+        }
+    }
+
+    /// Every step taken so far, in order.
+    #[must_use]
+    pub fn steps(&self) -> Vec<Primitive> {
+        self.steps.borrow().clone()
+    }
+
+    fn mint(&self, family: Family) -> Applied {
+        let ordinal = self.next.get();
+        self.next.set(ordinal + 1);
+        Applied::Created(ObjectRef::new(family, ordinal))
+    }
+}
+
+impl WireControl for FakeWire {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        self.steps.borrow_mut().push(step.clone());
+        let outcome = match (self.refusal, step) {
+            (Some(status), _) => Err(Error::McStatus { status }),
+            (None, Primitive::CreateContainer { .. }) => Ok(self.mint(Family::Dprc)),
+            (None, Primitive::Create { family, .. }) => Ok(self.mint(*family)),
+            (None, _) => Ok(Applied::Done),
+        };
+        Actuated {
+            outcome: Ok(outcome),
+            evidence: Vec::new(),
+        }
     }
 }
 

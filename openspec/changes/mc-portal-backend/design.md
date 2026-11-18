@@ -268,6 +268,62 @@ a new uncovered verb fails until named, a stale entry fails as covered
 when every matched frame diffs clean: what the gate does not assert is
 named and counted, never silently dropped.
 
+**D16 — The harness actuates through a wire-primitive port; the online
+argv rendering retires.** The board harness predates the backend seam:
+its adapter rendered model actions to restool command lines beside the
+canonical restool backend. The core carries two ports at different
+altitudes: the intent port (`McControl`, composite verbs choreographed
+for convergence — its creates stamp and plug, its destroys sync) and
+the wire-primitive port this decision adds — one model-action-granular
+step in, typed outcome plus auxiliary evidence out. Suites are
+primitive sequences asserting the in-between states, so the online
+driver actuates the primitive port, never the intent port, through a
+harness-level strategy with two live implementations: the
+backend-routed actuator carrying a forcing projection (whole run or
+one family onto either backend — the campaign shape is the ledger
+default with one family flipped; the run flag takes the 5.5
+`--southbound` naming and is named in the transcript, suites naming
+actions never transports), and the fake-backed actuator offline suites
+plug in. The portal implementation is the macro-generated skeleton
+over the hal's typed verbs — already primitive-granular and
+typestate-fenced, so the closed vocabulary stays the fence and no raw
+escape hatch opens; the restool implementation lives in dpaa2-mc
+beside the intent adapter, reusing its command builders so restool
+ergonomics stay single-sourced. Family and trait symmetries are
+exploited wherever real (macro-derived arms, one surface shape across
+families) and never where the backends genuinely differ — a restool
+primitive is one restool invocation, not one MC frame (bracketing
+chatter is restool's nature; D7 and D15 absorb it), and the asymmetry
+stays visible in the types rather than papered over. `McControl` is
+untouched; dpdbg/dprtc and dpci/dpdmai/dpdcei create and destroy, the
+root bus rescan, and endpoint-pair connect/disconnect (an
+interface-qualified endpoint newtype) land on the primitive port
+restool-carried, the portal answering the typed not-carried refusal.
+The batch-script generator keeps the argv renderer as its own: a
+committed operator script is restool text by nature with no
+backend-neutral form, so that scoped renderer preserves the
+characterization and regenerates the committed suites byte-identically
+while online safety vetting moves to typed-action granularity. Raw
+restool `create_args` flag strings in committed plans pass through the
+restool primitive unchanged; a portal-forced run meeting one refuses
+typed, naming the limitation — the flag parser is built only when a
+campaign suite needs portal-side overrides. A resurrected argv driver
+re-enters as a new strategy implementation, never a feature flag: a
+flagged duplicate stays green against its own frozen fixtures while
+the canonical restool knowledge moves on, and restool faithfulness is
+only provable at a board sitting the retired path will never sit
+again. Three preservations are law: conformance is decided on the
+read-back alone, the typed actuation outcome staying auxiliary
+evidence (the DPNI-I6/DPMAC-I8 law); the restool backend surfaces its
+raw stdout and stderr beside the typed outcome, so transcripts keep
+findings-grade refusal text; and a restool-forced run of a frozen
+suite must reproduce its banked verdicts before any portal diff
+counts — that anchor plus the tap referee (D10) replace the deleted
+path's independence. The endgame — the intent port's composites
+re-expressed as core choreography over the primitive port, one
+adapter per backend — is a follow-up change with its own gates, never
+a rider here.
+
 ## Risks / Trade-offs
 
 - [Post-migration fixtures are self-referential: the tap recorded

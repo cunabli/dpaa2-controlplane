@@ -24,10 +24,179 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::board::adapter::{
-    Binding, Cmd, CreateArgs, Drive, EndpointRef, Expected, MachineView, MbtStep, MbtTrace,
-    ModelAction, ObjRef, ObjView, Probe, drive, drive_with, expect, readback,
+    AWAIT_CHILD_IRQ, AWAIT_CONSUMER_ENABLE, AWAIT_KERNEL_PROBE, AWAIT_LINK, AWAIT_NO_PREPLUG,
+    AWAIT_POOL_DRAW, Binding, CreateArgs, EndpointRef, Expected, Family, Hop, MachineView, MbtStep,
+    MbtTrace, ModelAction, ObjRef, ObjView, Probe, ROOT_DPRC, SCRATCH_MAC, SysfsWrite, argv,
+    expect, hop, parent_of, readback, unbind_writes, vfio_bind_writes,
 };
 use crate::board::safety::{self, RunClass};
+
+// --- batch renderer (mc-portal-backend design D16) -------------------
+//
+// A committed operator script is restool text by nature, with no
+// backend-neutral form, so the batch generator keeps this argv rendering as
+// its own. The online driver actuates the wire-primitive port instead and
+// cannot reach these items; the dpdbg quirks below mirror the canonical
+// restool leg (`dpaa2_mc::wire`).
+
+/// One board-touching command of a batch script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cmd {
+    /// A `restool` invocation (argv after the binary name).
+    Restool(Vec<String>),
+    /// A sysfs write (`echo value > path`).
+    SysfsWrite {
+        /// Absolute sysfs path.
+        path: String,
+        /// Value to write.
+        value: String,
+    },
+}
+
+impl From<SysfsWrite> for Cmd {
+    fn from(w: SysfsWrite) -> Self {
+        Self::SysfsWrite {
+            path: w.path,
+            value: w.value,
+        }
+    }
+}
+
+/// How a model action reaches the board in a batch script.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Drive {
+    /// Commands to run, in order.
+    Cmds(Vec<Cmd>),
+    /// Not drivable from userspace; the string says why.
+    Await(&'static str),
+}
+
+/// [`drive_with`] on the default create-argument table.
+fn drive(action: &ModelAction, pre: &MachineView, names: &Binding) -> Result<Drive, String> {
+    drive_with(action, pre, names, &CreateArgs::default())
+}
+
+/// Maps a model action to the script command(s) that drive it, rendering
+/// create steps with `create`'s per-family overrides where it has them and
+/// the default table elsewhere.
+///
+/// `pre` is the machine state the action fires from (parent containers are
+/// resolved there); `names` must already bind every referenced id.
+///
+/// # Errors
+///
+/// Fails when the action references an object with no binding or not in
+/// `pre` — a malformed trace, never a board condition.
+fn drive_with(
+    action: &ModelAction,
+    pre: &MachineView,
+    names: &Binding,
+    create: &CreateArgs,
+) -> Result<Drive, String> {
+    let cmd = |parts: Vec<String>| Ok(Drive::Cmds(vec![Cmd::Restool(parts)]));
+    let sysfs =
+        |writes: Vec<SysfsWrite>| Ok(Drive::Cmds(writes.into_iter().map(Cmd::from).collect()));
+    match action {
+        ModelAction::CreateContainer { parent } => {
+            // `--script` keeps the output a bare object name; batch scripts
+            // reuse it verbatim as the container reference. A
+            // `--create-args dprc=…` override rides here too.
+            let mut v = argv(&["--script", "dprc", "create", names.name(*parent)?]);
+            v.extend(create.args_for(Family::Dprc));
+            cmd(v)
+        }
+        // restool's dpdbg create takes no arguments (`dpaa2_mc::wire`).
+        ModelAction::CreateObject {
+            fam: Family::Dpdbg, ..
+        } => cmd(argv(&["--script", "dpdbg", "create"])),
+        ModelAction::CreateObject { fam, container } => {
+            let mut v = argv(&["--script", fam.as_str(), "create"]);
+            v.extend(create.args_for(*fam));
+            v.push(format!("--container={}", names.name(*container)?));
+            cmd(v)
+        }
+        ModelAction::PreplugMutate { obj } if obj.fam == Family::Dpni => cmd(argv(&[
+            "dpni",
+            "update",
+            names.name(*obj)?,
+            &format!("--mac-addr={SCRATCH_MAC}"),
+        ])),
+        ModelAction::PreplugMutate { .. } => Ok(Drive::Await(AWAIT_NO_PREPLUG)),
+        ModelAction::AssignChild { obj, dst } => match hop(pre, *obj, *dst)? {
+            Hop::Down { parent } => cmd(argv(&[
+                "dprc",
+                "assign",
+                names.name(parent)?,
+                &format!("--object={}", names.name(*obj)?),
+                &format!("--child={}", names.name(*dst)?),
+            ])),
+            Hop::Up { child } => cmd(argv(&[
+                "dprc",
+                "unassign",
+                names.name(*dst)?,
+                &format!("--object={}", names.name(*obj)?),
+                &format!("--child={}", names.name(child)?),
+            ])),
+        },
+        ModelAction::Plug { obj } | ModelAction::Unplug { obj } => {
+            let parent = parent_of(pre, *obj)?;
+            let plugged = if matches!(action, ModelAction::Plug { .. }) {
+                "--plugged=1"
+            } else {
+                "--plugged=0"
+            };
+            cmd(argv(&[
+                "dprc",
+                "assign",
+                names.name(parent)?,
+                &format!("--object={}", names.name(*obj)?),
+                plugged,
+            ]))
+        }
+        ModelAction::KernelBind { .. } => Ok(Drive::Await(AWAIT_KERNEL_PROBE)),
+        ModelAction::VfioBind { obj } => sysfs(vfio_bind_writes(names.name(*obj)?)),
+        ModelAction::Unbind { obj } => sysfs(unbind_writes(names.name(*obj)?)),
+        // Always the root, for the topology-change privilege
+        // (`crate::board::adapter::actuation`).
+        ModelAction::ConnectEdge { a, b } => cmd(argv(&[
+            "dprc",
+            "connect",
+            names.name(ROOT_DPRC)?,
+            &format!("--endpoint1={}", names.endpoint(*a)?),
+            &format!("--endpoint2={}", names.endpoint(*b)?),
+        ])),
+        // Singular `--endpoint`: restool takes either end of the edge and
+        // removes the whole link (`dprc_commands.c`, cmd_dprc_disconnect).
+        ModelAction::DisconnectEdge { e } => cmd(argv(&[
+            "dprc",
+            "disconnect",
+            names.name(ROOT_DPRC)?,
+            &format!("--endpoint={}", names.endpoint(*e)?),
+        ])),
+        ModelAction::Rescan { .. } => cmd(argv(&["dprc", "sync"])),
+        ModelAction::ChildIrqRefresh { .. } => Ok(Drive::Await(AWAIT_CHILD_IRQ)),
+        ModelAction::Allocate { .. } | ModelAction::Free { .. } => {
+            Ok(Drive::Await(AWAIT_POOL_DRAW))
+        }
+        ModelAction::Enable { .. } | ModelAction::Disable { .. } => {
+            Ok(Drive::Await(AWAIT_CONSUMER_ENABLE))
+        }
+        ModelAction::SetLocked { container, locked } => cmd(argv(&[
+            "dprc",
+            "set-locked",
+            names.name(*container)?,
+            if *locked { "--locked=1" } else { "--locked=0" },
+        ])),
+        ModelAction::LinkChange { .. } => Ok(Drive::Await(AWAIT_LINK)),
+        // dpdbg destroy names no object (`dpaa2_mc::wire`).
+        ModelAction::Destroy { obj } if obj.fam == Family::Dpdbg => {
+            cmd(argv(&["dpdbg", "destroy"]))
+        }
+        ModelAction::Destroy { obj } => {
+            cmd(argv(&[obj.fam.as_str(), "destroy", names.name(*obj)?]))
+        }
+    }
+}
 
 // --- multi-trace stitch (cross-dprc-links task 6.1) ------------------
 
@@ -2414,5 +2583,464 @@ mod tests {
         past_end.expected_refusals = [(99usize, "No privilege".to_owned())].into_iter().collect();
         let err = generate(&past_end, &scratch_trace(), RecoveryGuarantee::Verified).unwrap_err();
         assert!(err.contains("past the trace"), "{err}");
+    }
+
+    /// The batch renderer's argv, pinned: committed scripts regenerate from it
+    /// byte for byte (mc-portal-backend design D16).
+    mod batch_render {
+        use super::super::{Cmd, Drive, drive, drive_with};
+        use crate::board::adapter::{
+            BindView, Binding, CreateArgs, EndpointRef, Family, MachineView, ModelAction, ObjRef,
+            ObjView, argv,
+        };
+
+        fn dprc1() -> ObjRef {
+            ObjRef {
+                fam: Family::Dprc,
+                num: 1,
+            }
+        }
+
+        fn dpni(num: u32) -> ObjRef {
+            ObjRef {
+                fam: Family::Dpni,
+                num,
+            }
+        }
+
+        fn obj(parent: Option<ObjRef>, plugged: bool, bind: BindView) -> ObjView {
+            ObjView {
+                parent,
+                plugged,
+                bus_visible: true,
+                bind,
+                link_up: false,
+            }
+        }
+
+        /// A state with dprc.1 holding a dpmac.7 and, optionally, a dpni.
+        fn state(with_dpni: Option<(u32, bool)>) -> MachineView {
+            let mut v = MachineView::default();
+            v.objs.insert(dprc1(), obj(None, true, BindView::Unbound));
+            v.objs.insert(
+                ObjRef {
+                    fam: Family::Dpmac,
+                    num: 7,
+                },
+                obj(Some(dprc1()), true, BindView::Unbound),
+            );
+            if let Some((num, plugged)) = with_dpni {
+                v.objs
+                    .insert(dpni(num), obj(Some(dprc1()), plugged, BindView::Unbound));
+            }
+            v
+        }
+
+        #[test]
+        fn drive_renders_dpseci_create_with_mandatory_flags() {
+            let pre = state(None);
+            let names = Binding::seed(&pre);
+
+            let create = ModelAction::CreateObject {
+                fam: Family::Dpseci,
+                container: dprc1(),
+            };
+            assert_eq!(
+                drive(&create, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dpseci",
+                    "create",
+                    "--num-queues=2",
+                    "--priorities=2,4",
+                    "--container=dprc.1",
+                ]))])
+            );
+        }
+
+        /// A create-argument override renders in place of the default table
+        /// for that family only, and the default `drive` still renders the
+        /// table (byte-compatible with every committed suite).
+        #[test]
+        fn drive_with_renders_create_argument_overrides() {
+            let pre = state(None);
+            let names = Binding::seed(&pre);
+            let create = ModelAction::CreateObject {
+                fam: Family::Dpio,
+                container: dprc1(),
+            };
+
+            let overrides: CreateArgs = [(
+                Family::Dpio,
+                vec![
+                    "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
+                    "--num-priorities=8".to_owned(),
+                ],
+            )]
+            .into_iter()
+            .collect();
+            assert_eq!(
+                drive_with(&create, &pre, &names, &overrides).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dpio",
+                    "create",
+                    "--channel-mode=DPIO_NO_CHANNEL",
+                    "--num-priorities=8",
+                    "--container=dprc.1",
+                ]))])
+            );
+
+            // The default table is untouched: the plain wrapper renders the
+            // local-channel dpio every existing suite was generated with.
+            assert_eq!(
+                drive(&create, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dpio",
+                    "create",
+                    "--channel-mode=DPIO_LOCAL_CHANNEL",
+                    "--num-priorities=8",
+                    "--container=dprc.1",
+                ]))])
+            );
+        }
+
+        /// A `--create-args dprc=…` override rides on the container create,
+        /// the same way it rides on an object create — the option mask lands
+        /// after the parent reference. The V-DPRC-2 option-bit suites depend
+        /// on this to set the container's permission mask.
+        #[test]
+        fn drive_with_renders_container_create_argument_overrides() {
+            let pre = state(None);
+            let names = Binding::seed(&pre);
+            let create = ModelAction::CreateContainer { parent: dprc1() };
+
+            let overrides: CreateArgs = [(
+                Family::Dprc,
+                vec!["--options=DPRC_CFG_OPT_SPAWN_ALLOWED".to_owned()],
+            )]
+            .into_iter()
+            .collect();
+            assert_eq!(
+                drive_with(&create, &pre, &names, &overrides).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dprc",
+                    "create",
+                    "dprc.1",
+                    "--options=DPRC_CFG_OPT_SPAWN_ALLOWED",
+                ]))])
+            );
+
+            // The default table is empty for dprc, so the plain wrapper
+            // renders the bare container create every committed suite uses.
+            assert_eq!(
+                drive(&create, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script", "dprc", "create", "dprc.1",
+                ]))])
+            );
+        }
+
+        /// The endpoints sit in a scratch container, but the connect must
+        /// still run on the root: a default-created container's handle has
+        /// no topology-change privilege and the MC refuses it there.
+        #[test]
+        fn drive_connects_child_container_objects_through_the_root() {
+            let scratch = ObjRef {
+                fam: Family::Dprc,
+                num: 2,
+            };
+            let dpci = |num| ObjRef {
+                fam: Family::Dpci,
+                num,
+            };
+
+            let mut pre = state(None);
+            pre.objs
+                .insert(scratch, obj(Some(dprc1()), true, BindView::Unbound));
+            pre.objs
+                .insert(dpci(0), obj(Some(scratch), true, BindView::Unbound));
+            pre.objs
+                .insert(dpci(1), obj(Some(scratch), true, BindView::Unbound));
+            let names = Binding::seed(&pre);
+
+            let connect = ModelAction::ConnectEdge {
+                a: EndpointRef {
+                    obj: dpci(0),
+                    port: 0,
+                },
+                b: EndpointRef {
+                    obj: dpci(1),
+                    port: 0,
+                },
+            };
+            assert_eq!(
+                drive(&connect, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "connect",
+                    "dprc.1",
+                    "--endpoint1=dpci.0",
+                    "--endpoint2=dpci.1",
+                ]))])
+            );
+
+            // Disconnect is the same privilege, so the same container — and
+            // one `--endpoint`, since either end names the whole edge.
+            let disconnect = ModelAction::DisconnectEdge {
+                e: EndpointRef {
+                    obj: dpci(0),
+                    port: 0,
+                },
+            };
+            assert_eq!(
+                drive(&disconnect, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "disconnect",
+                    "dprc.1",
+                    "--endpoint=dpci.0",
+                ]))])
+            );
+        }
+
+        #[test]
+        fn drive_renders_dpdcei_create_with_mandatory_flags() {
+            let pre = state(None);
+            let names = Binding::seed(&pre);
+
+            let create = ModelAction::CreateObject {
+                fam: Family::Dpdcei,
+                container: dprc1(),
+            };
+            assert_eq!(
+                drive(&create, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dpdcei",
+                    "create",
+                    "--engine=DPDCEI_ENGINE_DECOMPRESSION",
+                    "--priority=1",
+                    "--container=dprc.1",
+                ]))])
+            );
+        }
+
+        #[test]
+        fn drive_renders_dpdbg_create_and_destroy_bare() {
+            // restool's dpdbg verbs take no arguments: create pins the
+            // container to the root and the id to 0 itself (--container is
+            // an unrecognized option), and destroy refuses an object name
+            // outright ("Unexpected argument") because it always destroys
+            // id 0. dpdbg needs no binding here for the same reason.
+            let mut pre = state(None);
+            let rtc = ObjRef {
+                fam: Family::Dprtc,
+                num: 0,
+            };
+            pre.objs
+                .insert(rtc, obj(Some(dprc1()), true, BindView::Unbound));
+            let names = Binding::seed(&pre);
+
+            assert_eq!(
+                drive(
+                    &ModelAction::CreateObject {
+                        fam: Family::Dpdbg,
+                        container: dprc1(),
+                    },
+                    &pre,
+                    &names
+                )
+                .unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&["--script", "dpdbg", "create"]))])
+            );
+            assert_eq!(
+                drive(
+                    &ModelAction::Destroy {
+                        obj: ObjRef {
+                            fam: Family::Dpdbg,
+                            num: 0,
+                        },
+                    },
+                    &pre,
+                    &names
+                )
+                .unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&["dpdbg", "destroy"]))])
+            );
+
+            // The exception is dpdbg's alone: the other root-container
+            // singleton keeps both arguments (`dprtc create --container`,
+            // `dprtc destroy <object>`).
+            assert_eq!(
+                drive(
+                    &ModelAction::CreateObject {
+                        fam: Family::Dprtc,
+                        container: dprc1(),
+                    },
+                    &pre,
+                    &names
+                )
+                .unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dprtc",
+                    "create",
+                    "--container=dprc.1",
+                ]))])
+            );
+            assert_eq!(
+                drive(&ModelAction::Destroy { obj: rtc }, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&["dprtc", "destroy", "dprtc.0"]))])
+            );
+        }
+
+        #[test]
+        fn drive_renders_create_plug_connect_destroy() {
+            let pre = state(Some((100, false)));
+            let mut names = Binding::seed(&state(None));
+            names.bind_created(dpni(100), "dpni.5\n").unwrap();
+
+            let create = ModelAction::CreateObject {
+                fam: Family::Dpio,
+                container: dprc1(),
+            };
+            assert_eq!(
+                drive(&create, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "--script",
+                    "dpio",
+                    "create",
+                    "--channel-mode=DPIO_LOCAL_CHANNEL",
+                    "--num-priorities=8",
+                    "--container=dprc.1",
+                ]))])
+            );
+
+            let plug = ModelAction::Plug { obj: dpni(100) };
+            assert_eq!(
+                drive(&plug, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "assign",
+                    "dprc.1",
+                    "--object=dpni.5",
+                    "--plugged=1",
+                ]))])
+            );
+
+            let connect = ModelAction::ConnectEdge {
+                a: EndpointRef {
+                    obj: dpni(100),
+                    port: 0,
+                },
+                b: EndpointRef {
+                    obj: ObjRef {
+                        fam: Family::Dpmac,
+                        num: 7,
+                    },
+                    port: 0,
+                },
+            };
+            assert_eq!(
+                drive(&connect, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "connect",
+                    "dprc.1",
+                    "--endpoint1=dpni.5",
+                    "--endpoint2=dpmac.7",
+                ]))])
+            );
+
+            let destroy = ModelAction::Destroy { obj: dpni(100) };
+            assert_eq!(
+                drive(&destroy, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&["dpni", "destroy", "dpni.5"]))])
+            );
+        }
+
+        #[test]
+        fn moves_render_one_hop_as_assign_or_unassign_and_refuse_the_rest() {
+            // dprc.1 ─┬─ dprc.2 ── dpni.100
+            //         └─ dprc.3
+            let dprc = |num| ObjRef {
+                fam: Family::Dprc,
+                num,
+            };
+            let mut pre = MachineView::default();
+            pre.objs.insert(dprc(1), obj(None, true, BindView::Unbound));
+            pre.objs
+                .insert(dprc(2), obj(Some(dprc(1)), false, BindView::Unbound));
+            pre.objs
+                .insert(dprc(3), obj(Some(dprc(1)), false, BindView::Unbound));
+            pre.objs
+                .insert(dpni(100), obj(Some(dprc(2)), false, BindView::Unbound));
+            let names = Binding::seed(&pre);
+
+            // up-hop: child → its container's parent renders unassign on the
+            // destination, --child naming the current holder.
+            let up = ModelAction::AssignChild {
+                obj: dpni(100),
+                dst: dprc(1),
+            };
+            assert_eq!(
+                drive(&up, &pre, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "unassign",
+                    "dprc.1",
+                    "--object=dpni.100",
+                    "--child=dprc.2",
+                ]))])
+            );
+
+            // sibling: not a tree edge — refused as a malformed trace, the
+            // board refused the equivalent command outright (V-DPRC-1).
+            let sibling = ModelAction::AssignChild {
+                obj: dpni(100),
+                dst: dprc(3),
+            };
+            drive(&sibling, &pre, &names).unwrap_err();
+
+            // down-hop: container → direct child renders assign on the holder.
+            let mut pre_down = pre.clone();
+            pre_down
+                .objs
+                .insert(dpni(100), obj(Some(dprc(1)), false, BindView::Unbound));
+            let down = ModelAction::AssignChild {
+                obj: dpni(100),
+                dst: dprc(3),
+            };
+            assert_eq!(
+                drive(&down, &pre_down, &names).unwrap(),
+                Drive::Cmds(vec![Cmd::Restool(argv(&[
+                    "dprc",
+                    "assign",
+                    "dprc.1",
+                    "--object=dpni.100",
+                    "--child=dprc.3",
+                ]))])
+            );
+        }
+
+        #[test]
+        fn board_side_transitions_are_awaited_not_driven() {
+            let pre = state(Some((100, true)));
+            let names = Binding::seed(&pre);
+            for action in [
+                ModelAction::KernelBind { obj: dpni(100) },
+                ModelAction::Enable { obj: dpni(100) },
+                ModelAction::LinkChange { obj: dpni(100) },
+                ModelAction::ChildIrqRefresh { container: dprc1() },
+            ] {
+                assert!(
+                    matches!(drive(&action, &pre, &names).unwrap(), Drive::Await(_)),
+                    "{action:?} must be awaited"
+                );
+            }
+        }
     }
 }

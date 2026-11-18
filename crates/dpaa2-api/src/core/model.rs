@@ -283,6 +283,50 @@ impl fmt::Debug for ObjectRef {
     }
 }
 
+/// One end of a connection edge: an object, interface-qualified on the multi-port
+/// families (`dpsw.0.1`, `dpdmux.0.1`; ADR-0022). `None` names the object's sole or
+/// default interface and renders as the bare object token (mc-portal-backend design D16).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Endpoint {
+    object: ObjectRef,
+    interface: Option<u32>,
+}
+
+impl Endpoint {
+    /// Builds an endpoint on `object`, at `interface` when the family is multi-port.
+    #[must_use]
+    pub const fn new(object: ObjectRef, interface: Option<u32>) -> Self {
+        Self { object, interface }
+    }
+
+    /// The endpoint's object.
+    #[must_use]
+    pub const fn object(self) -> ObjectRef {
+        self.object
+    }
+
+    /// The interface index, `None` for the bare object.
+    #[must_use]
+    pub const fn interface(self) -> Option<u32> {
+        self.interface
+    }
+}
+
+impl fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.interface {
+            Some(i) => write!(f, "{}.{i}", self.object),
+            None => write!(f, "{}", self.object),
+        }
+    }
+}
+
+impl fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self}")
+    }
+}
+
 /// Provisioning lifecycle of a managed object.
 ///
 /// States are ordered by progress; `reconcile` drives an object from left to right.

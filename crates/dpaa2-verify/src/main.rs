@@ -248,10 +248,10 @@ impl dpaa2_verify::board::driver::Prompt for StdinPrompt {
     }
 }
 
-/// The live board: restool via `std::process::Command`, sysfs via
-/// `std::fs`. The command is run directly rather than through the
-/// `dpaa2_mc` runner because that runner discards stderr on success, and
-/// stderr is where a refusal's MC status text lands.
+/// The live board's read-back and sysfs side: restool probes via
+/// `std::process::Command`, sysfs via `std::fs`. The probe is run directly
+/// rather than through the `dpaa2_mc` runner because that runner discards
+/// stderr on success, and stderr is where a refusal's MC status text lands.
 struct LiveBoard;
 
 impl dpaa2_verify::board::driver::BoardIo for LiveBoard {
@@ -534,9 +534,12 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 let json = std::fs::read_to_string(&trace)
                     .map_err(|e| format!("reading {}: {e}", trace.display()))?;
                 let parsed = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?;
+                // Trace steps actuate through the restool leg of the wire
+                // port (mc-portal-backend design D16); read-back stays on `board`.
                 dpaa2_verify::board::driver::drive_trace(
                     &parsed,
                     cfg,
+                    &dpaa2_mc::RestoolMc::new(),
                     &mut board,
                     &mut StdinPrompt,
                     &mut out,

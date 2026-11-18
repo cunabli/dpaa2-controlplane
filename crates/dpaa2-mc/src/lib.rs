@@ -19,6 +19,7 @@
 //! - [`probe`]: the kernel root-bind read-back, judged per-target (pool-objects task 3.2).
 //! - [`runner`]: the [`Runner`] seam and its `restool` process implementation.
 //! - [`parse`]: pure parsers for `restool` output.
+//! - [`wire`]: the restool leg of the wire-primitive port (mc-portal-backend design D16).
 
 pub mod dispatch;
 #[cfg(test)]
@@ -33,6 +34,7 @@ pub mod portal_judgment;
 pub mod probe;
 pub mod restool;
 pub mod runner;
+pub mod wire;
 
 pub use dispatch::{Backend, DispatchMc, LEDGER_PROJECTION};
 pub use kernel::SysfsKernel;

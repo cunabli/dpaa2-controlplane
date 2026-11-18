@@ -25,6 +25,7 @@ mod config;
 mod kernel;
 mod mc;
 mod recording;
+mod wire;
 
 pub use config::ConfigSource;
 pub use kernel::KernelControl;
@@ -33,3 +34,6 @@ pub use mc::{
     DpswIfFace, McControl,
 };
 pub use recording::{JournalHandle, Recording};
+pub use wire::{
+    Actuated, Applied, Evidence, Primitive, RestoolCreateFlags, RestoolInvocation, WireControl,
+};

@@ -16,13 +16,19 @@
 //! write-only or read-only surfaces the model does not carry. Probe runs
 //! are always per-step, and add a skip key because probe outcomes branch.
 //!
-//! The core is I/O-generic ([`BoardIo`], [`Prompt`]) so the walk, the
-//! confirmation flow, and the transcript are testable with no board; the
-//! CLI wires the real restool/sysfs/stdin implementations.
+//! The core is I/O-generic ([`BoardIo`], [`Prompt`], and the
+//! [`WireControl`] port) so the walk, the confirmation flow, and the
+//! transcript are testable with no board; the CLI wires the real
+//! restool/sysfs/stdin implementations. Trace steps actuate through the
+//! wire-primitive port, never a rendered command line; the typed outcome and
+//! the backend's raw evidence land in the transcript beside the read-back
+//! that alone decides the verdict (mc-portal-backend design D16).
+
+use dpaa2_api::contract::{Actuated, Applied, Evidence, WireControl};
 
 use crate::board::adapter::{
-    Binding, Cmd, Drive, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe, StepVerdict,
-    drive, expect, readback,
+    Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe,
+    StepVerdict, SysfsWrite, actuation, expect, readback,
 };
 use crate::board::capture::Recorder;
 use crate::board::safety::{self, RunClass, TrafficClass};
@@ -53,7 +59,7 @@ pub trait Prompt {
     fn note(&mut self, text: &str);
 }
 
-/// One restool invocation's outcome. The exit flag is auxiliary
+/// One read-back restool invocation's outcome. The exit flag is auxiliary
 /// evidence only; stderr is where the MC status text lands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RestoolRun {
@@ -66,10 +72,12 @@ pub struct RestoolRun {
     pub stderr: String,
 }
 
-/// The board side: command execution and sysfs access.
+/// The board side: read-back probes, hand-authored commands, and sysfs
+/// access. MC mutations never pass here: they ride the [`WireControl`] port.
 pub trait BoardIo {
-    /// Runs `restool` with `argv`; returns its [`RestoolRun`]. The exit
-    /// flag is auxiliary evidence only — never an observation.
+    /// Runs a read-back `restool` probe with `argv`; returns its
+    /// [`RestoolRun`]. The exit flag is auxiliary evidence only — never an
+    /// observation.
     fn restool(&mut self, argv: &[String]) -> RestoolRun;
     /// Runs a probe step's command — `argv[0]` is the binary — and
     /// returns its exit code (`None` when it never exited: signal or
@@ -103,8 +111,15 @@ pub struct StepRecord {
     pub index: usize,
     /// Human-readable action description.
     pub title: String,
-    /// Rendered commands, empty for awaited steps.
+    /// The step taken — the wire primitive or the sysfs writes — empty for
+    /// awaited steps.
     pub commands: Vec<String>,
+    /// The wire primitive's typed outcome, auxiliary evidence only.
+    #[serde(default)]
+    pub outcome: Option<String>,
+    /// The backend's raw runs for the wire primitive, verbatim.
+    #[serde(default)]
+    pub raw: Vec<RawRun>,
     /// Reason the step was awaited rather than driven, if so.
     pub awaited: Option<String>,
     /// The instruction the operator was shown and acked, when the await
@@ -122,6 +137,33 @@ pub struct StepRecord {
     pub observed: Option<Observed>,
     /// The judgement (read-back only; exit is auxiliary inside it).
     pub verdict: Option<StepVerdict>,
+}
+
+/// One raw backend run as the transcript keeps it: restool's own text, the
+/// findings-grade refusal wording (mc-portal-backend design D16).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RawRun {
+    /// The argv after the binary name.
+    pub argv: Vec<String>,
+    /// Captured standard output.
+    pub stdout: String,
+    /// Captured standard error.
+    pub stderr: String,
+    /// The exit code, `None` on signal death.
+    pub code: Option<i32>,
+}
+
+impl From<Evidence> for RawRun {
+    fn from(e: Evidence) -> Self {
+        match e {
+            Evidence::Restool(r) => Self {
+                argv: r.argv,
+                stdout: r.stdout,
+                stderr: r.stderr,
+                code: r.code,
+            },
+        }
+    }
 }
 
 /// How a drive ended.
@@ -146,17 +188,26 @@ fn transcribe_step(transcript: &mut dyn std::io::Write, record: &StepRecord) -> 
     .map_err(|e| e.to_string())
 }
 
-/// Renders a command for the transcript.
-fn render(cmd: &Cmd) -> String {
-    match cmd {
-        Cmd::Restool(argv) => format!("restool {}", argv.join(" ")),
-        Cmd::SysfsWrite { path, value } => format!("echo {value} > {path}"),
+/// Renders a sysfs write for the transcript.
+fn render(w: &SysfsWrite) -> String {
+    format!("echo {} > {}", w.value, w.path)
+}
+
+/// Renders a wire primitive's typed outcome for the transcript.
+fn render_outcome(
+    outcome: &Result<Result<Applied, dpaa2_api::core::error::Error>, dpaa2_api::core::error::Error>,
+) -> String {
+    match outcome {
+        Ok(Ok(Applied::Done)) => "applied".to_owned(),
+        Ok(Ok(Applied::Created(obj))) => format!("created {obj}"),
+        Ok(Err(e)) => format!("refused: {e}"),
+        Err(e) => format!("transport: {e}"),
     }
 }
 
-/// Walks a model trace against the board.
+/// Walks a model trace against the board, actuating through `wire`.
 ///
-/// Every command passes the safety envelope immediately before it runs;
+/// Every step passes the safety envelope immediately before it runs;
 /// each step's record is appended to `transcript` (JSON lines) as it
 /// completes, so an abort still leaves the full history on disk. An
 /// awaited step nothing on the board takes — enable, disable, link
@@ -171,6 +222,7 @@ fn render(cmd: &Cmd) -> String {
 pub fn drive_trace(
     trace: &MbtTrace,
     cfg: DriveConfig,
+    wire: &dyn WireControl,
     io: &mut dyn BoardIo,
     prompt: &mut dyn Prompt,
     transcript: &mut dyn std::io::Write,
@@ -196,6 +248,8 @@ pub fn drive_trace(
             index: i,
             title: title.clone(),
             commands: Vec::new(),
+            outcome: None,
+            raw: Vec::new(),
             awaited: None,
             instruction: None,
             created: None,
@@ -212,8 +266,10 @@ pub fn drive_trace(
 
         let created = crate::board::adapter::created_object(&pre, &step.post);
         let mut exit_ok = true;
-        match drive(&step.action, &pre, &names).map_err(|e| format!("step {i}: {e}"))? {
-            Drive::Await(why) => {
+        match actuation(&step.action, &pre, &names, &CreateArgs::default())
+            .map_err(|e| format!("step {i}: {e}"))?
+        {
+            Actuation::Await(why) => {
                 record.awaited = Some(why.to_owned());
                 // A consumer-side await is nobody's work but the
                 // operator's: the driver shows the same instruction the
@@ -232,28 +288,32 @@ pub fn drive_trace(
                 }
                 io.settle();
             }
-            Drive::Cmds(cmds) => {
-                for (n, cmd) in cmds.iter().enumerate() {
-                    safety::check_cmd(cfg.run, cmd).map_err(|v| format!("step {i}: {v}"))?;
-                    record.commands.push(render(cmd));
-                    match cmd {
-                        Cmd::Restool(argv) => {
-                            let r = io.restool(argv);
-                            exit_ok &= r.ok;
-                            record.stderr.push_str(&r.stderr);
-                            if n == 0
-                                && let Some(c) = created
-                            {
-                                let name = names
-                                    .bind_created(c, &r.stdout)
-                                    .map_err(|e| format!("step {i}: {e}"))?;
-                                record.created = Some(name);
-                            }
-                        }
-                        Cmd::SysfsWrite { path, value } => {
-                            exit_ok &= io.sysfs_write(path, value);
-                        }
-                    }
+            Actuation::Sysfs(writes) => {
+                for w in &writes {
+                    safety::check_sysfs(cfg.run, w).map_err(|v| format!("step {i}: {v}"))?;
+                    record.commands.push(render(w));
+                    exit_ok &= io.sysfs_write(&w.path, &w.value);
+                }
+            }
+            Actuation::Wire(primitive) => {
+                safety::check_primitive(cfg.run, &primitive)
+                    .map_err(|v| format!("step {i}: {v}"))?;
+                record.commands.push(format!("{primitive:?}"));
+                let Actuated { outcome, evidence } = wire.actuate(&primitive);
+                exit_ok = matches!(outcome, Ok(Ok(_)));
+                record.outcome = Some(render_outcome(&outcome));
+                for e in evidence {
+                    let run = RawRun::from(e);
+                    record.stderr.push_str(&run.stderr);
+                    record.raw.push(run);
+                }
+                // A refused create names nothing: the model id stays unbound
+                // and the read-back judges the absence.
+                if let (Some(c), Ok(Ok(Applied::Created(obj)))) = (created, &outcome) {
+                    let name = names
+                        .bind_created(c, &obj.to_string())
+                        .map_err(|e| format!("step {i}: {e}"))?;
+                    record.created = Some(name);
                 }
             }
         }
@@ -775,6 +835,8 @@ pub fn drive_probes(
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeWire;
+
     use super::*;
     use crate::board::adapter::{
         BindView, MachineView, MbtStep, ModelAction, ObjRef, ObjView, ROOT_DPRC,
@@ -845,24 +907,15 @@ mod tests {
         }
     }
 
-    /// Board double: names creates sequentially, answers probes from a
-    /// fixed map of canned outputs.
+    /// Board double: answers `dprc show` probes with one canned listing.
+    /// Creates never reach it — they ride the wire port.
     struct FakeBoard {
-        next_id: u32,
         show: String,
     }
 
     impl BoardIo for FakeBoard {
         fn restool(&mut self, argv: &[String]) -> RestoolRun {
-            let stdout = if argv.first().map(String::as_str) == Some("--script") {
-                let name = format!("{}.{}", argv[1], self.next_id);
-                self.next_id += 1;
-                name
-            } else if argv.get(1).map(String::as_str) == Some("create") {
-                let name = format!("dprc.{}", self.next_id);
-                self.next_id += 1;
-                name
-            } else if argv.get(1).map(String::as_str) == Some("show") {
+            let stdout = if argv.get(1).map(String::as_str) == Some("show") {
                 self.show.clone()
             } else {
                 String::new()
@@ -889,38 +942,26 @@ mod tests {
         fn settle(&mut self) {}
     }
 
-    /// Board double that refuses every restool call: a create still names
-    /// the object on stdout so the run can bind it, but the MC status
-    /// text of the refusal rides stderr and the exit flag is false.
-    struct RefusalBoard;
+    /// A restool runner that refuses every invocation with an MC status on
+    /// stderr — the board's own refusal wording, reaching the driver only
+    /// through the wire port's evidence.
+    struct RefusingRunner;
 
-    impl BoardIo for RefusalBoard {
-        fn restool(&mut self, argv: &[String]) -> RestoolRun {
-            let stdout = if argv.first().map(String::as_str) == Some("--script") {
-                format!("{}.2", argv[1])
-            } else {
-                String::new()
-            };
-            RestoolRun {
-                ok: false,
-                stdout,
+    impl dpaa2_mc::Runner for RefusingRunner {
+        fn run(&self, _args: &[&str]) -> Result<String, dpaa2_api::core::error::Error> {
+            unreachable!("the shim captures every run")
+        }
+
+        fn run_capture(
+            &self,
+            _args: &[&str],
+        ) -> Result<dpaa2_mc::RunOutcome, dpaa2_api::core::error::Error> {
+            Ok(dpaa2_mc::RunOutcome {
+                stdout: String::new(),
                 stderr: "MC error: No privilege (status 0x4)\n".to_owned(),
-            }
+                code: Some(1),
+            })
         }
-
-        fn exec(&mut self, _argv: &[String]) -> (Option<i32>, String) {
-            unreachable!("a trace-driven run executes no hand-authored command")
-        }
-
-        fn sysfs_write(&mut self, _path: &str, _value: &str) -> bool {
-            true
-        }
-
-        fn sysfs_read(&mut self, _path: &str) -> Option<String> {
-            None
-        }
-
-        fn settle(&mut self) {}
     }
 
     fn dprc(num: u32) -> ObjRef {
@@ -994,13 +1035,13 @@ mod tests {
     fn learning_mode_confirms_every_step_and_transcribes() {
         let mut prompt = Scripted::new(vec![Decision::Step]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: "dprc.2   unplugged\n".to_owned(),
         };
         let mut transcript = Vec::new();
         let outcome = drive_trace(
             &one_create(),
             LIFECYCLE,
+            &FakeWire::new(2),
             &mut board,
             &mut prompt,
             &mut transcript,
@@ -1010,28 +1051,37 @@ mod tests {
         assert_eq!(prompt.asked, 1);
 
         let line = first_record(&transcript);
-        assert_eq!(line.commands, vec!["restool --script dprc create dprc.1"]);
+        assert_eq!(
+            line.commands,
+            vec!["CreateContainer { parent: dprc.1, flags: None }"]
+        );
+        assert_eq!(line.outcome.as_deref(), Some("created dprc.2"));
         assert_eq!(line.created.as_deref(), Some("dprc.2"));
         assert!(line.verdict.unwrap().pass);
     }
 
-    /// A refusal's MC status text is the finding, and the exit flag is
-    /// only auxiliary — so the driver copies every command's stderr onto
-    /// the transcript line, driven creates and read-back probes alike.
+    /// A refusal's MC status text is the finding, and the typed outcome is
+    /// only auxiliary — so restool's raw stderr surfaces through the wire
+    /// port's evidence onto the transcript line, beside the typed outcome
+    /// (mc-portal-backend design D16).
     #[test]
-    fn a_refusal_message_lands_in_the_transcript() {
+    fn raw_restool_output_lands_beside_the_typed_outcome() {
         let promoted = DriveConfig {
             learning: false,
             ..LIFECYCLE
         };
+        let wire = dpaa2_mc::RestoolMc::with_runner(RefusingRunner, dpaa2_mc::DEFAULT_CONTAINER);
         let mut prompt = Scripted::new(vec![]);
-        let mut board = RefusalBoard;
+        let mut board = FakeBoard {
+            show: String::new(),
+        };
         let mut transcript = Vec::new();
         // Promoted runs stop on the divergence a refused create causes,
         // but the record is transcribed before the run stops.
         let _ = drive_trace(
             &one_create(),
             promoted,
+            &wire,
             &mut board,
             &mut prompt,
             &mut transcript,
@@ -1039,19 +1089,133 @@ mod tests {
         .unwrap();
         let rec = first_record(&transcript);
         assert!(rec.stderr.contains("status 0x4"), "{}", rec.stderr);
+        assert_eq!(rec.raw.len(), 1);
+        assert_eq!(rec.raw[0].argv, ["--script", "dprc", "create", "dprc.1"]);
+        assert!(rec.raw[0].stderr.contains("No privilege (status 0x4)"));
+        assert_eq!(rec.raw[0].code, Some(1));
+        assert!(
+            rec.outcome
+                .as_deref()
+                .is_some_and(|o| o.starts_with("refused")),
+            "{:?}",
+            rec.outcome
+        );
+        assert!(rec.created.is_none(), "a refused create binds nothing");
+    }
+
+    /// The DPNI-I6/DPMAC-I8 law through the port: a refused step whose
+    /// read-back conforms passes, and a carried step whose read-back
+    /// diverges fails — the typed outcome rides beside the verdict only.
+    #[test]
+    fn verdicts_are_decided_on_the_readback_alone() {
+        let promoted = DriveConfig {
+            learning: false,
+            ..LIFECYCLE
+        };
+        // The created container would be named dprc.2; the board lists it.
+        let conforming = || FakeBoard {
+            show: "dprc.2   unplugged\n".to_owned(),
+        };
+        let mut transcript = Vec::new();
+        let outcome = drive_trace(
+            &one_create(),
+            promoted,
+            &FakeWire::new(2),
+            &mut conforming(),
+            &mut Scripted::new(vec![]),
+            &mut transcript,
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        let v = first_record(&transcript).verdict.unwrap();
+        assert!(v.pass && v.exit.ok);
+
+        // Refused, yet the read-back conforms: the step passes, the refusal
+        // is auxiliary. The unbound model id is judged by its model name.
+        let mut board = FakeBoard {
+            show: "dprc.100   unplugged\n".to_owned(),
+        };
+        let mut transcript = Vec::new();
+        let outcome = drive_trace(
+            &one_create(),
+            promoted,
+            &FakeWire::refusing(0x4),
+            &mut board,
+            &mut Scripted::new(vec![]),
+            &mut transcript,
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        let rec = first_record(&transcript);
+        let v = rec.verdict.unwrap();
+        assert!(v.pass && !v.exit.ok, "{v:?}");
+
+        // Carried, yet the read-back diverges: the step fails.
+        let mut board = FakeBoard {
+            show: String::new(),
+        };
+        let mut transcript = Vec::new();
+        let outcome = drive_trace(
+            &one_create(),
+            promoted,
+            &FakeWire::new(2),
+            &mut board,
+            &mut Scripted::new(vec![]),
+            &mut transcript,
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Diverged(0));
+        let v = first_record(&transcript).verdict.unwrap();
+        assert!(!v.pass && v.exit.ok);
+    }
+
+    /// The reshaped driver walks a frozen board suite end to end against
+    /// the fake backend: every drivable step reaches the wire port, awaits
+    /// and sysfs writes stay off it, and every step leaves a transcript line.
+    #[test]
+    fn walks_a_frozen_suite_against_the_fake_backend() {
+        let trace = crate::board::adapter::parse_mbt_trace(include_str!(
+            "../../../../models/board/V-DPNI-1/vdpni1.itf.json"
+        ))
+        .unwrap();
+        let wire = FakeWire::new(500);
+        let mut board = FakeBoard {
+            show: String::new(),
+        };
+        let mut prompt = Scripted::new(vec![]);
+        let mut transcript = Vec::new();
+        let outcome = drive_trace(
+            &trace,
+            LIFECYCLE,
+            &wire,
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        let lines: Vec<StepRecord> = std::str::from_utf8(&transcript)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), trace.steps.len());
+        let wired = lines.iter().filter(|r| r.outcome.is_some()).count();
+        assert_eq!(wire.steps().len(), wired);
+        assert!(wired > 0, "the suite drives at least one MC step");
     }
 
     #[test]
     fn abort_stops_the_run_and_keeps_the_transcript() {
         let mut prompt = Scripted::new(vec![Decision::Abort]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut transcript = Vec::new();
         let outcome = drive_trace(
             &one_create(),
             LIFECYCLE,
+            &FakeWire::new(2),
             &mut board,
             &mut prompt,
             &mut transcript,
@@ -1069,7 +1233,6 @@ mod tests {
     fn promoted_runs_stop_on_divergence_learning_may_continue() {
         // The board lies: the created container never shows up.
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let promoted = DriveConfig {
@@ -1081,6 +1244,7 @@ mod tests {
         let outcome = drive_trace(
             &one_create(),
             promoted,
+            &FakeWire::new(2),
             &mut board,
             &mut prompt,
             &mut transcript,
@@ -1091,7 +1255,6 @@ mod tests {
 
         // Learning mode: the operator chooses to continue past it.
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut prompt = Scripted::new(vec![Decision::Step, Decision::Step]);
@@ -1099,6 +1262,7 @@ mod tests {
         let outcome = drive_trace(
             &one_create(),
             LIFECYCLE,
+            &FakeWire::new(2),
             &mut board,
             &mut prompt,
             &mut transcript,
@@ -1133,12 +1297,18 @@ mod tests {
         };
         let mut prompt = Scripted::new(vec![Decision::Abort]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut transcript = Vec::new();
-        let outcome =
-            drive_trace(&trace, promoted, &mut board, &mut prompt, &mut transcript).unwrap();
+        let outcome = drive_trace(
+            &trace,
+            promoted,
+            &FakeWire::new(2),
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Aborted(0));
         assert_eq!(prompt.asked, 1);
     }
@@ -1151,12 +1321,18 @@ mod tests {
         let trace = one_await(ModelAction::Enable { obj: dpni(100) }, BindView::Kernel);
         let mut prompt = Scripted::new(vec![Decision::Step, Decision::Step]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut transcript = Vec::new();
-        let outcome =
-            drive_trace(&trace, LIFECYCLE, &mut board, &mut prompt, &mut transcript).unwrap();
+        let outcome = drive_trace(
+            &trace,
+            LIFECYCLE,
+            &FakeWire::new(2),
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Completed);
         assert_eq!(prompt.asked, 2, "step confirmation, then the instruction");
         assert!(
@@ -1180,8 +1356,15 @@ mod tests {
         };
         let mut prompt = Scripted::new(vec![Decision::Step]);
         let mut transcript = Vec::new();
-        let outcome =
-            drive_trace(&trace, promoted, &mut board, &mut prompt, &mut transcript).unwrap();
+        let outcome = drive_trace(
+            &trace,
+            promoted,
+            &FakeWire::new(2),
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Completed);
         assert_eq!(prompt.asked, 1);
         assert!(prompt.questions[0].contains("ip link set"));
@@ -1192,12 +1375,18 @@ mod tests {
         let trace = one_await(ModelAction::Enable { obj: dpni(100) }, BindView::Kernel);
         let mut prompt = Scripted::new(vec![Decision::Step, Decision::Abort]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut transcript = Vec::new();
-        let outcome =
-            drive_trace(&trace, LIFECYCLE, &mut board, &mut prompt, &mut transcript).unwrap();
+        let outcome = drive_trace(
+            &trace,
+            LIFECYCLE,
+            &FakeWire::new(2),
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Aborted(0));
         // What the operator was told is on record even when they stop.
         assert!(first_record(&transcript).instruction.is_some());
@@ -1213,12 +1402,18 @@ mod tests {
         );
         let mut prompt = Scripted::new(vec![Decision::Step]);
         let mut board = FakeBoard {
-            next_id: 2,
             show: String::new(),
         };
         let mut transcript = Vec::new();
-        let outcome =
-            drive_trace(&trace, LIFECYCLE, &mut board, &mut prompt, &mut transcript).unwrap();
+        let outcome = drive_trace(
+            &trace,
+            LIFECYCLE,
+            &FakeWire::new(2),
+            &mut board,
+            &mut prompt,
+            &mut transcript,
+        )
+        .unwrap();
         assert_eq!(outcome, Outcome::Completed);
         assert_eq!(prompt.asked, 1, "the per-step confirmation, nothing else");
 

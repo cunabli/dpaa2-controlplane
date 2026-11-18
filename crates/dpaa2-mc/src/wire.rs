@@ -1,0 +1,577 @@
+//! The restool leg of the wire-primitive port (mc-portal-backend design D16).
+//!
+//! One [`Primitive`] is one restool invocation (the portal-open retry aside), rendered
+//! through the same argv builders the intent verbs use, so restool ergonomics stay
+//! single-sourced. The arms are hand-authored: restool's per-family quirks (dpdbg's
+//! argument-free create and destroy) stay visible here rather than generated away.
+
+use dpaa2_api::contract::{Actuated, Applied, Evidence, Primitive, WireControl};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+
+use crate::restool::{
+    RestoolMc, SYNC_ARGV, assign_argv, connect_argv, created_ref, destroy_argv, disconnect_argv,
+    set_locked_argv, set_mac_argv, unassign_argv,
+};
+use crate::runner::Runner;
+
+/// The restool create flags a family takes when a suite states none, beyond the
+/// container. Empty means a bare create on MC defaults (the V-*-1 bare-create probes rely
+/// on that). The batch-script renderer reads the same table, so committed suites and the
+/// online driver issue identical creates.
+#[must_use]
+pub fn default_create_flags(family: Family) -> &'static [&'static str] {
+    match family {
+        // dpio.md / ls-addni: local channel, 8 priorities.
+        Family::Dpio => &["--channel-mode=DPIO_LOCAL_CHANNEL", "--num-priorities=8"],
+        // dpcon.md / ls-addni: 2 priorities.
+        Family::Dpcon => &["--num-priorities=2"],
+        // restool has no bare dpseci create either: dpseci_commands.c
+        // rejects a create that sets neither queue count nor priorities,
+        // and the two must agree in length. These are restool's own
+        // documented example values.
+        Family::Dpseci => &["--num-queues=2", "--priorities=2,4"],
+        // restool has no bare dpdcei create: dpdcei_commands.c rejects a
+        // create that omits either flag, so these are mandatory, not a
+        // recipe. Engine and priority are ours; the rest stays MC default.
+        Family::Dpdcei => &["--engine=DPDCEI_ENGINE_DECOMPRESSION", "--priority=1"],
+        // restool accepts a bare dpsw create, but the kernel then refuses
+        // the object: dpaa2_switch_supports_cpu_traffic (dpaa2-switch.h)
+        // demands the control interface enabled and both the flooding and
+        // broadcast domains scoped per FDB, and restool's silent defaults
+        // are the other value in each case (dpsw_commands.c leaves both
+        // configs 0 = PER_VLAN / PER_OBJECT). num-ifs is pinned to the
+        // model's endpointPorts rather than restool's undefaulted 4.
+        Family::Dpsw => &[
+            "--num-ifs=2",
+            "--flooding-cfg=DPSW_FLOODING_PER_FDB",
+            "--broadcast-cfg=DPSW_BROADCAST_PER_FDB",
+        ],
+        // restool mandates --num-ifs for a dpdmux (dpdmux_commands.c),
+        // and the count excludes the uplink: 1 downlink plus interface 0
+        // is the model's 2 endpoint ports. Demux method is left to
+        // restool's C_VLAN_MAC default, which the evb driver accepts.
+        Family::Dpdmux => &["--num-ifs=1"],
+        _ => &[],
+    }
+}
+
+/// Splits a restool error into the nested outcome: spawn, signal, and portal-busy
+/// failures decided nothing and ride the outer `Err`; everything else is a refusal.
+fn nest(r: Result<Applied, Error>) -> Result<Result<Applied, Error>, Error> {
+    match r {
+        Err(e @ (Error::Backend(_) | Error::Io(_) | Error::PortalBusy { .. })) => Err(e),
+        other => Ok(other),
+    }
+}
+
+impl<R: Runner> RestoolMc<R> {
+    fn wire_run(&self, argv: &[String], evidence: &mut Vec<Evidence>) -> Result<String, Error> {
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.run_verb_into(&arg_refs, evidence)
+    }
+
+    fn take(&self, step: &Primitive, evidence: &mut Vec<Evidence>) -> Result<Applied, Error> {
+        let flags_or = |flags: &Option<_>, family| -> Vec<String> {
+            match flags {
+                Some(f) => dpaa2_api::contract::RestoolCreateFlags::as_slice(f).to_vec(),
+                None => default_create_flags(family)
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+            }
+        };
+        let argv = match step {
+            Primitive::CreateContainer { parent, flags } => {
+                // The create output names the pool-assigned child; restool cannot pin it.
+                let mut argv: Vec<String> =
+                    ["--script", "dprc", "create"].map(str::to_owned).to_vec();
+                argv.push(parent.to_string());
+                argv.extend(flags_or(flags, Family::Dprc));
+                let out = self.wire_run(&argv, evidence)?;
+                return created_ref(Family::Dprc, &out).map(Applied::Created);
+            }
+            // restool's dpdbg create takes no arguments at all: it pins the
+            // container to the root and the id to 0 itself (dpdbg_commands.c,
+            // cmd_dpdbg_create) and rejects --container as an unrecognized
+            // option. `--script` still applies — it is a restool-global flag,
+            // and print_new_obj honors it — so the output stays the bare name.
+            Primitive::Create {
+                family: Family::Dpdbg,
+                flags,
+                ..
+            } => {
+                let mut argv: Vec<String> =
+                    ["--script", "dpdbg", "create"].map(str::to_owned).to_vec();
+                if let Some(f) = flags {
+                    argv.extend(f.as_slice().iter().cloned());
+                }
+                let out = self.wire_run(&argv, evidence)?;
+                return created_ref(Family::Dpdbg, &out).map(Applied::Created);
+            }
+            Primitive::Create {
+                family,
+                container,
+                flags,
+            } => {
+                let flags = flags_or(flags, *family);
+                let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
+                let argv = crate::restool::script_create_argv(*family, &flags, container);
+                let out = self.wire_run(&argv, evidence)?;
+                return created_ref(*family, &out).map(Applied::Created);
+            }
+            Primitive::SetMac { dpni, mac } => set_mac_argv(*dpni, *mac),
+            Primitive::Assign {
+                parent,
+                object,
+                child,
+            } => assign_argv(parent, object, Some(*child), None),
+            Primitive::Unassign {
+                parent,
+                object,
+                child,
+            } => unassign_argv(*parent, *child, *object),
+            Primitive::SetPlugged {
+                container,
+                object,
+                plugged,
+            } => assign_argv(container, object, None, Some(*plugged)),
+            Primitive::Connect { ancestor, a, b } => connect_argv(ancestor, a, b),
+            Primitive::Disconnect { ancestor, endpoint } => disconnect_argv(ancestor, endpoint),
+            Primitive::Rescan => SYNC_ARGV.map(str::to_owned).to_vec(),
+            Primitive::SetLocked { container, locked } => set_locked_argv(*container, *locked),
+            // Same restool law on the way out: dpdbg destroy names no object,
+            // because restool destroys id 0 by definition and refuses an
+            // argument (dpdbg_commands.c, cmd_dpdbg_destroy).
+            Primitive::Destroy { object } if object.family() == Family::Dpdbg => {
+                vec!["dpdbg".to_owned(), "destroy".to_owned()]
+            }
+            Primitive::Destroy { object } => destroy_argv(object.family(), object),
+        };
+        self.wire_run(&argv, evidence)?;
+        Ok(Applied::Done)
+    }
+}
+
+impl<R: Runner> WireControl for RestoolMc<R> {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        let mut evidence = Vec::new();
+        let outcome = nest(self.take(step, &mut evidence));
+        Actuated { outcome, evidence }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use dpaa2_api::contract::{McControl, RestoolCreateFlags, RestoolInvocation};
+    use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::families::dpio::Priorities;
+
+    use super::*;
+    use crate::runner::RunOutcome;
+
+    /// Answers every invocation with exit 0, naming a `--script` create's object
+    /// `<family>.7`, and keeps every argv.
+    #[derive(Default)]
+    struct Echo {
+        calls: RefCell<Vec<Vec<String>>>,
+        stderr: &'static str,
+        code: Option<i32>,
+    }
+
+    impl Echo {
+        fn ok() -> Self {
+            Self {
+                code: Some(0),
+                ..Self::default()
+            }
+        }
+
+        fn take(&self) -> Vec<Vec<String>> {
+            std::mem::take(&mut *self.calls.borrow_mut())
+        }
+    }
+
+    impl Runner for Echo {
+        fn run(&self, args: &[&str]) -> Result<String, Error> {
+            Ok(self.run_capture(args)?.stdout)
+        }
+
+        fn run_capture(&self, args: &[&str]) -> Result<RunOutcome, Error> {
+            self.calls
+                .borrow_mut()
+                .push(args.iter().map(|s| (*s).to_owned()).collect());
+            let stdout = if args.first() == Some(&"--script") {
+                format!("{}.7\n", args[1])
+            } else {
+                String::new()
+            };
+            Ok(RunOutcome {
+                stdout,
+                stderr: self.stderr.to_owned(),
+                code: self.code,
+            })
+        }
+    }
+
+    fn mc(runner: Echo) -> RestoolMc<Echo> {
+        RestoolMc::with_runner(runner, crate::DEFAULT_CONTAINER)
+    }
+
+    fn dpni(n: u32) -> ObjectRef {
+        ObjectRef::new(Family::Dpni, n)
+    }
+
+    /// One of every primitive shape, the gap families included.
+    fn every_primitive() -> Vec<Primitive> {
+        let root = DprcId::ROOT;
+        let mut steps = vec![
+            Primitive::CreateContainer {
+                parent: root,
+                flags: None,
+            },
+            Primitive::SetMac {
+                dpni: DpniId::new(5),
+                mac: MacAddr::new([2, 0, 0, 0, 0, 1]),
+            },
+            Primitive::Assign {
+                parent: root,
+                object: dpni(5),
+                child: DprcId::new(2),
+            },
+            Primitive::Unassign {
+                parent: root,
+                object: dpni(5),
+                child: DprcId::new(2),
+            },
+            Primitive::SetPlugged {
+                container: root,
+                object: dpni(5),
+                plugged: true,
+            },
+            Primitive::Connect {
+                ancestor: root,
+                a: Endpoint::new(ObjectRef::new(Family::Dpsw, 0), Some(1)),
+                b: Endpoint::new(ObjectRef::new(Family::Dpmac, 4), None),
+            },
+            Primitive::Disconnect {
+                ancestor: root,
+                endpoint: Endpoint::new(ObjectRef::new(Family::Dpci, 0), None),
+            },
+            Primitive::Rescan,
+            Primitive::SetLocked {
+                container: DprcId::new(2),
+                locked: true,
+            },
+        ];
+        for family in dpaa2_api::core::family::ALL_FAMILIES {
+            steps.push(Primitive::Create {
+                family,
+                container: root,
+                flags: None,
+            });
+            steps.push(Primitive::Destroy {
+                object: ObjectRef::new(family, 3),
+            });
+        }
+        steps
+    }
+
+    /// Restool carries every primitive shape: nothing lands on a not-carried refusal, and
+    /// each step leaves its raw run as evidence.
+    #[test]
+    fn restool_carries_every_primitive_with_evidence() {
+        let mc = mc(Echo::ok());
+        for step in every_primitive() {
+            let a = mc.actuate(&step);
+            assert!(matches!(a.outcome, Ok(Ok(_))), "{step:?}: {:?}", a.outcome);
+            assert_eq!(a.evidence.len(), 1, "{step:?} is one restool invocation");
+        }
+    }
+
+    /// The dpdbg quirks live here now: create takes no argument, destroy names no
+    /// object; the other root singleton (dprtc) keeps both.
+    #[test]
+    fn dpdbg_create_and_destroy_render_bare() {
+        let mc = mc(Echo::ok());
+        let run = |step: Primitive| {
+            mc.actuate(&step);
+            mc.runner().take().remove(0)
+        };
+        assert_eq!(
+            run(Primitive::Create {
+                family: Family::Dpdbg,
+                container: DprcId::ROOT,
+                flags: None,
+            }),
+            ["--script", "dpdbg", "create"]
+        );
+        assert_eq!(
+            run(Primitive::Destroy {
+                object: ObjectRef::new(Family::Dpdbg, 0),
+            }),
+            ["dpdbg", "destroy"]
+        );
+        assert_eq!(
+            run(Primitive::Create {
+                family: Family::Dprtc,
+                container: DprcId::ROOT,
+                flags: None,
+            }),
+            ["--script", "dprtc", "create", "--container=dprc.1"]
+        );
+        assert_eq!(
+            run(Primitive::Destroy {
+                object: ObjectRef::new(Family::Dprtc, 0),
+            }),
+            ["dprtc", "destroy", "dprtc.0"]
+        );
+    }
+
+    /// A plan's raw flags replace the default table verbatim; a create with none takes the
+    /// table, and the created object comes back typed.
+    #[test]
+    fn create_flags_pass_through_unchanged() {
+        let mc = mc(Echo::ok());
+        let a = mc.actuate(&Primitive::Create {
+            family: Family::Dpio,
+            container: DprcId::ROOT,
+            flags: Some(RestoolCreateFlags::new(vec![
+                "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
+                "--num-priorities=8".to_owned(),
+            ])),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpio, 7))
+        );
+        mc.actuate(&Primitive::Create {
+            family: Family::Dpio,
+            container: DprcId::ROOT,
+            flags: None,
+        });
+        assert_eq!(
+            mc.runner().take(),
+            vec![
+                vec![
+                    "--script",
+                    "dpio",
+                    "create",
+                    "--channel-mode=DPIO_NO_CHANNEL",
+                    "--num-priorities=8",
+                    "--container=dprc.1",
+                ],
+                vec![
+                    "--script",
+                    "dpio",
+                    "create",
+                    "--channel-mode=DPIO_LOCAL_CHANNEL",
+                    "--num-priorities=8",
+                    "--container=dprc.1",
+                ],
+            ]
+        );
+    }
+
+    /// A refusal is an inner `Err` with restool's own text beside it; a signal death
+    /// decided nothing and is the outer `Err`.
+    #[test]
+    fn refusal_text_rides_the_evidence_and_transport_nests_outside() {
+        let mc = mc(Echo {
+            stderr: "MC error: No privilege (status 0x4)\n",
+            code: Some(1),
+            ..Echo::default()
+        });
+        let a = mc.actuate(&Primitive::Rescan);
+        assert!(matches!(
+            a.outcome,
+            Ok(Err(Error::McStatus { status: 0x4 }))
+        ));
+        assert_eq!(
+            a.evidence,
+            vec![Evidence::Restool(RestoolInvocation {
+                argv: vec!["dprc".to_owned(), "sync".to_owned()],
+                stdout: String::new(),
+                stderr: "MC error: No privilege (status 0x4)\n".to_owned(),
+                code: Some(1),
+            })]
+        );
+
+        let mc = mc_signal();
+        let a = mc.actuate(&Primitive::Rescan);
+        assert!(
+            matches!(a.outcome, Err(Error::Backend(_))),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(a.evidence.len(), 1);
+    }
+
+    fn mc_signal() -> RestoolMc<Echo> {
+        mc(Echo {
+            code: None,
+            ..Echo::default()
+        })
+    }
+
+    /// The sole invocation a primitive issues.
+    fn prim(mc: &RestoolMc<Echo>, step: &Primitive) -> Vec<String> {
+        mc.actuate(step);
+        let mut calls = mc.runner().take();
+        assert_eq!(calls.len(), 1, "{step:?}");
+        calls.remove(0)
+    }
+
+    /// Every invocation a composite issues, in order.
+    fn comp(mc: &RestoolMc<Echo>, f: &dyn Fn() -> Result<(), Error>) -> Vec<Vec<String>> {
+        f().expect("composite");
+        mc.runner().take()
+    }
+
+    /// The intent verbs and the wire primitives render the shared MC step identically, so
+    /// the two ports cannot drift apart (bead dpaa2-controlplane-t4s): each composite's
+    /// matching invocation equals the primitive's sole one. Topology and MAC verbs here,
+    /// container, destroy, and create verbs in the sibling test.
+    #[test]
+    fn composite_topology_verbs_render_the_primitive_step() {
+        let mc = mc(Echo::ok());
+        let root = DprcId::ROOT;
+        let prim = |step: Primitive| prim(&mc, &step);
+        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
+
+        let c = comp(&|| mc.dprc_connect(root, DpniId::new(5), ObjectRef::new(Family::Dpmac, 4)));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Connect {
+                ancestor: root,
+                a: Endpoint::new(dpni(5), None),
+                b: Endpoint::new(ObjectRef::new(Family::Dpmac, 4), None),
+            })
+        );
+        assert_eq!(c[1], prim(Primitive::Rescan));
+
+        let sw = ObjectRef::new(Family::Dpsw, 0);
+        let c = comp(&|| mc.connect_switch_port(root, sw, 1, ObjectRef::new(Family::Dpmac, 4)));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Connect {
+                ancestor: root,
+                a: Endpoint::new(sw, Some(1)),
+                b: Endpoint::new(ObjectRef::new(Family::Dpmac, 4), None),
+            })
+        );
+
+        let c = comp(&|| mc.dprc_disconnect(root, DpniId::new(5)));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Disconnect {
+                ancestor: root,
+                endpoint: Endpoint::new(dpni(5), None),
+            })
+        );
+
+        let mac = MacAddr::new([2, 0, 0, 0, 0, 1]);
+        let c = comp(&|| mc.set_mac(DpniId::new(5), mac));
+        assert_eq!(
+            c[0],
+            prim(Primitive::SetMac {
+                dpni: DpniId::new(5),
+                mac
+            })
+        );
+    }
+
+    /// The container, destroy, and bare-create halves of the drift pin
+    /// (bead dpaa2-controlplane-t4s).
+    #[test]
+    fn composite_container_and_lifecycle_verbs_render_the_primitive_step() {
+        let mc = mc(Echo::ok());
+        let root = DprcId::ROOT;
+        let child = DprcId::new(2);
+        let label = ConstructName::from("t");
+        let prim = |step: Primitive| prim(&mc, &step);
+        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
+
+        let c = comp(&|| mc.dprc_assign(root, dpni(5), Some(child), None));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Assign {
+                parent: root,
+                object: dpni(5),
+                child,
+            })
+        );
+        let c = comp(&|| mc.dprc_assign(child, dpni(5), None, Some(false)));
+        assert_eq!(
+            c[0],
+            prim(Primitive::SetPlugged {
+                container: child,
+                object: dpni(5),
+                plugged: false,
+            })
+        );
+        let c = comp(&|| mc.dprc_unassign(root, child, dpni(5)));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Unassign {
+                parent: root,
+                object: dpni(5),
+                child,
+            })
+        );
+        let c = comp(&|| mc.dprc_set_locked(child, true));
+        assert_eq!(
+            c[0],
+            prim(Primitive::SetLocked {
+                container: child,
+                locked: true,
+            })
+        );
+
+        let c = comp(&|| mc.destroy(DpniId::new(5)));
+        assert_eq!(c[0], prim(Primitive::Destroy { object: dpni(5) }));
+        let c = comp(&|| mc.dprc_destroy(child));
+        assert_eq!(
+            c[0],
+            prim(Primitive::Destroy {
+                object: ObjectRef::new(Family::Dprc, 2),
+            })
+        );
+        let pool = ObjectRef::new(Family::Dpbp, 3);
+        let c = comp(&|| mc.pool_destroy(&pool));
+        assert_eq!(c[0], prim(Primitive::Destroy { object: pool }));
+
+        // The bare pool creates share the create step with the default table: dpbp and
+        // dpmcp take no flag, dpcon's default is the intent verb's two priorities.
+        for (family, c) in [
+            (
+                Family::Dpbp,
+                comp(&|| mc.dpbp_create(Some(child), &label).map(drop)),
+            ),
+            (
+                Family::Dpmcp,
+                comp(&|| mc.dpmcp_create(Some(child), &label).map(drop)),
+            ),
+            (
+                Family::Dpcon,
+                comp(&|| {
+                    mc.dpcon_create(Some(child), Priorities::new(2).expect("2"), &label)
+                        .map(drop)
+                }),
+            ),
+        ] {
+            assert_eq!(
+                c[0],
+                prim(Primitive::Create {
+                    family,
+                    container: child,
+                    flags: None,
+                }),
+                "{family:?}"
+            );
+        }
+    }
+}
