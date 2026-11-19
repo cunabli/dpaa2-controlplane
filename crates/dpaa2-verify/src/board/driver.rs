@@ -283,7 +283,7 @@ fn render(w: &SysfsWrite) -> String {
 }
 
 /// Renders a wire primitive's typed outcome for the transcript.
-fn render_outcome(
+pub(crate) fn render_outcome(
     outcome: &Result<Result<Applied, dpaa2_api::core::error::Error>, dpaa2_api::core::error::Error>,
 ) -> String {
     match outcome {

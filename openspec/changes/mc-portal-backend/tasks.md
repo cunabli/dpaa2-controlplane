@@ -145,7 +145,17 @@
       actions; verify the same frozen suite file, hash-pinned, runs under
       both forced backends against the fake MC with no suite edit and
       equal verdicts.
-- [ ] 6.3 Build the live differential driver: sequential two-run
+- [x] 6.3a Build the typed teardown choreography (D17): a pure planner
+      deriving the generator trap's order from a run's record (created
+      objects newest first, each one severed, unbound, unplugged, and
+      destroyed; severed boot edges restored last) and a walker over the
+      wire-primitive port and the sysfs seam that mints a destroy only
+      from a confirmed unbound state, transcribing every step and naming
+      every failure; verify offline against fakes that the order agrees
+      with the generator trap, a failed unbind never reaches destroy
+      while the other objects still tear down, and a severed boot edge
+      is restored last.
+- [ ] 6.3b Build the live differential driver: sequential two-run
       (run/observe/teardown × 2) with the standing settle discipline
       before each observation, diffing censuses and refusal surfaces, a
       pre-settle delta recorded as a settle-window finding; verify

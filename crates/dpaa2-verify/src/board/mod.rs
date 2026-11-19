@@ -23,5 +23,7 @@ pub mod mcstatus;
 pub mod replay;
 pub mod safety;
 pub mod snapshot;
+/// Typed teardown for automated board runs (mc-portal-backend design D17).
+pub mod teardown;
 /// Machine-readable verdicts and their per-suite index (2026-08-30-verify-foundation task 6.2).
 pub mod verdict;

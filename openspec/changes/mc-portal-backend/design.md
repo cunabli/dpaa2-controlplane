@@ -324,6 +324,26 @@ re-expressed as core choreography over the primitive port, one
 adapter per backend — is a follow-up change with its own gates, never
 a rider here.
 
+**D17 — Automated runs tear down through a typed choreography.** The
+live differential and every automated board run tear down with no
+operator, so teardown is typed harness surface, not convention. A pure
+planner derives the sequence from the run's own record (the trace and
+the board names its creates bound) in the batch generator's trap order
+(ADR-0003 §6, ADR-0008 §8): created objects newest first, each one's
+ladder in turn — sever its dpmac edge, unbind its driver, unplug,
+destroy, settle — then every boot edge the run severed is restored,
+last. A walker executes the plan over the existing ports: sever,
+unplug, destroy, and restore ride the wire-primitive port (D16), unbind
+and its confirmation ride the board's sysfs seam. The per-object safety
+law: destroy is never issued for an object whose unbound state did not
+confirm (the finding-49 class, D11, ADR-0007); the walker only mints a
+destroy from that confirmation, so the law holds by construction. Every
+teardown step lands in the transcript, and a step that fails is a named
+outcome — that object's ladder stops short of destroy and the walk goes
+on with the objects whose ladders are intact. The generator's shell
+trap keeps rendering restool text for operator sessions; re-rendering
+it from this planner is deferred (bead dpaa2-controlplane-t4s).
+
 ## Risks / Trade-offs
 
 - [Post-migration fixtures are self-referential: the tap recorded
