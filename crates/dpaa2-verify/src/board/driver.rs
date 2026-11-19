@@ -26,6 +26,7 @@
 
 use dpaa2_api::contract::{Actuated, Applied, Evidence, WireControl};
 use dpaa2_mc::{Backend, LEDGER_PROJECTION};
+use dpaa2_trace::{Capture, CaptureSource};
 
 use crate::board::adapter::{
     Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe,
@@ -237,6 +238,10 @@ pub struct StepRecord {
     /// renderings; never serialized.
     #[serde(skip)]
     pub actuated: Option<std::rc::Rc<Actuated>>,
+    /// The frames the wire primitive carried, every session of the step, drained
+    /// from the wire's capture log; never serialized (mc-portal-backend design D10).
+    #[serde(skip)]
+    pub captures: Vec<Capture>,
 }
 
 /// One raw backend run as the transcript keeps it: restool's own text, the
@@ -313,21 +318,75 @@ pub fn drive_trace(
     prompt: &mut dyn Prompt,
     transcript: &mut dyn std::io::Write,
 ) -> Result<Outcome, String> {
-    drive_trace_records(trace, cfg, wire, io, prompt, transcript, &mut Vec::new())
+    let witness = Witness {
+        records: &mut Vec::new(),
+        captures: &NoFrames,
+        recorder: None,
+    };
+    drive_trace_records(trace, cfg, wire, io, prompt, transcript, witness)
 }
 
-/// [`drive_trace`], also appending every transcribed record to `records` in memory,
-/// typed outcomes included, so a walk that fails midway still leaves what it did.
+/// What a walk keeps beside its transcript (mc-portal-backend design D10).
+pub struct Witness<'a, 'r> {
+    /// Every transcribed record, appended in memory, so a walk that fails midway
+    /// still leaves what it did.
+    pub records: &'a mut Vec<StepRecord>,
+    /// The wire's frames, drained into each wire step's record after it runs.
+    pub captures: &'a dyn CaptureSource,
+    /// The capture tap bracketing the whole walk once; `None` runs untapped.
+    pub recorder: Option<&'r mut dyn Recorder>,
+}
+
+/// A capture source with nothing to drain: the untapped, unjournaled walk.
+struct NoFrames;
+
+impl CaptureSource for NoFrames {
+    fn drain_captures(&self) -> Vec<Capture> {
+        Vec::new()
+    }
+}
+
+/// [`drive_trace`], keeping its records and each wire step's captures in `witness`,
+/// typed outcomes included. With a recorder, its preamble gates the walk and one
+/// bracket spans it; without one the walk is byte-identical.
 ///
 /// # Errors
 ///
-/// As [`drive_trace`]. With [`DriveConfig::complete`] set, an unmappable step is
-/// recorded and passed rather than failing the walk.
-#[allow(clippy::too_many_lines)] // one linear walk, by design
+/// As [`drive_trace`], plus a dead capture tap. With [`DriveConfig::complete`] set,
+/// an unmappable step is recorded and passed rather than failing the walk.
 pub fn drive_trace_records(
     trace: &MbtTrace,
     cfg: DriveConfig,
     wire: &dyn WireControl,
+    io: &mut dyn BoardIo,
+    prompt: &mut dyn Prompt,
+    transcript: &mut dyn std::io::Write,
+    witness: Witness<'_, '_>,
+) -> Result<Outcome, String> {
+    let Witness {
+        records,
+        captures,
+        recorder,
+    } = witness;
+    let Some(recorder) = recorder else {
+        return walk(trace, cfg, wire, captures, io, prompt, transcript, records);
+    };
+    recorder.preamble()?;
+    let mut walked = Err("the capture bracket never ran the walk".to_owned());
+    recorder.step(&format!("trace-{}", cfg.southbound), &mut || {
+        walked = walk(trace, cfg, wire, captures, io, prompt, transcript, records);
+    })?;
+    walked
+}
+
+/// The trace walk itself.
+#[allow(clippy::too_many_lines)] // one linear walk, by design
+#[allow(clippy::too_many_arguments)] // one argument per seam the walk drives
+fn walk(
+    trace: &MbtTrace,
+    cfg: DriveConfig,
+    wire: &dyn WireControl,
+    captures: &dyn CaptureSource,
     io: &mut dyn BoardIo,
     prompt: &mut dyn Prompt,
     transcript: &mut dyn std::io::Write,
@@ -371,6 +430,7 @@ pub fn drive_trace_records(
             verdict: None,
             portal: Vec::new(),
             actuated: None,
+            captures: Vec::new(),
         };
 
         if per_step && prompt.confirm(&format!("step {i}: {title}"), false) == Decision::Abort {
@@ -449,6 +509,7 @@ pub fn drive_trace_records(
                     record.created = Some(name);
                 }
                 record.actuated = Some(std::rc::Rc::new(actuated));
+                record.captures = captures.drain_captures();
             }
         }
 
@@ -1349,6 +1410,64 @@ mod tests {
         let wired = lines.iter().filter(|r| r.outcome.is_some()).count();
         assert_eq!(wire.steps().len(), wired);
         assert!(wired > 0, "the suite drives at least one MC step");
+    }
+
+    /// A wire that carries every step and leaves one frame per step in its log.
+    struct Journaled(FakeWire);
+
+    impl WireControl for Journaled {
+        fn actuate(&self, step: &dpaa2_api::contract::Primitive) -> Actuated {
+            self.0.actuate(step)
+        }
+    }
+
+    impl CaptureSource for Journaled {
+        fn drain_captures(&self) -> Vec<Capture> {
+            vec![Capture {
+                seq: 0,
+                command: [1; 64],
+                response: [0; 64],
+                family: "dprc",
+                verb: "create_cont",
+            }]
+        }
+    }
+
+    /// The tap brackets a whole walk once, after its preamble; each wire step's
+    /// record keeps the frames drained after it; and a tapped walk transcribes
+    /// exactly what an untapped one does (mc-portal-backend design D10).
+    #[test]
+    fn a_tapped_walk_is_one_bracket_and_keeps_each_steps_frames() {
+        let walk = |recorder: Option<&mut dyn Recorder>| {
+            let wire = Journaled(FakeWire::new(2));
+            let mut board = FakeBoard {
+                show: "dprc.2   unplugged\n".to_owned(),
+            };
+            let (mut transcript, mut records) = (Vec::new(), Vec::new());
+            let outcome = drive_trace_records(
+                &one_create(),
+                LIFECYCLE,
+                &wire,
+                &mut board,
+                &mut Scripted::new(vec![]),
+                &mut transcript,
+                Witness {
+                    records: &mut records,
+                    captures: &wire,
+                    recorder,
+                },
+            )
+            .unwrap();
+            assert_eq!(outcome, Outcome::Completed);
+            (transcript, records)
+        };
+        let mut tap = FakeRecorder { tags: Vec::new() };
+        let (tapped, records) = walk(Some(&mut tap));
+        let (untapped, _) = walk(None);
+        assert_eq!(tap.tags, ["trace-restool"]);
+        assert_eq!(tapped, untapped);
+        assert_eq!(records[0].captures.len(), 1);
+        assert_eq!(records[0].captures[0].verb, "create_cont");
     }
 
     #[test]

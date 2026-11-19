@@ -22,6 +22,9 @@ pub mod ledger;
 pub mod livediff;
 /// The MC command status table as code (2026-08-30-verify-foundation task 6.4).
 pub mod mcstatus;
+/// The capture-tap referee: tap payloads against the journal's sent frames
+/// (mc-portal-backend design D10).
+pub mod referee;
 pub mod replay;
 pub mod safety;
 pub mod snapshot;

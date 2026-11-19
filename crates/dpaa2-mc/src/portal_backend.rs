@@ -333,6 +333,9 @@ pub struct PortalMc<C: Carrier> {
     /// The last typed refusal a session ended in, before its api collapse: the wire
     /// leg's evidence (mc-portal-backend design D16).
     refused: Cell<Option<PortalError>>,
+    /// Inside one wire step: its sessions accumulate in the capture log until the
+    /// caller drains at step end (mc-portal-backend design D10).
+    stepping: Cell<bool>,
 }
 
 impl PortalMc<McPortal> {
@@ -372,6 +375,7 @@ impl<C: Carrier> PortalMc<C> {
             bus,
             queues: u8::try_from(default_cores()).unwrap_or(u8::MAX),
             refused: Cell::new(None),
+            stepping: Cell::new(false),
         }
     }
 
@@ -399,7 +403,9 @@ impl<C: Carrier> PortalMc<C> {
         body: impl FnOnce(&mut Handle<Dprc>, &mut Teed<Retrying<C>>) -> Result<T, PortalError>,
     ) -> Result<T, Error> {
         let mut carrier = self.carrier.borrow_mut();
-        carrier.log.drain();
+        if !self.stepping.get() {
+            carrier.log.drain();
+        }
         session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(|e| {
             self.refused.set(Some(e));
             api_error(e)
@@ -712,8 +718,12 @@ impl<C: Carrier> WireControl for PortalMc<C> {
     fn actuate(&self, step: &Primitive) -> Actuated {
         // Frames ride the capture log (ADR-0027); a refusal leaves its neutral facts as
         // evidence, a guard the api error alone carries included (mc-portal-backend design D16).
+        // A step's captures are every session it opens; the stale log goes first.
+        self.carrier.borrow_mut().log.drain();
         self.refused.set(None);
+        self.stepping.set(true);
         let result = self.wire_step(step);
+        self.stepping.set(false);
         let facts = match (&result, self.refused.take()) {
             (Err(_), Some(typed)) => Some(crate::equivalence::facts(typed)),
             (Err(Error::RestoolGuard { detail }), None) => Some(PortalRefusal {
@@ -1427,6 +1437,30 @@ mod tests {
                 "{family:?}: the destroy names the id"
             );
         }
+    }
+
+    // A destroy is two portal sessions — the parent walk, then the destroy on the
+    // parent — and the step's captures keep both, drained once at step end; frames
+    // left by an earlier call never ride in (mc-portal-backend design D10).
+    #[test]
+    fn a_wire_step_keeps_every_session_it_opens() {
+        let backend = echo_portal(vec![("dpbp", 3)]);
+        backend.observe().unwrap();
+        let destroyed = backend.actuate(&Primitive::Destroy {
+            object: ObjectRef::new(Family::Dpbp, 3),
+        });
+        assert!(matches!(destroyed.outcome, Ok(Ok(Applied::Done))));
+        let captures = backend.drain_captures();
+        let sent = backend.carrier().sent.clone();
+        let step = &sent[sent.len() - captures.len()..];
+        assert_eq!(
+            captures.iter().map(|c| c.command).collect::<Vec<_>>(),
+            step.iter().map(Frame::bytes).collect::<Vec<_>>(),
+            "the captures are exactly the step's frames"
+        );
+        let opens = step.iter().filter(|f| f.command_id() == Dprc::OPEN).count();
+        assert!(opens >= 2, "both sessions kept");
+        assert_eq!(backend.drain_captures(), [], "drained once");
     }
 
     // The flag-less create operands are restool's default table over its zeroed cfg,

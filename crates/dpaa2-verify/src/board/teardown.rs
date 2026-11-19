@@ -339,6 +339,7 @@ mod tests {
                 }),
                 evidence: Vec::new(),
             })),
+            captures: Vec::new(),
         }
     }
 

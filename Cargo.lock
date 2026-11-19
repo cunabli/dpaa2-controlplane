@@ -285,6 +285,7 @@ dependencies = [
  "dpaa2-config",
  "dpaa2-hal",
  "dpaa2-mc",
+ "dpaa2-trace",
  "proptest",
  "serde",
  "serde_json",

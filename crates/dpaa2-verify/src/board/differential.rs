@@ -192,6 +192,17 @@ fn masked(family: &str, cmd: &[u8; 64]) -> [u8; 64] {
     cmd
 }
 
+/// The token-canonical, string-masked form of a frame `family` carries: the frame
+/// the diff compares (mc-portal-backend design D15). `None` when no verb of the
+/// family renders it.
+pub(crate) fn canonical(family: &str, cmd: &[u8; 64]) -> Option<[u8; 64]> {
+    let row = FAMILIES.iter().find(|f| f.name == family)?;
+    match (row.rerender)(&masked(row.name, cmd)) {
+        Rerender::Rendered { canonical, .. } => Some(canonical),
+        Rerender::NotInFamily | Rerender::OutOfDomain { .. } => None,
+    }
+}
+
 /// The row for one frame attributed to `family`; `None` is unattributed.
 fn judge(family: Option<&Row>, cmd: &[u8; 64]) -> Report {
     let Some(family) = family else {

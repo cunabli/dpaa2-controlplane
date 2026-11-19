@@ -18,12 +18,15 @@ use dpaa2_api::contract::WireControl;
 use dpaa2_api::core::model::{DprcId, ObservedTopology};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
+use dpaa2_trace::CaptureSource;
 
 use crate::board::adapter::{
     Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
 };
+use crate::board::capture::Recorder;
 use crate::board::driver::{
-    BoardIo, Decision, DriveConfig, Outcome, Prompt, Southbound, StepRecord, drive_trace_records,
+    BoardIo, Decision, DriveConfig, Outcome, Prompt, Southbound, StepRecord, Witness,
+    drive_trace_records,
 };
 use crate::board::safety::RunClass;
 use crate::board::teardown::{self, TeardownRecord};
@@ -508,16 +511,23 @@ struct LegRecord<'a> {
     southbound: String,
 }
 
+/// A leg's wire port: the primitives it actuates and the frames it carried.
+pub trait LegWire: WireControl + CaptureSource {}
+
+impl<T: WireControl + CaptureSource> LegWire for T {}
+
 /// The board seams one differential drives.
 pub struct Seams<'a> {
     /// Builds the wire port for a forcing.
-    pub build: &'a mut dyn FnMut(Southbound) -> Result<Box<dyn WireControl>, String>,
+    pub build: &'a mut dyn FnMut(Southbound) -> Result<Box<dyn LegWire>, String>,
     /// The fixed instrument: restool's census walk, for both legs.
     pub observe: &'a mut dyn FnMut() -> Result<Census, String>,
     /// Read-backs and sysfs.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
     pub transcript: &'a mut dyn std::io::Write,
+    /// The capture tap, one bracket per leg; `None` runs untapped.
+    pub recorder: Option<&'a mut dyn Recorder>,
 }
 
 /// One differential's inputs.
@@ -641,7 +651,14 @@ fn leg(
         seams.io,
         &mut Unattended,
         seams.transcript,
-        &mut records,
+        Witness {
+            records: &mut records,
+            captures: &*wire,
+            recorder: seams
+                .recorder
+                .as_mut()
+                .map(|r| &mut **r as &mut dyn Recorder),
+        },
     );
     let mut stop = match walked {
         Ok(Outcome::Completed) => None,
@@ -846,6 +863,12 @@ mod tests {
         }
     }
 
+    impl CaptureSource for FakeMc {
+        fn drain_captures(&self) -> Vec<dpaa2_trace::Capture> {
+            Vec::new()
+        }
+    }
+
     /// Board double: empty read-backs, no driver bound anywhere.
     struct Quiet;
 
@@ -911,7 +934,7 @@ mod tests {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::flip(Family::Dpni).unwrap();
         let w = Rc::clone(&world);
-        let mut build = move |forcing: Southbound| -> Result<Box<dyn WireControl>, String> {
+        let mut build = move |forcing: Southbound| -> Result<Box<dyn LegWire>, String> {
             Ok(Box::new(FakeMc {
                 world: Rc::clone(&w),
                 seed: if forcing == candidate {
@@ -941,6 +964,7 @@ mod tests {
                 observe: &mut look,
                 io: &mut Quiet,
                 transcript: &mut transcript,
+                recorder: None,
             },
         )
         .unwrap();

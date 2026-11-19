@@ -20,6 +20,8 @@ clap.workspace = true
 dpaa2-api.workspace = true
 dpaa2-hal.workspace = true
 dpaa2-mc.workspace = true
+# The capture-tap referee decodes journal captures against the tap corpus (ADR-0027).
+dpaa2-trace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

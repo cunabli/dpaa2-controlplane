@@ -161,7 +161,7 @@
       pre-settle delta recorded as a settle-window finding; verify
       offline against the fake MC with a seeded divergence and a seeded
       timing-only delta.
-- [ ] 6.4 Wire the capture-tap referee cross-check: during tapped runs the
+- [x] 6.4 Wire the capture-tap referee cross-check: during tapped runs the
       tap payload must equal the journal's sent frame per step; verify
       offline against recorded tap output, board confirmation rides the
       campaign sittings.

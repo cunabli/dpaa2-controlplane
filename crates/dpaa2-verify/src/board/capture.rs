@@ -1,9 +1,12 @@
 //! The passive ioctl-payload capture tap (dpsw-typestate D7; ADR-0004 §6/§8).
 //!
-//! A board sitting records restool's 64-byte MC command and response of every
-//! `SEND_MC_COMMAND` ioctl with a system-wide bpftrace program filtered on
-//! `comm == "restool"` and the one request value. This module is the offline
-//! half — it parses that recorder's text into typed per-step records and
+//! A board sitting records the 64-byte MC command and response of every
+//! `SEND_MC_COMMAND` ioctl with a system-wide bpftrace program filtered on the
+//! one request value and on its writers: `comm == "restool"` or the harness's
+//! own pid, so the payloads of both backends cross the tap
+//! (mc-portal-backend design D10). The widened predicate needs a re-blessed
+//! self-test capture at the first sitting that runs it. This module is the
+//! offline half — it parses that recorder's text into typed per-step records and
 //! serializes them as the `mc-portal-backend` (#10) encode-fixture corpus — and
 //! the live half: the `Recorder` seam the driver brackets each step with, its
 //! null and bpftrace implementations.
@@ -309,8 +312,9 @@ fn sanitize_tag(tag: &str) -> String {
 }
 
 /// The live recorder: a system-wide bpftrace program on the ioctl tracepoints,
-/// filtered to restool's `SEND_MC_COMMAND`. One instance per sitting; it spawns
-/// a fresh bpftrace per step so each step's payload is a file of its own
+/// filtered to `SEND_MC_COMMAND` from restool and this harness. One instance per
+/// sitting; it spawns a fresh bpftrace per bracket so each bracket's payload is a
+/// file of its own
 /// (`capture-<tag>.mc` under the results directory). Both the `bpftrace` and
 /// `restool` program paths are constructor seams so the preamble is testable
 /// with no board.
@@ -346,10 +350,12 @@ impl BpftraceRecorder {
 
     /// The bpftrace program text (the recorder's grammar lives in the module
     /// docs). System-wide tracepoints, so restool children are seen with no
-    /// follow-forks logic.
+    /// follow-forks logic; the harness's own pid admits the portal backend's
+    /// frames (mc-portal-backend design D10).
     fn program() -> String {
+        let harness = std::process::id();
         format!(
-            "tracepoint:syscalls:sys_enter_ioctl /comm == \"restool\" && args->cmd == {MC_IOCTL_CMD:#x}/ \
+            "tracepoint:syscalls:sys_enter_ioctl /(comm == \"restool\" || pid == {harness}) && args->cmd == {MC_IOCTL_CMD:#x}/ \
              {{ @p[tid] = args->arg; printf(\"CMD fd=%d %r\\n\", args->fd, buf(args->arg, 64)); }} \
              tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ \
              {{ printf(\"RSP ret=%d %r\\n\", args->ret, buf(@p[tid], 64)); delete(@p[tid]); }}"
