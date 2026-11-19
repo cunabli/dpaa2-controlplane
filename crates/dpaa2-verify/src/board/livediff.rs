@@ -1,0 +1,1070 @@
+//! The live differential (mc-portal-backend design D7, D8): one plan runs twice, the
+//! restool baseline first and the caller's candidate forcing second, and the two
+//! settled censuses and refusal surfaces are diffed.
+//!
+//! The walk is fully automated: no operator prompt is ever answered but with abort,
+//! so a plan needing a human ends its leg as a named
+//! [`Incomplete`](crate::board::livediff::Incomplete). Each leg drives to completion,
+//! settles, observes, tears down through the typed choreography
+//! (mc-portal-backend design D17), and passes the floor gate: the board must settle
+//! back to the census anchored before the first leg. Every observation attempt lands in
+//! the transcript; wall-clock is instrumentation only and never takes part in equality.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
+
+use dpaa2_api::contract::WireControl;
+use dpaa2_api::core::model::{DprcId, ObservedTopology};
+use dpaa2_api::plan::dprc::ObservedContainer;
+use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
+
+use crate::board::adapter::{
+    Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
+};
+use crate::board::driver::{
+    BoardIo, Decision, DriveConfig, Outcome, Prompt, Southbound, StepRecord, drive_trace_records,
+};
+use crate::board::safety::RunClass;
+use crate::board::teardown::{self, TeardownRecord};
+
+/// One observation through the fixed instrument, restool's census walk for both legs:
+/// the root container's dpnis and dpmacs and every child container.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Census {
+    /// The root container's dpnis and dpmacs.
+    pub topology: ObservedTopology,
+    /// Every child container of the root, with its residents.
+    pub containers: BTreeMap<DprcId, ObservedContainer>,
+}
+
+/// A census as canonical rows, `(object, field)` to value, ordered by key.
+pub type Rows = BTreeMap<(String, &'static str), String>;
+
+/// The canonical rows of `census`. Values that name an object are its bare name, so
+/// renaming reaches them.
+#[must_use]
+pub fn rows(census: &Census) -> Rows {
+    let mut rows = Rows::new();
+    let mut put = |object: String, field, value: String| {
+        rows.insert((object, field), value);
+    };
+    for d in &census.topology.dpnis {
+        let id = d.id.to_string();
+        put(id.clone(), "label", format!("{:?}", d.label));
+        put(
+            id.clone(),
+            "connected_to",
+            d.connected_to.map_or_else(String::new, |m| m.to_string()),
+        );
+        put(id.clone(), "mac", format!("{:?}", d.mac));
+        put(id.clone(), "netdev", format!("{:?}", d.netdev));
+        put(id.clone(), "attributes", format!("{:?}", d.attributes));
+        put(id, "cfg", format!("{:?}", d.cfg_observation));
+    }
+    for m in &census.topology.dpmacs {
+        put(m.id.to_string(), "link_type", format!("{:?}", m.link_type));
+        put(m.id.to_string(), "mac", format!("{:?}", m.mac));
+    }
+    for (id, c) in &census.containers {
+        let name = id.to_string();
+        put(name.clone(), "state", format!("{:?}", c.state));
+        put(name.clone(), "options", format!("{:?}", c.options));
+        put(name.clone(), "label", format!("{:?}", c.label));
+        put(name.clone(), "placement", format!("{:?}", c.placement));
+        for (resident, r) in &c.residents {
+            put(resident.to_string(), "container", name.clone());
+            put(resident.to_string(), "plugged", r.plugged.to_string());
+        }
+    }
+    rows
+}
+
+/// The census canonicalized through one run's own witness: every object the run
+/// created is renamed to its model id, in keys and in values that name it; boot
+/// objects keep their literal names.
+fn canonical(rows: &Rows, renames: &BTreeMap<String, String>) -> Rows {
+    let rename = |name: &String| renames.get(name).unwrap_or(name).clone();
+    rows.iter()
+        .map(|((object, field), value)| ((rename(object), *field), rename(value)))
+        .collect()
+}
+
+/// Board name to `<model id>@model` for every create the run's records bound.
+fn renames(trace: &MbtTrace, records: &[StepRecord]) -> BTreeMap<String, String> {
+    records
+        .iter()
+        .filter_map(|r| {
+            let (pre, post) = states(trace, r.index)?;
+            Some((
+                r.created.clone()?,
+                format!("{}@model", created_object(pre, post)?),
+            ))
+        })
+        .collect()
+}
+
+/// The states around trace step `index`.
+fn states(trace: &MbtTrace, index: usize) -> Option<(&MachineView, &MachineView)> {
+    let post = &trace.steps.get(index)?.post;
+    let pre = match index {
+        0 => &trace.init,
+        _ => &trace.steps[index - 1].post,
+    };
+    Some((pre, post))
+}
+
+/// The settle budget: calibration knobs tuned at the board sittings, never constants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettleBudget {
+    /// The most observations one settle takes.
+    pub max_attempts: u32,
+    /// No observation starts once this much time has passed since the first.
+    pub deadline: Duration,
+    /// The pause between observations.
+    pub pause: Duration,
+}
+
+impl Default for SettleBudget {
+    fn default() -> Self {
+        Self {
+            max_attempts: 10,
+            deadline: Duration::from_secs(30),
+            pause: Duration::from_secs(1),
+        }
+    }
+}
+
+/// One observation attempt as the transcript keeps it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ObserveRecord {
+    /// Always `"observe"`.
+    pub kind: String,
+    /// The observation point (`anchor`, `baseline`, `floor after baseline`, ...).
+    pub point: String,
+    /// The attempt index, from 1.
+    pub attempt: u32,
+    /// Milliseconds since the settle's first attempt began.
+    pub elapsed_ms: u64,
+    /// The canonical rows' hash, when the census was read.
+    pub hash: Option<String>,
+    /// The canonical row count, when the census was read.
+    pub rows: Option<usize>,
+    /// The observation error, when it was not.
+    pub error: Option<String>,
+    /// Whether this attempt equalled the one before it.
+    pub settled: bool,
+}
+
+/// One settled observation point: its first snapshot and its last, settled one.
+#[derive(Debug, Clone)]
+struct Settled {
+    point: String,
+    first: Rows,
+    last: Rows,
+}
+
+/// Polls `observe` until two consecutive censuses are equal or `budget` runs out.
+fn settle(
+    point: &str,
+    observe: &mut dyn FnMut() -> Result<Census, String>,
+    budget: SettleBudget,
+    transcript: &mut dyn std::io::Write,
+) -> Result<Result<Settled, Incomplete>, String> {
+    let start = Instant::now();
+    let mut first = None;
+    let mut last: Option<Rows> = None;
+    let mut attempts = 0;
+    while attempts < budget.max_attempts {
+        if attempts > 0 {
+            if start.elapsed() >= budget.deadline {
+                break;
+            }
+            std::thread::sleep(budget.pause);
+        }
+        attempts += 1;
+        let (read, error) = match observe() {
+            Ok(census) => (Some(rows(&census)), None),
+            Err(e) => (None, Some(e)),
+        };
+        let settled = read.is_some() && read == last;
+        write_line(
+            transcript,
+            &ObserveRecord {
+                kind: "observe".to_owned(),
+                point: point.to_owned(),
+                attempt: attempts,
+                elapsed_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
+                hash: read.as_ref().map(|r| {
+                    let mut h = DefaultHasher::new();
+                    r.hash(&mut h);
+                    format!("{:016x}", h.finish())
+                }),
+                rows: read.as_ref().map(BTreeMap::len),
+                error,
+                settled,
+            },
+        )?;
+        if settled {
+            return Ok(Ok(Settled {
+                point: point.to_owned(),
+                first: first.unwrap_or_default(),
+                last: read.unwrap_or_default(),
+            }));
+        }
+        if first.is_none() {
+            first.clone_from(&read);
+        }
+        last = read;
+    }
+    Ok(Err(Incomplete::Unsettled {
+        point: point.to_owned(),
+        attempts,
+    }))
+}
+
+fn write_line(
+    transcript: &mut dyn std::io::Write,
+    line: &impl serde::Serialize,
+) -> Result<(), String> {
+    writeln!(
+        transcript,
+        "{}",
+        serde_json::to_string(line).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The settle-window finding of one observation point, if its first snapshot moved.
+fn finding(s: &Settled) -> Option<Finding> {
+    first_delta(&s.first, &s.last).map(|delta| Finding {
+        point: s.point.clone(),
+        delta,
+    })
+}
+
+/// The first row where two row sets differ, if any.
+fn first_delta(a: &Rows, b: &Rows) -> Option<RowDelta> {
+    let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    keys.into_iter().find_map(|key| {
+        let (x, y) = (a.get(key), b.get(key));
+        (x != y).then(|| RowDelta {
+            object: key.0.clone(),
+            field: key.1,
+            baseline: x.cloned(),
+            candidate: y.cloned(),
+        })
+    })
+}
+
+/// Which leg of the differential.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+    /// The restool-forced baseline, always first.
+    Baseline,
+    /// The caller's candidate forcing, always second.
+    Candidate,
+}
+
+impl Run {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Baseline => "baseline",
+            Self::Candidate => "candidate",
+        }
+    }
+}
+
+/// One differing canonical row. For a floor, `baseline` is the anchor and
+/// `candidate` the floor; for a settle-window finding, the first snapshot and the
+/// settled one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowDelta {
+    /// The object, its model id when the run created it.
+    pub object: String,
+    /// The field.
+    pub field: &'static str,
+    /// The left side's value; `None` when the row is absent there.
+    pub baseline: Option<String>,
+    /// The right side's value; `None` when the row is absent there.
+    pub candidate: Option<String>,
+}
+
+/// The first divergence between the two legs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Divergence {
+    /// The settled canonical censuses differ at this row.
+    Census(RowDelta),
+    /// The refusal surfaces differ at this step, and no equivalence class explains it.
+    Refusal {
+        /// The step's run-scoped sequence number.
+        seq: usize,
+        /// The step's family.
+        family: &'static str,
+        /// The step's verb, the model action's name.
+        verb: String,
+        /// The baseline leg as read from its evidence.
+        baseline: String,
+        /// The candidate leg as read from its evidence.
+        candidate: String,
+    },
+}
+
+/// Why the differential could not render a comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Incomplete {
+    /// An observation point never settled within its budget.
+    Unsettled {
+        /// The observation point.
+        point: String,
+        /// The attempts taken.
+        attempts: u32,
+    },
+    /// A leg stopped before its last step (an operator step, aborted unanswered).
+    Stopped {
+        /// The leg.
+        run: Run,
+        /// How the walk ended.
+        outcome: Outcome,
+    },
+    /// A leg could not be built or failed outright.
+    Failed {
+        /// The leg.
+        run: Run,
+        /// The error.
+        error: String,
+    },
+    /// A leg's teardown left failed steps; they are also on the transcript.
+    Teardown {
+        /// The leg.
+        run: Run,
+        /// The failed steps.
+        failed: Vec<TeardownRecord>,
+    },
+}
+
+/// The differential's verdict: a total partition, one variant per run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// Settled censuses and refusal surfaces agree, and every first snapshot already
+    /// was settled.
+    Equal,
+    /// They agree once settled, and some first snapshot was not: the report's findings
+    /// name the settle window, never a divergence.
+    SettleWindow,
+    /// The legs diverge.
+    Diverged(Divergence),
+    /// The board did not settle back to the anchor after a leg's teardown.
+    DirtyFloor {
+        /// The leg whose teardown left the floor dirty.
+        after: Run,
+        /// The first row where the floor differs from the anchor.
+        first: RowDelta,
+    },
+    /// The plan creates an object class the census cannot see and the uncounted
+    /// allowlist does not name: residue.
+    Uncounted(String),
+    /// No comparison was possible.
+    Incomplete(Incomplete),
+}
+
+impl Verdict {
+    /// Whether the candidate passed.
+    #[must_use]
+    pub fn pass(&self) -> bool {
+        matches!(self, Self::Equal | Self::SettleWindow)
+    }
+}
+
+/// A settle-window finding: an observation point whose first snapshot differs from
+/// its settled one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The observation point.
+    pub point: String,
+    /// The first row that moved between the first snapshot and the settled one.
+    pub delta: RowDelta,
+}
+
+/// Everything the differential found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    /// The verdict.
+    pub verdict: Verdict,
+    /// Settle-window findings, every observation point's.
+    pub findings: Vec<Finding>,
+    /// Steps whose refusal legs differ in an explained equivalence class.
+    pub refusals: Vec<(usize, Equivalence)>,
+    /// The object classes the plan creates that the census cannot see, by name.
+    pub uncounted: Vec<String>,
+}
+
+/// The object classes the census cannot see, as `(family, created in the root)`: the
+/// root container's residents beyond dpnis, dpmacs, and child containers, and
+/// grandchild containers. Kept equal to the census's actual blind spots by
+/// [`check_uncounted`].
+pub const UNCOUNTED: [(Family, bool); 14] = [
+    (Family::Dpbp, true),
+    (Family::Dpcon, true),
+    (Family::Dpio, true),
+    (Family::Dpmcp, true),
+    (Family::Dpsw, true),
+    (Family::Dpdmux, true),
+    (Family::Dpseci, true),
+    (Family::Dpaiop, true),
+    (Family::Dpci, true),
+    (Family::Dpdmai, true),
+    (Family::Dpdcei, true),
+    (Family::Dprtc, true),
+    (Family::Dpdbg, true),
+    (Family::Dprc, false),
+];
+
+/// Whether the census sees objects of `family` created in the root (`in_root`) or in
+/// a child container.
+fn counted(family: Family, in_root: bool) -> bool {
+    match (family, in_root) {
+        (Family::Dpni | Family::Dpmac | Family::Dprc, true) => true,
+        (Family::Dprc, false) => false,
+        (_, root) => !root,
+    }
+}
+
+fn class_name((family, in_root): (Family, bool)) -> String {
+    let place = if in_root {
+        "the root container"
+    } else {
+        "a child container"
+    };
+    format!("{family} in {place}")
+}
+
+/// The allowlist law, both ways (the 6.1 uncovered law): every class the census
+/// cannot see is named in `allowlist`, and every entry is one it cannot see.
+///
+/// # Errors
+///
+/// Names an unnamed blind spot or a stale entry.
+pub fn check_uncounted(allowlist: &[(Family, bool)]) -> Result<(), String> {
+    for class in dpaa2_api::core::family::ALL_FAMILIES
+        .into_iter()
+        .flat_map(|f| [(f, true), (f, false)])
+    {
+        let blind = !counted(class.0, class.1);
+        if blind && !allowlist.contains(&class) {
+            return Err(format!(
+                "the census cannot see {} and the allowlist does not name it",
+                class_name(class)
+            ));
+        }
+        if !blind && allowlist.contains(&class) {
+            return Err(format!(
+                "allowlist entry {} is stale: the census sees it",
+                class_name(class)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The classes `trace` creates that the census cannot see, by name.
+fn uncounted(trace: &MbtTrace, allowlist: &[(Family, bool)]) -> Result<Vec<String>, String> {
+    let mut named = BTreeSet::new();
+    for index in 0..trace.steps.len() {
+        let Some((pre, post)) = states(trace, index) else {
+            continue;
+        };
+        let Some(c) = created_object(pre, post) else {
+            continue;
+        };
+        let in_root = post.objs.get(&c).and_then(|o| o.parent) == Some(ROOT_DPRC);
+        if counted(c.fam, in_root) {
+            continue;
+        }
+        if !allowlist.contains(&(c.fam, in_root)) {
+            return Err(class_name((c.fam, in_root)));
+        }
+        named.insert(class_name((c.fam, in_root)));
+    }
+    Ok(named.into_iter().collect())
+}
+
+/// The prompt of an automated walk: nobody answers, so every question aborts.
+struct Unattended;
+
+impl Prompt for Unattended {
+    fn confirm(&mut self, _question: &str, _skippable: bool) -> Decision {
+        Decision::Abort
+    }
+
+    fn note(&mut self, _text: &str) {}
+}
+
+/// One leg's marker line on the transcript.
+#[derive(serde::Serialize)]
+struct LegRecord<'a> {
+    kind: &'a str,
+    run: &'a str,
+    southbound: String,
+}
+
+/// The board seams one differential drives.
+pub struct Seams<'a> {
+    /// Builds the wire port for a forcing.
+    pub build: &'a mut dyn FnMut(Southbound) -> Result<Box<dyn WireControl>, String>,
+    /// The fixed instrument: restool's census walk, for both legs.
+    pub observe: &'a mut dyn FnMut() -> Result<Census, String>,
+    /// Read-backs and sysfs.
+    pub io: &'a mut dyn BoardIo,
+    /// The JSON-lines transcript every step and observation lands in.
+    pub transcript: &'a mut dyn std::io::Write,
+}
+
+/// One differential's inputs.
+#[derive(Debug, Clone, Copy)]
+pub struct Differential<'a> {
+    /// The plan both legs run.
+    pub trace: &'a MbtTrace,
+    /// The run's declared traffic class.
+    pub run: RunClass,
+    /// The candidate leg's forcing (`Flip(family)` for a campaign step).
+    pub candidate: Southbound,
+    /// The settle budget for every observation point.
+    pub budget: SettleBudget,
+    /// The uncounted allowlist; [`UNCOUNTED`] on the board.
+    pub uncounted: &'a [(Family, bool)],
+}
+
+/// What one completed leg left.
+struct LegResult {
+    records: Vec<StepRecord>,
+    observed: Settled,
+    floor: Settled,
+}
+
+/// Runs the differential.
+///
+/// # Errors
+///
+/// Fails only on a transcript write failure; every board outcome is a [`Verdict`].
+pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String> {
+    let mut report = Report {
+        verdict: Verdict::Equal,
+        findings: Vec::new(),
+        refusals: Vec::new(),
+        uncounted: Vec::new(),
+    };
+    // A blind spot is known before the board is touched.
+    match uncounted(d.trace, d.uncounted) {
+        Ok(named) => report.uncounted = named,
+        Err(class) => {
+            report.verdict = Verdict::Uncounted(class);
+            return Ok(report);
+        }
+    }
+    let anchor = match settle("anchor", seams.observe, d.budget, seams.transcript)? {
+        Ok(anchor) => anchor,
+        Err(why) => {
+            report.verdict = Verdict::Incomplete(why);
+            return Ok(report);
+        }
+    };
+    report.findings.extend(finding(&anchor));
+    let mut legs = Vec::new();
+    for (run, forcing) in [
+        (Run::Baseline, Southbound::Restool),
+        (Run::Candidate, d.candidate),
+    ] {
+        let leg = match leg(d, seams, run, forcing)? {
+            Ok(leg) => leg,
+            Err(why) => {
+                report.verdict = Verdict::Incomplete(why);
+                return Ok(report);
+            }
+        };
+        report
+            .findings
+            .extend([&leg.observed, &leg.floor].into_iter().filter_map(finding));
+        if let Some(first) = first_delta(&anchor.last, &leg.floor.last) {
+            report.verdict = Verdict::DirtyFloor { after: run, first };
+            return Ok(report);
+        }
+        legs.push(leg);
+    }
+    let (b, c) = (&legs[0], &legs[1]);
+    let divergence = refusal_divergence(d.trace, &b.records, &c.records, &mut report.refusals)
+        .or_else(|| {
+            first_delta(
+                &canonical(&b.observed.last, &renames(d.trace, &b.records)),
+                &canonical(&c.observed.last, &renames(d.trace, &c.records)),
+            )
+            .map(Divergence::Census)
+        });
+    report.verdict = match divergence {
+        Some(divergence) => Verdict::Diverged(divergence),
+        None if report.findings.is_empty() => Verdict::Equal,
+        None => Verdict::SettleWindow,
+    };
+    Ok(report)
+}
+
+/// Drives one leg, observes it settled, tears it down, and settles the floor.
+fn leg(
+    d: &Differential<'_>,
+    seams: &mut Seams<'_>,
+    run: Run,
+    forcing: Southbound,
+) -> Result<Result<LegResult, Incomplete>, String> {
+    write_line(
+        seams.transcript,
+        &LegRecord {
+            kind: "leg",
+            run: run.as_str(),
+            southbound: forcing.to_string(),
+        },
+    )?;
+    let wire = match (seams.build)(forcing) {
+        Ok(wire) => wire,
+        Err(error) => return Ok(Err(Incomplete::Failed { run, error })),
+    };
+    let cfg = DriveConfig {
+        run: d.run,
+        learning: false,
+        southbound: forcing,
+        complete: true,
+    };
+    let mut records = Vec::new();
+    let walked = drive_trace_records(
+        d.trace,
+        cfg,
+        &*wire,
+        seams.io,
+        &mut Unattended,
+        seams.transcript,
+        &mut records,
+    );
+    let mut stop = match walked {
+        Ok(Outcome::Completed) => None,
+        Ok(outcome) => Some(Incomplete::Stopped { run, outcome }),
+        Err(error) => Some(Incomplete::Failed { run, error }),
+    };
+    let observed = if stop.is_none() {
+        match settle(run.as_str(), seams.observe, d.budget, seams.transcript)? {
+            Ok(settled) => Some(settled),
+            Err(why) => {
+                stop = Some(why);
+                None
+            }
+        }
+    } else {
+        None
+    };
+    // Teardown always runs, whatever the walk left.
+    let torn = match teardown::plan(d.trace, &records) {
+        Ok(plan) => teardown::walk(&plan, &*wire, seams.io, seams.transcript)?,
+        Err(error) => {
+            return Ok(Err(stop.unwrap_or(Incomplete::Failed { run, error })));
+        }
+    };
+    if let Some(why) = stop {
+        return Ok(Err(why));
+    }
+    if let teardown::Outcome::Incomplete(failed) = torn {
+        return Ok(Err(Incomplete::Teardown { run, failed }));
+    }
+    let point = format!("floor after {}", run.as_str());
+    let floor = match settle(&point, seams.observe, d.budget, seams.transcript)? {
+        Ok(floor) => floor,
+        Err(why) => return Ok(Err(why)),
+    };
+    Ok(Ok(LegResult {
+        records,
+        observed: observed.unwrap_or_else(|| floor.clone()),
+        floor,
+    }))
+}
+
+/// The first step whose refusal legs no equivalence class explains; explained
+/// non-equal classes are collected into `explained`.
+fn refusal_divergence(
+    trace: &MbtTrace,
+    baseline: &[StepRecord],
+    candidate: &[StepRecord],
+    explained: &mut Vec<(usize, Equivalence)>,
+) -> Option<Divergence> {
+    for (b, c) in baseline.iter().zip(candidate) {
+        let read = |r: &StepRecord| r.actuated.as_deref().map(Leg::of);
+        let (lb, lc) = (read(b), read(c));
+        let verdict = match (&lb, &lc) {
+            (Some(x), Some(y)) => classify(x, y),
+            (None, None) => Some(Equivalence::Equal),
+            _ => None,
+        };
+        match verdict {
+            Some(Equivalence::Equal) => {}
+            Some(other) => explained.push((b.index, other)),
+            None => {
+                let (family, verb) = shape(&trace.steps[b.index].action);
+                return Some(Divergence::Refusal {
+                    seq: b.index,
+                    family,
+                    verb,
+                    baseline: format!("{lb:?}"),
+                    candidate: format!("{lc:?}"),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// A step's family and verb, as the trace vocabulary names them.
+fn shape(action: &ModelAction) -> (&'static str, String) {
+    let family = match action {
+        ModelAction::CreateObject { fam, .. } => *fam,
+        ModelAction::CreateContainer { .. } => Family::Dprc,
+        _ => action.refs().first().map_or(Family::Dprc, |r| r.fam),
+    };
+    let title = format!("{action:?}");
+    let verb = title
+        .split([' ', '{'])
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    (family.as_str(), verb)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use dpaa2_api::contract::{Actuated, Applied, Primitive};
+    use dpaa2_api::core::model::{DpniId, ObjectRef, ObservedDpni};
+
+    use super::*;
+    use crate::board::adapter::{BindView, MbtStep, ObjRef, ObjView};
+    use crate::board::driver::RestoolRun;
+    use crate::board::safety::TrafficClass;
+
+    /// What the fake MC seeds into the candidate leg.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Seed {
+        /// Nothing: the candidate behaves as the baseline.
+        None,
+        /// Created objects show only after this many observations.
+        Latency(u32),
+        /// Created dpnis read back a MAC the baseline's do not.
+        Mac,
+        /// Created dpnis' netdev changes on every observation.
+        Churn,
+        /// Destroys report success and leave the object.
+        Leak,
+        /// Creates are refused with an MC status.
+        Refuse,
+    }
+
+    /// The fake board both wires and the observer share.
+    #[derive(Default)]
+    struct World {
+        /// Created object -> (observation count it shows from, seeded MAC, churns).
+        objects: BTreeMap<ObjectRef, (u32, bool, bool)>,
+        observations: u32,
+        next: u32,
+    }
+
+    /// A wire over the shared world; `seed` applies when it was built for the
+    /// candidate forcing.
+    struct FakeMc {
+        world: Rc<RefCell<World>>,
+        seed: Seed,
+    }
+
+    impl WireControl for FakeMc {
+        fn actuate(&self, step: &Primitive) -> Actuated {
+            let mut w = self.world.borrow_mut();
+            let outcome = match step {
+                Primitive::Create { .. } if self.seed == Seed::Refuse => {
+                    return Actuated {
+                        outcome: Ok(Err(dpaa2_api::core::error::Error::McStatus { status: 0x4 })),
+                        evidence: Vec::new(),
+                    };
+                }
+                Primitive::Create { family, .. } => {
+                    w.next += 1;
+                    let obj = ObjectRef::new(*family, w.next);
+                    let shows = w.observations
+                        + match self.seed {
+                            Seed::Latency(k) => k,
+                            _ => 0,
+                        };
+                    w.objects.insert(
+                        obj,
+                        (shows, self.seed == Seed::Mac, self.seed == Seed::Churn),
+                    );
+                    Applied::Created(obj)
+                }
+                Primitive::Destroy { object } => {
+                    if self.seed != Seed::Leak {
+                        w.objects.remove(object);
+                    }
+                    Applied::Done
+                }
+                _ => Applied::Done,
+            };
+            Actuated {
+                outcome: Ok(Ok(outcome)),
+                evidence: Vec::new(),
+            }
+        }
+    }
+
+    fn observe(world: &Rc<RefCell<World>>) -> Census {
+        let mut w = world.borrow_mut();
+        w.observations += 1;
+        let now = w.observations;
+        let dpnis = w
+            .objects
+            .iter()
+            .filter(|(o, (shows, ..))| o.family() == Family::Dpni && *shows < now)
+            .map(|(o, &(_, mac, churn))| ObservedDpni {
+                id: DpniId::new(o.ordinal()),
+                label: None,
+                connected_to: None,
+                mac: mac.then(|| dpaa2_api::core::model::MacAddr::new([2, 0, 0, 0, 0, 9])),
+                netdev: churn.then(|| format!("eth{now}")),
+                attributes: BTreeMap::new(),
+                cfg_observation: None,
+            })
+            .collect();
+        Census {
+            topology: ObservedTopology {
+                dpnis,
+                dpmacs: Vec::new(),
+            },
+            containers: BTreeMap::new(),
+        }
+    }
+
+    /// Board double: empty read-backs, no driver bound anywhere.
+    struct Quiet;
+
+    impl BoardIo for Quiet {
+        fn restool(&mut self, _argv: &[String]) -> RestoolRun {
+            RestoolRun::default()
+        }
+
+        fn exec(&mut self, _argv: &[String]) -> (Option<i32>, String) {
+            unreachable!("a trace walk runs no hand-authored command")
+        }
+
+        fn sysfs_write(&mut self, _path: &str, _value: &str) -> bool {
+            true
+        }
+
+        fn sysfs_read(&mut self, _path: &str) -> Option<String> {
+            None
+        }
+
+        fn settle(&mut self) {}
+    }
+
+    /// init: the root container; one step creates `fam` in it.
+    fn create(fam: Family) -> MbtTrace {
+        let mut init = MachineView::default();
+        let view = |parent| ObjView {
+            parent,
+            plugged: false,
+            bus_visible: true,
+            bind: BindView::Unbound,
+            link_up: false,
+        };
+        init.objs.insert(ROOT_DPRC, view(None));
+        let mut post = init.clone();
+        post.objs
+            .insert(ObjRef { fam, num: 100 }, view(Some(ROOT_DPRC)));
+        MbtTrace {
+            init,
+            steps: vec![MbtStep {
+                action: ModelAction::CreateObject {
+                    fam,
+                    container: ROOT_DPRC,
+                },
+                post,
+            }],
+        }
+    }
+
+    const BUDGET: SettleBudget = SettleBudget {
+        max_attempts: 6,
+        deadline: Duration::from_secs(10),
+        pause: Duration::ZERO,
+    };
+
+    /// Runs the differential over `trace` with the candidate seeded `seed`, and
+    /// returns the report and the transcript lines.
+    fn differential(
+        trace: &MbtTrace,
+        seed: Seed,
+        allowlist: &[(Family, bool)],
+    ) -> (Report, Vec<serde_json::Value>) {
+        let world = Rc::new(RefCell::new(World::default()));
+        let candidate = Southbound::flip(Family::Dpni).unwrap();
+        let w = Rc::clone(&world);
+        let mut build = move |forcing: Southbound| -> Result<Box<dyn WireControl>, String> {
+            Ok(Box::new(FakeMc {
+                world: Rc::clone(&w),
+                seed: if forcing == candidate {
+                    seed
+                } else {
+                    Seed::None
+                },
+            }))
+        };
+        let w = Rc::clone(&world);
+        let mut look = move || Ok(observe(&w));
+        let mut transcript = Vec::new();
+        let d = Differential {
+            trace,
+            run: RunClass {
+                class: TrafficClass::ObjectLifecycleOnly,
+                flagged: false,
+            },
+            candidate,
+            budget: BUDGET,
+            uncounted: allowlist,
+        };
+        let report = run(
+            &d,
+            &mut Seams {
+                build: &mut build,
+                observe: &mut look,
+                io: &mut Quiet,
+                transcript: &mut transcript,
+            },
+        )
+        .unwrap();
+        let lines = std::str::from_utf8(&transcript)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        (report, lines)
+    }
+
+    /// Spec "Identical settled state passes the family": the MC ids differ between
+    /// legs (the fake never reuses one) and canonicalize to the same model id.
+    #[test]
+    fn identical_settled_state_is_equal() {
+        let (report, lines) = differential(&create(Family::Dpni), Seed::None, &UNCOUNTED);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(report.findings, []);
+        // Every observation attempt is on the transcript with its instrumentation.
+        let observes: Vec<_> = lines.iter().filter(|l| l["kind"] == "observe").collect();
+        assert!(observes.len() >= 10, "{observes:?}");
+        assert!(
+            observes
+                .iter()
+                .all(|l| l["hash"].is_string() && l["elapsed_ms"].is_u64())
+        );
+    }
+
+    /// Positive control: a backend-dependent difference fails, naming the object and
+    /// the field.
+    #[test]
+    fn a_seeded_divergence_fails_naming_it() {
+        let (report, _) = differential(&create(Family::Dpni), Seed::Mac, &UNCOUNTED);
+        let Verdict::Diverged(Divergence::Census(delta)) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(delta.object, "dpni.100@model");
+        assert_eq!(delta.field, "mac");
+        assert!(!report.verdict.pass());
+    }
+
+    /// A refusal only the candidate meets is a refusal-surface divergence naming the
+    /// step's sequence number, family, and verb.
+    #[test]
+    fn an_unexplained_refusal_diverges_naming_the_step() {
+        let (report, _) = differential(&create(Family::Dpni), Seed::Refuse, &UNCOUNTED);
+        let Verdict::Diverged(Divergence::Refusal {
+            seq, family, verb, ..
+        }) = &report.verdict
+        else {
+            panic!("{report:?}");
+        };
+        assert_eq!((*seq, *family, verb.as_str()), (0, "dpni", "CreateObject"));
+    }
+
+    /// Spec "A timing-only divergence is not a verdict": the candidate's create shows
+    /// late, the settled censuses agree, and the delta is a settle-window finding.
+    #[test]
+    fn a_timing_only_delta_is_a_settle_window_finding() {
+        let (report, _) = differential(&create(Family::Dpni), Seed::Latency(1), &UNCOUNTED);
+        assert_eq!(report.verdict, Verdict::SettleWindow, "{report:?}");
+        assert!(report.verdict.pass());
+        let finding = &report.findings[0];
+        assert_eq!(finding.point, "candidate");
+        assert_eq!(finding.delta.baseline, None, "absent in the first snapshot");
+        assert!(finding.delta.object.starts_with("dpni."));
+    }
+
+    /// A leg that never settles is a named Incomplete within its budget, not a hang.
+    #[test]
+    fn a_never_settling_leg_is_incomplete() {
+        let (report, lines) = differential(&create(Family::Dpni), Seed::Churn, &UNCOUNTED);
+        assert_eq!(
+            report.verdict,
+            Verdict::Incomplete(Incomplete::Unsettled {
+                point: "candidate".to_owned(),
+                attempts: BUDGET.max_attempts,
+            })
+        );
+        // The leg still tore down what it created.
+        assert!(
+            lines
+                .iter()
+                .any(|l| l["kind"] == "teardown" && l["phase"] == "destroy")
+        );
+    }
+
+    /// A teardown that leaves the board dirty is `DirtyFloor`, never a divergence.
+    #[test]
+    fn a_dirty_floor_is_named_apart_from_divergence() {
+        let (report, _) = differential(&create(Family::Dpni), Seed::Leak, &UNCOUNTED);
+        let Verdict::DirtyFloor { after, first } = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*after, Run::Candidate);
+        assert_eq!(first.baseline, None, "the anchor lacks the leaked object");
+        assert!(first.object.starts_with("dpni."));
+    }
+
+    /// The census cannot see a root dpbp: an allowlisted class is a named uncounted
+    /// row, an unnamed one fails before the board is touched, and the allowlist law
+    /// holds both ways.
+    #[test]
+    fn an_uncounted_class_is_named_or_fails() {
+        let trace = create(Family::Dpbp);
+        let (report, _) = differential(&trace, Seed::None, &UNCOUNTED);
+        assert_eq!(report.verdict, Verdict::Equal);
+        assert_eq!(report.uncounted, ["dpbp in the root container"]);
+
+        let unnamed: Vec<_> = UNCOUNTED
+            .into_iter()
+            .filter(|c| *c != (Family::Dpbp, true))
+            .collect();
+        let (report, lines) = differential(&trace, Seed::None, &unnamed);
+        assert_eq!(
+            report.verdict,
+            Verdict::Uncounted("dpbp in the root container".to_owned())
+        );
+        assert!(lines.is_empty(), "nothing touched the board");
+
+        check_uncounted(&UNCOUNTED).unwrap();
+        assert!(check_uncounted(&unnamed).unwrap_err().contains("dpbp"));
+        let mut stale = UNCOUNTED.to_vec();
+        stale.push((Family::Dpni, true));
+        assert!(check_uncounted(&stale).unwrap_err().contains("stale"));
+    }
+}

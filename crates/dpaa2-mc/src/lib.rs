@@ -22,6 +22,9 @@
 //! - [`wire`]: the restool leg of the wire-primitive port (mc-portal-backend design D16).
 
 pub mod dispatch;
+/// The refusal-equivalence vocabulary: the six verdicts a restool and a portal leg of
+/// one refusal stand in (mc-portal-backend design D14).
+pub mod equivalence;
 #[cfg(test)]
 mod error_surface;
 pub mod kernel;

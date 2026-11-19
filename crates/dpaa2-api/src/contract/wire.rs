@@ -146,6 +146,27 @@ pub struct RestoolInvocation {
 pub enum Evidence {
     /// A restool process run.
     Restool(RestoolInvocation),
+    /// A portal refusal's facts.
+    Portal(PortalRefusal),
+}
+
+/// The facts of one portal refusal in neutral terms (mc-portal-backend design D16),
+/// enough for the portal backend to re-derive its typed refusal by static
+/// disambiguation (mc-portal-backend design D9). The firmware status candidates an
+/// errno stands for are re-derived from it, never carried, so they cannot disagree
+/// with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortalRefusal {
+    /// The errno a failed ioctl returned; `None` when the ioctl answered or nothing was
+    /// sent (a capability preflight or a cited client guard refused first).
+    pub errno: Option<i32>,
+    /// The firmware's own status byte, when an answer frame carried one.
+    pub status: Option<u8>,
+    /// Whether the process held the verb's required capabilities, when the refusal's
+    /// typing depends on it; `None` when it does not.
+    pub capability_held: Option<bool>,
+    /// The cited restool client guard's message, when a guard refused before sending.
+    pub guard: Option<String>,
 }
 
 /// A primitive's typed outcome and its evidence. `outcome` nests: the outer `Err` is a

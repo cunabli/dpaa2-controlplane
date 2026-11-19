@@ -11,7 +11,7 @@ use std::io;
 use dpaa2_hal::{Capabilities, McStatus, TransportRefusal};
 
 // Linux errno values, `include/uapi/asm-generic/errno{,-base}.h` and `include/linux/errno.h`.
-const EPERM: i32 = 1;
+pub(crate) const EPERM: i32 = 1;
 const ENOENT: i32 = 2;
 const EIO: i32 = 5;
 const ENXIO: i32 = 6;

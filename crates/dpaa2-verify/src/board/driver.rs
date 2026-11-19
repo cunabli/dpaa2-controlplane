@@ -187,6 +187,10 @@ pub struct DriveConfig {
     /// The backend forcing the wire port was built with, named on every
     /// trace transcript line.
     pub southbound: Southbound,
+    /// Drive to completion: read-back verdicts are recorded and never stop the walk,
+    /// and a step that cannot be actuated is recorded and passed. Differential legs
+    /// only (mc-portal-backend design D7); every other run keeps the stop rule.
+    pub complete: bool,
 }
 
 /// One transcript line: the action, what was driven, what the model
@@ -226,6 +230,13 @@ pub struct StepRecord {
     pub observed: Option<Observed>,
     /// The judgement (read-back only; exit is auxiliary inside it).
     pub verdict: Option<StepVerdict>,
+    /// The portal's refusal facts for the wire primitive, rendered.
+    #[serde(default)]
+    pub portal: Vec<String>,
+    /// The wire primitive's typed outcome and evidence, kept in memory beside their
+    /// renderings; never serialized.
+    #[serde(skip)]
+    pub actuated: Option<std::rc::Rc<Actuated>>,
 }
 
 /// One raw backend run as the transcript keeps it: restool's own text, the
@@ -240,19 +251,6 @@ pub struct RawRun {
     pub stderr: String,
     /// The exit code, `None` on signal death.
     pub code: Option<i32>,
-}
-
-impl From<Evidence> for RawRun {
-    fn from(e: Evidence) -> Self {
-        match e {
-            Evidence::Restool(r) => Self {
-                argv: r.argv,
-                stdout: r.stdout,
-                stderr: r.stderr,
-                code: r.code,
-            },
-        }
-    }
 }
 
 /// How a drive ended.
@@ -307,7 +305,6 @@ pub(crate) fn render_outcome(
 ///
 /// Fails on a safety violation, an unmappable trace, or a transcript
 /// write failure. Divergences and aborts are outcomes, not errors.
-#[allow(clippy::too_many_lines)] // one linear walk, by design
 pub fn drive_trace(
     trace: &MbtTrace,
     cfg: DriveConfig,
@@ -316,6 +313,31 @@ pub fn drive_trace(
     prompt: &mut dyn Prompt,
     transcript: &mut dyn std::io::Write,
 ) -> Result<Outcome, String> {
+    drive_trace_records(trace, cfg, wire, io, prompt, transcript, &mut Vec::new())
+}
+
+/// [`drive_trace`], also appending every transcribed record to `records` in memory,
+/// typed outcomes included, so a walk that fails midway still leaves what it did.
+///
+/// # Errors
+///
+/// As [`drive_trace`]. With [`DriveConfig::complete`] set, an unmappable step is
+/// recorded and passed rather than failing the walk.
+#[allow(clippy::too_many_lines)] // one linear walk, by design
+pub fn drive_trace_records(
+    trace: &MbtTrace,
+    cfg: DriveConfig,
+    wire: &dyn WireControl,
+    io: &mut dyn BoardIo,
+    prompt: &mut dyn Prompt,
+    transcript: &mut dyn std::io::Write,
+    records: &mut Vec<StepRecord>,
+) -> Result<Outcome, String> {
+    let mut keep = |record: &StepRecord| -> Result<(), String> {
+        transcribe_step(transcript, record)?;
+        records.push(record.clone());
+        Ok(())
+    };
     safety::check_trace(cfg.run, trace).map_err(|v| v.to_string())?;
 
     // Root-container residents cannot be scratch-contained: per-step
@@ -347,18 +369,30 @@ pub fn drive_trace(
             expected: None,
             observed: None,
             verdict: None,
+            portal: Vec::new(),
+            actuated: None,
         };
 
         if per_step && prompt.confirm(&format!("step {i}: {title}"), false) == Decision::Abort {
-            transcribe_step(transcript, &record)?;
+            keep(&record)?;
             return Ok(Outcome::Aborted(i));
         }
 
         let created = crate::board::adapter::created_object(&pre, &step.post);
         let mut exit_ok = true;
-        match actuation(&step.action, &pre, &names, &CreateArgs::default())
-            .map_err(|e| format!("step {i}: {e}"))?
-        {
+        // A complete walk records a step it cannot map (an object a refused create left
+        // unbound) and passes it (mc-portal-backend design D7).
+        let act = match actuation(&step.action, &pre, &names, &CreateArgs::default()) {
+            Ok(act) => act,
+            Err(e) if cfg.complete => {
+                record.outcome = Some(format!("not actuated: {e}"));
+                keep(&record)?;
+                pre = step.post.clone();
+                continue;
+            }
+            Err(e) => return Err(format!("step {i}: {e}")),
+        };
+        match act {
             Actuation::Await(why) => {
                 record.awaited = Some(why.to_owned());
                 // A consumer-side await is nobody's work but the
@@ -372,7 +406,7 @@ pub fn drive_trace(
                 {
                     record.instruction = Some(text.clone());
                     if prompt.confirm(&text, false) == Decision::Abort {
-                        transcribe_step(transcript, &record)?;
+                        keep(&record)?;
                         return Ok(Outcome::Aborted(i));
                     }
                 }
@@ -389,29 +423,47 @@ pub fn drive_trace(
                 safety::check_primitive(cfg.run, &primitive)
                     .map_err(|v| format!("step {i}: {v}"))?;
                 record.commands.push(format!("{primitive:?}"));
-                let Actuated { outcome, evidence } = wire.actuate(&primitive);
-                exit_ok = matches!(outcome, Ok(Ok(_)));
-                record.outcome = Some(render_outcome(&outcome));
-                for e in evidence {
-                    let run = RawRun::from(e);
-                    record.stderr.push_str(&run.stderr);
-                    record.raw.push(run);
+                let actuated = wire.actuate(&primitive);
+                exit_ok = matches!(actuated.outcome, Ok(Ok(_)));
+                record.outcome = Some(render_outcome(&actuated.outcome));
+                for e in &actuated.evidence {
+                    match e {
+                        Evidence::Restool(r) => {
+                            record.stderr.push_str(&r.stderr);
+                            record.raw.push(RawRun {
+                                argv: r.argv.clone(),
+                                stdout: r.stdout.clone(),
+                                stderr: r.stderr.clone(),
+                                code: r.code,
+                            });
+                        }
+                        Evidence::Portal(facts) => record.portal.push(format!("{facts:?}")),
+                    }
                 }
                 // A refused create names nothing: the model id stays unbound
                 // and the read-back judges the absence.
-                if let (Some(c), Ok(Ok(Applied::Created(obj)))) = (created, &outcome) {
+                if let (Some(c), Ok(Ok(Applied::Created(obj)))) = (created, &actuated.outcome) {
                     let name = names
                         .bind_created(c, &obj.to_string())
                         .map_err(|e| format!("step {i}: {e}"))?;
                     record.created = Some(name);
                 }
+                record.actuated = Some(std::rc::Rc::new(actuated));
             }
         }
 
-        let expected =
-            expect(&step.action, &pre, &step.post).map_err(|e| format!("step {i}: {e}"))?;
-        let probes = readback(&step.action, &pre, &step.post, &names)
-            .map_err(|e| format!("step {i}: {e}"))?;
+        let judged = expect(&step.action, &pre, &step.post)
+            .and_then(|e| Ok((e, readback(&step.action, &pre, &step.post, &names)?)));
+        let (expected, probes) = match judged {
+            Ok(judged) => judged,
+            Err(e) if cfg.complete => {
+                record.outcome = Some(format!("not read back: {e}"));
+                keep(&record)?;
+                pre = step.post.clone();
+                continue;
+            }
+            Err(e) => return Err(format!("step {i}: {e}")),
+        };
         let outputs: Vec<String> = probes
             .iter()
             .map(|p| match p {
@@ -437,9 +489,11 @@ pub fn drive_trace(
             record.verdict = Some(verdict);
         }
         record.expected = expected;
-        transcribe_step(transcript, &record)?;
+        keep(&record)?;
 
-        if diverged {
+        // A complete walk records the verdict and goes on: unsettled read-backs are
+        // instrumentation there, never a stop (mc-portal-backend design D7).
+        if diverged && !cfg.complete {
             // A divergence is a discovery, not necessarily the end: in
             // per-step mode the operator decides whether to keep
             // probing; a promoted run stops on its own.
@@ -959,6 +1013,7 @@ mod tests {
         },
         learning: true,
         southbound: Southbound::Restool,
+        complete: false,
     };
 
     /// Prompt double: scripted decisions, keeps every question asked and

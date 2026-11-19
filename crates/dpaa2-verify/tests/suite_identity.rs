@@ -185,6 +185,7 @@ fn walk(rel: &str, southbound: Southbound) -> Run {
         },
         learning: true,
         southbound,
+        complete: false,
     };
     let mut transcript = Vec::new();
     let outcome = drive_trace(

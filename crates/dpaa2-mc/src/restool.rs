@@ -49,7 +49,7 @@ use dpaa2_trace::{Capture, CaptureSource};
 
 use crate::parse;
 use crate::parse::RawDpniAttr;
-use crate::runner::{RestoolRunner, Runner};
+use crate::runner::{RestoolRunner, RunOutcome, Runner};
 
 /// The default fsl-mc root container.
 pub const DEFAULT_CONTAINER: &str = "dprc.1";
@@ -1524,41 +1524,53 @@ impl<R: Runner> RestoolMc<R> {
                 stderr: out.stderr.clone(),
                 code: out.code,
             }));
-            if out.code == Some(0) {
-                return Ok(out.stdout);
-            }
-            // No exit code means a signal killed restool: transport failure, not a refusal (review M10; PASS3-F8).
-            if out.code.is_none() {
-                return Err(Error::Backend(format!(
-                    "restool {} died by signal: {}",
-                    args.join(" "),
-                    out.stderr.trim()
-                )));
-            }
-            // restool prints its diagnostic to stderr; fall back to stdout if empty.
-            let diag = if out.stderr.trim().is_empty() {
-                out.stdout.as_str()
-            } else {
-                out.stderr.as_str()
-            };
-            if let Some(status) = parse::parse_mc_status(diag) {
-                return Err(Error::McStatus { status });
-            }
-            let detail = diag.trim().to_owned();
             // A token-less `open()` failure is the single-opener collision (V-CONC-1); retry it, nothing else.
-            if detail.contains(PORTAL_OPEN_FAILURE) {
-                if attempt < PORTAL_OPEN_ATTEMPTS {
+            match typed_run(args, &out) {
+                Err(Error::PortalBusy { .. }) if attempt < PORTAL_OPEN_ATTEMPTS => {
                     std::thread::sleep(PORTAL_OPEN_BACKOFF);
-                    continue;
                 }
-                return Err(Error::PortalBusy {
-                    attempts: PORTAL_OPEN_ATTEMPTS,
-                    detail,
-                });
+                typed => return typed,
             }
-            return Err(Error::RestoolGuard { detail });
         }
     }
+}
+
+/// Types one restool run as the shim reads it: a clean exit is its stdout, an MC status
+/// line is the firmware's refusal, restool's `open()` collision is the busy give-up, and
+/// any other diagnostic is restool's own guard. The single parse both the shim and the
+/// refusal-equivalence reading of restool evidence use (mc-portal-backend design D14).
+///
+/// # Errors
+/// Returns the typed refusal of a run that did not exit clean.
+pub fn typed_run(args: &[&str], out: &RunOutcome) -> Result<String, Error> {
+    if out.code == Some(0) {
+        return Ok(out.stdout.clone());
+    }
+    // No exit code means a signal killed restool: transport failure, not a refusal (review M10; PASS3-F8).
+    if out.code.is_none() {
+        return Err(Error::Backend(format!(
+            "restool {} died by signal: {}",
+            args.join(" "),
+            out.stderr.trim()
+        )));
+    }
+    // restool prints its diagnostic to stderr; fall back to stdout if empty.
+    let diag = if out.stderr.trim().is_empty() {
+        out.stdout.as_str()
+    } else {
+        out.stderr.as_str()
+    };
+    if let Some(status) = parse::parse_mc_status(diag) {
+        return Err(Error::McStatus { status });
+    }
+    let detail = diag.trim().to_owned();
+    if detail.contains(PORTAL_OPEN_FAILURE) {
+        return Err(Error::PortalBusy {
+            attempts: PORTAL_OPEN_ATTEMPTS,
+            detail,
+        });
+    }
+    Err(Error::RestoolGuard { detail })
 }
 
 impl<R: Runner> RestoolMc<R> {

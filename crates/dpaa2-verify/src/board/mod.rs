@@ -18,6 +18,8 @@ pub mod generate;
 pub mod ioctlpolicy;
 /// Cross-checks the hand-maintained coverage/baseline/suite/roadmap docs.
 pub mod ledger;
+/// The live two-run differential (mc-portal-backend design D7).
+pub mod livediff;
 /// The MC command status table as code (2026-08-30-verify-foundation task 6.4).
 pub mod mcstatus;
 pub mod replay;

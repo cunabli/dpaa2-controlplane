@@ -7,12 +7,13 @@
 //! restool's print-only quirks drop. Every method the portal does not carry yet
 //! returns one typed [`Error::NotCarried`] refusal.
 
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, Evidence, McControl, PortalRefusal,
+    Primitive, WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -191,6 +192,14 @@ impl FamilyActuator for DpniActuator {
     type Create = CreateDpni;
 }
 
+/// The cited guard whose message is `text`, as the `'static` message the typed refusal
+/// carries; `None` for a message no portal guard cites.
+pub(crate) fn cited_guard(text: &str) -> Option<&'static str> {
+    [DpniActuator::NO_MAC_FILTER]
+        .into_iter()
+        .find(|cited| *cited == text)
+}
+
 impl DpniActuator {
     /// restool's message when the `NO_MAC_FILTER` guard refuses
     /// (`restool/dpni_commands.c`:2039).
@@ -321,6 +330,9 @@ pub struct PortalMc<C: Carrier> {
     root: u32,
     bus: FslMcSysfs,
     queues: u8,
+    /// The last typed refusal a session ended in, before its api collapse: the wire
+    /// leg's evidence (mc-portal-backend design D16).
+    refused: Cell<Option<PortalError>>,
 }
 
 impl PortalMc<McPortal> {
@@ -359,6 +371,7 @@ impl<C: Carrier> PortalMc<C> {
             root,
             bus,
             queues: u8::try_from(default_cores()).unwrap_or(u8::MAX),
+            refused: Cell::new(None),
         }
     }
 
@@ -387,7 +400,10 @@ impl<C: Carrier> PortalMc<C> {
     ) -> Result<T, Error> {
         let mut carrier = self.carrier.borrow_mut();
         carrier.log.drain();
-        session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(api_error)
+        session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(|e| {
+            self.refused.set(Some(e));
+            api_error(e)
+        })
     }
 
     /// The container listing object `id` of family `F`, from one rows-only walk.
@@ -694,10 +710,23 @@ impl<C: Carrier> PortalMc<C> {
 
 impl<C: Carrier> WireControl for PortalMc<C> {
     fn actuate(&self, step: &Primitive) -> Actuated {
-        // Frames ride the capture log (ADR-0027); the transcript evidence is restool's.
+        // Frames ride the capture log (ADR-0027); a refusal leaves its neutral facts as
+        // evidence, a guard the api error alone carries included (mc-portal-backend design D16).
+        self.refused.set(None);
+        let result = self.wire_step(step);
+        let facts = match (&result, self.refused.take()) {
+            (Err(_), Some(typed)) => Some(crate::equivalence::facts(typed)),
+            (Err(Error::RestoolGuard { detail }), None) => Some(PortalRefusal {
+                errno: None,
+                status: None,
+                capability_held: None,
+                guard: Some(detail.clone()),
+            }),
+            _ => None,
+        };
         Actuated {
-            outcome: crate::wire::nest(self.wire_step(step)),
-            evidence: Vec::new(),
+            outcome: crate::wire::nest(result),
+            evidence: facts.map(Evidence::Portal).into_iter().collect(),
         }
     }
 }
@@ -1643,7 +1672,8 @@ mod tests {
     }
 
     // A firmware refusal stays the typed inner status; an absent object is restool's
-    // existence guard, both decided before any verdict.
+    // existence guard, both decided before any verdict. Each leaves its neutral facts
+    // as evidence, and the facts rebuild the typed refusal (mc-portal-backend design D16).
     #[test]
     fn portal_refusals_stay_typed() {
         let mut backend = echo_portal(vec![]);
@@ -1658,6 +1688,15 @@ mod tests {
             "{:?}",
             a.outcome
         );
+        let [Evidence::Portal(facts)] = a.evidence.as_slice() else {
+            panic!("{:?}", a.evidence);
+        };
+        assert_eq!(
+            crate::equivalence::rebuild(facts),
+            Some(PortalError::Refused(Refusal::Firmware(
+                dpaa2_hal::McStatus::NoResource
+            )))
+        );
 
         let a = backend.actuate(&Primitive::Destroy {
             object: ObjectRef::new(Family::Dpbp, 9),
@@ -1666,6 +1705,11 @@ mod tests {
             matches!(&a.outcome, Ok(Err(Error::RestoolGuard { detail })) if detail == "dpbp.9 does not exist"),
             "{:?}",
             a.outcome
+        );
+        assert!(
+            matches!(a.evidence.as_slice(), [Evidence::Portal(f)] if f.guard.as_deref() == Some("dpbp.9 does not exist")),
+            "{:?}",
+            a.evidence
         );
     }
 }

@@ -78,7 +78,9 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
             created.push((c, post.objs.get(&c).and_then(|o| o.parent)));
         }
         if let ModelAction::DisconnectEdge { e } = &trace.steps[r.index].action
-            && r.outcome.as_deref() == Some("applied")
+            && r.actuated
+                .as_ref()
+                .is_some_and(|a| matches!(a.outcome, Ok(Ok(_))))
             && let Some(peer) = pre.peer_of(e.obj)
             && trace.init.objs.contains_key(&e.obj)
             && trace.init.objs.contains_key(&peer.obj)
@@ -328,6 +330,15 @@ mod tests {
             expected: None,
             observed: None,
             verdict: None,
+            portal: Vec::new(),
+            actuated: Some(std::rc::Rc::new(Actuated {
+                outcome: Ok(if outcome.starts_with("refused") {
+                    Err(dpaa2_api::core::error::Error::McStatus { status: 0x4 })
+                } else {
+                    Ok(dpaa2_api::contract::Applied::Done)
+                }),
+                evidence: Vec::new(),
+            })),
         }
     }
 

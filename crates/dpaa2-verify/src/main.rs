@@ -526,6 +526,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 },
                 learning: !promoted,
                 southbound,
+                complete: false,
             };
             let mut out = std::fs::OpenOptions::new()
                 .create(true)

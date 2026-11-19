@@ -155,7 +155,7 @@
       with the generator trap, a failed unbind never reaches destroy
       while the other objects still tear down, and a severed boot edge
       is restored last.
-- [ ] 6.3b Build the live differential driver: sequential two-run
+- [x] 6.3b Build the live differential driver: sequential two-run
       (run/observe/teardown × 2) with the standing settle discipline
       before each observation, diffing censuses and refusal surfaces, a
       pre-settle delta recorded as a settle-window finding; verify

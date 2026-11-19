@@ -19,11 +19,12 @@ use dpaa2_api::families::dpni::DpniOpt;
 use dpaa2_hal::families::dpmac::GetCounter;
 use dpaa2_hal::families::dpni::{GetAttributes, SetPrimaryMac};
 use dpaa2_hal::{
-    Capabilities, Carrier, CommandId, Dpni, Frame, FslMcSysfs, McStatus, ResponseFrame,
-    TransportRefusal, Verb,
+    Capabilities, Carrier, CommandId, Dpni, Frame, FslMcSysfs, ResponseFrame, TransportRefusal,
+    Verb,
 };
 
 use crate::PortalMc;
+use crate::equivalence::{Equivalence, Leg, holds};
 use crate::portal::{NamedCarrier, PortalError, send, session};
 use crate::portal_backend::api_error;
 use crate::portal_judgment::{HeldCapabilities, Refusal, Transport, judge};
@@ -243,38 +244,23 @@ fn check_errno(row: &ErrnoRow) -> Result<(), String> {
         Some(guess) => matches!(restool, Error::McStatus { status } if status == guess),
         None => matches!(&restool, Error::RestoolGuard { detail } if *detail == row.message),
     };
+    // The row's own candidates pin the busy and timeout classes beyond the pair.
+    let candidates = row.candidates.as_ref().map(|(f, t)| (Some(*f), t.as_str()));
+    let pinned = match row.verdict.as_str() {
+        "kernel-or-firmware-busy" => candidates == Some((row.guess, "busy")),
+        "kernel-or-firmware-timeout" => candidates == Some((row.guess, "timed-out")),
+        _ => true,
+    };
+    let shown = format!("{restool:?}");
     let holds = restool_reads_guess
-        && match row.verdict.as_str() {
-            "equal" => true,
-            "ambiguity-preserved" => matches!(
-                judged,
-                PortalError::Refused(Refusal::Ambiguous { firmware, .. })
-                    if firmware.map(McStatus::code) == row.guess
-            ),
-            "never-reached-the-firmware" => matches!(
-                judged,
-                PortalError::CapabilityMissing(_)
-                    | PortalError::Refused(
-                        Refusal::CapabilityGate | Refusal::Transport(Transport::Kernel(_))
-                    )
-            ),
-            "kernel-or-firmware-busy" => {
-                judged == PortalError::Refused(Refusal::Transport(Transport::Busy))
-                    && row.candidates.as_ref().map(|(f, t)| (Some(*f), t.as_str()))
-                        == Some((row.guess, "busy"))
-            }
-            "kernel-or-firmware-timeout" => {
-                judged == PortalError::Refused(Refusal::Transport(Transport::TimedOut))
-                    && row.candidates.as_ref().map(|(f, t)| (Some(*f), t.as_str()))
-                        == Some((row.guess, "timed-out"))
-            }
-            _ => false,
-        };
+        && pinned
+        && Equivalence::from_ir(&row.verdict)
+            .is_some_and(|v| holds(v, &Leg::Restool(restool), &Leg::Portal(judged)));
     if holds {
         Ok(())
     } else {
         Err(format!(
-            "{}: verdict {} does not hold: restool {restool:?}, portal {judged:?}",
+            "{}: verdict {} does not hold: restool {shown}, portal {judged:?}",
             row.case, row.verdict
         ))
     }
