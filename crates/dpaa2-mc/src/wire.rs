@@ -129,7 +129,7 @@ impl<R: Runner> RestoolMc<R> {
                 ..
             } => return Err(both_flags_and_shape()),
             // A dpni create names its container only outside the shim's own; restool's dpsw
-            // create always names it, as `create_dpsw_in` renders it.
+            // and dpdmux creates always name it, as their composites render them.
             Primitive::Create {
                 family,
                 container,
@@ -140,6 +140,9 @@ impl<R: Runner> RestoolMc<R> {
                     CreateShape::Dpni(cfg) => self.dpni_create_argv(cfg, *container),
                     CreateShape::Dpsw(cfg) => {
                         crate::restool::build_dpsw_create_args(cfg, &container.to_string())
+                    }
+                    CreateShape::Dpdmux(cfg) => {
+                        crate::restool::build_dpdmux_create_args(cfg, &container.to_string())
                     }
                 };
                 let out = self.wire_run(&argv, evidence)?;
@@ -211,6 +214,7 @@ mod tests {
     use dpaa2_api::contract::{McControl, RestoolCreateFlags, RestoolInvocation};
     use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::families::dpdmux::KERNEL_CFG;
     use dpaa2_api::families::dpio::Priorities;
     use dpaa2_api::families::dpni::DpniCfg;
 
@@ -327,6 +331,12 @@ mod tests {
             container: root,
             flags: None,
             shape: Some(CreateShape::Dpsw(dpsw_cfg())),
+        });
+        steps.push(Primitive::Create {
+            family: Family::Dpdmux,
+            container: root,
+            flags: None,
+            shape: Some(CreateShape::Dpdmux(KERNEL_CFG)),
         });
         for family in dpaa2_api::core::family::ALL_FAMILIES {
             steps.push(Primitive::Create {
@@ -511,6 +521,30 @@ mod tests {
             mc.runner().take(),
             [crate::restool::build_dpsw_create_args(
                 &dpsw_cfg(),
+                "dprc.2"
+            )]
+        );
+    }
+
+    /// A dpdmux shape renders restool's dpdmux create, which always names its container
+    /// (ruling R2 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.10).
+    #[test]
+    fn a_dpdmux_shape_renders_the_dpdmux_create() {
+        let mc = mc(Echo::ok());
+        let a = mc.actuate(&Primitive::Create {
+            family: Family::Dpdmux,
+            container: DprcId::new(2),
+            flags: None,
+            shape: Some(CreateShape::Dpdmux(KERNEL_CFG)),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpdmux, 7))
+        );
+        assert_eq!(
+            mc.runner().take(),
+            [crate::restool::build_dpdmux_create_args(
+                &KERNEL_CFG,
                 "dprc.2"
             )]
         );

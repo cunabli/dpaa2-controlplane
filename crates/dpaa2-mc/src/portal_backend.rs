@@ -22,7 +22,7 @@ use dpaa2_api::core::model::{
     DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpdmux::DpdmuxCfg;
+use dpaa2_api::families::dpdmux::{DpdmuxCfg, DpdmuxOpt, Method};
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, DpniOpt, LinkState};
@@ -53,7 +53,8 @@ use crate::portal::{
 use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
     DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
-    decode_dpsw_options, default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
+    decode_dpsw_options, default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask,
+    map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -226,6 +227,43 @@ impl DpswActuator {
             max_fdb_entries: cfg.max_fdb_entries(),
             fdb_aging_time: cfg.fdb_aging_time(),
             max_fdb_mc_groups: cfg.max_fdb_mc_groups(),
+        }))
+    }
+}
+
+/// The dpdmux plug.
+enum DpdmuxActuator {}
+
+impl FamilyActuator for DpdmuxActuator {
+    type Family = dpaa2_hal::Dpdmux;
+    type Create = CreateDpdmux;
+}
+
+impl DpdmuxActuator {
+    /// The create operands for `cfg`, as restool renders them: `BRIDGE_EN` always set, the
+    /// custom key size always dropped (`build_dpdmux_create_args`). The hal create has no
+    /// default-interface slot, so a non-zero `default_if` is not carried rather than silently
+    /// dropped (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
+    /// dpaa2-controlplane-teb.10).
+    fn create(cfg: &DpdmuxCfg) -> Result<CreateDpdmux, Error> {
+        if cfg.default_if != 0 {
+            return Err(not_carried("create_dpdmux_in with default_if"));
+        }
+        let num_ifs = u16::try_from(cfg.num_ifs).map_err(|_| {
+            Error::Config(format!("dpdmux num_ifs {} exceeds 16 bits", cfg.num_ifs))
+        })?;
+        Ok(CreateDpdmux(DpdmuxCreate {
+            method: match cfg.method {
+                Method::None => DpdmuxMethod::None,
+                Method::Mac => DpdmuxMethod::Mac,
+                Method::CVlan => DpdmuxMethod::CVlan,
+                Method::CVlanMac => DpdmuxMethod::CVlanMac,
+                Method::Custom => DpdmuxMethod::Custom,
+            },
+            num_ifs,
+            max_dmat_entries: cfg.max_dmat_entries,
+            max_mc_groups: cfg.max_mc_groups,
+            options: dpdmux_opt_bit(DpdmuxOpt::BridgeEn),
         }))
     }
 }
@@ -683,6 +721,18 @@ impl<C: Carrier> PortalMc<C> {
                     create_shaped::<DpswActuator, _>(dprc, carrier, caps, create)
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpsw, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpdmux,
+                container,
+                shape: Some(CreateShape::Dpdmux(cfg)),
+                ..
+            } => {
+                let create = DpdmuxActuator::create(cfg)?;
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    create_shaped::<DpdmuxActuator, _>(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpdmux, id)))
             }
             Primitive::Create {
                 family,
@@ -1831,6 +1881,64 @@ mod tests {
                 a.outcome
             );
         }
+        assert_eq!(backend.carrier().sent.len(), sent);
+    }
+
+    // A dpdmux shape sends restool's operands: the block, `BRIDGE_EN`, no custom key size.
+    // A non-zero default interface, which the hal create has no slot for, refuses typed
+    // before any frame (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
+    // dpaa2-controlplane-teb.10).
+    #[test]
+    fn a_dpdmux_shape_sends_its_block_and_refuses_the_slotless_default_if() {
+        use dpaa2_api::families::dpdmux::KERNEL_CFG;
+        let backend = echo_portal(vec![]);
+        let create = |cfg| Primitive::Create {
+            family: Family::Dpdmux,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpdmux(cfg)),
+        };
+        let custom = DpdmuxCfg {
+            method: Method::Custom,
+            sends_custom_key_size: true,
+            ..KERNEL_CFG
+        };
+        for cfg in [KERNEL_CFG, custom] {
+            let a = backend.actuate(&create(cfg));
+            assert_eq!(
+                a.outcome.unwrap().unwrap(),
+                Applied::Created(ObjectRef::new(Family::Dpdmux, CREATED))
+            );
+        }
+        let verbs = backend.carrier().verbs();
+        let expect = |method| {
+            Some(CreateDpdmux(DpdmuxCreate {
+                method,
+                num_ifs: 1,
+                max_dmat_entries: 64,
+                max_mc_groups: 32,
+                options: 0x2,
+            }))
+        };
+        assert_eq!(
+            CreateDpdmux::decode_operands(&verbs[0]),
+            expect(DpdmuxMethod::Mac)
+        );
+        assert_eq!(
+            CreateDpdmux::decode_operands(&verbs[1]),
+            expect(DpdmuxMethod::Custom)
+        );
+        drop(verbs);
+        let sent = backend.carrier().sent.len();
+        let a = backend.actuate(&create(DpdmuxCfg {
+            default_if: 1,
+            ..KERNEL_CFG
+        }));
+        assert!(
+            matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
+            "{:?}",
+            a.outcome
+        );
         assert_eq!(backend.carrier().sent.len(), sent);
     }
 

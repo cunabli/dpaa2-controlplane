@@ -608,7 +608,7 @@ const fn dpdmux_method_arg(m: Method) -> &'static str {
 /// kills the create on the pinned MC (DPDMUX-I6;
 /// `restool/dpdmux_commands.c:761-765`, post-pin: checkout 76e9a62). The container arg
 /// rides last.
-fn build_dpdmux_create_args(cfg: &DpdmuxCfg, container: &str) -> Vec<String> {
+pub(crate) fn build_dpdmux_create_args(cfg: &DpdmuxCfg, container: &str) -> Vec<String> {
     vec![
         "--script".to_owned(),
         "dpdmux".to_owned(),
@@ -945,7 +945,7 @@ fn assemble_dpsw_detail(raw: &parse::RawDpswInfo) -> DpswDetail {
 /// Each named dpdmux option flag's wire bit, from `restool/mc_v10/fsl_dpdmux.h`
 /// (`DPDMUX_OPT_BRIDGE_EN` 0x2 :51, `CLS_MASK_SUPPORT` 0x20 :53, `AUTO_MAX_FRAME_LEN` 0x40
 /// :58). Adapter policy (ADR-0018); the wildcard-free match forces a new flag to state its bit.
-const fn dpdmux_opt_bit(opt: DpdmuxOpt) -> u64 {
+pub(crate) const fn dpdmux_opt_bit(opt: DpdmuxOpt) -> u64 {
     match opt {
         DpdmuxOpt::BridgeEn => 0x2,
         DpdmuxOpt::ClsMaskSupport => 0x20,

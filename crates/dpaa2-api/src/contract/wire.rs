@@ -11,6 +11,7 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpni::DpniCfg;
 use crate::families::dpsw::DpswCfg;
 
@@ -44,6 +45,9 @@ pub enum CreateShape {
     /// A dpsw's create block; the portal refuses the fields its create has no slot for
     /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
     Dpsw(DpswCfg),
+    /// A dpdmux's create block; the portal refuses the fields its create has no slot for
+    /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.10).
+    Dpdmux(DpdmuxCfg),
 }
 
 impl CreateShape {
@@ -53,6 +57,7 @@ impl CreateShape {
         match self {
             Self::Dpni(_) => Family::Dpni,
             Self::Dpsw(_) => Family::Dpsw,
+            Self::Dpdmux(_) => Family::Dpdmux,
         }
     }
 }
