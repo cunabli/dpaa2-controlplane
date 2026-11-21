@@ -2,7 +2,7 @@
 
 ## 1. Foundations (D5, D6)
 
-- [ ] 1.1 Complete the catalogue over the dispatch-consumed surface
+- [x] 1.1 Complete the catalogue over the dispatch-consumed surface
       (bead ogz): the nine missing consumed verbs gain IR rows, the
       ledger re-derives, and the both-ways coverage check lands; verify
       the check names a deliberately removed row and the exported ledger

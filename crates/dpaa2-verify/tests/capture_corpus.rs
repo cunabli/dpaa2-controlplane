@@ -192,7 +192,7 @@ fn an_undecodable_portal_verb_trips_the_ledger_cross_foot() {
     let portal = r#"{"ledger":{"dprc.create_cont":{"backend":"portal"}}}"#;
     let err = check_ledger([("dprc", "create_cont")], portal).unwrap_err();
     assert!(err.contains("portal"), "{err}");
-    assert!(check_ledger([("dprc", "set_obj_label")], LEDGER).is_err());
+    assert!(check_ledger([("dprc", "no_such_verb")], LEDGER).is_err());
 }
 
 // Leak class seeded drift: `a_seeded_drift_names_family_verb_and_byte`.

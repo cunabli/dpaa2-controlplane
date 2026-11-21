@@ -156,19 +156,16 @@ fn version_disagreements(
     red
 }
 
-/// Compiled verbs with no ledger row, as `subject.name`, in sweep order: the
-/// catalogue gap (bead dpaa2-controlplane-ogz). Shrinks as rows land.
-const ROWLESS: [&str; 9] = [
-    "dprc.get_pool_count",
-    "dprc.get_pool",
-    "dprc.set_obj_label",
-    "dpmac.get_counter",
-    "dpsw.if_get_counter",
-    "dpsw.if_get_taildrop",
-    "dpsw.if_get_max_frame_length",
-    "dpdmux.if_get_counter",
-    "dpdmux.get_max_frame_length",
-];
+/// Compiled verbs with no ledger row, as `subject.name`, in sweep order.
+fn rowless_verbs(ledger: &[LedgerRow]) -> Vec<String> {
+    let ids: HashSet<&str> = ledger.iter().map(|row| row.id.as_str()).collect();
+    FAMILY_VERBS
+        .iter()
+        .flat_map(|(_, verbs)| verbs.iter())
+        .map(|(_, _, _, subject, name)| format!("{subject}.{name}"))
+        .filter(|id| !ids.contains(id.as_str()))
+        .collect()
+}
 
 fn row(id: &str, version: u8, backend: &str, evidence: usize) -> LedgerRow {
     LedgerRow {
@@ -187,17 +184,10 @@ fn the_exported_ledger_covers_the_catalogue() {
 }
 
 // A misspelt name or subject drops its verb out of the ledger, so it shows up
-// here next to the pinned gap (mc-portal-backend design D10).
+// here (mc-portal-backend design D10).
 #[test]
 fn every_verb_names_its_ledger_row() {
-    let ids: HashSet<String> = ledger().into_iter().map(|row| row.id).collect();
-    let rowless: Vec<String> = FAMILY_VERBS
-        .iter()
-        .flat_map(|(_, verbs)| verbs.iter())
-        .map(|(_, _, _, subject, name)| format!("{subject}.{name}"))
-        .filter(|id| !ids.contains(id))
-        .collect();
-    assert_eq!(rowless, ROWLESS);
+    assert_eq!(rowless_verbs(&ledger()), Vec::<String>::new());
 }
 
 #[test]
@@ -224,6 +214,15 @@ fn a_portal_row_without_evidence_trips_the_premature_flip_check() {
         row("dpbp.close", 1, "portal", 1),
     ];
     assert_eq!(premature_flips(&ledger), ["dpbp.open"]);
+}
+
+#[test]
+fn a_ledger_missing_a_compiled_verb_names_it_in_the_rowless_check() {
+    let ledger: Vec<LedgerRow> = ledger()
+        .into_iter()
+        .filter(|row| row.id != "dpmac.get_counter")
+        .collect();
+    assert_eq!(rowless_verbs(&ledger), ["dpmac.get_counter"]);
 }
 
 #[test]

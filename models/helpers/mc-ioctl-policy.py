@@ -57,8 +57,11 @@ ADAPTER = [
      "plug/unplug (--plugged); the model driver's sibling move (--child) resolves here too", V),
     ("dprc connect", ["dprc_connect"], "wire two endpoints", V),
     ("dprc disconnect", ["dprc_disconnect"], "unwire an endpoint", V),
-    ("dprc show", ["dprc_get_obj_count", "dprc_get_obj"],
-     "enumerate the container (show_mc_objects path)", V),
+    ("dprc show", ["dprc_get_obj_count", "dprc_get_obj",
+                   "dprc_get_pool_count", "dprc_get_pool", "dprc_get_res_count"],
+     "enumerate the container (show_mc_objects path); --resources walks the pools "
+     "(show_mc_resources path)", V),
+    ("dprc set-label", ["dprc_set_obj_label"], "label rides the object's parent container", V),
     ("dprc sync", [], "no MC command; writes /sys/bus/fsl-mc/rescan", V),
     ("dpni create", ["dpni_create_v10"], "", V),
     ("dpni info", ["dpni_open_v10", "dpni_get_attributes_v10", "dpni_get_api_version_v10",
@@ -78,7 +81,8 @@ ADAPTER = [
     ("dpmcp create", ["dpmcp_create_v10"], "", V),
     ("dpmcp destroy", ["dpmcp_destroy_v10"], "rollback / <kind> destroy", V),
     ("dpmac info", ["dpmac_open_v10", "dpmac_get_attributes_v10", "dpmac_get_mac_addr_v10",
-                    "dpmac_get_api_version_v10", "dpmac_close_v10"], "", V),
+                    "dpmac_get_api_version_v10", "dpmac_get_counter_v10",
+                    "dpmac_close_v10"], "", V),
 ]
 
 
@@ -146,8 +150,12 @@ HARNESS = [
      "renders link status", V),
     ("dpdcei info", info_calls("dpdcei"), "", V),
     ("dpdmai info", info_calls("dpdmai"), "", V),
-    ("dpdmux info", info_calls("dpdmux"), "per-interface blocks", V),
-    ("dpsw info", info_calls("dpsw"), "per-interface blocks", V),
+    ("dpdmux info", info_calls("dpdmux", ["dpdmux_get_max_frame_length",
+                                          "dpdmux_if_get_counter"]),
+     "per-interface blocks", V),
+    ("dpsw info", info_calls("dpsw", ["dpsw_if_get_taildrop", "dpsw_if_get_max_frame_length",
+                                      "dpsw_if_get_counter"]),
+     "per-interface blocks", V),
     ("dpio info", info_calls("dpio"), "postboot absence check only", R),
     ("dpcon info", info_calls("dpcon"), "postboot absence check only", R),
     ("dpmcp info", info_calls("dpmcp"), "postboot absence check only", R),

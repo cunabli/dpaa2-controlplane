@@ -16,9 +16,15 @@ invocations: [
 	{key: "dprc disconnect", table: "adapter", claim: "verified", note: "unwire an endpoint", calls: [
 		{flib: "dprc_disconnect", verb: "dprc.disconnect"},
 	]},
-	{key: "dprc show", table: "adapter", claim: "verified", note: "enumerate the container (show_mc_objects path)", calls: [
+	{key: "dprc show", table: "adapter", claim: "verified", note: "enumerate the container (show_mc_objects path); --resources walks the pools (show_mc_resources path)", calls: [
 		{flib: "dprc_get_obj_count", verb: "dprc.get_obj_count"},
 		{flib: "dprc_get_obj", verb: "dprc.get_obj"},
+		{flib: "dprc_get_pool_count", verb: "dprc.get_pool_count"},
+		{flib: "dprc_get_pool", verb: "dprc.get_pool"},
+		{flib: "dprc_get_res_count", verb: "dprc.get_res_count"},
+	]},
+	{key: "dprc set-label", table: "adapter", claim: "verified", note: "label rides the object's parent container", calls: [
+		{flib: "dprc_set_obj_label", verb: "dprc.set_obj_label"},
 	]},
 	{key: "dprc sync", table: "adapter", claim: "verified", note: "no MC command; writes /sys/bus/fsl-mc/rescan", calls: []},
 	{key: "dpni create", table: "adapter", claim: "verified", note: "", calls: [
@@ -73,6 +79,7 @@ invocations: [
 		{flib: "dpmac_get_attributes_v10", verb: "dpmac.get_attr"},
 		{flib: "dpmac_get_mac_addr_v10", verb: "dpmac.get_mac_addr"},
 		{flib: "dpmac_get_api_version_v10", verb: "dpmac.get_api_version"},
+		{flib: "dpmac_get_counter_v10", verb: "dpmac.get_counter"},
 		{flib: "dpmac_close_v10", verb: "dpmac.close"},
 	]},
 	{key: "dprc create", table: "harness", claim: "verified", note: "CreateContainer", calls: [
@@ -233,12 +240,17 @@ invocations: [
 		{flib: "dpdmux_open_v10", verb: "dpdmux.open"},
 		{flib: "dpdmux_get_attributes_v10", verb: "dpdmux.get_attr"},
 		{flib: "dpdmux_get_api_version_v10", verb: "dpdmux.get_api_version"},
+		{flib: "dpdmux_get_max_frame_length", verb: "dpdmux.get_max_frame_length"},
+		{flib: "dpdmux_if_get_counter", verb: "dpdmux.if_get_counter"},
 		{flib: "dpdmux_close_v10", verb: "dpdmux.close"},
 	]},
 	{key: "dpsw info", table: "harness", claim: "verified", note: "per-interface blocks", calls: [
 		{flib: "dpsw_open_v10", verb: "dpsw.open"},
 		{flib: "dpsw_get_attributes_v10", verb: "dpsw.get_attr"},
 		{flib: "dpsw_get_api_version_v10", verb: "dpsw.get_api_version"},
+		{flib: "dpsw_if_get_taildrop", verb: "dpsw.if_get_taildrop"},
+		{flib: "dpsw_if_get_max_frame_length", verb: "dpsw.if_get_max_frame_length"},
+		{flib: "dpsw_if_get_counter", verb: "dpsw.if_get_counter"},
 		{flib: "dpsw_close_v10", verb: "dpsw.close"},
 	]},
 	{key: "dpio info", table: "harness", claim: "read", note: "postboot absence check only", calls: [

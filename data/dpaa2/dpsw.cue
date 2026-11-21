@@ -6,4 +6,7 @@ verbs: "dpsw.create": {base: 0x902, version: 3, word: 0x9023}
 verbs: "dpsw.destroy": {base: 0x982, version: 1, word: 0x9821}
 verbs: "dpsw.get_api_version": {base: 0xa02, version: 1, word: 0xa021}
 verbs: "dpsw.get_attr": {base: 0x4, version: 2, word: 0x0042}
+verbs: "dpsw.if_get_counter": {base: 0x34, version: 2, word: 0x0342}
+verbs: "dpsw.if_get_max_frame_length": {base: 0x45, version: 1, word: 0x0451}
+verbs: "dpsw.if_get_taildrop": {base: 0xa9, version: 1, word: 0x0a91}
 verbs: "dpsw.open": {base: 0x802, version: 1, word: 0x8021}

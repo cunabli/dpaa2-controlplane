@@ -329,6 +329,20 @@
             "word": 66,
             "mc_fw_version": "10.39.0"
         },
+        "dpdmux.get_max_frame_length": {
+            "id": "dpdmux.get_max_frame_length",
+            "base": 162,
+            "version": 1,
+            "word": 2593,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpdmux.if_get_counter": {
+            "id": "dpdmux.if_get_counter",
+            "base": 178,
+            "version": 1,
+            "word": 2849,
+            "mc_fw_version": "10.39.0"
+        },
         "dpdmux.open": {
             "id": "dpdmux.open",
             "base": 2054,
@@ -411,6 +425,13 @@
             "base": 4,
             "version": 1,
             "word": 65,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpmac.get_counter": {
+            "id": "dpmac.get_counter",
+            "base": 196,
+            "version": 1,
+            "word": 3137,
             "mc_fw_version": "10.39.0"
         },
         "dpmac.get_mac_addr": {
@@ -623,6 +644,20 @@
             "word": 5521,
             "mc_fw_version": "10.39.0"
         },
+        "dprc.get_pool": {
+            "id": "dprc.get_pool",
+            "base": 361,
+            "version": 1,
+            "word": 5777,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.get_pool_count": {
+            "id": "dprc.get_pool_count",
+            "base": 362,
+            "version": 1,
+            "word": 5793,
+            "mc_fw_version": "10.39.0"
+        },
         "dprc.get_res_count": {
             "id": "dprc.get_res_count",
             "base": 347,
@@ -649,6 +684,13 @@
             "base": 363,
             "version": 1,
             "word": 5809,
+            "mc_fw_version": "10.39.0"
+        },
+        "dprc.set_obj_label": {
+            "id": "dprc.set_obj_label",
+            "base": 353,
+            "version": 1,
+            "word": 5649,
             "mc_fw_version": "10.39.0"
         },
         "dprc.unassign": {
@@ -784,6 +826,27 @@
             "word": 66,
             "mc_fw_version": "10.39.0"
         },
+        "dpsw.if_get_counter": {
+            "id": "dpsw.if_get_counter",
+            "base": 52,
+            "version": 2,
+            "word": 834,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.if_get_max_frame_length": {
+            "id": "dpsw.if_get_max_frame_length",
+            "base": 69,
+            "version": 1,
+            "word": 1105,
+            "mc_fw_version": "10.39.0"
+        },
+        "dpsw.if_get_taildrop": {
+            "id": "dpsw.if_get_taildrop",
+            "base": 169,
+            "version": 1,
+            "word": 2705,
+            "mc_fw_version": "10.39.0"
+        },
         "dpsw.open": {
             "id": "dpsw.open",
             "base": 2050,
@@ -876,10 +939,34 @@
                 {
                     "flib": "dprc_get_obj",
                     "verb": "dprc.get_obj"
+                },
+                {
+                    "flib": "dprc_get_pool_count",
+                    "verb": "dprc.get_pool_count"
+                },
+                {
+                    "flib": "dprc_get_pool",
+                    "verb": "dprc.get_pool"
+                },
+                {
+                    "flib": "dprc_get_res_count",
+                    "verb": "dprc.get_res_count"
                 }
             ],
             "claim": "verified",
-            "note": "enumerate the container (show_mc_objects path)"
+            "note": "enumerate the container (show_mc_objects path); --resources walks the pools (show_mc_resources path)"
+        },
+        {
+            "key": "dprc set-label",
+            "table": "adapter",
+            "calls": [
+                {
+                    "flib": "dprc_set_obj_label",
+                    "verb": "dprc.set_obj_label"
+                }
+            ],
+            "claim": "verified",
+            "note": "label rides the object's parent container"
         },
         {
             "key": "dprc sync",
@@ -1095,6 +1182,10 @@
                 {
                     "flib": "dpmac_get_api_version_v10",
                     "verb": "dpmac.get_api_version"
+                },
+                {
+                    "flib": "dpmac_get_counter_v10",
+                    "verb": "dpmac.get_counter"
                 },
                 {
                     "flib": "dpmac_close_v10",
@@ -1737,6 +1828,14 @@
                     "verb": "dpdmux.get_api_version"
                 },
                 {
+                    "flib": "dpdmux_get_max_frame_length",
+                    "verb": "dpdmux.get_max_frame_length"
+                },
+                {
+                    "flib": "dpdmux_if_get_counter",
+                    "verb": "dpdmux.if_get_counter"
+                },
+                {
                     "flib": "dpdmux_close_v10",
                     "verb": "dpdmux.close"
                 }
@@ -1759,6 +1858,18 @@
                 {
                     "flib": "dpsw_get_api_version_v10",
                     "verb": "dpsw.get_api_version"
+                },
+                {
+                    "flib": "dpsw_if_get_taildrop",
+                    "verb": "dpsw.if_get_taildrop"
+                },
+                {
+                    "flib": "dpsw_if_get_max_frame_length",
+                    "verb": "dpsw.if_get_max_frame_length"
+                },
+                {
+                    "flib": "dpsw_if_get_counter",
+                    "verb": "dpsw.if_get_counter"
                 },
                 {
                     "flib": "dpsw_close_v10",

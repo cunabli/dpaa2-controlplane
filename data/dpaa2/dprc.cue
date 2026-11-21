@@ -11,8 +11,11 @@ verbs: "dprc.get_attr": {base: 0x4, version: 1, word: 0x0041}
 verbs: "dprc.get_connection": {base: 0x16c, version: 1, word: 0x16c1}
 verbs: "dprc.get_obj": {base: 0x15a, version: 1, word: 0x15a1}
 verbs: "dprc.get_obj_count": {base: 0x159, version: 1, word: 0x1591}
+verbs: "dprc.get_pool": {base: 0x169, version: 1, word: 0x1691}
+verbs: "dprc.get_pool_count": {base: 0x16a, version: 1, word: 0x16a1}
 verbs: "dprc.get_res_count": {base: 0x15b, version: 1, word: 0x15b1}
 verbs: "dprc.get_res_ids": {base: 0x15c, version: 1, word: 0x15c1}
 verbs: "dprc.open": {base: 0x805, version: 1, word: 0x8051}
 verbs: "dprc.set_locked": {base: 0x16b, version: 1, word: 0x16b1}
+verbs: "dprc.set_obj_label": {base: 0x161, version: 1, word: 0x1611}
 verbs: "dprc.unassign": {base: 0x158, version: 1, word: 0x1581}

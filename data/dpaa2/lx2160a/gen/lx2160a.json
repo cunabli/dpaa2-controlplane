@@ -636,6 +636,18 @@
             "backend": "restool",
             "evidence": []
         },
+        "dpdmux.get_max_frame_length": {
+            "id": "dpdmux.get_max_frame_length",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpdmux.if_get_counter": {
+            "id": "dpdmux.if_get_counter",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
         "dpdmux.open": {
             "id": "dpdmux.open",
             "version": 1,
@@ -704,6 +716,12 @@
         },
         "dpmac.get_attr": {
             "id": "dpmac.get_attr",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpmac.get_counter": {
+            "id": "dpmac.get_counter",
             "version": 1,
             "backend": "restool",
             "evidence": []
@@ -888,6 +906,18 @@
             "backend": "restool",
             "evidence": []
         },
+        "dprc.get_pool": {
+            "id": "dprc.get_pool",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.get_pool_count": {
+            "id": "dprc.get_pool_count",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
         "dprc.get_res_count": {
             "id": "dprc.get_res_count",
             "version": 1,
@@ -908,6 +938,12 @@
         },
         "dprc.set_locked": {
             "id": "dprc.set_locked",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dprc.set_obj_label": {
+            "id": "dprc.set_obj_label",
             "version": 1,
             "backend": "restool",
             "evidence": []
@@ -1023,6 +1059,24 @@
         "dpsw.get_attr": {
             "id": "dpsw.get_attr",
             "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.if_get_counter": {
+            "id": "dpsw.if_get_counter",
+            "version": 2,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.if_get_max_frame_length": {
+            "id": "dpsw.if_get_max_frame_length",
+            "version": 1,
+            "backend": "restool",
+            "evidence": []
+        },
+        "dpsw.if_get_taildrop": {
+            "id": "dpsw.if_get_taildrop",
+            "version": 1,
             "backend": "restool",
             "evidence": []
         },

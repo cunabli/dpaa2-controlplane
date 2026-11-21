@@ -6,4 +6,6 @@ verbs: "dpdmux.create": {base: 0x906, version: 4, word: 0x9064}
 verbs: "dpdmux.destroy": {base: 0x986, version: 1, word: 0x9861}
 verbs: "dpdmux.get_api_version": {base: 0xa06, version: 1, word: 0xa061}
 verbs: "dpdmux.get_attr": {base: 0x4, version: 2, word: 0x0042}
+verbs: "dpdmux.get_max_frame_length": {base: 0xa2, version: 1, word: 0x0a21}
+verbs: "dpdmux.if_get_counter": {base: 0xb2, version: 1, word: 0x0b21}
 verbs: "dpdmux.open": {base: 0x806, version: 1, word: 0x8061}

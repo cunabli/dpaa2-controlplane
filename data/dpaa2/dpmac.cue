@@ -6,6 +6,7 @@ verbs: "dpmac.create": {base: 0x90c, version: 1, word: 0x90c1}
 verbs: "dpmac.destroy": {base: 0x98c, version: 1, word: 0x98c1}
 verbs: "dpmac.get_api_version": {base: 0xa0c, version: 1, word: 0xa0c1}
 verbs: "dpmac.get_attr": {base: 0x4, version: 1, word: 0x0041}
+verbs: "dpmac.get_counter": {base: 0xc4, version: 1, word: 0x0c41}
 verbs: "dpmac.get_mac_addr": {base: 0xc5, version: 1, word: 0x0c51}
 verbs: "dpmac.open": {base: 0x80c, version: 1, word: 0x80c1}
 probes: "dpmac.set_link_state": {base: 0xc3, version: 2, word: 0x0c32}

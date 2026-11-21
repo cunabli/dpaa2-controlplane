@@ -57,6 +57,8 @@ _ledger_rows: {
 	"dpdmux.destroy": {backend: "restool"}
 	"dpdmux.get_api_version": {backend: "restool"}
 	"dpdmux.get_attr": {backend: "restool"}
+	"dpdmux.get_max_frame_length": {backend: "restool"}
+	"dpdmux.if_get_counter": {backend: "restool"}
 	"dpdmux.open": {backend: "restool"}
 	"dpio.close": {backend: "restool"}
 	"dpio.create": {backend: "restool"}
@@ -69,6 +71,7 @@ _ledger_rows: {
 	"dpmac.destroy": {backend: "restool"}
 	"dpmac.get_api_version": {backend: "restool"}
 	"dpmac.get_attr": {backend: "restool"}
+	"dpmac.get_counter": {backend: "restool"}
 	"dpmac.get_mac_addr": {backend: "restool"}
 	"dpmac.open": {backend: "restool"}
 	"dpmcp.close": {backend: "restool"}
@@ -99,10 +102,13 @@ _ledger_rows: {
 	"dprc.get_connection": {backend: "restool"}
 	"dprc.get_obj": {backend: "restool"}
 	"dprc.get_obj_count": {backend: "restool"}
+	"dprc.get_pool": {backend: "restool"}
+	"dprc.get_pool_count": {backend: "restool"}
 	"dprc.get_res_count": {backend: "restool"}
 	"dprc.get_res_ids": {backend: "restool"}
 	"dprc.open": {backend: "restool"}
 	"dprc.set_locked": {backend: "restool"}
+	"dprc.set_obj_label": {backend: "restool"}
 	"dprc.unassign": {backend: "restool"}
 	"dprtc.close": {backend: "restool"}
 	"dprtc.create": {backend: "restool"}
@@ -122,5 +128,8 @@ _ledger_rows: {
 	"dpsw.destroy": {backend: "restool"}
 	"dpsw.get_api_version": {backend: "restool"}
 	"dpsw.get_attr": {backend: "restool"}
+	"dpsw.if_get_counter": {backend: "restool"}
+	"dpsw.if_get_max_frame_length": {backend: "restool"}
+	"dpsw.if_get_taildrop": {backend: "restool"}
 	"dpsw.open": {backend: "restool"}
 }
