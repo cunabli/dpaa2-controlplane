@@ -4,7 +4,8 @@
 //! hooks — and instantiating [`mc_contract_suite!`]. Backend-specific detail (restool argv,
 //! text-parse goldens) stays in that backend's own tests.
 
-use dpaa2_api::contract::DpswIfFace;
+use dpaa2_api::contract::{DpseciPortalReadout, DpswIfFace};
+use dpaa2_api::families::dpseci::DpseciOpt;
 use std::fmt::Write as _;
 
 use dpaa2_api::contract::McControl;
@@ -57,6 +58,7 @@ macro_rules! mc_contract_suite {
             set_mac_succeeds,
             dpni_get_link_state_reads_the_link_up,
             observe_dpsw_reads_the_attributes,
+            observe_dpseci_reads_the_queues_and_priorities,
             connect_succeeds,
             destroy_succeeds,
             observe_dpmac_reads_the_phy_link_counters_known,
@@ -321,6 +323,28 @@ pub fn observe_dpdmux_reads_the_composed_detail<M: McControl>(b: &Backend<M>) {
                 DpswCounterRead::Known(base + 11)
             )
         );
+    }
+}
+
+/// dpseci.0 reads its eight queues at priority 2. restool reads the options and API
+/// version over a privileged portal it may not hold, so that half is either read (`HAS_CG`,
+/// API 5.4) or the honest unobservable form, never anything else (dpseci-typestate design D5).
+pub fn observe_dpseci_reads_the_queues_and_priorities<M: McControl>(b: &Backend<M>) {
+    let d = (b.build)(State::Populated)
+        .observe_dpseci(DprcId::ROOT, ObjectRef::new(Family::Dpseci, 0))
+        .expect("observe");
+    assert_eq!((d.num_tx_queues, d.num_rx_queues), (Some(8), Some(8)));
+    assert_eq!(d.tx_priorities, vec![2; 8]);
+    match d.portal {
+        DpseciPortalReadout::Observed {
+            options,
+            api_major,
+            api_minor,
+        } => {
+            assert_eq!((api_major, api_minor), (5, 4));
+            assert!(options.contains(DpseciOpt::HasCg) && options.escapes().is_empty());
+        }
+        DpseciPortalReadout::Unobservable { .. } => {}
     }
 }
 

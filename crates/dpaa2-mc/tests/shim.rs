@@ -168,6 +168,7 @@ impl RecordingRunner {
         responses.insert("--script dpsw".to_owned(), "dpsw.3\n".to_owned());
         responses.insert("--script dpdmux".to_owned(), "dpdmux.5\n".to_owned());
         responses.insert("dpdmux info".to_owned(), contract::dpdmux_info_text());
+        responses.insert("dpseci info".to_owned(), DPSECI_INFO.to_owned());
         responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
         Self {
             calls: RefCell::new(Vec::new()),

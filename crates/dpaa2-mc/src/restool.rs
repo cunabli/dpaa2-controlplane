@@ -297,7 +297,7 @@ pub(crate) fn dpseci_options_mask(mask: &dpseci::OptionMask) -> u32 {
 /// and never erased (dpseci-typestate design D4; dpseci-hardening design D1). The per-bit
 /// escapes round-trip exactly through [`dpseci_options_mask`], matching the model's single-bit
 /// `RawBits` shape, so the decode is total — there is no gap.
-fn decode_dpseci_options(raw: u32) -> dpseci::OptionMask {
+pub(crate) fn decode_dpseci_options(raw: u32) -> dpseci::OptionMask {
     let mut mask = dpseci::OptionMask::empty();
     let mut consumed = 0u32;
     for flag in dpseci::DpseciOpt::MC_VOCABULARY {

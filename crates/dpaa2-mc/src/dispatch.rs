@@ -48,6 +48,17 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dpdmux, Backend::Restool),
 ];
 
+/// A dprc leg that follows a composed create (portal-carried-surface design D4). Each
+/// family's composite lists them in restool's own order: a dpni labels then plugs, a pool
+/// object plugs then labels, a switch or demux only labels.
+#[derive(Debug, Clone, Copy)]
+enum After {
+    /// Stamp the create-time label.
+    Label,
+    /// Plug the object in its container.
+    Plug,
+}
+
 /// A [`McControl`] that routes each method to the restool or the portal backend.
 #[derive(Debug)]
 pub struct DispatchMc<R, P> {
@@ -127,15 +138,15 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
     }
 
     /// A shaped create composed from routed legs: the create on its family's backend, then
-    /// the label and, when `plug`, the plug on dprc's, label before plug as restool orders it
+    /// the dprc legs `after` names, in restool's order for that family
     /// (portal-carried-surface design D4; rulings R1 on bead dpaa2-controlplane-teb.8 and the
-    /// dpsw slice on bead dpaa2-controlplane-teb.9).
+    /// slices on beads dpaa2-controlplane-teb.9 to teb.11).
     fn composed_create(
         &self,
         container: DprcId,
         shape: CreateShape,
         label: &ConstructName,
-        plug: bool,
+        after: &[After],
     ) -> Result<ObjectRef, Error> {
         let family = shape.family();
         let create = Primitive::Create {
@@ -150,22 +161,20 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
                 family.as_str()
             )));
         };
-        let label = label.clone();
-        self.leg(
-            Family::Dprc,
-            &Primitive::SetLabel {
-                container,
-                object,
-                label,
-            },
-        )?;
-        if plug {
-            let plug = Primitive::SetPlugged {
-                container,
-                object,
-                plugged: true,
+        for leg in after {
+            let step = match leg {
+                After::Label => Primitive::SetLabel {
+                    container,
+                    object,
+                    label: label.clone(),
+                },
+                After::Plug => Primitive::SetPlugged {
+                    container,
+                    object,
+                    plugged: true,
+                },
             };
-            self.leg(Family::Dprc, &plug)?;
+            self.leg(Family::Dprc, &step)?;
         }
         Ok(object)
     }
@@ -241,7 +250,7 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
             return self.restool.create_dpni(label, cfg);
         }
         let shape = CreateShape::Dpni(cfg.clone());
-        let object = self.composed_create(self.root, shape, label, false)?;
+        let object = self.composed_create(self.root, shape, label, &[After::Label])?;
         Ok(DpniId::new(object.ordinal()))
     }
 
@@ -255,7 +264,7 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
             return self.restool.create_dpni_in(container, cfg, label);
         }
         let shape = CreateShape::Dpni(cfg.clone());
-        let object = self.composed_create(container, shape, label, true)?;
+        let object = self.composed_create(container, shape, label, &[After::Label, After::Plug])?;
         Ok(DpniId::new(object.ordinal()))
     }
 
@@ -420,8 +429,13 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
         cfg: &DpseciCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpseci)
-            .create_dpseci_in(container, cfg, label)
+        // Restool's pool order: create, plug, then label (portal-carried-surface design D4).
+        if !self.on_portal(Family::Dpseci) && !self.on_portal(Family::Dprc) {
+            return self.restool.create_dpseci_in(container, cfg, label);
+        }
+        let container = container.unwrap_or(self.root);
+        let shape = CreateShape::Dpseci(cfg.clone());
+        self.composed_create(container, shape, label, &[After::Plug, After::Label])
     }
 
     fn destroy_dpseci(&self, container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
@@ -444,7 +458,12 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
             return self.restool.create_dpsw_in(container, cfg, label);
         }
         let container = container.unwrap_or(self.root);
-        self.composed_create(container, CreateShape::Dpsw(cfg.clone()), label, false)
+        self.composed_create(
+            container,
+            CreateShape::Dpsw(cfg.clone()),
+            label,
+            &[After::Label],
+        )
     }
 
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
@@ -462,7 +481,7 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
             return self.restool.create_dpdmux_in(container, cfg, label);
         }
         let container = container.unwrap_or(self.root);
-        self.composed_create(container, CreateShape::Dpdmux(*cfg), label, false)
+        self.composed_create(container, CreateShape::Dpdmux(*cfg), label, &[After::Label])
     }
 
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
@@ -1111,6 +1130,25 @@ mod tests {
         );
     }
 
+    // With dpseci on the portal and dprc on restool, the dpseci create rides the portal, then
+    // the plug and the label ride restool in restool's pool order (portal-carried-surface
+    // design D4; bead dpaa2-controlplane-teb.11).
+    #[test]
+    fn a_flipped_dpseci_creates_on_the_portal_and_plugs_then_labels_on_restool() {
+        let mc = dispatch(&[(Family::Dpseci, Backend::Portal)], false);
+        let cfg = DpseciCfg::new(OptionMask::empty(), 1, vec![1]).unwrap();
+        let created = mc.create_dpseci_in(None, &cfg, &ConstructName::from("x"));
+        assert_eq!(created.unwrap(), ObjectRef::new(Family::Dpseci, 7));
+        assert_eq!(
+            drain(&mc),
+            [
+                ("portal", Some(Family::Dpseci)),
+                ("restool", Some(Family::Dprc)),
+                ("restool", Some(Family::Dprc)),
+            ]
+        );
+    }
+
     /// The carrier of one primitive.
     fn wire_carrier(mc: &DispatchMc<Tag, Tag>, step: &Primitive) -> &'static str {
         mc.actuate(step);
@@ -1202,13 +1240,7 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 5] = [
-        "dpbp_create",
-        "dpmcp_create",
-        "dpcon_create",
-        "create_dpseci_in",
-        "destroy_dpseci",
-    ];
+    const PENDING: [&str; 3] = ["dpbp_create", "dpmcp_create", "dpcon_create"];
 
     /// The families whose lone flip moves any call of each method onto the portal.
     fn moves() -> BTreeMap<String, BTreeSet<&'static str>> {
@@ -1419,6 +1451,7 @@ mod tests {
                 "create_dpni",
                 "create_dpni_in",
                 "dpio_create",
+                "create_dpseci_in",
                 "create_dpsw_in",
                 "create_dpdmux_in",
                 "connect_switch_port",
@@ -1581,6 +1614,11 @@ mod tests {
             "dpdmux: create_dpdmux_in",
             "dpdmux: observe_dpdmux",
             "dprc: observe_dpdmux",
+            // No `dprc: create_dpseci_in`: the hal names no dpseci object type, so the portal
+            // cannot plug or label a dpseci yet; the dprc flip refuses on it (bead
+            // dpaa2-controlplane-teb.11 parcel report).
+            "dpseci: create_dpseci_in",
+            "dpseci: observe_dpseci",
             "dpio: dpio_create",
             "dpio: pool_destroy(dpio)",
             "dpbp: pool_destroy(dpbp)",
@@ -1621,6 +1659,7 @@ mod tests {
         // The destroy waits for its absence witness, as dpsw's does (bead
         // dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
+        assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
@@ -1649,6 +1688,7 @@ mod tests {
             Family::Dpmac,
             Family::Dpsw,
             Family::Dpdmux,
+            Family::Dpseci,
             Family::Dprc,
         ];
         for family in clean {

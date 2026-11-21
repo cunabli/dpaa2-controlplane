@@ -932,6 +932,38 @@ mod tests {
         assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
     }
 
+    /// The dpseci half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
+    /// shaped create, then the plug, then the label, restool's pool order
+    /// (portal-carried-surface design D4; bead dpaa2-controlplane-teb.11).
+    #[test]
+    fn composite_dpseci_create_renders_the_primitive_steps() {
+        let mc = mc(Echo::ok());
+        let child = DprcId::new(2);
+        let label = ConstructName::from("t");
+        let object = ObjectRef::new(Family::Dpseci, 7);
+        let c = comp(&mc, &|| {
+            mc.create_dpseci_in(Some(child), &dpseci_cfg(), &label)
+                .map(drop)
+        });
+        let create = Primitive::Create {
+            family: Family::Dpseci,
+            container: child,
+            flags: None,
+            shape: Some(CreateShape::Dpseci(dpseci_cfg())),
+        };
+        let plug = Primitive::SetPlugged {
+            container: child,
+            object,
+            plugged: true,
+        };
+        let stamp = Primitive::SetLabel {
+            container: child,
+            object,
+            label: label.clone(),
+        };
+        assert_eq!(c, [prim(&mc, &create), prim(&mc, &plug), prim(&mc, &stamp)]);
+    }
+
     /// The dpdmux half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
     /// shaped create and the label primitive, with no plug (portal-carried-surface design D4;
     /// bead dpaa2-controlplane-teb.10).

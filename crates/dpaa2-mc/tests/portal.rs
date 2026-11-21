@@ -23,13 +23,14 @@ use dpaa2_hal::families::dpdmux::{
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpdmux, CreateDpio, CreateDpni, CreateDpsw, DestroyDpbp, DestroyDpni,
-    GetConnection, GetObj, GetObjCount, SetObjLabel,
+    Assign, Connect, CreateDpdmux, CreateDpio, CreateDpni, CreateDpseci, CreateDpsw, DestroyDpbp,
+    DestroyDpni, GetConnection, GetObj, GetObjCount, SetObjLabel,
 };
+use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
 use dpaa2_hal::{
-    Capabilities, Carrier, CommandId, Dpdmux, Dpmac, DpmacCounter, Dpni, Dprc, Dpsw, Family, Frame,
-    FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
+    Capabilities, Carrier, CommandId, Dpdmux, Dpmac, DpmacCounter, Dpni, Dprc, Dpseci, Dpsw,
+    Family, Frame, FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{
@@ -37,6 +38,9 @@ use dpaa2_mc::{
 };
 
 use contract::State;
+
+/// `DPSECI_CMDID_GET_API_VERSION` (`restool/mc_v10/fsl_dpseci_cmd.h`), sent on token 0.
+const DPSECI_API_VERSION: CommandId = CommandId::v1(0xa09);
 
 /// `*_CMDID_CLOSE`, base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
 const CLOSE: CommandId = CommandId::v1(0x800);
@@ -142,6 +146,7 @@ enum Opened {
     Dpni(u32),
     Dpsw,
     Dpdmux,
+    Dpseci,
 }
 
 /// A fake MC answering each frame from `state`. Each answer starts from the request's
@@ -233,6 +238,13 @@ impl Carrier for FakeMc {
             let minted = 0x0300 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpni(id));
             answer = ResponseFrame::new(0, minted);
+        } else if word == Dpseci::OPEN {
+            let minted = 0x0600 | u16::try_from(id).expect("small id");
+            self.open.insert(minted, Opened::Dpseci);
+            answer = ResponseFrame::new(0, minted);
+        } else if word == DPSECI_API_VERSION {
+            // `struct dpseci_rsp_get_api_version`: 5.4, as `fixtures/dpseci_info.txt` prints.
+            answer.set_param_u32(0, 5 | 4 << 16);
         } else if word == Dpdmux::OPEN {
             let minted = 0x0500 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpdmux);
@@ -287,6 +299,8 @@ impl Carrier for FakeMc {
             } else {
                 assert_eq!(word, SetPrimaryMac::ID, "unexpected dpni command");
             }
+        } else if opened == Some(Opened::Dpseci) {
+            dpseci(word, &mut answer);
         } else if opened == Some(Opened::Dpdmux) {
             dpdmux(word, &frame, &mut answer);
         } else if opened == Some(Opened::Dpsw) {
@@ -308,6 +322,19 @@ impl Carrier for FakeMc {
         }
         self.wire.borrow_mut().push((frame, answer));
         Ok(answer)
+    }
+}
+
+/// A dpseci-token command, answering dpseci.0 of `fixtures/dpseci_info.txt`: eight queues
+/// each way at priority 2, plus the `HAS_CG` option (0x20) `info` never prints.
+fn dpseci(word: CommandId, answer: &mut ResponseFrame) {
+    if word == DpseciGetAttributes::ID {
+        answer.set_param_u32(0, 0);
+        answer.set_param_u32(8, 0x0808);
+        answer.set_param_u32(16, 0x20);
+    } else {
+        assert_eq!(word, GetTxQueue::ID, "unexpected dpseci command");
+        answer.set_param_u8(8, 2);
     }
 }
 
@@ -393,6 +420,9 @@ impl FakeMc {
             }
             // `struct mc_rsp_create` id at params 0, synthetic dpni.7.
             answer.set_param_u32(0, 7);
+        } else if word == CreateDpseci::ID {
+            // Synthetic dpseci.6.
+            answer.set_param_u32(0, 6);
         } else if word == CreateDpdmux::ID {
             // Synthetic dpdmux.5.
             answer.set_param_u32(0, 5);
@@ -570,7 +600,7 @@ type Wire = Rc<RefCell<Vec<(Frame, ResponseFrame)>>>;
 /// A restool runner that keeps each argv and answers `dpdmux info` with the contract's
 /// dpdmux.2, every other run empty.
 #[derive(Default)]
-struct Runs(RefCell<Vec<Vec<String>>>);
+struct Runs(Rc<RefCell<Vec<Vec<String>>>>);
 
 impl Runner for Runs {
     fn run(&self, args: &[&str]) -> Result<String, Error> {
@@ -612,6 +642,46 @@ fn a_skipped_uplink_reads_unread_with_no_frame() {
     assert_eq!(
         backend.carrier().sent_with(GetMaxFrameLength::ID).count(),
         1
+    );
+}
+
+// Mid-campaign, with dpseci flipped and dprc on restool, the create rides the portal and
+// restool then plugs and labels, in restool's pool order. The all-portal contract cannot run
+// this create: the hal names no dpseci object type for the portal's plug and label
+// (portal-carried-surface design D4; bead dpaa2-controlplane-teb.11).
+#[test]
+fn a_flipped_dpseci_create_plugs_then_labels_on_restool() {
+    use dpaa2_api::families::dpseci::{DpseciCfg, OptionMask};
+    let dpseci = dpaa2_api::core::family::Family::Dpseci;
+    let flipped = [(dpseci, Backend::Portal)];
+    let runs = Runs::default();
+    let calls = Rc::clone(&runs.0);
+    let mc = DispatchMc::with_projection(
+        RestoolMc::with_runner(runs, DEFAULT_CONTAINER),
+        portal(FakeMc::new(State::Populated)),
+        DprcId::ROOT,
+        &flipped,
+        false,
+    );
+    let cfg = DpseciCfg::new(OptionMask::empty(), 2, vec![2, 2]).expect("envelope");
+    let created = mc.create_dpseci_in(Some(DprcId::new(2)), &cfg, &ConstructName::from("sec"));
+    assert_eq!(
+        created.expect("create"),
+        dpaa2_api::core::model::ObjectRef::new(dpseci, 6)
+    );
+    assert_eq!(mc.portal().carrier().sent_with(CreateDpseci::ID).count(), 1);
+    assert_eq!(
+        calls.borrow().clone(),
+        [
+            vec![
+                "dprc",
+                "assign",
+                "dprc.2",
+                "--object=dpseci.6",
+                "--plugged=1"
+            ],
+            vec!["dprc", "set-label", "dpseci.6", "--label=sec"],
+        ]
     );
 }
 

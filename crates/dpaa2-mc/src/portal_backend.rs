@@ -51,14 +51,14 @@ use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource};
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{
-    self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, walk,
+    self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, settle, walk,
 };
 use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
     DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF,
-    classify_dpmac_counters, decode_dpdmux_options, decode_dpsw_connection, decode_dpsw_options,
-    default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask, dpseci_options_mask,
-    map_dpmac_eth_if,
+    classify_dpmac_counters, decode_dpdmux_options, decode_dpseci_options, decode_dpsw_connection,
+    decode_dpsw_options, default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask,
+    dpseci_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -1268,12 +1268,43 @@ impl<C: Carrier> McControl for PortalMc<C> {
         })
     }
 
-    fn observe_dpseci(
-        &self,
-        _container: DprcId,
-        _dpseci: ObjectRef,
-    ) -> Result<DpseciDetail, Error> {
-        Err(not_carried("observe_dpseci"))
+    // A single-family read, carried backend-local: the attributes, each tx queue's priority,
+    // and the API version in one dpseci session, the reads restool's `info` and the ADR-0021
+    // portal half make between them (portal-carried-surface design D4). The options decode is
+    // the shim's own, raw escapes included (dpseci-hardening design D1). This backend is the
+    // portal, so the unprivileged `Unobservable` arm never arises here.
+    fn observe_dpseci(&self, _container: DprcId, dpseci: ObjectRef) -> Result<DpseciDetail, Error> {
+        use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
+        let caps = self.caps;
+        let (attr, priorities, version) = session::<dpaa2_hal::Dpseci, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            dpseci.ordinal(),
+            |handle, carrier| {
+                let attr = send(handle, carrier, caps, DpseciGetAttributes)?;
+                let priorities = (0..attr.num_tx_queues)
+                    .map(|q| send(handle, carrier, caps, GetTxQueue(q)).map(|tx| tx.priority))
+                    .collect::<Result<Vec<_>, _>>()?;
+                carrier.note("dpseci", "get_api_version");
+                let version = settle(
+                    dpaa2_hal::Dpseci::api_version(carrier),
+                    dpaa2_hal::Capabilities::NONE,
+                    caps,
+                )?;
+                Ok((attr, priorities, version))
+            },
+        )
+        .map_err(api_error)?;
+        Ok(DpseciDetail {
+            num_tx_queues: Some(attr.num_tx_queues),
+            num_rx_queues: Some(attr.num_rx_queues),
+            tx_priorities: priorities,
+            portal: dpaa2_api::contract::DpseciPortalReadout::Observed {
+                options: decode_dpseci_options(attr.options),
+                api_major: version.major,
+                api_minor: version.minor,
+            },
+        })
     }
 
     // The create composes at the dispatch altitude from the dpni-shape create primitive

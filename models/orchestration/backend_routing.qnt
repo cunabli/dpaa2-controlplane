@@ -93,7 +93,9 @@ module backend_routing {
     { method: "pool_destroy(dpio)", owner: Dpio, legs: [Dpio] },         // K1 #27
     { method: "pool_destroy(dpmcp)", owner: Dpmcp, legs: [Dpmcp] },      // K1 #27
     { method: "create_dpseci_in", owner: Dpseci, legs: [Dprc, Dpseci] }, // K1 #28
-    { method: "destroy_dpseci", owner: Dpseci, legs: [Dprc, Dpseci] },   // K1 #29
+    // K1 #29's dprc show survival read is restool's own readback; the typed destroy is
+    // single-family, as destroy_dpsw and destroy_dpdmux (ruling R-3.3-3, bead teb.9).
+    { method: "destroy_dpseci", owner: Dpseci, legs: [Dpseci] },         // K1 #29
     // K1 #30's per-port get_connection reads are restool's chatter; the typed
     // observe reads the attributes alone (ruling R-3.3-1, bead teb.9).
     { method: "observe_dpsw", owner: Dpsw, legs: [Dpsw] },               // K1 #30
