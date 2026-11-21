@@ -316,6 +316,7 @@ impl<R: McControl + WireControl, P: McControl + WireControl> McControl for Dispa
             family: Family::Dpio,
             container,
             flags: None,
+            shape: None,
         };
         let Applied::Created(object) = self.leg(Family::Dpio, &create)? else {
             return Err(Error::Backend("the dpio create named no object".to_owned()));
@@ -897,6 +898,7 @@ mod tests {
                 family: Family::Dpni,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             },
             Primitive::Destroy { object: dpni },
             Primitive::SetMac {
@@ -912,6 +914,7 @@ mod tests {
                 family: Family::Dpbp,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             },
             Primitive::SetPlugged {
                 container: DprcId::ROOT,
@@ -923,6 +926,7 @@ mod tests {
                 family: Family::Dpci,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             },
         ];
         for step in &on_restool {

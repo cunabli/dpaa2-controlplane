@@ -5,7 +5,7 @@
 //! single-sourced. The arms are hand-authored: restool's per-family quirks (dpdbg's
 //! argument-free create and destroy) stay visible here rather than generated away.
 
-use dpaa2_api::contract::{Actuated, Applied, Evidence, Primitive, WireControl};
+use dpaa2_api::contract::{Actuated, Applied, CreateShape, Evidence, Primitive, WireControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 
@@ -54,6 +54,20 @@ pub fn default_create_flags(family: Family) -> &'static [&'static str] {
         Family::Dpdmux => &["--num-ifs=1"],
         _ => &[],
     }
+}
+
+/// The typed refusal of a create that states both restool flags and a shape
+/// (portal-carried-surface ruling R2 on bead dpaa2-controlplane-teb.8).
+pub(crate) fn both_flags_and_shape() -> Error {
+    Error::Config("a create states restool flags or a shape, never both".to_owned())
+}
+
+/// The typed refusal of a create whose shape belongs to another family than `family`.
+pub(crate) fn foreign_shape(family: Family) -> Error {
+    Error::Config(format!(
+        "a {} create carries another family's shape",
+        family.as_str()
+    ))
 }
 
 /// Splits a restool error into the nested outcome: spawn, signal, and portal-busy
@@ -110,9 +124,30 @@ impl<R: Runner> RestoolMc<R> {
                 return created_ref(Family::Dpdbg, &out).map(Applied::Created);
             }
             Primitive::Create {
+                flags: Some(_),
+                shape: Some(_),
+                ..
+            } => return Err(both_flags_and_shape()),
+            Primitive::Create {
+                family: Family::Dpni,
+                container,
+                shape: Some(CreateShape::Dpni(cfg)),
+                ..
+            } => {
+                let argv = self.dpni_create_argv(cfg, *container);
+                let out = self.wire_run(&argv, evidence)?;
+                return created_ref(Family::Dpni, &out).map(Applied::Created);
+            }
+            Primitive::Create {
+                family,
+                shape: Some(_),
+                ..
+            } => return Err(foreign_shape(*family)),
+            Primitive::Create {
                 family,
                 container,
                 flags,
+                shape: None,
             } => {
                 let flags = flags_or(flags, *family);
                 let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
@@ -170,6 +205,7 @@ mod tests {
     use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpio::Priorities;
+    use dpaa2_api::families::dpni::DpniCfg;
 
     use super::*;
     use crate::runner::RunOutcome;
@@ -273,11 +309,18 @@ mod tests {
                 label: ConstructName::from("t"),
             },
         ];
+        steps.push(Primitive::Create {
+            family: Family::Dpni,
+            container: root,
+            flags: None,
+            shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
+        });
         for family in dpaa2_api::core::family::ALL_FAMILIES {
             steps.push(Primitive::Create {
                 family,
                 container: root,
                 flags: None,
+                shape: None,
             });
             steps.push(Primitive::Destroy {
                 object: ObjectRef::new(family, 3),
@@ -312,6 +355,7 @@ mod tests {
                 family: Family::Dpdbg,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             }),
             ["--script", "dpdbg", "create"]
         );
@@ -326,6 +370,7 @@ mod tests {
                 family: Family::Dprtc,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             }),
             ["--script", "dprtc", "create", "--container=dprc.1"]
         );
@@ -349,6 +394,7 @@ mod tests {
                 "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
                 "--num-priorities=8".to_owned(),
             ])),
+            shape: None,
         });
         assert_eq!(
             a.outcome.unwrap().unwrap(),
@@ -358,6 +404,7 @@ mod tests {
             family: Family::Dpio,
             container: DprcId::ROOT,
             flags: None,
+            shape: None,
         });
         assert_eq!(
             mc.runner().take(),
@@ -380,6 +427,43 @@ mod tests {
                 ],
             ]
         );
+    }
+
+    /// A dpni shape renders restool's dpni create, naming the container only when it is not
+    /// the shim's own; a shape beside flags, or on another family, refuses typed before any
+    /// run (rulings R2, R6 on bead dpaa2-controlplane-teb.8).
+    #[test]
+    fn a_dpni_shape_renders_the_dpni_create() {
+        let mc = mc(Echo::ok());
+        let shape = || Some(CreateShape::Dpni(DpniCfg::defaults()));
+        let create = |container, flags, family| Primitive::Create {
+            family,
+            container,
+            flags,
+            shape: shape(),
+        };
+        let a = mc.actuate(&create(DprcId::ROOT, None, Family::Dpni));
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpni, 7))
+        );
+        mc.actuate(&create(DprcId::new(2), None, Family::Dpni));
+        let calls = mc.runner().take();
+        assert_eq!(calls[0][..3], ["--script", "dpni", "create"]);
+        assert!(calls[0][3].starts_with("--num-queues="), "{:?}", calls[0]);
+        assert!(!calls[0].iter().any(|a| a.starts_with("--container")));
+        assert_eq!(calls[1][..calls[1].len() - 1], calls[0][..]);
+        assert_eq!(calls[1].last().unwrap(), "--container=dprc.2");
+
+        let flags = Some(RestoolCreateFlags::new(vec!["--x".to_owned()]));
+        for step in [
+            create(DprcId::ROOT, flags, Family::Dpni),
+            create(DprcId::ROOT, None, Family::Dpbp),
+        ] {
+            let a = mc.actuate(&step);
+            assert!(matches!(a.outcome, Ok(Err(Error::Config(_)))), "{step:?}");
+        }
+        assert_eq!(mc.runner().take(), Vec::<Vec<String>>::new());
     }
 
     /// A refusal is an inner `Err` with restool's own text beside it; a signal death
@@ -589,6 +673,7 @@ mod tests {
                     family,
                     container: child,
                     flags: None,
+                    shape: None,
                 }),
                 "{family:?}"
             );

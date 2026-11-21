@@ -1635,6 +1635,17 @@ impl<R: Runner> RestoolMc<R> {
             usize::from(cfg.num_queues.get())
         }
     }
+
+    /// The dpni create argv for `cfg` in `container`, as `create_dpni` renders it in the
+    /// shim's own container and `create_dpni_in` in any other (ruling R6 on bead
+    /// dpaa2-controlplane-teb.8: restool resolves an unsized block from its own host default).
+    pub(crate) fn dpni_create_argv(&self, cfg: &DpniCfg, container: DprcId) -> Vec<String> {
+        let mut argv = dpni_create_args(cfg, self.effective_queues(cfg));
+        if container.to_string() != self.container {
+            argv.push(format!("--container={container}"));
+        }
+        argv
+    }
 }
 
 /// The dpseci portal-read paths (dpseci-typestate task 3.2; bead dpaa2-controlplane-lbk.7).

@@ -432,6 +432,7 @@ mod tests {
             family: Family::Dpdbg,
             container: DprcId::ROOT,
             flags: Some(RestoolCreateFlags::new(vec!["--uart=1".to_owned()])),
+            shape: None,
         };
         assert!(check_primitive(LIFECYCLE, &create).is_err());
 

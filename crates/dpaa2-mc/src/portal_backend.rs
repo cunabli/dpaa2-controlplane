@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, Evidence, McControl, PortalRefusal,
-    Primitive, WireControl,
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, Evidence, McControl,
+    PortalRefusal, Primitive, WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -611,14 +611,39 @@ impl<C: Carrier> PortalMc<C> {
     fn wire_step(&self, step: &Primitive) -> Result<Applied, Error> {
         let caps = self.caps;
         match step {
+            Primitive::Create {
+                flags: Some(_),
+                shape: Some(_),
+                ..
+            } => Err(crate::wire::both_flags_and_shape()),
             Primitive::CreateContainer { flags: Some(_), .. }
             | Primitive::Create { flags: Some(_), .. } => {
                 Err(not_carried("create with restool create flags"))
             }
+            // The typed dpni block keeps `create_dpni`'s refusal of the fields the hal create
+            // has no slot for (rulings R2, R5 on bead dpaa2-controlplane-teb.8).
+            Primitive::Create {
+                family: Family::Dpni,
+                container,
+                shape: Some(CreateShape::Dpni(cfg)),
+                ..
+            } => {
+                let create = DpniActuator::create(cfg, self.queues)?;
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpni, id)))
+            }
+            Primitive::Create {
+                family,
+                shape: Some(_),
+                ..
+            } => Err(crate::wire::foreign_shape(*family)),
             Primitive::Create {
                 family,
                 container,
                 flags: None,
+                shape: None,
             } if CHILD_FAMILIES.contains(family) => {
                 let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
                     create_child(dprc, carrier, caps, *family).transpose()
@@ -1392,6 +1417,7 @@ mod tests {
                 flags: Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
                     "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
                 ])),
+                shape: None,
             },
         );
         assert!(
@@ -1525,6 +1551,7 @@ mod tests {
                 family,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             });
             assert!(
                 matches!(created.outcome, Ok(Ok(Applied::Created(o))) if o == ObjectRef::new(family, CREATED)),
@@ -1589,6 +1616,7 @@ mod tests {
                 family,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             });
         }
         let verbs = backend.carrier().verbs();
@@ -1625,6 +1653,75 @@ mod tests {
             panic!("a dpdmux create");
         };
         assert_eq!((dpdmux.method, dpdmux.num_ifs), (DpdmuxMethod::CVlanMac, 1));
+    }
+
+    // A dpni shape sends its typed block in the hal's create, an unsized queue count
+    // resolved from the portal's own default; the three fields the hal create has no slot
+    // for, and a shape beside restool flags, refuse typed before any frame (rulings R2,
+    // R5, R6 on bead dpaa2-controlplane-teb.8).
+    #[test]
+    fn a_dpni_shape_sends_its_block_and_refuses_the_slotless_fields() {
+        let backend = echo_portal(vec![]).with_queues(3);
+        let create = |cfg: DpniCfg, flags| Primitive::Create {
+            family: Family::Dpni,
+            container: DprcId::ROOT,
+            flags,
+            shape: Some(CreateShape::Dpni(cfg)),
+        };
+        let pmd = dpaa2_api::families::dpni::Profile::Pmd.cfg();
+        for cfg in [DpniCfg::defaults(), pmd] {
+            let a = backend.actuate(&create(cfg, None));
+            assert_eq!(
+                a.outcome.unwrap().unwrap(),
+                Applied::Created(ObjectRef::new(Family::Dpni, CREATED))
+            );
+        }
+        let verbs = backend.carrier().verbs();
+        let block = |at: usize| match CreateDpni::decode_operands(&verbs[at]) {
+            Some(CreateDpni(block)) => block,
+            None => panic!("a dpni create"),
+        };
+        assert_eq!((block(0).num_queues, block(0).num_tcs), (3, 0));
+        assert_eq!(
+            (block(1).num_queues, block(1).num_tcs, block(1).num_cgs),
+            (16, 16, 24)
+        );
+        drop(verbs);
+
+        let ok = "in envelope";
+        let slotless = [
+            DpniCfg {
+                mac_filter_entries: dpaa2_api::families::dpni::MacFilterEntries::new(16).expect(ok),
+                ..DpniCfg::defaults()
+            },
+            DpniCfg {
+                dist_key_size: dpaa2_api::families::dpni::DistKeySize::new(8).expect(ok),
+                ..DpniCfg::defaults()
+            },
+            DpniCfg {
+                num_opr: dpaa2_api::families::dpni::NumOpr::new(1).expect(ok),
+                ..DpniCfg::defaults()
+            },
+        ];
+        let sent = backend.carrier().sent.len();
+        for cfg in slotless {
+            let a = backend.actuate(&create(cfg, None));
+            assert!(
+                matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
+                "{:?}",
+                a.outcome
+            );
+        }
+        let flags = Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
+            "--x".to_owned(),
+        ]));
+        let a = backend.actuate(&create(DpniCfg::defaults(), flags));
+        assert!(
+            matches!(a.outcome, Ok(Err(Error::Config(_)))),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(backend.carrier().sent.len(), sent);
     }
 
     // Plug, move, connect, disconnect, and MAC ride their hal verbs on the right token
@@ -1742,6 +1839,7 @@ mod tests {
     // Steps outside the portal vocabulary keep the typed refusal, named per step
     // shape, and send nothing.
     #[test]
+    #[allow(clippy::too_many_lines)] // one row per refused step shape
     fn uncarried_steps_refuse_typed_and_send_nothing() {
         let backend = echo_portal(vec![]);
         let mut steps: Vec<(Primitive, &str)> = Vec::new();
@@ -1760,6 +1858,7 @@ mod tests {
                     family,
                     container: DprcId::ROOT,
                     flags: None,
+                    shape: None,
                 },
                 "wire create",
             ));
@@ -1803,6 +1902,7 @@ mod tests {
                     family: Family::Dpni,
                     container: DprcId::ROOT,
                     flags: flags(),
+                    shape: None,
                 },
                 "create with restool create flags",
             ),
@@ -1856,6 +1956,7 @@ mod tests {
             family: Family::Dpbp,
             container: DprcId::ROOT,
             flags: None,
+            shape: None,
         });
         assert!(
             matches!(a.outcome, Ok(Err(Error::McStatus { status: 0x8 }))),

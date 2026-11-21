@@ -11,6 +11,7 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpni::DpniCfg;
 
 /// Raw restool create flags a committed suite plan states verbatim (mc-portal-backend design D16). Only the
 /// restool backend can carry them; any other backend refuses a create that names them,
@@ -32,6 +33,15 @@ impl RestoolCreateFlags {
     }
 }
 
+/// The typed create block one family's create carries, closed per family
+/// (portal-carried-surface design D4; ruling R2 on bead dpaa2-controlplane-teb.8). A create
+/// states either a shape or restool flags, never both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateShape {
+    /// A dpni's create block; each backend resolves an unsized `num_queues` itself.
+    Dpni(DpniCfg),
+}
+
 /// One wire-primitive step: the single MC-side mutation a model action takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Primitive {
@@ -50,6 +60,8 @@ pub enum Primitive {
         container: DprcId,
         /// A plan's verbatim override, else the backend's own defaults.
         flags: Option<RestoolCreateFlags>,
+        /// The typed create block, else the backend's own defaults; exclusive with `flags`.
+        shape: Option<CreateShape>,
     },
     /// Rewrites an unplugged dpni's MAC address.
     SetMac {

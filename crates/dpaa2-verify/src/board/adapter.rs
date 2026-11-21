@@ -820,6 +820,7 @@ pub fn actuation(
             family: *fam,
             container: names.container(*container)?,
             flags: create.override_for(*fam),
+            shape: None,
         }),
         ModelAction::PreplugMutate { obj } if obj.fam == Family::Dpni => wire(Primitive::SetMac {
             dpni: DpniId::new(names.object(*obj)?.ordinal()),
@@ -1651,6 +1652,7 @@ mod tests {
                 family: Family::Dpio,
                 container: DprcId::ROOT,
                 flags: Some(RestoolCreateFlags::new(flags)),
+                shape: None,
             })
         );
         assert_eq!(
@@ -1659,6 +1661,7 @@ mod tests {
                 family: Family::Dpio,
                 container: DprcId::ROOT,
                 flags: None,
+                shape: None,
             })
         );
     }
