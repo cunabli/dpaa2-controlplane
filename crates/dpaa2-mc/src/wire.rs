@@ -128,15 +128,22 @@ impl<R: Runner> RestoolMc<R> {
                 shape: Some(_),
                 ..
             } => return Err(both_flags_and_shape()),
+            // A dpni create names its container only outside the shim's own; restool's dpsw
+            // create always names it, as `create_dpsw_in` renders it.
             Primitive::Create {
-                family: Family::Dpni,
+                family,
                 container,
-                shape: Some(CreateShape::Dpni(cfg)),
+                shape: Some(shape),
                 ..
-            } => {
-                let argv = self.dpni_create_argv(cfg, *container);
+            } if shape.family() == *family => {
+                let argv = match shape {
+                    CreateShape::Dpni(cfg) => self.dpni_create_argv(cfg, *container),
+                    CreateShape::Dpsw(cfg) => {
+                        crate::restool::build_dpsw_create_args(cfg, &container.to_string())
+                    }
+                };
                 let out = self.wire_run(&argv, evidence)?;
-                return created_ref(Family::Dpni, &out).map(Applied::Created);
+                return created_ref(*family, &out).map(Applied::Created);
             }
             Primitive::Create {
                 family,
@@ -315,6 +322,12 @@ mod tests {
             flags: None,
             shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
         });
+        steps.push(Primitive::Create {
+            family: Family::Dpsw,
+            container: root,
+            flags: None,
+            shape: Some(CreateShape::Dpsw(dpsw_cfg())),
+        });
         for family in dpaa2_api::core::family::ALL_FAMILIES {
             steps.push(Primitive::Create {
                 family,
@@ -464,6 +477,43 @@ mod tests {
             assert!(matches!(a.outcome, Ok(Err(Error::Config(_)))), "{step:?}");
         }
         assert_eq!(mc.runner().take(), Vec::<Vec<String>>::new());
+    }
+
+    /// A kernel-bindable two-port dpsw block, as the planner compiles one.
+    fn dpsw_cfg() -> dpaa2_api::families::dpsw::DpswCfg {
+        dpaa2_api::plan::dpsw::cfg_from_attributes(&dpaa2_api::intent::compiled::Attributes::Dpsw {
+            num_ifs: 2,
+            max_fdbs: 2,
+            max_fdb_entries: 1024,
+            per_fdb_flooding: true,
+            per_fdb_broadcast: true,
+            ctrl_if: true,
+        })
+        .expect("bindable")
+    }
+
+    /// A dpsw shape renders restool's dpsw create, which always names its container
+    /// (ruling R2 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
+    #[test]
+    fn a_dpsw_shape_renders_the_dpsw_create() {
+        let mc = mc(Echo::ok());
+        let a = mc.actuate(&Primitive::Create {
+            family: Family::Dpsw,
+            container: DprcId::new(2),
+            flags: None,
+            shape: Some(CreateShape::Dpsw(dpsw_cfg())),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpsw, 7))
+        );
+        assert_eq!(
+            mc.runner().take(),
+            [crate::restool::build_dpsw_create_args(
+                &dpsw_cfg(),
+                "dprc.2"
+            )]
+        );
     }
 
     /// A refusal is an inner `Err` with restool's own text beside it; a signal death

@@ -552,7 +552,7 @@ const fn dpsw_broadcast_cfg_arg(b: BroadcastCfg) -> &'static str {
 /// [`DpswCfg`] accessor — the census signature drops them (`families/dpsw.rs`) — so they are
 /// not rendered and restool applies its own 0 default. The container arg rides last, as the
 /// dprc-script create recipe renders it.
-fn build_dpsw_create_args(cfg: &DpswCfg, container: &str) -> Vec<String> {
+pub(crate) fn build_dpsw_create_args(cfg: &DpswCfg, container: &str) -> Vec<String> {
     let mut args = vec![
         "--script".to_owned(),
         "dpsw".to_owned(),

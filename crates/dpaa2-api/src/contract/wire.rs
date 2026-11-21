@@ -12,6 +12,7 @@ use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::dpni::DpniCfg;
+use crate::families::dpsw::DpswCfg;
 
 /// Raw restool create flags a committed suite plan states verbatim (mc-portal-backend design D16). Only the
 /// restool backend can carry them; any other backend refuses a create that names them,
@@ -40,6 +41,20 @@ impl RestoolCreateFlags {
 pub enum CreateShape {
     /// A dpni's create block; each backend resolves an unsized `num_queues` itself.
     Dpni(DpniCfg),
+    /// A dpsw's create block; the portal refuses the fields its create has no slot for
+    /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
+    Dpsw(DpswCfg),
+}
+
+impl CreateShape {
+    /// The family whose create the shape parameterizes.
+    #[must_use]
+    pub const fn family(&self) -> Family {
+        match self {
+            Self::Dpni(_) => Family::Dpni,
+            Self::Dpsw(_) => Family::Dpsw,
+        }
+    }
 }
 
 /// One wire-primitive step: the single MC-side mutation a model action takes.
