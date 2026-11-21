@@ -35,6 +35,6 @@ pub use mc::{
 };
 pub use recording::{JournalHandle, Recording};
 pub use wire::{
-    Actuated, Applied, CreateShape, Evidence, PortalRefusal, Primitive, RestoolCreateFlags,
-    RestoolInvocation, WireControl,
+    Actuated, Applied, CreateShape, Evidence, PortFace, PortReadout, PortalRefusal, Primitive,
+    Probe, Readback, RestoolCreateFlags, RestoolInvocation, WireControl, WireRead,
 };

@@ -5,13 +5,19 @@
 //! single-sourced. The arms are hand-authored: restool's per-family quirks (dpdbg's
 //! argument-free create and destroy) stay visible here rather than generated away.
 
-use dpaa2_api::contract::{Actuated, Applied, CreateShape, Evidence, Primitive, WireControl};
+use std::collections::BTreeMap;
+
+use dpaa2_api::contract::{
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpswIfFace, Evidence, PortFace, PortReadout,
+    Primitive, Probe, Readback, WireControl, WireRead,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 
 use crate::restool::{
-    RestoolMc, SYNC_ARGV, assign_argv, connect_argv, created_ref, destroy_argv, disconnect_argv,
-    set_label_argv, set_locked_argv, set_mac_argv, unassign_argv,
+    DPDMUX_COUNTERS, RestoolMc, SYNC_ARGV, assemble_dpdmux_detail, assign_argv,
+    classify_if_counters, connect_argv, created_ref, destroy_argv, disconnect_argv, set_label_argv,
+    set_locked_argv, set_mac_argv, unassign_argv,
 };
 use crate::runner::Runner;
 
@@ -196,6 +202,59 @@ impl<R: Runner> RestoolMc<R> {
         };
         self.wire_run(&argv, evidence)?;
         Ok(Applied::Done)
+    }
+}
+
+/// restool has no standalone dprc read for an endpoint's far end: `dpdmux info` is the one
+/// verb that reads a dpdmux's ports, so each probe projects its half of that one spawn, and the
+/// halves recompose restool's own assembly field for field (portal-carried-surface design D4).
+impl<R: Runner> WireRead for RestoolMc<R> {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        let object = match probe {
+            Probe::DpdmuxAttributes { dpdmux } | Probe::DpdmuxPorts { dpdmux, .. } => *dpdmux,
+            Probe::DprcFacts { object, .. } if object.family() == Family::Dpdmux => *object,
+            Probe::DprcFacts { .. } => {
+                return Err(Error::NotCarried {
+                    method: "wire read dprc facts",
+                });
+            }
+        };
+        let detail = assemble_dpdmux_detail(&self.observe_dpdmux_info(&object)?);
+        Ok(match probe {
+            Probe::DpdmuxAttributes { .. } => Readback::DpdmuxAttributes(DpdmuxDetail {
+                plugged: None,
+                ifaces: BTreeMap::new(),
+                ..detail
+            }),
+            Probe::DprcFacts { interfaces, .. } => Readback::DprcFacts {
+                plugged: detail.plugged,
+                ports: (0..*interfaces)
+                    .map(|k| {
+                        let port = detail.ifaces.get(&k);
+                        let face = PortFace {
+                            face: port.map_or(DpswIfFace::Unobservable, |p| p.face.clone()),
+                            link: port.and_then(|p| p.link),
+                        };
+                        (k, face)
+                    })
+                    .collect(),
+            },
+            Probe::DpdmuxPorts { interfaces, .. } => Readback::DpdmuxPorts(
+                (0..*interfaces)
+                    .map(|k| {
+                        let port = detail.ifaces.get(&k);
+                        let readout = PortReadout {
+                            max_frame_length: port.and_then(|p| p.max_frame_length),
+                            counters: port.map_or_else(
+                                || classify_if_counters(&DPDMUX_COUNTERS, &[]),
+                                |p| p.counters.clone(),
+                            ),
+                        };
+                        (k, readout)
+                    })
+                    .collect(),
+            ),
+        })
     }
 }
 

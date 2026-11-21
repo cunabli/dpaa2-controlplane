@@ -648,7 +648,7 @@ const DPSW_COUNTERS: [&str; 13] = [
 /// The 12 per-interface counter rows `restool dpdmux info` renders, verbatim and in print order
 /// (`restool/dpdmux_commands.c` `dpdmux_counters[]`; `results/V-DPDMUX-1-rev2/step-2-probe-0.txt`).
 /// Adapter policy, the [`DPSW_COUNTERS`] precedent (ADR-0018).
-const DPDMUX_COUNTERS: [&str; 12] = [
+pub(crate) const DPDMUX_COUNTERS: [&str; 12] = [
     "ingress_all_frames",
     "ingress_all_bytes",
     "ingress_filtered_frames",
@@ -669,7 +669,7 @@ const DPDMUX_COUNTERS: [&str; 12] = [
 /// present-but-zero counter is `Known(0)`; a row past a mid-list truncation (or a name deviation)
 /// is [`DpswCounterRead::Unread`], carried not zero-filled (`docs/baseline/dpsw.md` "Silent-failure
 /// notes").
-fn classify_if_counters(vocab: &[&str], rows: &[(String, u64)]) -> DpswCounterReadout {
+pub(crate) fn classify_if_counters(vocab: &[&str], rows: &[(String, u64)]) -> DpswCounterReadout {
     DpswCounterReadout::new(
         vocab
             .iter()
@@ -760,7 +760,7 @@ fn decode_broadcast_cfg(tok: &str) -> Option<BroadcastCfg> {
 /// a `family.N` object is [`DpswIfFace::Connected`], any other token (and, at the caller, an
 /// absent line) is [`DpswIfFace::Unobservable`] — a blanked connection line is not freedom
 /// (DPSW-I7; `docs/baseline/dpsw.md` "Silent-failure notes").
-fn decode_dpsw_connection(tok: &str) -> DpswIfFace {
+pub(crate) fn decode_dpsw_connection(tok: &str) -> DpswIfFace {
     if tok == "none" {
         return DpswIfFace::Disconnected;
     }
@@ -956,7 +956,7 @@ pub(crate) const fn dpdmux_opt_bit(opt: DpdmuxOpt) -> u64 {
 /// Decodes the raw `dpdmux_attr.options` mask, the [`decode_dpsw_options`] idiom: named bits
 /// become flags, each other set bit a per-bit [`DpdmuxRawEscape`]. restool prints no names on
 /// an unknown bit (`restool/dpdmux_commands.c:388-391`), so the raw mask is decoded here.
-fn decode_dpdmux_options(raw: u64) -> DpdmuxOpts {
+pub(crate) fn decode_dpdmux_options(raw: u64) -> DpdmuxOpts {
     let mut opts = DpdmuxOpts::empty();
     let mut consumed = 0u64;
     for flag in DpdmuxOpt::MC_VOCABULARY {
@@ -1038,7 +1038,7 @@ fn absorb_dpdmux_attr(detail: &mut DpdmuxDetail, line: &str) {
 /// connection line freezes [`DpswIfFace::Unobservable`]. A gated line the MC
 /// did not print stays `None`, never zero.
 /// mc-backend delta (dpdmux-typestate) "A version-gated field is honest, not zero"
-fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
+pub(crate) fn assemble_dpdmux_detail(raw: &parse::RawDpdmuxInfo) -> DpdmuxDetail {
     let mut detail = DpdmuxDetail {
         id: None,
         plugged: None,
@@ -4716,5 +4716,55 @@ mod tests {
             .expect("typed assembly");
         assert_eq!(detail.method, Some(Method::CVlanMac));
         assert_eq!(mc.runner().calls()[0], vec!["dpdmux", "info", "dpdmux.0"]);
+    }
+
+    // Each probe projects its half of the one `dpdmux info` spawn, and the halves put back
+    // together are restool's own assembly (portal-carried-surface design D4).
+    #[test]
+    fn the_dpdmux_probes_recompose_the_typed_detail() {
+        use dpaa2_api::contract::{Probe, Readback, WireRead};
+        let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.0", V_DPDMUX_1_PROBE)]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let dpdmux = ObjectRef::new(Family::Dpdmux, 0);
+        let whole = mc.observe_dpdmux(DprcId::new(1), dpdmux).expect("whole");
+        let interfaces = whole.num_ifs.expect("num_ifs") + 1;
+        let Ok(Readback::DpdmuxAttributes(mut detail)) =
+            mc.read(&Probe::DpdmuxAttributes { dpdmux })
+        else {
+            panic!("attributes");
+        };
+        let facts = Probe::DprcFacts {
+            object: dpdmux,
+            interfaces,
+        };
+        let Ok(Readback::DprcFacts { plugged, ports }) = mc.read(&facts) else {
+            panic!("facts");
+        };
+        let probe = Probe::DpdmuxPorts {
+            dpdmux,
+            interfaces,
+            skip_uplink: false,
+        };
+        let Ok(Readback::DpdmuxPorts(readouts)) = mc.read(&probe) else {
+            panic!("ports");
+        };
+        assert_eq!((detail.plugged, detail.ifaces.len()), (None, 0));
+        detail.plugged = plugged;
+        for (k, port) in ports {
+            let readout = &readouts[&k];
+            let iface = DpdmuxIfDetail {
+                face: port.face,
+                link: port.link,
+                max_frame_length: readout.max_frame_length,
+                counters: readout.counters.clone(),
+            };
+            detail.ifaces.insert(k, iface);
+        }
+        assert_eq!(detail, whole);
+        let other = Probe::DprcFacts {
+            object: ObjectRef::new(Family::Dpsw, 0),
+            interfaces: 1,
+        };
+        assert!(matches!(mc.read(&other), Err(Error::NotCarried { .. })));
     }
 }

@@ -7,13 +7,16 @@
 //! evidence out. Conformance is never judged on the outcome — the read-back decides
 //! (the DPNI-I6/DPMAC-I8 law); the outcome and evidence are what the transcript keeps.
 
+use std::collections::BTreeMap;
+
+use crate::contract::mc::{DpdmuxDetail, DpswIfFace};
 use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpni::DpniCfg;
-use crate::families::dpsw::DpswCfg;
+use crate::families::dpsw::{CounterReadout, DpswCfg, IfLinkState};
 
 /// Raw restool create flags a committed suite plan states verbatim (mc-portal-backend design D16). Only the
 /// restool backend can carry them; any other backend refuses a create that names them,
@@ -227,4 +230,89 @@ pub trait WireControl {
     /// Takes `step` and reports what happened. Never panics on a refusal: refusals are
     /// outcomes, carried with their evidence.
     fn actuate(&self, step: &Primitive) -> Actuated;
+}
+
+/// One wire read: the single family's MC-side read a dispatch-composed observe takes, the
+/// read twin of [`Primitive`] (portal-carried-surface design D4). The dispatch routes each
+/// probe by [`Probe::family`], so a composed observe never reads a family's facts on a
+/// backend the ledger has not flipped for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Probe {
+    /// A dpdmux's attributes, read on its own handle.
+    DpdmuxAttributes {
+        /// The dpdmux.
+        dpdmux: ObjectRef,
+    },
+    /// An object's plugged bit and the far end of each interface `0..interfaces`: dprc
+    /// verbs, the row walk and the connection lookup.
+    DprcFacts {
+        /// The object.
+        object: ObjectRef,
+        /// How many interfaces to look up, the uplink included.
+        interfaces: u32,
+    },
+    /// Each interface's own readout on a dpdmux's handle: max frame length and counters.
+    /// restool skips an unconnected uplink, so `skip_uplink` leaves interface 0 unread.
+    DpdmuxPorts {
+        /// The dpdmux.
+        dpdmux: ObjectRef,
+        /// How many interfaces to read, the uplink included.
+        interfaces: u32,
+        /// Whether interface 0 is an unconnected uplink.
+        skip_uplink: bool,
+    },
+}
+
+impl Probe {
+    /// The family whose verbs carry the read.
+    #[must_use]
+    pub const fn family(&self) -> Family {
+        match self {
+            Self::DpdmuxAttributes { .. } | Self::DpdmuxPorts { .. } => Family::Dpdmux,
+            Self::DprcFacts { .. } => Family::Dprc,
+        }
+    }
+}
+
+/// The far end of one interface, as the connection lookup reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortFace {
+    /// The connection face.
+    pub face: DpswIfFace,
+    /// The link state, `None` when unreadable.
+    pub link: Option<IfLinkState>,
+}
+
+/// One interface's own readout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortReadout {
+    /// The max frame length, `None` when unread.
+    pub max_frame_length: Option<u32>,
+    /// The vocabulary-checked counters.
+    pub counters: CounterReadout,
+}
+
+/// What a carried probe read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Readback {
+    /// The attribute half of a [`DpdmuxDetail`]: `plugged` is `None` and `ifaces` empty.
+    DpdmuxAttributes(DpdmuxDetail),
+    /// The dprc facts of an object.
+    DprcFacts {
+        /// The plugged bit of the object's row, `None` when unreadable.
+        plugged: Option<bool>,
+        /// The far end of each interface, keyed by index.
+        ports: BTreeMap<u32, PortFace>,
+    },
+    /// Each interface's own readout, keyed by index.
+    DpdmuxPorts(BTreeMap<u32, PortReadout>),
+}
+
+/// The wire-read port: one family's read per call (portal-carried-surface design D4).
+pub trait WireRead {
+    /// Takes `probe` and returns what it read.
+    ///
+    /// # Errors
+    /// The backend's typed refusal, or [`Error::NotCarried`] for a probe it cannot carry.
+    fn read(&self, probe: &Probe) -> Result<Readback, Error>;
 }

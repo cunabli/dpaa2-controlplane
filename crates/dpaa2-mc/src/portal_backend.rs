@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, Evidence, McControl,
-    PortalRefusal, Primitive, WireControl,
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, DpswIfFace, Evidence,
+    McControl, PortFace, PortReadout, PortalRefusal, Primitive, Probe, Readback, WireControl,
+    WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -28,15 +29,17 @@ use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, DpniOpt, LinkState};
 use dpaa2_api::families::dprc;
 use dpaa2_api::families::dpseci::DpseciCfg;
-use dpaa2_api::families::dpsw::{BroadcastCfg, ComponentType, DpswCfg, FloodingCfg};
+use dpaa2_api::families::dpsw::{
+    BroadcastCfg, ComponentType, CounterReadout, DpswCfg, DpswCounterRead, FloodingCfg, IfLinkState,
+};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
     CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
-    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect, SetObjLabel,
-    Unassign,
+    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect, GetConnection,
+    SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
     Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
@@ -52,9 +55,9 @@ use crate::portal::{
 };
 use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
-    DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
-    decode_dpsw_options, default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask,
-    map_dpmac_eth_if,
+    DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF,
+    classify_dpmac_counters, decode_dpdmux_options, decode_dpsw_connection, decode_dpsw_options,
+    default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -887,6 +890,214 @@ impl<C: Carrier> PortalMc<C> {
             destroy_child(dprc, carrier, caps, family, id).transpose()
         })?
         .ok_or_else(|| not_carried("wire destroy"))
+    }
+}
+
+// ---- wire-read leg (portal-carried-surface design D4) ----
+//
+// Each probe is one family's reads, decoded as restool prints and parses them, so the
+// dispatch's composed observe equals restool's own assembly field for field.
+
+impl<C: Carrier> PortalMc<C> {
+    /// The dpdmux attribute half: `GET_ATTR` V2, so the V3 table sizes and the V4 custom key
+    /// size stay `None`, as restool prints none of them at the pinned version. A method or
+    /// manipulation restool's printer asserts on reads `None`.
+    fn read_dpdmux_attributes(&self, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        let caps = self.caps;
+        let a = session::<dpaa2_hal::Dpdmux, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            dpdmux.ordinal(),
+            |handle, carrier| {
+                send(
+                    handle,
+                    carrier,
+                    caps,
+                    dpaa2_hal::families::dpdmux::GetAttributes,
+                )
+            },
+        )
+        .map_err(api_error)?;
+        // `print_dpdmux_method` and `print_dpdmux_manip` (`restool/dpdmux_commands.c`:400-433).
+        let method = match a.method {
+            0 => Some(Method::None),
+            1 => Some(Method::CVlanMac),
+            2 => Some(Method::Mac),
+            3 => Some(Method::CVlan),
+            5 => Some(Method::Custom),
+            _ => None,
+        };
+        Ok(DpdmuxDetail {
+            id: Some(a.id),
+            plugged: None,
+            options: Some(decode_dpdmux_options(a.options)),
+            method,
+            manip: (a.manip == 0).then(|| "DPDMUX_MANIP_NONE".to_owned()),
+            num_ifs: Some(u32::from(a.num_ifs)),
+            default_if: Some(u32::from(a.default_if)),
+            mem_size: Some(a.mem_size),
+            max_dmat_entries: None,
+            max_mc_groups: None,
+            max_vlan_ids: None,
+            custom_key_size: None,
+            ifaces: BTreeMap::new(),
+        })
+    }
+
+    /// The dprc facts: the plugged bit from the object's row in one walk, then each
+    /// interface's far end on the root's handle, as `print_dpdmux_endpoint` reads them
+    /// (`restool/dpdmux_commands.c`:316-366). A refused lookup prints no connection line in
+    /// restool, so it reads unobservable.
+    fn read_dprc_facts(&self, object: ObjectRef, interfaces: u32) -> Result<Readback, Error> {
+        let ty = object_type(object.family()).ok_or_else(|| not_carried("wire read dprc facts"))?;
+        let caps = self.caps;
+        let containers = walk(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            self.root,
+            |_, _, _| Ok(()),
+        )
+        .map_err(api_error)?;
+        let row = containers.iter().flat_map(|c| &c.objects).find(|row| {
+            row.id == object.ordinal() && name_of(&row.obj_type) == object.family().as_str()
+        });
+        let Some(row) = row else {
+            // `find_obj` (`restool/restool.c`:473).
+            return Err(Error::RestoolGuard {
+                detail: format!("{object} does not exist"),
+            });
+        };
+        // DPRC_OBJ_STATE_PLUGGED (`restool/mc_v10/fsl_dprc.h`:241).
+        let plugged = Some(row.state & 0x2 != 0);
+        let ports = self.in_dprc(self.root, |dprc, carrier| {
+            let mut ports = BTreeMap::new();
+            for k in 0..interfaces {
+                let interface = u16::try_from(k).unwrap_or(u16::MAX);
+                let end = Endpoint {
+                    object: ty,
+                    id: object.ordinal(),
+                    interface,
+                };
+                let face = match send(dprc, carrier, caps, GetConnection(end)) {
+                    Ok(link) => port_face(&link),
+                    Err(PortalError::Refused(Refusal::Firmware(_))) => PortFace {
+                        face: DpswIfFace::Unobservable,
+                        link: None,
+                    },
+                    Err(other) => return Err(other),
+                };
+                ports.insert(k, face);
+            }
+            Ok(ports)
+        })?;
+        Ok(Readback::DprcFacts { plugged, ports })
+    }
+
+    /// Each interface's own readout on the dpdmux's handle. A refused counter reads unread
+    /// where restool prints the previous counter's value again (display-only).
+    fn read_dpdmux_ports(
+        &self,
+        dpdmux: ObjectRef,
+        interfaces: u32,
+        skip_uplink: bool,
+    ) -> Result<Readback, Error> {
+        use dpaa2_hal::families::dpdmux::{DpdmuxCounter, GetMaxFrameLength, IfGetCounter};
+        let unread = || {
+            CounterReadout::new(
+                DPDMUX_COUNTERS
+                    .iter()
+                    .map(|name| ((*name).to_owned(), DpswCounterRead::Unread))
+                    .collect(),
+            )
+        };
+        let caps = self.caps;
+        session::<dpaa2_hal::Dpdmux, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            dpdmux.ordinal(),
+            |handle, carrier| {
+                let mut ports = BTreeMap::new();
+                for k in 0..interfaces {
+                    if k == 0 && skip_uplink {
+                        let readout = PortReadout {
+                            max_frame_length: None,
+                            counters: unread(),
+                        };
+                        ports.insert(k, readout);
+                        continue;
+                    }
+                    let interface = u16::try_from(k).unwrap_or(u16::MAX);
+                    let length = send(handle, carrier, caps, GetMaxFrameLength(interface))?;
+                    let counters = DPDMUX_COUNTERS
+                        .iter()
+                        .zip(DpdmuxCounter::ALL)
+                        .map(|(name, counter)| {
+                            let read =
+                                send(handle, carrier, caps, IfGetCounter(interface, counter))
+                                    .map_or(DpswCounterRead::Unread, DpswCounterRead::Known);
+                            ((*name).to_owned(), read)
+                        })
+                        .collect();
+                    let readout = PortReadout {
+                        max_frame_length: Some(u32::from(length)),
+                        counters: CounterReadout::new(counters),
+                    };
+                    ports.insert(k, readout);
+                }
+                Ok(ports)
+            },
+        )
+        .map(Readback::DpdmuxPorts)
+        .map_err(api_error)
+    }
+}
+
+/// The text of a NUL-padded name field.
+fn name_of(field: &[u8; 16]) -> &str {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    std::str::from_utf8(&field[..end]).unwrap_or("")
+}
+
+/// One interface's far end as restool prints it and parses it back: no connection is
+/// `none`, a switch or demux peer prints with its interface (which the parse cannot name),
+/// another peer prints only on interface 0, and the link reads up, down, or n/a
+/// (`restool/dpdmux_commands.c`:342-366).
+fn port_face(link: &dpaa2_hal::families::dprc::DprcConnection) -> PortFace {
+    if link.state == -1 {
+        return PortFace {
+            face: DpswIfFace::Disconnected,
+            link: Some(IfLinkState::NotApplicable),
+        };
+    }
+    let peer = name_of(&link.ep2_type);
+    let face = if peer == "dpsw" || peer == "dpdmux" {
+        decode_dpsw_connection(&format!("{peer}.{}.{}", link.ep2_id, link.ep2_interface_id))
+    } else if link.ep2_interface_id == 0 {
+        decode_dpsw_connection(&format!("{peer}.{}", link.ep2_id))
+    } else {
+        DpswIfFace::Unobservable
+    };
+    let link = match link.state {
+        1 => Some(IfLinkState::Up),
+        0 => Some(IfLinkState::Down),
+        _ => None,
+    };
+    PortFace { face, link }
+}
+
+impl<C: Carrier> WireRead for PortalMc<C> {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        match probe {
+            Probe::DpdmuxAttributes { dpdmux } => self
+                .read_dpdmux_attributes(*dpdmux)
+                .map(Readback::DpdmuxAttributes),
+            Probe::DprcFacts { object, interfaces } => self.read_dprc_facts(*object, *interfaces),
+            Probe::DpdmuxPorts {
+                dpdmux,
+                interfaces,
+                skip_uplink,
+            } => self.read_dpdmux_ports(*dpdmux, *interfaces, *skip_uplink),
+        }
     }
 }
 
@@ -1882,6 +2093,48 @@ mod tests {
             );
         }
         assert_eq!(backend.carrier().sent.len(), sent);
+    }
+
+    // A far end reads as restool prints and parses it: none is disconnected with link n/a;
+    // a plain peer on interface 0 is named; a switch or demux peer, or another peer off
+    // interface 0, cannot be named; an out-of-range state leaves the link unread
+    // (`restool/dpdmux_commands.c`:342-366).
+    #[test]
+    fn a_far_end_reads_as_restool_prints_it() {
+        let link = |ty: &str, id, interface, state| {
+            let mut ep2_type = [0u8; 16];
+            ep2_type[..ty.len()].copy_from_slice(ty.as_bytes());
+            port_face(&dpaa2_hal::families::dprc::DprcConnection {
+                ep2_id: id,
+                ep2_interface_id: interface,
+                ep2_type,
+                state,
+            })
+        };
+        let face = |face, link| PortFace { face, link };
+        assert_eq!(
+            link("", 0, 0, -1),
+            face(DpswIfFace::Disconnected, Some(IfLinkState::NotApplicable))
+        );
+        assert_eq!(
+            link("dpmac", 4, 0, 1),
+            face(
+                DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 4)),
+                Some(IfLinkState::Up)
+            )
+        );
+        assert_eq!(
+            link("dpsw", 0, 1, 0),
+            face(DpswIfFace::Unobservable, Some(IfLinkState::Down))
+        );
+        assert_eq!(
+            link("dpni", 2, 1, 1),
+            face(DpswIfFace::Unobservable, Some(IfLinkState::Up))
+        );
+        assert_eq!(
+            link("dpni", 2, 0, 7),
+            face(DpswIfFace::Connected(ObjectRef::new(Family::Dpni, 2)), None)
+        );
     }
 
     // A dpdmux shape sends restool's operands: the block, `BRIDGE_EN`, no custom key size.

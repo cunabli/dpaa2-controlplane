@@ -152,8 +152,8 @@ pub enum DpdmuxCounter {
 }
 
 impl DpdmuxCounter {
-    /// Every counter, for the byte-to-counter operand decode.
-    const ALL: [Self; 12] = [
+    /// Every counter in id order, as restool reads them and the operand decode maps them.
+    pub const ALL: [Self; 12] = [
         Self::IngFrame,
         Self::IngByte,
         Self::IngFltrFrame,
