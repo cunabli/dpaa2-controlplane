@@ -4,16 +4,20 @@
 //! hooks — and instantiating [`mc_contract_suite!`]. Backend-specific detail (restool argv,
 //! text-parse goldens) stays in that backend's own tests.
 
+use dpaa2_api::contract::DpswIfFace;
+use std::fmt::Write as _;
+
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::{DpdmuxOpt, Method};
 use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::families::dpsw::{
-    BroadcastCfg, ComponentType, FdbAgingTime, FloodingCfg, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs,
-    MaxVlans, NumIfs,
+    BroadcastCfg, ComponentType, DpswCounterRead, FdbAgingTime, FloodingCfg, IfLinkState,
+    MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
 use dpaa2_api::intent::compiled::Attributes;
 
@@ -72,6 +76,7 @@ macro_rules! mc_contract_suite {
             dpio_create_returns_the_created_ref_labelled_and_plugged,
             create_dpsw_in_returns_the_ref_labelled_and_unplugged,
             create_dpdmux_in_returns_the_ref_labelled_and_unplugged,
+            observe_dpdmux_reads_the_composed_detail,
         );
     };
     (@cases $backend:expr; $($case:ident),+ $(,)?) => {
@@ -206,6 +211,117 @@ pub fn create_dpdmux_in_returns_the_ref_labelled_and_unplugged<M: McControl>(b: 
         vec![("dpdmux.5".to_owned(), "mux0".to_owned())]
     );
     assert_eq!((b.plugged)(&mc), Vec::<String>::new());
+}
+
+/// The 12 dpdmux counter names `dpdmux info` prints, in counter-id order.
+pub const DPDMUX_COUNTERS: [&str; 12] = [
+    "ingress_all_frames",
+    "ingress_all_bytes",
+    "ingress_filtered_frames",
+    "ingress_discarded_frames",
+    "ingress_multicast_frames",
+    "ingress_multicast_bytes",
+    "ingress_broadcast_frames",
+    "ingress_broadcast_bytes",
+    "egress_all_frames",
+    "egress_all_bytes",
+    "egress_discarded_frames",
+    "ingress_nobuffer_discards",
+];
+
+/// The [`State::Populated`] dpdmux.2 as `dpdmux info` prints it (`restool/dpdmux_commands.c`
+/// `print_dpdmux_attr_v10`): plugged, MAC method, `BRIDGE_EN`, one downlink; interface 0 faces
+/// dpmac.4 with the link up, interface 1 faces dpni.7 with the link down; every max frame
+/// length 1536, and counter `c` of interface `k` reads `100 * k + c`. A portal fake answers the
+/// same facts frame by frame.
+#[must_use]
+pub fn dpdmux_info_text() -> String {
+    let mut text =
+        String::from("dpdmux version: 6.10\ndpdmux id: 2\nplugged state: plugged\nendpoints:\n");
+    for (k, (peer, link)) in [("dpmac.4", "up"), ("dpni.7", "down")].iter().enumerate() {
+        writeln!(
+            text,
+            "interface {k}:\n\tconnection: {peer}\n\tlink state: {link}\n\tmax frame length: 1536"
+        )
+        .expect("a string write");
+        for (c, name) in DPDMUX_COUNTERS.iter().enumerate() {
+            writeln!(text, "\t{name}: {}", 100 * k + c).expect("a string write");
+        }
+    }
+    text + "dpdmux_attr.options value is: 0x2\n\tDPDMUX_OPT_BRIDGE_EN\n\
+            DPDMUX address table method: DPDMUX_METHOD_MAC\n\
+            DPDMUX manipulation type: DPDMUX_MANIP_NONE\n\
+            number of interfaces (excluding the uplink interface): 1\n\
+            default interface: 0\n\
+            frame storage memory size: 0\n"
+}
+
+/// dpdmux.2's detail, the plugged bit and the far ends included, which the census judges
+/// (`plan::dpdmux::observed_face_of`). The gated table sizes are absent at the pinned
+/// version, never zero.
+pub fn observe_dpdmux_reads_the_composed_detail<M: McControl>(b: &Backend<M>) {
+    let d = (b.build)(State::Populated)
+        .observe_dpdmux(DprcId::ROOT, ObjectRef::new(Family::Dpdmux, 2))
+        .expect("observe");
+    assert_eq!(d.id, Some(2));
+    assert_eq!(d.plugged, Some(true));
+    let opts = d.options.as_ref().expect("options read");
+    assert_eq!(
+        opts.named().iter().copied().collect::<Vec<_>>(),
+        [DpdmuxOpt::BridgeEn]
+    );
+    assert_eq!(d.method, Some(Method::Mac));
+    assert_eq!(d.manip.as_deref(), Some("DPDMUX_MANIP_NONE"));
+    assert_eq!(
+        (d.num_ifs, d.default_if, d.mem_size),
+        (Some(1), Some(0), Some(0))
+    );
+    assert_eq!(
+        (
+            d.max_dmat_entries,
+            d.max_mc_groups,
+            d.max_vlan_ids,
+            d.custom_key_size
+        ),
+        (None, None, None, None)
+    );
+    let faces: Vec<_> = d
+        .ifaces
+        .iter()
+        .map(|(k, i)| (*k, i.face.clone(), i.link))
+        .collect();
+    assert_eq!(
+        faces,
+        [
+            (
+                0,
+                DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 4)),
+                Some(IfLinkState::Up)
+            ),
+            (
+                1,
+                DpswIfFace::Connected(ObjectRef::new(Family::Dpni, 7)),
+                Some(IfLinkState::Down)
+            ),
+        ]
+    );
+    for (k, iface) in &d.ifaces {
+        assert_eq!(iface.max_frame_length, Some(1536));
+        let rows = iface.counters.rows();
+        assert_eq!(rows.len(), 12);
+        let base = u64::from(*k) * 100;
+        assert_eq!(
+            rows[0],
+            (DPDMUX_COUNTERS[0].to_owned(), DpswCounterRead::Known(base))
+        );
+        assert_eq!(
+            rows[11],
+            (
+                DPDMUX_COUNTERS[11].to_owned(),
+                DpswCounterRead::Known(base + 11)
+            )
+        );
+    }
 }
 
 /// `set_mac` on an existing DPNI succeeds.

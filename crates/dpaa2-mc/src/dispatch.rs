@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive,
-    WireControl,
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpswDetail,
+    DpswIfFace, McControl, Primitive, Probe, Readback, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -95,7 +95,9 @@ impl<R, P> DispatchMc<R, P> {
     }
 }
 
-impl<R: McControl + WireControl, P: McControl + WireControl> DispatchMc<R, P> {
+impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRead>
+    DispatchMc<R, P>
+{
     /// The backend that carries `family`'s verbs; a family the projection omits rides restool.
     fn owner(&self, family: Family) -> &dyn McControl {
         if self.on_portal(family) {
@@ -113,6 +115,15 @@ impl<R: McControl + WireControl, P: McControl + WireControl> DispatchMc<R, P> {
             self.restool.actuate(step)
         };
         actuated.outcome.and_then(|outcome| outcome)
+    }
+
+    /// One read leg of a dispatch-composed observe, on the backend its family rides.
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        if self.on_portal(probe.family()) {
+            self.portal.read(probe)
+        } else {
+            self.restool.read(probe)
+        }
     }
 
     /// A shaped create composed from routed legs: the create on its family's backend, then
@@ -204,7 +215,9 @@ impl<R: CaptureSource, P: CaptureSource> CaptureSource for DispatchMc<R, P> {
 }
 
 // Child create/destroy credit the target family; wiring and census verbs ride dprc (mc-portal-backend design D4).
-impl<R: McControl + WireControl, P: McControl + WireControl> McControl for DispatchMc<R, P> {
+impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRead> McControl
+    for DispatchMc<R, P>
+{
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.owner(Family::Dprc).observe()
     }
@@ -456,8 +469,49 @@ impl<R: McControl + WireControl, P: McControl + WireControl> McControl for Dispa
         self.owner(Family::Dpdmux).destroy_dpdmux(container, dpdmux)
     }
 
+    // The first dispatch-composed read: the attributes on dpdmux's backend, the plugged bit
+    // and each interface's far end on dprc's, then each interface's own readout on dpdmux's,
+    // which skips an unconnected uplink as restool does. With every leg on restool, restool's
+    // one spawn runs whole (portal-carried-surface design D4).
     fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
-        self.owner(Family::Dpdmux).observe_dpdmux(container, dpdmux)
+        if !self.on_portal(Family::Dpdmux) && !self.on_portal(Family::Dprc) {
+            return self.restool.observe_dpdmux(container, dpdmux);
+        }
+        let unexpected = || Error::Backend("a read answered another probe".to_owned());
+        let Readback::DpdmuxAttributes(mut detail) =
+            self.read(&Probe::DpdmuxAttributes { dpdmux })?
+        else {
+            return Err(unexpected());
+        };
+        let interfaces = detail.num_ifs.map_or(0, |n| n + 1);
+        let facts = Probe::DprcFacts {
+            object: dpdmux,
+            interfaces,
+        };
+        let Readback::DprcFacts { plugged, ports } = self.read(&facts)? else {
+            return Err(unexpected());
+        };
+        let skip_uplink = ports.get(&0).map(|p| &p.face) == Some(&DpswIfFace::Disconnected);
+        let own = Probe::DpdmuxPorts {
+            dpdmux,
+            interfaces,
+            skip_uplink,
+        };
+        let Readback::DpdmuxPorts(mut readouts) = self.read(&own)? else {
+            return Err(unexpected());
+        };
+        detail.plugged = plugged;
+        for (k, port) in ports {
+            let readout = readouts.remove(&k).ok_or_else(unexpected)?;
+            let iface = DpdmuxIfDetail {
+                face: port.face,
+                link: port.link,
+                max_frame_length: readout.max_frame_length,
+                counters: readout.counters,
+            };
+            detail.ifaces.insert(k, iface);
+        }
+        Ok(detail)
     }
 
     fn connect_switch_port(
@@ -783,6 +837,59 @@ mod tests {
         }
     }
 
+    impl WireRead for Tag {
+        fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+            // The leg's family, stated here rather than taken from the probe; one interface
+            // past the uplink, connected, so every leg runs.
+            let family = match probe {
+                Probe::DpdmuxAttributes { .. } | Probe::DpdmuxPorts { .. } => Family::Dpdmux,
+                Probe::DprcFacts { .. } => Family::Dprc,
+            };
+            self.1.borrow_mut().push((self.0, Some(family)));
+            Ok(match probe {
+                Probe::DpdmuxAttributes { .. } => Readback::DpdmuxAttributes(DpdmuxDetail {
+                    id: None,
+                    plugged: None,
+                    options: None,
+                    method: None,
+                    manip: None,
+                    num_ifs: Some(1),
+                    default_if: None,
+                    mem_size: None,
+                    max_dmat_entries: None,
+                    max_mc_groups: None,
+                    max_vlan_ids: None,
+                    custom_key_size: None,
+                    ifaces: BTreeMap::new(),
+                }),
+                Probe::DprcFacts { interfaces, .. } => Readback::DprcFacts {
+                    plugged: Some(true),
+                    ports: (0..*interfaces)
+                        .map(|k| {
+                            let peer = ObjectRef::new(Family::Dpni, k);
+                            let face = dpaa2_api::contract::PortFace {
+                                face: DpswIfFace::Connected(peer),
+                                link: None,
+                            };
+                            (k, face)
+                        })
+                        .collect(),
+                },
+                Probe::DpdmuxPorts { interfaces, .. } => Readback::DpdmuxPorts(
+                    (0..*interfaces)
+                        .map(|k| {
+                            let readout = dpaa2_api::contract::PortReadout {
+                                max_frame_length: None,
+                                counters: dpaa2_api::families::dpsw::CounterReadout::new(vec![]),
+                            };
+                            (k, readout)
+                        })
+                        .collect(),
+                ),
+            })
+        }
+    }
+
     impl CaptureSource for Tag {
         fn drain_captures(&self) -> Vec<Capture> {
             vec![Capture {
@@ -987,6 +1094,23 @@ mod tests {
         );
     }
 
+    // With dpdmux on the portal and dprc on restool, the attribute and port reads ride the
+    // portal and the dprc facts restool (portal-carried-surface design D4).
+    #[test]
+    fn a_flipped_dpdmux_observes_its_own_reads_on_the_portal_and_dprc_facts_on_restool() {
+        let mc = dispatch(&[(Family::Dpdmux, Backend::Portal)], false);
+        let detail = mc.observe_dpdmux(DprcId::ROOT, ObjectRef::new(Family::Dpdmux, 2));
+        assert_eq!(detail.unwrap().ifaces.len(), 2);
+        assert_eq!(
+            drain(&mc),
+            [
+                ("portal", Some(Family::Dpdmux)),
+                ("restool", Some(Family::Dprc)),
+                ("portal", Some(Family::Dpdmux)),
+            ]
+        );
+    }
+
     /// The carrier of one primitive.
     fn wire_carrier(mc: &DispatchMc<Tag, Tag>, step: &Primitive) -> &'static str {
         mc.actuate(step);
@@ -1078,13 +1202,12 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 6] = [
+    const PENDING: [&str; 5] = [
         "dpbp_create",
         "dpmcp_create",
         "dpcon_create",
         "create_dpseci_in",
         "destroy_dpseci",
-        "observe_dpdmux",
     ];
 
     /// The families whose lone flip moves any call of each method onto the portal.
@@ -1286,6 +1409,7 @@ mod tests {
                 "dprc_disconnect",
                 "observe_containers",
                 "observe_container",
+                "observe_dpdmux",
                 "dprc_create",
                 "dprc_destroy",
                 "dprc_assign",
@@ -1455,6 +1579,8 @@ mod tests {
             "dpsw: create_dpsw_in",
             "dprc: create_dpdmux_in",
             "dpdmux: create_dpdmux_in",
+            "dpdmux: observe_dpdmux",
+            "dprc: observe_dpdmux",
             "dpio: dpio_create",
             "dpio: pool_destroy(dpio)",
             "dpbp: pool_destroy(dpbp)",
@@ -1492,12 +1618,9 @@ mod tests {
             let red = flip(family);
             assert!(red.iter().any(|r| r == named), "{family:?}: {red:?}");
         }
-        // The destroy waits as dpsw's does; the observe needs dprc's plugged state and port
-        // connections (bead dpaa2-controlplane-teb.10 parcel report).
-        assert_eq!(
-            flip(Family::Dpdmux),
-            ["dpdmux: destroy_dpdmux", "dpdmux: observe_dpdmux"]
-        );
+        // The destroy waits for its absence witness, as dpsw's does (bead
+        // dpaa2-controlplane-teb.9, option b).
+        assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
@@ -1520,12 +1643,12 @@ mod tests {
             uncarried_flips(&[row], &routed, &all)
         };
         assert_eq!(flip(Family::Dpbp), ["dpbp: dpbp_create"]);
-        assert_eq!(flip(Family::Dpdmux), ["dpdmux: observe_dpdmux"]);
         let clean = [
             Family::Dpni,
             Family::Dpio,
             Family::Dpmac,
             Family::Dpsw,
+            Family::Dpdmux,
             Family::Dprc,
         ];
         for family in clean {

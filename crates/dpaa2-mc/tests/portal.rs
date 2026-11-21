@@ -17,6 +17,9 @@ use dpaa2_api::core::model::{DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
+use dpaa2_hal::families::dpdmux::{
+    GetAttributes as DpdmuxGetAttributes, GetMaxFrameLength, IfGetCounter as DpdmuxIfGetCounter,
+};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
@@ -25,7 +28,7 @@ use dpaa2_hal::families::dprc::{
 };
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
 use dpaa2_hal::{
-    Capabilities, Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Dpsw, Family, Frame,
+    Capabilities, Carrier, CommandId, Dpdmux, Dpmac, DpmacCounter, Dpni, Dprc, Dpsw, Family, Frame,
     FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
@@ -46,14 +49,15 @@ const ROOT_TOKEN: u16 = 0x0093;
 const ENXIO: i32 = 6;
 
 /// One root-container row: type, id, label, and whether it is plugged. Mirrors
-/// `tests/fixtures/dprc_show.txt`.
-const ROOT_ROWS: [(&str, u32, &str, bool); 8] = [
+/// `tests/fixtures/dprc_show.txt`, plus the contract's dpdmux.2.
+const ROOT_ROWS: [(&str, u32, &str, bool); 9] = [
     ("dpmac", 17, "", true),
     ("dpni", 0, "eth0", true),
     ("dpmac", 3, "", false),
     ("dpmac", 7, "", true),
     ("dpni", 7, "wan0", true),
     ("dpbp", 0, "", true),
+    ("dpdmux", 2, "mux", true),
     ("dpcon", 0, "", true),
     ("dpmcp", 1, "", true),
 ];
@@ -137,6 +141,7 @@ enum Opened {
     Dpmac(u32),
     Dpni(u32),
     Dpsw,
+    Dpdmux,
 }
 
 /// A fake MC answering each frame from `state`. Each answer starts from the request's
@@ -228,6 +233,10 @@ impl Carrier for FakeMc {
             let minted = 0x0300 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpni(id));
             answer = ResponseFrame::new(0, minted);
+        } else if word == Dpdmux::OPEN {
+            let minted = 0x0500 | u16::try_from(id).expect("small id");
+            self.open.insert(minted, Opened::Dpdmux);
+            answer = ResponseFrame::new(0, minted);
         } else if word == Dpsw::OPEN {
             let minted = 0x0400 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpsw);
@@ -278,6 +287,8 @@ impl Carrier for FakeMc {
             } else {
                 assert_eq!(word, SetPrimaryMac::ID, "unexpected dpni command");
             }
+        } else if opened == Some(Opened::Dpdmux) {
+            dpdmux(word, &frame, &mut answer);
         } else if opened == Some(Opened::Dpsw) {
             assert_eq!(word, DpswGetAttributes::ID, "unexpected dpsw command");
             // `struct dpsw_rsp_get_attr`, mirroring the shim fake's `dpsw info`: 2 ifs, 2
@@ -297,6 +308,27 @@ impl Carrier for FakeMc {
         }
         self.wire.borrow_mut().push((frame, answer));
         Ok(answer)
+    }
+}
+
+/// A dpdmux-token command, answering dpdmux.2 as `contract::dpdmux_info_text` prints it.
+fn dpdmux(word: CommandId, frame: &Frame, answer: &mut ResponseFrame) {
+    if word == DpdmuxGetAttributes::ID {
+        // `struct dpdmux_rsp_get_attr` V2: MAC (2), manip NONE, one downlink, mem 0,
+        // default 0, id 2, BRIDGE_EN.
+        for at in 0..32 {
+            answer.set_param_u8(at, 0);
+        }
+        answer.set_param_u32(0, 0x0001_0002);
+        answer.set_param_u32(16, 2);
+        answer.set_param_u32(24, 0x2);
+    } else if word == GetMaxFrameLength::ID {
+        answer.set_param_u32(0, 1536);
+    } else {
+        assert_eq!(word, DpdmuxIfGetCounter::ID, "unexpected dpdmux command");
+        let value = 100 * u32::from(frame.param_u8(0)) + u32::from(frame.param_u8(2));
+        answer.set_param_u32(8, value);
+        answer.set_param_u32(12, 0);
     }
 }
 
@@ -334,11 +366,19 @@ impl FakeMc {
             // `struct dprc_rsp_get_connection` layout, evidence
             // `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L225`: dpmac.7 meets dpni.0
             // interface 0, link up; every other end has no connection.
-            let wired = name_at(frame, 8) == "dpmac" && frame.param_u32(0) == 7;
-            answer.set_param_u32(24, 0);
+            // dpdmux.2 faces dpmac.4 (link up) on interface 0 and dpni.7 (link down) on 1, as
+            // `contract::dpdmux_info_text` prints them.
+            let (ty, id, interface) = (name_at(frame, 8), frame.param_u32(0), frame.param_u32(4));
+            let (peer, peer_id, state) = match (ty.as_str(), id, interface & 0xffff) {
+                ("dpmac", 7, _) => ("dpni", 0, 1),
+                ("dpdmux", 2, 0) => ("dpmac", 4, 1),
+                ("dpdmux", 2, 1) => ("dpni", 7, 0),
+                _ => ("", 0, u32::MAX),
+            };
+            answer.set_param_u32(24, peer_id);
             answer.set_param_u32(28, 0);
-            put_name(answer, 32, if wired { "dpni" } else { "" });
-            answer.set_param_u32(48, if wired { 1 } else { u32::MAX });
+            put_name(answer, 32, peer);
+            answer.set_param_u32(48, state);
         } else if word == CreateDpni::ID {
             if matches!(self.state, State::DpniCreateRefused) {
                 return Err(TransportRefusal::Io(std::io::Error::from_raw_os_error(
@@ -527,7 +567,8 @@ fn an_uncarried_method_is_the_one_not_carried_refusal() {
 /// The answered pairs a [`FakeMc`] saw, readable past the recording layer.
 type Wire = Rc<RefCell<Vec<(Frame, ResponseFrame)>>>;
 
-/// A restool runner that answers every run empty and keeps each argv.
+/// A restool runner that keeps each argv and answers `dpdmux info` with the contract's
+/// dpdmux.2, every other run empty.
 #[derive(Default)]
 struct Runs(RefCell<Vec<Vec<String>>>);
 
@@ -536,8 +577,74 @@ impl Runner for Runs {
         self.0
             .borrow_mut()
             .push(args.iter().map(|s| (*s).to_owned()).collect());
-        Ok(String::new())
+        Ok(if args.starts_with(&["dpdmux", "info"]) {
+            contract::dpdmux_info_text()
+        } else {
+            String::new()
+        })
     }
+}
+
+// restool reads no stats for an unconnected uplink, so the port read skips interface 0
+// with no frame and reads it unread (`restool/dpdmux_commands.c`:342-347).
+#[test]
+fn a_skipped_uplink_reads_unread_with_no_frame() {
+    use dpaa2_api::contract::{Probe, Readback, WireRead};
+    use dpaa2_api::families::dpsw::DpswCounterRead;
+    let backend = portal(FakeMc::new(State::Populated));
+    let probe = Probe::DpdmuxPorts {
+        dpdmux: dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpdmux, 2),
+        interfaces: 2,
+        skip_uplink: true,
+    };
+    let Ok(Readback::DpdmuxPorts(ports)) = backend.read(&probe) else {
+        panic!("ports");
+    };
+    assert_eq!(ports[&0].max_frame_length, None);
+    assert!(
+        ports[&0]
+            .counters
+            .rows()
+            .iter()
+            .all(|(_, r)| *r == DpswCounterRead::Unread)
+    );
+    assert_eq!(ports[&1].max_frame_length, Some(1536));
+    assert_eq!(
+        backend.carrier().sent_with(GetMaxFrameLength::ID).count(),
+        1
+    );
+}
+
+// Mid-campaign, with dpdmux flipped and dprc on restool, the attributes and each port's own
+// readout come from the portal and the plugged bit and far ends from restool, and the
+// assembled detail equals restool's own one-spawn assembly field for field
+// (portal-carried-surface design D4).
+#[test]
+fn a_flipped_dpdmux_observe_assembles_what_restool_assembles() {
+    let restool = || RestoolMc::with_runner(Runs::default(), DEFAULT_CONTAINER);
+    let dpdmux = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpdmux, 2);
+    let whole = restool()
+        .observe_dpdmux(DprcId::ROOT, dpdmux)
+        .expect("restool");
+    let flipped = [(dpaa2_api::core::family::Family::Dpdmux, Backend::Portal)];
+    let mc = DispatchMc::with_projection(
+        restool(),
+        portal(FakeMc::new(State::Populated)),
+        DprcId::ROOT,
+        &flipped,
+        false,
+    );
+    assert_eq!(
+        mc.observe_dpdmux(DprcId::ROOT, dpdmux).expect("composed"),
+        whole
+    );
+    let portal = mc.portal().carrier();
+    assert_eq!(portal.sent_with(DpdmuxGetAttributes::ID).count(), 1);
+    assert_eq!(
+        portal.sent_with(GetConnection::ID).count(),
+        0,
+        "far ends ride restool"
+    );
 }
 
 /// The dispatch mid-campaign: dpni flipped onto the portal, dprc still on restool.
