@@ -5,7 +5,8 @@
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive,
+    WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -113,6 +114,45 @@ impl<R: McControl + WireControl, P: McControl + WireControl> DispatchMc<R, P> {
         };
         actuated.outcome.and_then(|outcome| outcome)
     }
+
+    /// A dpni create composed from routed legs: the create on dpni's backend, then the label
+    /// and, when `plug`, the plug on dprc's, label before plug as restool orders it
+    /// (portal-carried-surface design D4; ruling R1 on bead dpaa2-controlplane-teb.8).
+    fn composed_dpni_create(
+        &self,
+        container: DprcId,
+        cfg: &DpniCfg,
+        label: &ConstructName,
+        plug: bool,
+    ) -> Result<DpniId, Error> {
+        let create = Primitive::Create {
+            family: Family::Dpni,
+            container,
+            flags: None,
+            shape: Some(CreateShape::Dpni(cfg.clone())),
+        };
+        let Applied::Created(object) = self.leg(Family::Dpni, &create)? else {
+            return Err(Error::Backend("the dpni create named no object".to_owned()));
+        };
+        let label = label.clone();
+        self.leg(
+            Family::Dprc,
+            &Primitive::SetLabel {
+                container,
+                object,
+                label,
+            },
+        )?;
+        if plug {
+            let plug = Primitive::SetPlugged {
+                container,
+                object,
+                plugged: true,
+            };
+            self.leg(Family::Dprc, &plug)?;
+        }
+        Ok(DpniId::new(object.ordinal()))
+    }
 }
 
 /// Each primitive routes by the family that owns its verb, as the intent verbs do: a child
@@ -176,8 +216,13 @@ impl<R: McControl + WireControl, P: McControl + WireControl> McControl for Dispa
         self.owner(Family::Dpseci).observe_dpseci(container, dpseci)
     }
 
+    // Both dpni creates ride the dispatch altitude, as `dpio_create` does; with every leg on
+    // restool, restool's own composite runs whole (portal-carried-surface design D4).
     fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
-        self.owner(Family::Dpni).create_dpni(label, cfg)
+        if !self.on_portal(Family::Dpni) && !self.on_portal(Family::Dprc) {
+            return self.restool.create_dpni(label, cfg);
+        }
+        self.composed_dpni_create(self.root, cfg, label, false)
     }
 
     fn create_dpni_in(
@@ -186,8 +231,10 @@ impl<R: McControl + WireControl, P: McControl + WireControl> McControl for Dispa
         cfg: &DpniCfg,
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
-        self.owner(Family::Dpni)
-            .create_dpni_in(container, cfg, label)
+        if !self.on_portal(Family::Dpni) && !self.on_portal(Family::Dprc) {
+            return self.restool.create_dpni_in(container, cfg, label);
+        }
+        self.composed_dpni_create(container, cfg, label, true)
     }
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
@@ -848,8 +895,11 @@ mod tests {
         named
     }
 
+    // With dpni on the portal and dprc on restool, each dpni create rides the portal and
+    // its label, then in a child its plug, ride restool; the wiring stays on restool
+    // (portal-carried-surface design D4; ruling R1 on bead dpaa2-controlplane-teb.8).
     #[test]
-    fn a_migrated_dpni_creates_on_the_portal_while_dprc_wires_on_restool() {
+    fn a_migrated_dpni_creates_on_the_portal_while_dprc_labels_plugs_and_wires_on_restool() {
         let mc = dispatch(
             &[
                 (Family::Dpni, Backend::Portal),
@@ -857,11 +907,19 @@ mod tests {
             ],
             false,
         );
-        let cfg = DpniCfg::defaults();
-        assert_eq!(
-            carrier(mc.create_dpni(&ConstructName::from("x"), &cfg)),
-            "portal"
+        let (cfg, label) = (DpniCfg::defaults(), ConstructName::from("x"));
+        assert_eq!(mc.create_dpni(&label, &cfg).unwrap(), DpniId::new(7));
+        let (create, dprc) = (
+            ("portal", Some(Family::Dpni)),
+            ("restool", Some(Family::Dprc)),
         );
+        assert_eq!(drain(&mc), [create, dprc]);
+        let child = DprcId::new(2);
+        assert_eq!(
+            mc.create_dpni_in(child, &cfg, &label).unwrap(),
+            DpniId::new(7)
+        );
+        assert_eq!(drain(&mc), [create, dprc, dprc]);
         assert_eq!(
             carrier(mc.connect(DpniId::new(1), DpmacId::new(1))),
             "restool"
@@ -959,9 +1017,7 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 11] = [
-        "create_dpni",
-        "create_dpni_in",
+    const PENDING: [&str; 9] = [
         "dpbp_create",
         "dpmcp_create",
         "dpcon_create",
@@ -1178,6 +1234,8 @@ mod tests {
                 "dprc_unassign",
                 "dprc_set_label",
                 "dprc_set_locked",
+                "create_dpni",
+                "create_dpni_in",
                 "dpio_create",
                 "connect_switch_port",
                 "connect_demux_port",
@@ -1275,8 +1333,11 @@ mod tests {
         carried
     }
 
-    /// Each portal-flipped family's routed method the portal does not carry, as
-    /// `family: method` (portal-carried-surface design D1).
+    /// Each portal-flipped family's routed method the portal does not carry, or that is a
+    /// composite still pending its dispatch altitude, as `family: method`
+    /// (portal-carried-surface design D1, D4). The pending names are the replay-checked
+    /// [`PENDING`] pin and the routing is the re-derived one, so no second list is kept
+    /// (ruling R4 on bead dpaa2-controlplane-teb.8).
     fn uncarried_flips(
         rows: &[(String, String)],
         routed: &BTreeMap<&str, BTreeSet<String>>,
@@ -1294,8 +1355,11 @@ mod tests {
                     .get(family)
                     .into_iter()
                     .flatten()
+                    .filter(move |method| {
+                        PENDING.contains(&method.as_str())
+                            || !carried.contains(&format!("{family}: {method}"))
+                    })
                     .map(move |method| format!("{family}: {method}"))
-                    .filter(|row| !carried.contains(row))
             })
             .collect()
     }
@@ -1317,8 +1381,12 @@ mod tests {
         let expected = [
             "dprc: observe",
             "dprc: connect",
+            "dprc: create_dpni",
+            "dprc: create_dpni_in",
             "dprc: dpio_create",
             "dpni: create_dpni",
+            "dpni: create_dpni_in",
+            "dpni: dpni_get_link_state",
             "dpni: set_mac",
             "dpni: destroy",
             "dpmac: observe_dpmac",
@@ -1332,8 +1400,8 @@ mod tests {
     }
 
     // The flip precondition over the exported ledger and over one synthetic portal row per
-    // family: dpmac's and dpio's routed surfaces are carried, every other family names
-    // what is not.
+    // family: dpmac's, dpio's, and dpni's routed surfaces are carried with no composite
+    // pending, every other family names what is not.
     #[test]
     fn a_family_with_an_uncarried_routed_method_cannot_flip() {
         let routed = routed();
@@ -1346,10 +1414,11 @@ mod tests {
             let row = (family.as_str().to_owned(), "portal".to_owned());
             uncarried_flips(&[row], &routed, &carried)
         };
-        assert_eq!(flip(Family::Dpmac), Vec::<String>::new());
-        assert_eq!(flip(Family::Dpio), Vec::<String>::new());
+        let flippable = [Family::Dpmac, Family::Dpio, Family::Dpni];
+        for family in flippable {
+            assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
+        }
         for (family, named) in [
-            (Family::Dpni, "dpni: dpni_get_link_state"),
             (Family::Dpsw, "dpsw: observe_dpsw"),
             (Family::Dpbp, "dpbp: dpbp_create"),
         ] {
@@ -1357,9 +1426,33 @@ mod tests {
             assert!(red.iter().any(|r| r == named), "{family:?}: {red:?}");
         }
         for (family, _) in LEDGER_PROJECTION {
-            if ![Family::Dpmac, Family::Dpio].contains(&family) {
+            if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
             }
+        }
+    }
+
+    // A carried method still pending its dispatch altitude refuses the flip too: with the
+    // whole routed surface counted carried, each family names exactly its pending
+    // composites (ruling R4 on bead dpaa2-controlplane-teb.8).
+    #[test]
+    fn a_family_owning_a_pending_composite_cannot_flip() {
+        let routed = routed();
+        let all: BTreeSet<String> = routed
+            .iter()
+            .flat_map(|(family, methods)| methods.iter().map(move |m| format!("{family}: {m}")))
+            .collect();
+        let flip = |family: Family| {
+            let row = (family.as_str().to_owned(), "portal".to_owned());
+            uncarried_flips(&[row], &routed, &all)
+        };
+        assert_eq!(flip(Family::Dpbp), ["dpbp: dpbp_create"]);
+        assert_eq!(
+            flip(Family::Dpsw),
+            ["dpsw: create_dpsw_in", "dpsw: observe_dpsw"]
+        );
+        for family in [Family::Dpni, Family::Dpio, Family::Dpmac, Family::Dprc] {
+            assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
     }
 

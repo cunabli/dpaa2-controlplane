@@ -15,10 +15,10 @@ use dpaa2_api::contract::{JournalHandle, McControl, Recording};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpni::DpniCfg;
+use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
-use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, SetPrimaryMac};
+use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpio, CreateDpni, DestroyDpbp, DestroyDpni, GetConnection, GetObj,
     GetObjCount, SetObjLabel,
@@ -28,7 +28,9 @@ use dpaa2_hal::{
     ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
-use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc};
+use dpaa2_mc::{
+    Backend, DEFAULT_CONTAINER, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, Runner,
+};
 
 use contract::State;
 
@@ -132,7 +134,7 @@ const FIXED_CAUI: DpmacFacts = DpmacFacts {
 enum Opened {
     Dprc,
     Dpmac(u32),
-    Dpni,
+    Dpni(u32),
 }
 
 /// A fake MC answering each frame from `state`. Each answer starts from the request's
@@ -222,7 +224,7 @@ impl Carrier for FakeMc {
             answer = ResponseFrame::new(0, minted);
         } else if word == Dpni::OPEN {
             let minted = 0x0300 | u16::try_from(id).expect("small id");
-            self.open.insert(minted, Opened::Dpni);
+            self.open.insert(minted, Opened::Dpni(id));
             answer = ResponseFrame::new(0, minted);
         } else if word == CLOSE {
             assert!(
@@ -260,9 +262,13 @@ impl Carrier for FakeMc {
             } else {
                 panic!("unexpected dpmac command {word:?}");
             }
-        } else if opened == Some(Opened::Dpni) {
+        } else if let Some(Opened::Dpni(dpni)) = opened {
             if word == DpniGetAttributes::ID {
                 answer.set_param_u32(0, self.dpni_options);
+            } else if word == GetLinkState::ID {
+                // `struct dpni_rsp_get_link_state` flags at params 4: dpni.7 up with the
+                // board's bit 1 beside it, every other dpni bit 1 alone, which reads down.
+                answer.set_param_u8(4, if dpni == 7 { 0x03 } else { 0x02 });
             } else {
                 assert_eq!(word, SetPrimaryMac::ID, "unexpected dpni command");
             }
@@ -432,6 +438,16 @@ fn set_mac_under_no_mac_filter_is_refused_before_the_write() {
     assert_eq!(carrier.sent.last().map(Frame::command_id), Some(CLOSE));
 }
 
+// Only bit 0 maps: a flags byte with bit 1 alone reads down, as restool prints it
+// (ruling R7 on bead dpaa2-controlplane-teb.8).
+#[test]
+fn a_link_state_without_bit_0_reads_down() {
+    let backend = portal(FakeMc::new(State::Populated));
+    let state = backend.dpni_get_link_state(DpniId::new(0)).expect("read");
+    assert_eq!(state, LinkState::Down);
+    assert_eq!(backend.carrier().sent_with(GetLinkState::ID).count(), 1);
+}
+
 #[test]
 fn destroy_of_a_driver_bound_dpni_is_refused_before_any_frame() {
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("portal-bound-sysfs");
@@ -485,12 +501,33 @@ fn an_uncarried_method_is_the_one_not_carried_refusal() {
 /// The answered pairs a [`FakeMc`] saw, readable past the recording layer.
 type Wire = Rc<RefCell<Vec<(Frame, ResponseFrame)>>>;
 
-/// A recording portal over `mc`, its run journal, and the pairs the fake answered. An
-/// unsized create sends `num_queues` 0, as the board session below did.
-fn recorded(mc: FakeMc) -> (Recording<PortalMc<FakeMc>>, JournalHandle, Wire) {
+/// A restool runner that answers every run empty and keeps each argv.
+#[derive(Default)]
+struct Runs(RefCell<Vec<Vec<String>>>);
+
+impl Runner for Runs {
+    fn run(&self, args: &[&str]) -> Result<String, Error> {
+        self.0
+            .borrow_mut()
+            .push(args.iter().map(|s| (*s).to_owned()).collect());
+        Ok(String::new())
+    }
+}
+
+/// The dispatch mid-campaign: dpni flipped onto the portal, dprc still on restool.
+type MidCampaign = DispatchMc<RestoolMc<Runs>, PortalMc<FakeMc>>;
+
+/// A recording dispatch over `mc` with dpni flipped, its run journal, and the pairs the
+/// fake answered: the create leg rides the portal, the label leg restool
+/// (portal-carried-surface design D4). An unsized create sends `num_queues` 0, as the
+/// board session below did.
+fn recorded(mc: FakeMc) -> (Recording<MidCampaign>, JournalHandle, Wire) {
     let wire = Rc::clone(&mc.wire);
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
-    let backend = PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(0);
+    let portal = PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(0);
+    let restool = RestoolMc::with_runner(Runs::default(), DEFAULT_CONTAINER);
+    let flipped = [(dpaa2_api::core::family::Family::Dpni, Backend::Portal)];
+    let backend = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &flipped, false);
     (Recording::new(backend, Rc::clone(&journal)), journal, wire)
 }
 
@@ -548,17 +585,13 @@ fn names(entry: &JournalEntry) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// A labelled create's session as the portal sends it; the create is filed under
-/// its target family (mc-portal-backend design D4).
-const LABELLED_CREATE: [(&str, &str); 4] = [
-    ("dprc", "open"),
-    ("dpni", "create"),
-    ("dprc", "set_obj_label"),
-    ("dprc", "close"),
-];
+/// A create leg's session as the portal sends it; the create is filed under its target
+/// family (mc-portal-backend design D4).
+const CREATE_SESSION: [(&str, &str); 3] = [("dprc", "open"), ("dpni", "create"), ("dprc", "close")];
 
 // Spec "A journaled actuation carries its frames": the row holds the observed id and
-// its whole session, named, in wire order, byte-equal to the board's frames.
+// the portal leg's whole session, named, in wire order, byte-equal to the board's frames;
+// the label leg rides restool, which carries no frames (ADR-0027).
 #[test]
 fn a_journaled_create_carries_its_whole_session() {
     let (mc, journal, wire) = recorded(FakeMc::new(State::Populated));
@@ -573,17 +606,16 @@ fn a_journaled_create_carries_its_whole_session() {
             container: None
         }
     );
-    assert_eq!(names(rows[0]), LABELLED_CREATE);
+    assert_eq!(names(rows[0]), CREATE_SESSION);
     assert_witnessed(rows[0], &wire.borrow());
     let commands: Vec<[u8; 64]> = rows[0].captures.iter().map(|c| c.command).collect();
-    assert_eq!(commands[0], BOARD_OPEN);
-    assert_eq!(commands[1], under_root_token(BOARD_CREATE));
-    assert_eq!(commands[3], under_root_token(BOARD_CLOSE));
-    // `struct dprc_cmd_set_obj_label`: the created id at params 0, label at 8, type at 24.
-    let (stamp, _) = wire.borrow()[usize::try_from(rows[0].captures[2].seq).expect("small")];
     assert_eq!(
-        (stamp.param_u32(0), name_at(&stamp, 8), name_at(&stamp, 24)),
-        (7, "wan0".to_owned(), "dpni".to_owned())
+        commands,
+        [
+            BOARD_OPEN,
+            under_root_token(BOARD_CREATE),
+            under_root_token(BOARD_CLOSE)
+        ]
     );
 }
 
@@ -605,7 +637,7 @@ fn a_refused_create_leaves_no_row_no_residue_and_a_seq_gap() {
     let journal = journal.borrow();
     let rows: Vec<&JournalEntry> = journal.entries().collect();
     assert_eq!(rows.len(), 1);
-    assert_eq!(names(rows[0]), LABELLED_CREATE);
+    assert_eq!(names(rows[0]), CREATE_SESSION);
     assert_eq!(
         rows[0].captures[0].seq, 3,
         "the refused session's seqs are a gap"
@@ -613,22 +645,23 @@ fn a_refused_create_leaves_no_row_no_residue_and_a_seq_gap() {
     assert_witnessed(rows[0], &wire.borrow());
 }
 
-// Spec "A journaled actuation carries its frames": an observe between actuations
-// journals nothing and leaks nothing into the next row, but it consumes seqs.
+// Spec "A journaled actuation carries its frames": a read between actuations journals
+// nothing and leaks nothing into the next row, but it consumes seqs. The read is the
+// flipped family's own, since the census rides dprc on restool here.
 #[test]
 fn an_observe_between_actuations_journals_nothing_but_consumes_seqs() {
     let (mc, journal, wire) = recorded(FakeMc::new(State::Populated));
     create_wan0(&mc).expect("create");
-    mc.observe().expect("observe");
+    mc.dpni_get_link_state(DpniId::new(7)).expect("read");
     let observed = wire.borrow().len();
-    assert!(observed > 4, "the observe was carried");
+    assert!(observed > CREATE_SESSION.len(), "the read was carried");
 
     create_wan0(&mc).expect("create");
     let journal = journal.borrow();
     let rows: Vec<&JournalEntry> = journal.entries().collect();
     assert_eq!(rows.len(), 2);
     for row in &rows {
-        assert_eq!(names(row), LABELLED_CREATE);
+        assert_eq!(names(row), CREATE_SESSION);
         assert_witnessed(row, &wire.borrow());
     }
     assert_eq!(rows[0].captures[0].seq, 0);

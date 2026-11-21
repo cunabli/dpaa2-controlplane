@@ -40,7 +40,7 @@
 
 - [x] 3.1 dpmac: nothing to carry — verify the precondition proves the
       composite surface complete and record it as the slice's evidence.
-- [ ] 3.2 dpni: carry `dpni_get_link_state` and `create_dpni_in` (the 1.4
+- [x] 3.2 dpni: carry `dpni_get_link_state` and `create_dpni_in` (the 1.4
       carried-surface probe found the latter uncarried — the re-derived
       surface, not the hand inventory, is the scope); verify contract
       suite and precondition green.

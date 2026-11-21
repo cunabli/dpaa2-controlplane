@@ -7,10 +7,10 @@
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, MacAddr, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
-use dpaa2_api::families::dpni::DpniCfg;
+use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 
 /// The board state a backend is built over. Every backend realizes the same state from its
 /// own fakes (restool: golden text fixtures; a portal: canned response frames).
@@ -45,9 +45,8 @@ macro_rules! mc_contract_suite {
     ($backend:expr) => {
         mc_contract_suite!(@cases $backend;
             observe_census_matches_the_fixture_state,
-            create_returns_the_read_back_id_and_stamps_the_label,
-            create_refusal_is_a_typed_failure_with_no_stamp,
             set_mac_succeeds,
+            dpni_get_link_state_reads_the_link_up,
             connect_succeeds,
             destroy_succeeds,
             observe_dpmac_reads_the_phy_link_counters_known,
@@ -61,6 +60,9 @@ macro_rules! mc_contract_suite {
     // (portal-carried-surface design D4).
     (@dispatch $backend:expr) => {
         mc_contract_suite!(@cases $backend;
+            create_returns_the_read_back_id_and_stamps_the_label,
+            create_refusal_is_a_typed_failure_with_no_stamp,
+            create_dpni_in_returns_the_id_labelled_and_plugged_in_the_child,
             dpio_create_returns_the_created_ref_labelled_and_plugged,
         );
     };
@@ -107,6 +109,34 @@ pub fn create_refusal_is_a_typed_failure_with_no_stamp<M: McControl>(b: &Backend
         "got {err:?}"
     );
     assert_eq!((b.labels_stamped)(&mc), Vec::<(String, String)>::new());
+}
+
+/// A child create returns the MC-assigned id, labelled and then plugged.
+pub fn create_dpni_in_returns_the_id_labelled_and_plugged_in_the_child<M: McControl>(
+    b: &Backend<M>,
+) {
+    let mc = (b.build)(State::Populated);
+    let id = mc
+        .create_dpni_in(
+            DprcId::new(2),
+            &DpniCfg::defaults(),
+            &ConstructName::from("wan1"),
+        )
+        .expect("create");
+    assert_eq!(id, DpniId::new(7));
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        vec![("dpni.7".to_owned(), "wan1".to_owned())]
+    );
+    assert_eq!((b.plugged)(&mc), vec!["dpni.7".to_owned()]);
+}
+
+/// dpni.7's link reads up.
+pub fn dpni_get_link_state_reads_the_link_up<M: McControl>(b: &Backend<M>) {
+    let state = (b.build)(State::Populated)
+        .dpni_get_link_state(DpniId::new(7))
+        .expect("link state");
+    assert_eq!(state, LinkState::Up);
 }
 
 /// `set_mac` on an existing DPNI succeeds.

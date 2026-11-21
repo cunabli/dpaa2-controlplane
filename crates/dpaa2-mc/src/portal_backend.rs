@@ -31,7 +31,7 @@ use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::DpswCfg;
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
-use dpaa2_hal::families::dpni::{GetAttributes, SetPrimaryMac};
+use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
     CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
@@ -163,24 +163,19 @@ fn token(tokens: &[&'static str], raw: u8, field: &str) -> Result<&'static str, 
 trait FamilyActuator {
     /// The family the recipe makes.
     type Family: dpaa2_hal::Family;
-    /// The family as a dprc verb names it.
-    const OBJECT: ObjectType;
     /// The dprc verb that creates one object and reads back its id.
     type Create: Verb<Family = Dprc, Readback = u32>;
 }
 
-/// The create recipe on an open `dprc` session: create, then stamp the label before
-/// any read-back window can show the object unlabelled (ADR-0010 §4).
-fn create_labelled<P: FamilyActuator, C: NamedCarrier>(
+/// The shaped create on an open `dprc` session, the frame alone: the label is dprc's own
+/// leg, which the dispatch routes (portal-carried-surface design D4).
+fn create_shaped<P: FamilyActuator, C: NamedCarrier>(
     dprc: &mut Handle<Dprc>,
     carrier: &mut C,
     caps: HeldCapabilities,
     create: P::Create,
-    label: Label,
 ) -> Result<u32, PortalError> {
-    let id = send(dprc, carrier, caps, create)?;
-    send(dprc, carrier, caps, SetObjLabel(P::OBJECT, id, label))?;
-    Ok(id)
+    send(dprc, carrier, caps, create)
 }
 
 /// The dpni plug.
@@ -188,7 +183,6 @@ enum DpniActuator {}
 
 impl FamilyActuator for DpniActuator {
     type Family = Dpni;
-    const OBJECT: ObjectType = ObjectType::Dpni;
     type Create = CreateDpni;
 }
 
@@ -630,7 +624,7 @@ impl<C: Carrier> PortalMc<C> {
             } => {
                 let create = DpniActuator::create(cfg, self.queues)?;
                 let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
-                    send(dprc, carrier, caps, create)
+                    create_shaped::<DpniActuator, _>(dprc, carrier, caps, create)
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpni, id)))
             }
@@ -915,17 +909,10 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("observe_dpseci"))
     }
 
-    fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
-        // Both refusals land before any frame, so a bad block leaves no orphan.
-        let label = Label::try_from(label.as_str())
-            .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
-        let create = DpniActuator::create(cfg, self.queues)?;
-        // The dpni plugs in `connect`, after any `set_mac`, as the restool backend orders it.
-        let caps = self.caps;
-        self.in_dprc(self.root, |dprc, carrier| {
-            create_labelled::<DpniActuator, _>(dprc, carrier, caps, create, label)
-        })
-        .map(DpniId::new)
+    // The create composes at the dispatch altitude from the dpni-shape create primitive
+    // and dprc's label leg (ruling R3 on bead dpaa2-controlplane-teb.8).
+    fn create_dpni(&self, _label: &ConstructName, _cfg: &DpniCfg) -> Result<DpniId, Error> {
+        Err(not_carried("create_dpni"))
     }
 
     fn create_dpni_in(
@@ -979,8 +966,22 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("dprc_get_connection"))
     }
 
-    fn dpni_get_link_state(&self, _dpni: DpniId) -> Result<LinkState, Error> {
-        Err(not_carried("dpni_get_link_state"))
+    // A single-family read, carried backend-local (portal-carried-surface design D4): only
+    // bit 0 (up) maps, as restool prints it (ruling R7 on bead dpaa2-controlplane-teb.8).
+    fn dpni_get_link_state(&self, dpni: DpniId) -> Result<LinkState, Error> {
+        let caps = self.caps;
+        let state = session::<Dpni, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            dpni.into_inner(),
+            |handle, carrier| send(handle, carrier, caps, GetLinkState),
+        )
+        .map_err(api_error)?;
+        Ok(if state.up() {
+            LinkState::Up
+        } else {
+            LinkState::Down
+        })
     }
 
     fn set_mac(&self, dpni: DpniId, mac: MacAddr) -> Result<(), Error> {
@@ -1329,9 +1330,16 @@ mod tests {
         )
         .with_queues(1);
         backend.carrier.get_mut().backoff = Duration::ZERO;
-        backend
-            .create_dpni(&ConstructName::from("wan0"), &DpniCfg::defaults())
-            .expect("the busy window clears");
+        let create = backend.actuate(&Primitive::Create {
+            family: Family::Dpni,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
+        });
+        assert!(
+            matches!(create.outcome, Ok(Ok(_))),
+            "the busy window clears"
+        );
         let attempts = backend.drain_attempts();
         let busy = Outcome::Refused { errno: 16 };
         let named: Vec<_> = attempts
@@ -1352,8 +1360,7 @@ mod tests {
                 ("dprc", "open", 1, false),
                 ("dprc", "open", 2, true),
                 ("dpni", "create", 3, true),
-                ("dprc", "set_obj_label", 4, true),
-                ("dprc", "close", 5, true),
+                ("dprc", "close", 4, true),
             ]
         );
         assert_eq!((attempts[0].outcome, attempts[1].outcome), (busy, busy));
@@ -1364,16 +1371,8 @@ mod tests {
         );
         let captures: Vec<_> = attempts.iter().filter_map(Attempt::capture).collect();
         let seqs: Vec<_> = captures.iter().map(|c| (c.verb, c.seq)).collect();
-        assert_eq!(
-            seqs,
-            [
-                ("open", 2),
-                ("create", 3),
-                ("set_obj_label", 4),
-                ("close", 5)
-            ]
-        );
-        assert_eq!(backend.carrier().carries, 2 + 4);
+        assert_eq!(seqs, [("open", 2), ("create", 3), ("close", 4)]);
+        assert_eq!(backend.carrier().carries, 2 + 3);
         assert_eq!(backend.drain_attempts(), []);
     }
 

@@ -689,4 +689,37 @@ mod tests {
             );
         }
     }
+
+    /// The dpni half of the drift pin (bead dpaa2-controlplane-t4s): both dpni creates are
+    /// the shaped create and the label primitive, and the child create then plugs
+    /// (portal-carried-surface design D4; ruling R1 on bead dpaa2-controlplane-teb.8).
+    #[test]
+    fn composite_dpni_creates_render_the_primitive_steps() {
+        let mc = mc(Echo::ok());
+        let (root, child) = (DprcId::ROOT, DprcId::new(2));
+        let label = ConstructName::from("t");
+        let prim = |step: Primitive| prim(&mc, &step);
+        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
+        let cfg = DpniCfg::defaults();
+        let create = |container| Primitive::Create {
+            family: Family::Dpni,
+            container,
+            flags: None,
+            shape: Some(CreateShape::Dpni(cfg.clone())),
+        };
+        let stamp = |container| Primitive::SetLabel {
+            container,
+            object: dpni(7),
+            label: label.clone(),
+        };
+        let c = comp(&|| mc.create_dpni(&label, &cfg).map(drop));
+        assert_eq!(c, [prim(create(root)), prim(stamp(root))]);
+        let c = comp(&|| mc.create_dpni_in(child, &cfg, &label).map(drop));
+        let plug = Primitive::SetPlugged {
+            container: child,
+            object: dpni(7),
+            plugged: true,
+        };
+        assert_eq!(c, [prim(create(child)), prim(stamp(child)), prim(plug)]);
+    }
 }
