@@ -25,7 +25,7 @@
 
 ## 2. dpio slice — unblocks the calibration sitting
 
-- [ ] 2.1 Open with the slice grilling (D4): classify `dpio_create` and
+- [x] 2.1 Open with the slice grilling (D4): classify `dpio_create` and
       `pool_destroy` legs single-family vs cross-family, settle the
       altitude, then carry them; verify the shared contract suite passes
       the portal unforked and the precondition turns green for dpio.

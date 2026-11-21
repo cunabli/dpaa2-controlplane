@@ -177,7 +177,13 @@ fn walk(rel: &str, southbound: Southbound) -> Run {
         1,
         FslMcSysfs::new("dprc.1"),
     );
-    let wire = DispatchMc::with_projection(restool, portal, &southbound.projection(), false);
+    let wire = DispatchMc::with_projection(
+        restool,
+        portal,
+        dpaa2_api::core::model::DprcId::ROOT,
+        &southbound.projection(),
+        false,
+    );
     let cfg = DriveConfig {
         run: RunClass {
             class: TrafficClass::ObjectLifecycleOnly,

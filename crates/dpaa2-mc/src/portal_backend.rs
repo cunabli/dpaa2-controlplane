@@ -398,6 +398,12 @@ impl<C: Carrier> PortalMc<C> {
         self
     }
 
+    /// The root container the backend is seated in.
+    #[must_use]
+    pub fn root(&self) -> DprcId {
+        DprcId::new(self.root)
+    }
+
     /// Borrows the carrier, for tests that inspect what was sent.
     ///
     /// # Panics
@@ -701,8 +707,8 @@ impl<C: Carrier> PortalMc<C> {
                 .map(|()| Applied::Done)
             }
             // The hal's container create needs a label and restool's flag-less create
-            // sends none; the rescan is a bus write, never an MC command; the hal
-            // carries no set-locked verb; the other families have no create verb.
+            // sends none; the rescan is a bus write, never an MC command; the portal
+            // does not carry set-locked yet; the other families have no create verb.
             Primitive::CreateContainer { flags: None, .. } => {
                 Err(not_carried("wire create container"))
             }
@@ -1073,8 +1079,14 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("dpio_create"))
     }
 
-    fn pool_destroy(&self, _object: &ObjectRef) -> Result<(), Error> {
-        Err(not_carried("pool_destroy"))
+    // The pool families' destroy: the driver guard, the walk, then the verb on the parent,
+    // with no rescan, as `destroy` does (portal-carried-surface design D4).
+    fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
+        let pool = [Family::Dpbp, Family::Dpcon, Family::Dpio, Family::Dpmcp];
+        if !pool.contains(&object.family()) {
+            return Err(not_carried("pool_destroy"));
+        }
+        self.wire_destroy(*object)
     }
 
     fn create_dpseci_in(

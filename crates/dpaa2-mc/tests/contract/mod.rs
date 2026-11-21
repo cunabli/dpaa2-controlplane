@@ -6,7 +6,8 @@
 
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::{DpmacId, DpniId, MacAddr};
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::{DpmacId, DpniId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
 use dpaa2_api::families::dpni::DpniCfg;
@@ -32,8 +33,10 @@ pub enum State {
 pub struct Backend<M> {
     /// Builds the backend over `state`.
     pub build: fn(State) -> M,
-    /// The `(dpni, label)` stamps the backend issued, in order.
-    pub labels_stamped: fn(&M) -> Vec<(DpniId, String)>,
+    /// The `(object, label)` stamps the backend issued, in order.
+    pub labels_stamped: fn(&M) -> Vec<(String, String)>,
+    /// The objects the backend plugged, in order.
+    pub plugged: fn(&M) -> Vec<String>,
 }
 
 /// Expands to one `#[test]` per contract case, run against `$backend` (an expression
@@ -50,6 +53,15 @@ macro_rules! mc_contract_suite {
             observe_dpmac_reads_the_phy_link_counters_known,
             observe_dpmac_reads_the_fixed_caui_link_as_other_serdes,
             observe_dpmac_dead_read_is_a_typed_failure,
+            pool_destroy_succeeds,
+        );
+    };
+    // The dispatch-altitude composites: a backend runs them whole only when every leg
+    // rides it, so the portal meets them through the dispatch
+    // (portal-carried-surface design D4).
+    (@dispatch $backend:expr) => {
+        mc_contract_suite!(@cases $backend;
+            dpio_create_returns_the_created_ref_labelled_and_plugged,
         );
     };
     (@cases $backend:expr; $($case:ident),+ $(,)?) => {
@@ -79,7 +91,7 @@ pub fn create_returns_the_read_back_id_and_stamps_the_label<M: McControl>(b: &Ba
     assert_eq!(id, DpniId::new(7));
     assert_eq!(
         (b.labels_stamped)(&mc),
-        vec![(DpniId::new(7), "wan0".to_owned())]
+        vec![("dpni.7".to_owned(), "wan0".to_owned())]
     );
 }
 
@@ -94,7 +106,7 @@ pub fn create_refusal_is_a_typed_failure_with_no_stamp<M: McControl>(b: &Backend
         matches!(err, Error::Backend(_) | Error::PortalAmbiguous { .. }),
         "got {err:?}"
     );
-    assert_eq!((b.labels_stamped)(&mc), Vec::<(DpniId, String)>::new());
+    assert_eq!((b.labels_stamped)(&mc), Vec::<(String, String)>::new());
 }
 
 /// `set_mac` on an existing DPNI succeeds.
@@ -116,6 +128,31 @@ pub fn destroy_succeeds<M: McControl>(b: &Backend<M>) {
     (b.build)(State::Populated)
         .destroy(DpniId::new(7))
         .expect("destroy");
+}
+
+/// A pool destroy of an existing dpbp succeeds.
+pub fn pool_destroy_succeeds<M: McControl>(b: &Backend<M>) {
+    (b.build)(State::Populated)
+        .pool_destroy(&ObjectRef::new(Family::Dpbp, 0))
+        .expect("pool destroy");
+}
+
+/// A dpio create returns the created ref, labelled and plugged.
+pub fn dpio_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let dpio = mc
+        .dpio_create(
+            None,
+            dpaa2_mc::default_dpio_cfg(),
+            &ConstructName::from("vpp"),
+        )
+        .expect("create");
+    assert_eq!(dpio, ObjectRef::new(Family::Dpio, 4));
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        vec![("dpio.4".to_owned(), "vpp".to_owned())]
+    );
+    assert_eq!((b.plugged)(&mc), vec!["dpio.4".to_owned()]);
 }
 
 /// The phy dpmac reads back typed, with every counter `Known` and a present zero kept as

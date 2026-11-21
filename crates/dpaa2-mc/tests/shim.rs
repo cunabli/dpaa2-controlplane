@@ -148,6 +148,7 @@ impl RecordingRunner {
         responses.insert("dpmac info".to_owned(), DPMAC_PHY.to_owned());
         // The `--script <type> create` calls echo the new object reference.
         responses.insert("--script dpni".to_owned(), DPNI_CREATE.to_owned());
+        responses.insert("--script dpio".to_owned(), "dpio.4\n".to_owned());
         Self {
             calls: RefCell::new(Vec::new()),
             responses,
@@ -594,10 +595,23 @@ fn restool_backend() -> contract::Backend<RestoolMc<ContractRunner>> {
                 .calls()
                 .iter()
                 .filter_map(|c| match c.as_slice() {
-                    [dprc, verb, obj, label] if dprc == "dprc" && verb == "set-label" => Some((
-                        DpniId::new(obj.strip_prefix("dpni.")?.parse().ok()?),
-                        label.strip_prefix("--label=")?.to_owned(),
-                    )),
+                    [dprc, verb, obj, label] if dprc == "dprc" && verb == "set-label" => {
+                        Some((obj.clone(), label.strip_prefix("--label=")?.to_owned()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        },
+        plugged: |mc| {
+            mc.runner()
+                .calls()
+                .iter()
+                .filter_map(|c| match c.as_slice() {
+                    [dprc, verb, _, obj, plugged]
+                        if dprc == "dprc" && verb == "assign" && plugged == "--plugged=1" =>
+                    {
+                        Some(obj.strip_prefix("--object=")?.to_owned())
+                    }
                     _ => None,
                 })
                 .collect()
@@ -608,6 +622,7 @@ fn restool_backend() -> contract::Backend<RestoolMc<ContractRunner>> {
 mod restool_contract {
     use super::restool_backend;
     mc_contract_suite!(restool_backend());
+    mc_contract_suite!(@dispatch restool_backend());
 }
 
 #[test]

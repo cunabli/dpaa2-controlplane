@@ -197,7 +197,10 @@ fn run(cli: &Cli) -> Result<ExitCode, Error> {
         return run_with(restool, kernel, cli);
     }
     match PortalMc::open(&cli.container) {
-        Ok(portal) => run_with(DispatchMc::new(restool, portal, false), kernel, cli),
+        Ok(portal) => {
+            let root = portal.root();
+            run_with(DispatchMc::new(restool, portal, root, false), kernel, cli)
+        }
         Err(why) => {
             println!(
                 "refused: the ledger routes families to the portal, but {why}; nothing ran.\n\

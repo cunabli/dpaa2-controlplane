@@ -600,6 +600,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     let wire = dpaa2_mc::DispatchMc::with_projection(
                         restool,
                         portal,
+                        dpaa2_api::core::model::DprcId::ROOT,
                         &southbound.projection(),
                         false,
                     );
@@ -782,6 +783,7 @@ fn leg_wire(
     Ok(Box::new(dpaa2_mc::DispatchMc::with_projection(
         restool,
         portal,
+        dpaa2_api::core::model::DprcId::ROOT,
         &forcing.projection(),
         false,
     )))

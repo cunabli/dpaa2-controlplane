@@ -13,21 +13,22 @@ use std::rc::Rc;
 
 use dpaa2_api::contract::{JournalHandle, McControl, Recording};
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::{DpniId, MacAddr};
+use dpaa2_api::core::model::{DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpni, DestroyDpni, GetConnection, GetObj, GetObjCount, SetObjLabel,
+    Assign, Connect, CreateDpio, CreateDpni, DestroyDpbp, DestroyDpni, GetConnection, GetObj,
+    GetObjCount, SetObjLabel,
 };
 use dpaa2_hal::{
     Capabilities, Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Family, Frame, FslMcSysfs,
     ResponseFrame, TransportRefusal, Verb,
 };
-use dpaa2_mc::PortalMc;
 use dpaa2_mc::portal_judgment::HeldCapabilities;
+use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc};
 
 use contract::State;
 
@@ -326,9 +327,19 @@ impl FakeMc {
             }
             // `struct mc_rsp_create` id at params 0, synthetic dpni.7.
             answer.set_param_u32(0, 7);
+        } else if word == CreateDpio::ID {
+            // Synthetic dpio.4.
+            answer.set_param_u32(0, 4);
         } else {
             assert!(
-                [SetObjLabel::ID, Assign::ID, Connect::ID, DestroyDpni::ID].contains(&word),
+                [
+                    SetObjLabel::ID,
+                    Assign::ID,
+                    Connect::ID,
+                    DestroyDpni::ID,
+                    DestroyDpbp::ID,
+                ]
+                .contains(&word),
                 "unexpected dprc command {word:?}"
             );
         }
@@ -352,25 +363,55 @@ fn portal(mc: FakeMc) -> PortalMc<FakeMc> {
     PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(1)
 }
 
-/// The portal realizes each contract state from the fake MC; label stamps are read back
-/// from the `SET_OBJ_LABEL` frames sent for a dpni (`struct dprc_cmd_set_obj_label`: id
-/// at params 0, label at 8, type at 24).
+/// The label stamps the fake MC was sent, from the `SET_OBJ_LABEL` frames
+/// (`struct dprc_cmd_set_obj_label`: id at params 0, label at 8, type at 24).
+fn labels(mc: &FakeMc) -> Vec<(String, String)> {
+    mc.sent_with(SetObjLabel::ID)
+        .map(|frame| {
+            let object = format!("{}.{}", name_at(frame, 24), frame.param_u32(0));
+            (object, name_at(frame, 8))
+        })
+        .collect()
+}
+
+/// The objects the fake MC was told to plug, from the plugging `ASSIGN` frames.
+fn plugs(mc: &FakeMc) -> Vec<String> {
+    mc.sent_with(Assign::ID)
+        .filter_map(Assign::decode_operands)
+        .filter(|Assign(_, _, _, plugged)| *plugged)
+        .map(|Assign(_, ty, id, _)| format!("{ty:?}.{id}").to_lowercase())
+        .collect()
+}
+
+/// The portal realizes each contract state from the fake MC.
 fn portal_backend() -> contract::Backend<PortalMc<FakeMc>> {
     contract::Backend {
         build: |state| portal(FakeMc::new(state)),
-        labels_stamped: |mc| {
-            mc.carrier()
-                .sent_with(SetObjLabel::ID)
-                .filter(|frame| name_at(frame, 24) == "dpni")
-                .map(|frame| (DpniId::new(frame.param_u32(0)), name_at(frame, 8)))
-                .collect()
+        labels_stamped: |mc| labels(&mc.carrier()),
+        plugged: |mc| plugs(&mc.carrier()),
+    }
+}
+
+/// The dispatch-altitude cases reach the portal through the dispatch with every family on
+/// it: the portal never runs those composites itself, so this is the honest unforked
+/// reading (portal-carried-surface design D4). The restool slot is never reached.
+fn portal_dispatch_backend() -> contract::Backend<DispatchMc<PortalMc<FakeMc>, PortalMc<FakeMc>>> {
+    contract::Backend {
+        build: |state| {
+            let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
+            let unreached = portal(FakeMc::new(state));
+            let portal = portal(FakeMc::new(state));
+            DispatchMc::with_projection(unreached, portal, DprcId::ROOT, &all_portal, false)
         },
+        labels_stamped: |mc| labels(&mc.portal().carrier()),
+        plugged: |mc| plugs(&mc.portal().carrier()),
     }
 }
 
 mod portal_contract {
-    use super::portal_backend;
+    use super::{portal_backend, portal_dispatch_backend};
     mc_contract_suite!(portal_backend());
+    mc_contract_suite!(@dispatch portal_dispatch_backend());
 }
 
 #[test]

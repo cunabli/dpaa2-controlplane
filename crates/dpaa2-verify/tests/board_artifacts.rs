@@ -748,6 +748,7 @@ fn the_dpio_lifecycle_trace_gives_a_dpio_flip_a_portal_step() {
     let wire = dpaa2_mc::DispatchMc::with_projection(
         Counting(std::rc::Rc::default()),
         Counting(std::rc::Rc::clone(&portal)),
+        dpaa2_api::core::model::DprcId::ROOT,
         &projection,
         false,
     );

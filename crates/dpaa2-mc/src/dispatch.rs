@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
-    Actuated, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
+    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, McControl, Primitive, WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -53,13 +53,15 @@ pub struct DispatchMc<R, P> {
     restool: R,
     portal: P,
     projection: BTreeMap<Family, Backend>,
+    root: DprcId,
     force_restool: bool,
 }
 
 impl<R, P> DispatchMc<R, P> {
-    /// Routes by [`LEDGER_PROJECTION`]; `force_restool` sends every method to restool.
-    pub fn new(restool: R, portal: P, force_restool: bool) -> Self {
-        Self::with_projection(restool, portal, &LEDGER_PROJECTION, force_restool)
+    /// Routes by [`LEDGER_PROJECTION`]; `force_restool` sends every method to restool. A
+    /// composite with no container named composes in `root`, the backends' own container.
+    pub fn new(restool: R, portal: P, root: DprcId, force_restool: bool) -> Self {
+        Self::with_projection(restool, portal, root, &LEDGER_PROJECTION, force_restool)
     }
 
     /// Routes by `projection` instead of the ledger: the harness's forcing lever, a whole
@@ -68,6 +70,7 @@ impl<R, P> DispatchMc<R, P> {
     pub fn with_projection(
         restool: R,
         portal: P,
+        root: DprcId,
         projection: &[(Family, Backend)],
         force_restool: bool,
     ) -> Self {
@@ -75,8 +78,14 @@ impl<R, P> DispatchMc<R, P> {
             restool,
             portal,
             projection: projection.iter().copied().collect(),
+            root,
             force_restool,
         }
+    }
+
+    /// Borrows the portal backend, for tests that inspect what it sent.
+    pub fn portal(&self) -> &P {
+        &self.portal
     }
 
     /// Whether `family`'s verbs ride the portal.
@@ -85,7 +94,7 @@ impl<R, P> DispatchMc<R, P> {
     }
 }
 
-impl<R: McControl, P: McControl> DispatchMc<R, P> {
+impl<R: McControl + WireControl, P: McControl + WireControl> DispatchMc<R, P> {
     /// The backend that carries `family`'s verbs; a family the projection omits rides restool.
     fn owner(&self, family: Family) -> &dyn McControl {
         if self.on_portal(family) {
@@ -93,6 +102,16 @@ impl<R: McControl, P: McControl> DispatchMc<R, P> {
         } else {
             &self.restool
         }
+    }
+
+    /// One leg of a dispatch-altitude composite, on the backend `family` rides.
+    fn leg(&self, family: Family, step: &Primitive) -> Result<Applied, Error> {
+        let actuated = if self.on_portal(family) {
+            self.portal.actuate(step)
+        } else {
+            self.restool.actuate(step)
+        };
+        actuated.outcome.and_then(|outcome| outcome)
     }
 }
 
@@ -140,7 +159,7 @@ impl<R: CaptureSource, P: CaptureSource> CaptureSource for DispatchMc<R, P> {
 }
 
 // Child create/destroy credit the target family; wiring and census verbs ride dprc (mc-portal-backend design D4).
-impl<R: McControl, P: McControl> McControl for DispatchMc<R, P> {
+impl<R: McControl + WireControl, P: McControl + WireControl> McControl for DispatchMc<R, P> {
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.owner(Family::Dprc).observe()
     }
@@ -274,13 +293,51 @@ impl<R: McControl, P: McControl> McControl for DispatchMc<R, P> {
             .dpcon_create(container, priorities, label)
     }
 
+    // A cross-family composite rides the dispatch altitude: the create leg on dpio's
+    // backend, the label and plug legs on dprc's (portal-carried-surface design D4). With
+    // every leg on restool, restool's own composite runs whole.
     fn dpio_create(
         &self,
         container: Option<DprcId>,
         cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpio).dpio_create(container, cfg, label)
+        if !self.on_portal(Family::Dpio) && !self.on_portal(Family::Dprc) {
+            return self.restool.dpio_create(container, cfg, label);
+        }
+        // The create primitive carries no dpio operands: it sends the default shape.
+        if cfg != crate::pool::default_dpio_cfg() {
+            return Err(Error::NotCarried {
+                method: "dpio_create with a non-default cfg",
+            });
+        }
+        let container = container.unwrap_or(self.root);
+        let create = Primitive::Create {
+            family: Family::Dpio,
+            container,
+            flags: None,
+        };
+        let Applied::Created(object) = self.leg(Family::Dpio, &create)? else {
+            return Err(Error::Backend("the dpio create named no object".to_owned()));
+        };
+        // Label before plug, so no read-back shows the object unlabelled (ADR-0010 §4): a
+        // deliberate divergence from restool's create, plug, label pool order.
+        let label = label.clone();
+        self.leg(
+            Family::Dprc,
+            &Primitive::SetLabel {
+                container,
+                object,
+                label,
+            },
+        )?;
+        let plug = Primitive::SetPlugged {
+            container,
+            object,
+            plugged: true,
+        };
+        self.leg(Family::Dprc, &plug)?;
+        Ok(object)
     }
 
     fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
@@ -370,7 +427,9 @@ impl<R: McControl, P: McControl> McControl for DispatchMc<R, P> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::collections::BTreeSet;
+    use std::rc::Rc;
 
     use dpaa2_api::families::dpdmux::KERNEL_CFG;
     use dpaa2_api::families::dpseci::OptionMask;
@@ -450,11 +509,17 @@ mod tests {
         assert_eq!(red.len(), 2, "{red:#?}");
     }
 
-    /// A backend whose every method fails with its tag, so a call names who carried it.
-    struct Tag(&'static str);
+    /// Every call a [`Tag`] took, in order: its carrier and, for a primitive leg, the
+    /// family this test maps the leg to.
+    type Log = Rc<RefCell<Vec<(&'static str, Option<Family>)>>>;
+
+    /// A backend whose every method fails with its tag, so a call names who carried it. A
+    /// primitive succeeds instead, so a composite runs every leg; each call is logged.
+    struct Tag(&'static str, Log);
 
     impl Tag {
         fn hit<T>(&self) -> Result<T, Error> {
+            self.1.borrow_mut().push((self.0, None));
             Err(Error::Backend(self.0.to_owned()))
         }
     }
@@ -634,9 +699,19 @@ mod tests {
     }
 
     impl WireControl for Tag {
-        fn actuate(&self, _: &Primitive) -> Actuated {
+        fn actuate(&self, step: &Primitive) -> Actuated {
+            // The leg's family, stated here rather than taken from the dispatch.
+            let (family, applied) = match step {
+                Primitive::Create { family, .. } => {
+                    (*family, Applied::Created(ObjectRef::new(*family, 7)))
+                }
+                Primitive::Destroy { object } => (object.family(), Applied::Done),
+                Primitive::SetMac { .. } => (Family::Dpni, Applied::Done),
+                _ => (Family::Dprc, Applied::Done),
+            };
+            self.1.borrow_mut().push((self.0, Some(family)));
             Actuated {
-                outcome: Ok(self.hit()),
+                outcome: Ok(Ok(applied)),
                 evidence: Vec::new(),
             }
         }
@@ -655,7 +730,14 @@ mod tests {
     }
 
     fn dispatch(projection: &[(Family, Backend)], force_restool: bool) -> DispatchMc<Tag, Tag> {
-        DispatchMc::with_projection(Tag("restool"), Tag("portal"), projection, force_restool)
+        let log = Log::default();
+        let (restool, portal) = (Tag("restool", Rc::clone(&log)), Tag("portal", log));
+        DispatchMc::with_projection(restool, portal, DprcId::ROOT, projection, force_restool)
+    }
+
+    /// The calls logged since the last drain.
+    fn drain(mc: &DispatchMc<Tag, Tag>) -> Vec<(&'static str, Option<Family>)> {
+        mc.restool.1.borrow_mut().drain(..).collect()
     }
 
     fn carrier<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
@@ -665,21 +747,9 @@ mod tests {
         }
     }
 
-    /// The tag an error names.
-    fn tag(error: Option<Error>) -> String {
-        match error {
-            Some(Error::Backend(tag)) => tag,
-            other => panic!("no tag: {other:?}"),
-        }
-    }
-
-    /// The carrier of every trait method, in trait order.
-    fn every_carrier(mc: &impl McControl) -> Vec<String> {
-        every_error(mc).into_iter().map(tag).collect()
-    }
-
-    /// The error of every trait method, in trait order.
-    fn every_error(mc: &impl McControl) -> Vec<Option<Error>> {
+    /// Calls every trait method, `pool_destroy` once per pool family, handing each result to
+    /// `each` under its model name.
+    fn every_call(mc: &impl McControl, each: &mut dyn FnMut(&str, Option<Error>)) {
         let (rc, ni, mac) = (DprcId::new(1), DpniId::new(1), DpmacId::new(1));
         let label = ConstructName::from("x");
         let obj = ObjectRef::new(Family::Dpbp, 1);
@@ -694,48 +764,87 @@ mod tests {
             ctrl_if: true,
         })
         .unwrap();
-        vec![
-            mc.observe().err(),
-            mc.read_inventory().err(),
-            mc.observe_dpmac(mac).err(),
-            mc.observe_dpseci(rc, obj).err(),
-            mc.create_dpni(&label, &dpni_cfg).err(),
+        let dpio_cfg = crate::pool::default_dpio_cfg();
+        each("observe", mc.observe().err());
+        each("read_inventory", mc.read_inventory().err());
+        each("observe_dpmac", mc.observe_dpmac(mac).err());
+        each("observe_dpseci", mc.observe_dpseci(rc, obj).err());
+        each("create_dpni", mc.create_dpni(&label, &dpni_cfg).err());
+        each(
+            "create_dpni_in",
             mc.create_dpni_in(rc, &dpni_cfg, &label).err(),
-            mc.connect(ni, mac).err(),
-            mc.dprc_connect(rc, ni, obj).err(),
-            mc.dprc_get_connection(ni).err(),
-            mc.dpni_get_link_state(ni).err(),
-            mc.set_mac(ni, MacAddr::new([0; 6])).err(),
-            mc.set_label(ni, &label).err(),
-            mc.dprc_disconnect(rc, ni).err(),
-            mc.destroy(ni).err(),
-            mc.observe_containers().err(),
-            mc.observe_container(rc).err(),
+        );
+        each("connect", mc.connect(ni, mac).err());
+        each("dprc_connect", mc.dprc_connect(rc, ni, obj).err());
+        each("dprc_get_connection", mc.dprc_get_connection(ni).err());
+        each("dpni_get_link_state", mc.dpni_get_link_state(ni).err());
+        each("set_mac", mc.set_mac(ni, MacAddr::new([0; 6])).err());
+        each("set_label", mc.set_label(ni, &label).err());
+        each("dprc_disconnect", mc.dprc_disconnect(rc, ni).err());
+        each("destroy", mc.destroy(ni).err());
+        each("observe_containers", mc.observe_containers().err());
+        each("observe_container", mc.observe_container(rc).err());
+        each(
+            "dprc_create",
             mc.dprc_create(rc, dprc::Options::DEFAULT, &label).err(),
-            mc.dprc_destroy(rc).err(),
-            mc.dprc_assign(rc, obj, None, None).err(),
-            mc.dprc_unassign(rc, rc, obj).err(),
-            mc.dprc_set_label(rc, &label).err(),
-            mc.dprc_set_locked(rc, true).err(),
-            mc.dpbp_create(None, &label).err(),
-            mc.dpmcp_create(None, &label).err(),
-            mc.dpcon_create(None, Priorities::new(2).unwrap(), &label)
-                .err(),
-            mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label)
-                .err(),
-            mc.pool_destroy(&obj).err(),
+        );
+        each("dprc_destroy", mc.dprc_destroy(rc).err());
+        each("dprc_assign", mc.dprc_assign(rc, obj, None, None).err());
+        each("dprc_unassign", mc.dprc_unassign(rc, rc, obj).err());
+        each("dprc_set_label", mc.dprc_set_label(rc, &label).err());
+        each("dprc_set_locked", mc.dprc_set_locked(rc, true).err());
+        each("dpbp_create", mc.dpbp_create(None, &label).err());
+        each("dpmcp_create", mc.dpmcp_create(None, &label).err());
+        let prio = Priorities::new(2).unwrap();
+        each("dpcon_create", mc.dpcon_create(None, prio, &label).err());
+        each("dpio_create", mc.dpio_create(None, dpio_cfg, &label).err());
+        each(
+            "create_dpseci_in",
             mc.create_dpseci_in(None, &seci, &label).err(),
-            mc.destroy_dpseci(None, &obj).err(),
-            mc.observe_dpsw(rc, obj).err(),
-            mc.create_dpsw_in(None, &sw, &label).err(),
-            mc.destroy_dpsw(None, &obj).err(),
+        );
+        each("destroy_dpseci", mc.destroy_dpseci(None, &obj).err());
+        each("observe_dpsw", mc.observe_dpsw(rc, obj).err());
+        each("create_dpsw_in", mc.create_dpsw_in(None, &sw, &label).err());
+        each("destroy_dpsw", mc.destroy_dpsw(None, &obj).err());
+        each(
+            "create_dpdmux_in",
             mc.create_dpdmux_in(None, &KERNEL_CFG, &label).err(),
-            mc.destroy_dpdmux(None, &obj).err(),
-            mc.observe_dpdmux(rc, obj).err(),
+        );
+        each("destroy_dpdmux", mc.destroy_dpdmux(None, &obj).err());
+        each("observe_dpdmux", mc.observe_dpdmux(rc, obj).err());
+        each(
+            "connect_switch_port",
             mc.connect_switch_port(rc, obj, 1, obj).err(),
+        );
+        each(
+            "connect_demux_port",
             mc.connect_demux_port(rc, obj, 1, obj).err(),
-            mc.observe_pool(None, Family::Dpbp).err(),
-        ]
+        );
+        each("observe_pool", mc.observe_pool(None, Family::Dpbp).err());
+        for family in [Family::Dpbp, Family::Dpcon, Family::Dpio, Family::Dpmcp] {
+            let method = format!("pool_destroy({})", family.as_str());
+            each(&method, mc.pool_destroy(&ObjectRef::new(family, 1)).err());
+        }
+    }
+
+    /// Every method's error keyed by its model name.
+    fn named_errors(mc: &impl McControl) -> BTreeMap<String, Option<Error>> {
+        let mut named = BTreeMap::new();
+        every_call(mc, &mut |method, error| {
+            named.insert(method.to_owned(), error);
+        });
+        named
+    }
+
+    /// Every method's logged calls keyed by its model name: one whole call, or its legs.
+    fn named_routes(
+        mc: &DispatchMc<Tag, Tag>,
+    ) -> BTreeMap<String, Vec<(&'static str, Option<Family>)>> {
+        let mut named = BTreeMap::new();
+        every_call(mc, &mut |method, _| {
+            named.insert(method.to_owned(), drain(mc));
+        });
+        named
     }
 
     #[test]
@@ -759,11 +868,11 @@ mod tests {
     }
 
     /// The carrier of one primitive.
-    fn wire_carrier(mc: &impl WireControl, step: &Primitive) -> String {
-        match mc.actuate(step).outcome {
-            Ok(r) => carrier(r),
-            Err(e) => panic!("no tag: {e:?}"),
-        }
+    fn wire_carrier(mc: &DispatchMc<Tag, Tag>, step: &Primitive) -> &'static str {
+        mc.actuate(step);
+        let calls = drain(mc);
+        assert_eq!(calls.len(), 1, "{step:?}");
+        calls[0].0
     }
 
     // One family flipped onto the portal: its creates, destroys, and MAC writes ride the
@@ -827,13 +936,16 @@ mod tests {
     #[test]
     fn the_lever_sends_every_method_to_restool() {
         let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
-        assert!(
-            every_carrier(&dispatch(&all_portal, false))
-                .iter()
-                .all(|c| c == "portal")
-        );
-        let forced = every_carrier(&dispatch(&all_portal, true));
-        assert_eq!(forced, vec!["restool"; forced.len()]);
+        let carriers = |force_restool| -> BTreeSet<&str> {
+            let routes = named_routes(&dispatch(&all_portal, force_restool));
+            routes
+                .values()
+                .flatten()
+                .map(|(carrier, _)| *carrier)
+                .collect()
+        };
+        assert_eq!(carriers(false), BTreeSet::from(["portal"]));
+        assert_eq!(carriers(true), BTreeSet::from(["restool"]));
     }
 
     /// The choreography model's frozen D3 walk (portal-carried-surface design D6).
@@ -843,13 +955,12 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 12] = [
+    const PENDING: [&str; 11] = [
         "create_dpni",
         "create_dpni_in",
         "dpbp_create",
         "dpmcp_create",
         "dpcon_create",
-        "dpio_create",
         "create_dpseci_in",
         "destroy_dpseci",
         "observe_dpsw",
@@ -858,89 +969,19 @@ mod tests {
         "observe_dpdmux",
     ];
 
-    /// Every method's carrier keyed by its model name, `pool_destroy` once per pool family.
-    fn named_carriers(mc: &impl McControl) -> BTreeMap<String, String> {
-        named_errors(mc)
-            .into_iter()
-            .map(|(method, error)| (method, tag(error)))
-            .collect()
-    }
-
-    /// Every method's error keyed by its model name, `pool_destroy` once per pool family.
-    fn named_errors(mc: &impl McControl) -> BTreeMap<String, Option<Error>> {
-        const METHODS: [&str; 38] = [
-            "observe",
-            "read_inventory",
-            "observe_dpmac",
-            "observe_dpseci",
-            "create_dpni",
-            "create_dpni_in",
-            "connect",
-            "dprc_connect",
-            "dprc_get_connection",
-            "dpni_get_link_state",
-            "set_mac",
-            "set_label",
-            "dprc_disconnect",
-            "destroy",
-            "observe_containers",
-            "observe_container",
-            "dprc_create",
-            "dprc_destroy",
-            "dprc_assign",
-            "dprc_unassign",
-            "dprc_set_label",
-            "dprc_set_locked",
-            "dpbp_create",
-            "dpmcp_create",
-            "dpcon_create",
-            "dpio_create",
-            "pool_destroy(dpbp)",
-            "create_dpseci_in",
-            "destroy_dpseci",
-            "observe_dpsw",
-            "create_dpsw_in",
-            "destroy_dpsw",
-            "create_dpdmux_in",
-            "destroy_dpdmux",
-            "observe_dpdmux",
-            "connect_switch_port",
-            "connect_demux_port",
-            "observe_pool",
-        ];
-        let mut named: BTreeMap<String, Option<Error>> = METHODS
-            .iter()
-            .map(|m| (*m).to_owned())
-            .zip(every_error(mc))
-            .collect();
-        for family in [Family::Dpcon, Family::Dpio, Family::Dpmcp] {
-            named.insert(
-                format!("pool_destroy({family})", family = family.as_str()),
-                mc.pool_destroy(&ObjectRef::new(family, 1)).err(),
-            );
-        }
-        named
-    }
-
-    /// Each method's owner, re-derived as the one family whose lone flip moves it.
-    fn owners() -> BTreeMap<String, &'static str> {
-        let mut moved: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+    /// The families whose lone flip moves any call of each method onto the portal.
+    fn moves() -> BTreeMap<String, BTreeSet<&'static str>> {
+        let mut moved: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
         for (family, _) in LEDGER_PROJECTION {
-            for (method, carried) in named_carriers(&dispatch(&[(family, Backend::Portal)], false))
-            {
+            let routes = named_routes(&dispatch(&[(family, Backend::Portal)], false));
+            for (method, calls) in routes {
                 let entry = moved.entry(method).or_default();
-                if carried == "portal" {
-                    entry.push(family.as_str());
+                if calls.iter().any(|(carrier, _)| *carrier == "portal") {
+                    entry.insert(family.as_str());
                 }
             }
         }
         moved
-            .into_iter()
-            .map(|(method, families)| {
-                assert_eq!(families.len(), 1, "{method} moves with {families:?}");
-                (method, families[0])
-            })
-            .collect()
     }
 
     fn strs(value: &serde_json::Value) -> Vec<&str> {
@@ -952,13 +993,45 @@ mod tests {
             .collect()
     }
 
+    /// The backend each model leg family rides in `calls`: a whole call carries every leg, a
+    /// composite's legs each name theirs. A leg of a family the model omits fails.
+    fn leg_backends<'a>(
+        calls: &[(&'static str, Option<Family>)],
+        families: &[&'a str],
+        at: &str,
+    ) -> BTreeMap<&'a str, &'static str> {
+        if let [(carrier, None)] = calls {
+            return families.iter().map(|f| (*f, *carrier)).collect();
+        }
+        for (_, family) in calls {
+            let family = family.unwrap_or_else(|| panic!("{at}: a whole call among legs"));
+            assert!(
+                families.contains(&family.as_str()),
+                "{at}: leg {family:?} off the model"
+            );
+        }
+        families
+            .iter()
+            .map(|f| {
+                let carriers: BTreeSet<&str> = calls
+                    .iter()
+                    .filter(|(_, family)| family.map(Family::as_str) == Some(*f))
+                    .map(|(carrier, _)| *carrier)
+                    .collect();
+                assert_eq!(carriers.len(), 1, "{at}: leg {f} rides {carriers:?}");
+                (*f, carriers.into_iter().next().unwrap())
+            })
+            .collect()
+    }
+
     // Rule 6: each walk state's verdicts are re-derived from its routes, and the routes from
-    // the dispatch itself; a single-family composite routes whole to its owner, and only the
-    // pinned composites split onto a refused portal (portal-carried-surface design D4, D6).
+    // the dispatch itself, leg by leg; a single-family composite routes whole to its owner,
+    // and only the pinned composites split onto a refused portal
+    // (portal-carried-surface design D4, D6).
     #[test]
     fn the_choreography_walk_replays_against_the_dispatch() {
         let itf: serde_json::Value = serde_json::from_str(CHOREOGRAPHY_ITF).unwrap();
-        let owners = owners();
+        let movers = moves();
         let pending: BTreeSet<&str> = PENDING.into_iter().collect();
         let mut split_seen = BTreeSet::new();
         for (i, state) in itf["states"].as_array().unwrap().iter().enumerate() {
@@ -973,7 +1046,7 @@ mod tests {
             let backend = |f: &str| name(rides(f));
             let refused = |f: &str, b: &str| b == "portal" && !portal.contains(f);
             let projection = LEDGER_PROJECTION.map(|(family, _)| (family, rides(family.as_str())));
-            let carriers = named_carriers(&dispatch(&projection, false));
+            let observed = named_routes(&dispatch(&projection, false));
             let routes = state["routes"].as_array().unwrap();
             let methods: BTreeSet<&str> = routes
                 .iter()
@@ -981,7 +1054,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 methods,
-                carriers.keys().map(String::as_str).collect(),
+                observed.keys().map(String::as_str).collect(),
                 "state {i}"
             );
             let (mut no_refused, mut never_splits) = (true, true);
@@ -989,11 +1062,6 @@ mod tests {
                 let (method, owner) = (
                     route["method"].as_str().unwrap(),
                     route["owner"].as_str().unwrap(),
-                );
-                assert_eq!(
-                    owners.get(method),
-                    Some(&owner),
-                    "state {i}: {method} owner"
                 );
                 let legs: Vec<(&str, &str)> = route["legs"]
                     .as_array()
@@ -1006,6 +1074,12 @@ mod tests {
                         )
                     })
                     .collect();
+                let families: Vec<&str> = legs.iter().map(|(f, _)| *f).collect();
+                let moved = &movers[method];
+                assert!(
+                    moved.contains(owner) && moved.iter().all(|f| families.contains(f)),
+                    "state {i}: {method} owned by {owner}, moved by {moved:?}"
+                );
                 let single = legs.iter().all(|(f, _)| *f == owner);
                 for &(f, b) in &legs {
                     assert_eq!(b, backend(f), "state {i}: {method} leg {f} off the law");
@@ -1022,23 +1096,20 @@ mod tests {
                     model_split,
                     "state {i}: {method} split"
                 );
-                // Backend-local today: every leg rides the method's carrier.
-                let carried = carriers[method].as_str();
-                let split: Vec<&str> = legs
+                let at = format!("state {i}: {method}");
+                let rode = leg_backends(&observed[method], &families, &at);
+                let split: Vec<&str> = families
                     .iter()
-                    .filter(|(f, _)| refused(f, carried))
-                    .map(|(f, _)| *f)
+                    .filter(|f| refused(f, rode[*f]))
+                    .copied()
                     .collect();
                 if single {
-                    assert_eq!(carried, backend(owner), "state {i}: {method} split whole");
+                    assert_eq!(rode[owner], backend(owner), "{at} split whole");
                 }
                 if pending.contains(method) {
-                    assert_eq!(split, model_split, "state {i}: {method}");
+                    assert_eq!(split, model_split, "{at}");
                 } else {
-                    assert!(
-                        split.is_empty(),
-                        "state {i}: {method} rides a refused portal"
-                    );
+                    assert!(split.is_empty(), "{at} rides a refused portal");
                 }
                 if !split.is_empty() {
                     split_seen.insert(method);
@@ -1054,8 +1125,36 @@ mod tests {
         assert_eq!(split_seen, pending, "the pending pin is stale or short");
     }
 
+    // With dpio on the portal and dprc on restool, the create leg rides the portal and the
+    // label then the plug ride restool (portal-carried-surface design D4; ADR-0010 §4).
+    #[test]
+    fn a_flipped_dpio_creates_on_the_portal_and_labels_and_plugs_on_restool() {
+        let mc = dispatch(&[(Family::Dpio, Backend::Portal)], false);
+        let label = ConstructName::from("x");
+        let created = mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label);
+        assert_eq!(created.unwrap(), ObjectRef::new(Family::Dpio, 7));
+        assert_eq!(
+            drain(&mc),
+            [
+                ("portal", Some(Family::Dpio)),
+                ("restool", Some(Family::Dprc)),
+                ("restool", Some(Family::Dprc)),
+            ]
+        );
+        let other = DpioCfg {
+            mode: dpaa2_api::families::dpio::ChannelMode::NoChannel,
+            ..crate::pool::default_dpio_cfg()
+        };
+        assert!(matches!(
+            mc.dpio_create(None, other, &label),
+            Err(Error::NotCarried { .. })
+        ));
+        assert_eq!(drain(&mc), []);
+    }
+
     /// Each family's dispatch-routed methods, transcribed for reading and held to the routing
-    /// by a drift check (portal-carried-surface design D1).
+    /// by a drift check (portal-carried-surface design D1). A dispatch-altitude composite
+    /// is routed to every family whose legs it composes.
     const ROUTED: [(Family, &[&str]); 10] = [
         (
             Family::Dprc,
@@ -1075,6 +1174,7 @@ mod tests {
                 "dprc_unassign",
                 "dprc_set_label",
                 "dprc_set_locked",
+                "dpio_create",
                 "connect_switch_port",
                 "connect_demux_port",
                 "observe_pool",
@@ -1112,8 +1212,10 @@ mod tests {
     /// Each family's routed methods, re-derived from the dispatch.
     fn routed() -> BTreeMap<&'static str, BTreeSet<String>> {
         let mut routed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-        for (method, family) in owners() {
-            routed.entry(family).or_default().insert(method);
+        for (method, families) in moves() {
+            for family in families {
+                routed.entry(family).or_default().insert(method.clone());
+            }
         }
         routed
     }
@@ -1131,27 +1233,41 @@ mod tests {
         }
     }
 
-    /// The methods the portal carries, probed: a not-carried method refuses typed before any
-    /// frame, a carried one sends its first frame and fails on the timeout.
-    fn carried() -> BTreeSet<String> {
-        let portal = crate::PortalMc::new(
-            Inert(0),
-            crate::portal_judgment::HeldCapabilities {
-                effective: dpaa2_hal::Capabilities::NET_ADMIN,
-            },
-            1,
-            dpaa2_hal::FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
-        );
-        let carried: BTreeSet<String> = named_errors(&portal)
-            .into_iter()
-            .filter(|(_, error)| !matches!(error, Some(Error::NotCarried { .. })))
-            .map(|(method, _)| method)
-            .collect();
-        assert_eq!(
-            portal.carrier().0,
-            carried.len(),
-            "one frame per carried method"
-        );
+    /// Each family's routed methods the portal carries, as `family: method`, probed through
+    /// the dispatch with that family alone on a timing-out portal: a not-carried method
+    /// refuses typed before any frame, a carried one sends its first portal frame and fails
+    /// on the timeout.
+    fn carried(routed: &BTreeMap<&str, BTreeSet<String>>) -> BTreeSet<String> {
+        let mut carried = BTreeSet::new();
+        for (family, _) in LEDGER_PROJECTION {
+            let portal = crate::PortalMc::new(
+                Inert(0),
+                crate::portal_judgment::HeldCapabilities {
+                    effective: dpaa2_hal::Capabilities::NET_ADMIN,
+                },
+                1,
+                dpaa2_hal::FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+            );
+            let restool = Tag("restool", Log::default());
+            let projection = [(family, Backend::Portal)];
+            let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
+            let errors = named_errors(&mc);
+            let mine: Vec<&String> = routed
+                .get(family.as_str())
+                .into_iter()
+                .flatten()
+                .filter(|m| !matches!(errors[*m], Some(Error::NotCarried { .. })))
+                .collect();
+            assert_eq!(
+                mc.portal.carrier().0,
+                mine.len(),
+                "{family:?}: one frame each"
+            );
+            carried.extend(
+                mine.into_iter()
+                    .map(|m| format!("{}: {m}", family.as_str())),
+            );
+        }
         carried
     }
 
@@ -1174,8 +1290,8 @@ mod tests {
                     .get(family)
                     .into_iter()
                     .flatten()
-                    .filter(|method| !carried.contains(*method))
                     .map(move |method| format!("{family}: {method}"))
+                    .filter(|row| !carried.contains(row))
             })
             .collect()
     }
@@ -1194,23 +1310,30 @@ mod tests {
 
     #[test]
     fn the_probe_names_the_carried_surface() {
-        let carried = carried();
         let expected = [
-            "observe",
-            "observe_dpmac",
-            "create_dpni",
-            "connect",
-            "set_mac",
-            "destroy",
+            "dprc: observe",
+            "dprc: connect",
+            "dprc: dpio_create",
+            "dpni: create_dpni",
+            "dpni: set_mac",
+            "dpni: destroy",
+            "dpmac: observe_dpmac",
+            "dpio: dpio_create",
+            "dpio: pool_destroy(dpio)",
+            "dpbp: pool_destroy(dpbp)",
+            "dpcon: pool_destroy(dpcon)",
+            "dpmcp: pool_destroy(dpmcp)",
         ];
-        assert_eq!(carried, expected.map(str::to_owned).into());
+        assert_eq!(carried(&routed()), expected.map(str::to_owned).into());
     }
 
     // The flip precondition over the exported ledger and over one synthetic portal row per
-    // family: dpmac's routed surface is carried, every other family names what is not.
+    // family: dpmac's and dpio's routed surfaces are carried, every other family names
+    // what is not.
     #[test]
     fn a_family_with_an_uncarried_routed_method_cannot_flip() {
-        let (routed, carried) = (routed(), carried());
+        let routed = routed();
+        let carried = carried(&routed);
         assert_eq!(
             uncarried_flips(&ledger(), &routed, &carried),
             Vec::<String>::new()
@@ -1220,21 +1343,17 @@ mod tests {
             uncarried_flips(&[row], &routed, &carried)
         };
         assert_eq!(flip(Family::Dpmac), Vec::<String>::new());
+        assert_eq!(flip(Family::Dpio), Vec::<String>::new());
         for (family, named) in [
-            (
-                Family::Dpio,
-                &["dpio: dpio_create", "dpio: pool_destroy(dpio)"][..],
-            ),
-            (Family::Dpni, &["dpni: dpni_get_link_state"]),
-            (Family::Dpsw, &["dpsw: observe_dpsw"]),
+            (Family::Dpni, "dpni: dpni_get_link_state"),
+            (Family::Dpsw, "dpsw: observe_dpsw"),
+            (Family::Dpbp, "dpbp: dpbp_create"),
         ] {
             let red = flip(family);
-            for method in named {
-                assert!(red.iter().any(|r| r == method), "{family:?}: {red:?}");
-            }
+            assert!(red.iter().any(|r| r == named), "{family:?}: {red:?}");
         }
         for (family, _) in LEDGER_PROJECTION {
-            if family != Family::Dpmac {
+            if ![Family::Dpmac, Family::Dpio].contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
             }
         }
