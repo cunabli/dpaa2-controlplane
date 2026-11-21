@@ -772,4 +772,30 @@ mod tests {
         };
         assert_eq!(c, [prim(create(child)), prim(stamp(child)), prim(plug)]);
     }
+
+    /// The dpsw half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
+    /// shaped create and the label primitive, with no plug (portal-carried-surface design D4;
+    /// bead dpaa2-controlplane-teb.9).
+    #[test]
+    fn composite_dpsw_create_renders_the_primitive_steps() {
+        let mc = mc(Echo::ok());
+        let child = DprcId::new(2);
+        let label = ConstructName::from("t");
+        let c = comp(&mc, &|| {
+            mc.create_dpsw_in(Some(child), &dpsw_cfg(), &label)
+                .map(drop)
+        });
+        let create = Primitive::Create {
+            family: Family::Dpsw,
+            container: child,
+            flags: None,
+            shape: Some(CreateShape::Dpsw(dpsw_cfg())),
+        };
+        let stamp = Primitive::SetLabel {
+            container: child,
+            object: ObjectRef::new(Family::Dpsw, 7),
+            label: label.clone(),
+        };
+        assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
+    }
 }

@@ -39,6 +39,22 @@ fn sized_cfg(n: u16) -> DpniCfg {
 }
 
 const DPRC_SHOW: &str = include_str!("fixtures/dprc_show.txt");
+/// dpsw.3's attribute lines as `dpsw info` prints them (`restool/dpsw_commands.c`:593-619),
+/// interface block omitted; the portal fake answers the same attributes.
+const DPSW_INFO: &str = "dpsw version: 8.13\n\
+dpsw id: 3\n\
+plugged state: unplugged\n\
+dpsw_attr.options value is: 0\n\
+max VLANs: 16\n\
+max FDBs: 2\n\
+max FDB entries: 1024\n\
+FDB aging time: 300\n\
+max FDB MC groups: 32\n\
+frame storage memory size: 768\n\
+number of interfaces: 2\n\
+component_type: DPSW_COMPONENT_TYPE_C_VLAN\n\
+flooding cfg: DPSW_FLOODING_PER_FDB\n\
+broadcast cfg: DPSW_BRODCAST_PER_FDB\n";
 const DPNI_CONNECTED: &str = include_str!("fixtures/dpni_info_connected.txt");
 const DPNI_UNCONNECTED: &str = include_str!("fixtures/dpni_info_unconnected.txt");
 const DPMAC_PHY: &str = include_str!("fixtures/dpmac_info_phy.txt");
@@ -149,6 +165,8 @@ impl RecordingRunner {
         // The `--script <type> create` calls echo the new object reference.
         responses.insert("--script dpni".to_owned(), DPNI_CREATE.to_owned());
         responses.insert("--script dpio".to_owned(), "dpio.4\n".to_owned());
+        responses.insert("--script dpsw".to_owned(), "dpsw.3\n".to_owned());
+        responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
         Self {
             calls: RefCell::new(Vec::new()),
             responses,

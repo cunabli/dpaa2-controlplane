@@ -94,7 +94,9 @@ module backend_routing {
     { method: "pool_destroy(dpmcp)", owner: Dpmcp, legs: [Dpmcp] },      // K1 #27
     { method: "create_dpseci_in", owner: Dpseci, legs: [Dprc, Dpseci] }, // K1 #28
     { method: "destroy_dpseci", owner: Dpseci, legs: [Dprc, Dpseci] },   // K1 #29
-    { method: "observe_dpsw", owner: Dpsw, legs: [Dpsw, Dprc] },         // K1 #30
+    // K1 #30's per-port get_connection reads are restool's chatter; the typed
+    // observe reads the attributes alone (ruling R-3.3-1, bead teb.9).
+    { method: "observe_dpsw", owner: Dpsw, legs: [Dpsw] },               // K1 #30
     { method: "create_dpsw_in", owner: Dpsw, legs: [Dpsw, Dprc] },       // K1 #31
     { method: "destroy_dpsw", owner: Dpsw, legs: [Dpsw] },               // K1 #32
     { method: "create_dpdmux_in", owner: Dpdmux, legs: [Dpdmux, Dprc] }, // K1 #33

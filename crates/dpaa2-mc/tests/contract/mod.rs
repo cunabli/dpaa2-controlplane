@@ -11,6 +11,11 @@ use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
+use dpaa2_api::families::dpsw::{
+    BroadcastCfg, ComponentType, FdbAgingTime, FloodingCfg, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs,
+    MaxVlans, NumIfs,
+};
+use dpaa2_api::intent::compiled::Attributes;
 
 /// The board state a backend is built over. Every backend realizes the same state from its
 /// own fakes (restool: golden text fixtures; a portal: canned response frames).
@@ -47,6 +52,7 @@ macro_rules! mc_contract_suite {
             observe_census_matches_the_fixture_state,
             set_mac_succeeds,
             dpni_get_link_state_reads_the_link_up,
+            observe_dpsw_reads_the_attributes,
             connect_succeeds,
             destroy_succeeds,
             observe_dpmac_reads_the_phy_link_counters_known,
@@ -64,6 +70,7 @@ macro_rules! mc_contract_suite {
             create_refusal_is_a_typed_failure_with_no_stamp,
             create_dpni_in_returns_the_id_labelled_and_plugged_in_the_child,
             dpio_create_returns_the_created_ref_labelled_and_plugged,
+            create_dpsw_in_returns_the_ref_labelled_and_unplugged,
         );
     };
     (@cases $backend:expr; $($case:ident),+ $(,)?) => {
@@ -137,6 +144,49 @@ pub fn dpni_get_link_state_reads_the_link_up<M: McControl>(b: &Backend<M>) {
         .dpni_get_link_state(DpniId::new(7))
         .expect("link state");
     assert_eq!(state, LinkState::Up);
+}
+
+/// dpsw.3's attributes read back typed. The per-interface block is not compared: the portal
+/// reads the attributes alone (ruling R-3.3-1 on bead dpaa2-controlplane-teb.9).
+pub fn observe_dpsw_reads_the_attributes<M: McControl>(b: &Backend<M>) {
+    let d = (b.build)(State::Populated)
+        .observe_dpsw(DprcId::ROOT, ObjectRef::new(Family::Dpsw, 3))
+        .expect("observe");
+    assert_eq!(d.num_ifs.map(NumIfs::get), Some(2));
+    assert_eq!(d.max_vlans.map(MaxVlans::get), Some(16));
+    assert_eq!(d.max_fdbs.map(MaxFdbs::get), Some(2));
+    assert_eq!(d.max_fdb_entries.map(MaxFdbEntries::get), Some(1024));
+    assert_eq!(d.fdb_aging_time.map(FdbAgingTime::get), Some(300));
+    assert_eq!(d.max_fdb_mc_groups.map(MaxFdbMcGroups::get), Some(32));
+    assert_eq!(d.mem_size, Some(768));
+    assert_eq!(d.component_type, Some(ComponentType::CVlan));
+    assert_eq!(d.flooding_cfg, Some(FloodingCfg::PerFdb));
+    assert_eq!(d.broadcast_cfg, Some(BroadcastCfg::PerFdb));
+    let opts = d.options.expect("options read");
+    assert!(opts.named().is_empty() && opts.escapes().is_empty());
+}
+
+/// A dpsw create returns the created ref, labelled and left unplugged.
+pub fn create_dpsw_in_returns_the_ref_labelled_and_unplugged<M: McControl>(b: &Backend<M>) {
+    let cfg = dpaa2_api::plan::dpsw::cfg_from_attributes(&Attributes::Dpsw {
+        num_ifs: 2,
+        max_fdbs: 2,
+        max_fdb_entries: 1024,
+        per_fdb_flooding: true,
+        per_fdb_broadcast: true,
+        ctrl_if: true,
+    })
+    .expect("bindable");
+    let mc = (b.build)(State::Populated);
+    let dpsw = mc
+        .create_dpsw_in(Some(DprcId::new(2)), &cfg, &ConstructName::from("sw0"))
+        .expect("create");
+    assert_eq!(dpsw, ObjectRef::new(Family::Dpsw, 3));
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        vec![("dpsw.3".to_owned(), "sw0".to_owned())]
+    );
+    assert_eq!((b.plugged)(&mc), Vec::<String>::new());
 }
 
 /// `set_mac` on an existing DPNI succeeds.

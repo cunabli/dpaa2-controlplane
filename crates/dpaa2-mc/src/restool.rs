@@ -691,7 +691,7 @@ fn classify_if_counters(vocab: &[&str], rows: &[(String, u64)]) -> DpswCounterRe
 /// attributed, never merged into the named flags (dpseci-hardening design D1). restool blanks its
 /// decoded name list on an unknown bit, so the raw mask — not the names — is decoded here
 /// (`docs/baseline/dpsw.md` "Silent-failure notes").
-fn decode_dpsw_options(raw: u32) -> ObservedOpts {
+pub(crate) fn decode_dpsw_options(raw: u32) -> ObservedOpts {
     let mut opts = ObservedOpts::empty();
     let mut consumed = 0u32;
     for flag in DpswOpt::MC_VOCABULARY {

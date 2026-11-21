@@ -53,7 +53,7 @@ use crate::portal::{
 use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
     DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
-    default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
+    decode_dpsw_options, default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -1184,8 +1184,57 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("destroy_dpseci"))
     }
 
-    fn observe_dpsw(&self, _container: DprcId, _dpsw: ObjectRef) -> Result<DpswDetail, Error> {
-        Err(not_carried("observe_dpsw"))
+    // A single-family read of the attributes, carried backend-local; the per-interface
+    // block stays empty, since restool's per-port reads are its wire chatter, not the typed
+    // operation's steps (portal-carried-surface design D4; ruling R-3.3-1 on bead
+    // dpaa2-controlplane-teb.9). Each field reads as restool prints and parses it.
+    fn observe_dpsw(&self, _container: DprcId, dpsw: ObjectRef) -> Result<DpswDetail, Error> {
+        use dpaa2_api::families::dpsw::{
+            FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
+        };
+        let caps = self.caps;
+        let a = session::<dpaa2_hal::Dpsw, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            dpsw.ordinal(),
+            |handle, carrier| {
+                send(
+                    handle,
+                    carrier,
+                    caps,
+                    dpaa2_hal::families::dpsw::GetAttributes,
+                )
+            },
+        )
+        .map_err(api_error)?;
+        Ok(DpswDetail {
+            num_ifs: NumIfs::new(a.num_ifs).ok(),
+            max_vlans: MaxVlans::new(a.max_vlans).ok(),
+            max_fdbs: MaxFdbs::new(u16::from(a.max_fdbs)).ok(),
+            max_fdb_entries: MaxFdbEntries::new(a.max_fdb_entries).ok(),
+            fdb_aging_time: FdbAgingTime::new(a.fdb_aging_time).ok(),
+            max_fdb_mc_groups: MaxFdbMcGroups::new(a.max_fdb_mc_groups).ok(),
+            // restool prints each enum two-way, the named value against everything else
+            // (`restool/dpsw_commands.c`:612-619).
+            component_type: Some(if a.component() == 0 {
+                ComponentType::CVlan
+            } else {
+                ComponentType::SVlan
+            }),
+            flooding_cfg: Some(if a.flooding() == 1 {
+                FloodingCfg::PerFdb
+            } else {
+                FloodingCfg::PerVlan
+            }),
+            broadcast_cfg: Some(if a.broadcast() == 1 {
+                BroadcastCfg::PerFdb
+            } else {
+                BroadcastCfg::PerObject
+            }),
+            mem_size: Some(a.mem_size),
+            options: u32::try_from(a.options).ok().map(decode_dpsw_options),
+            ifaces: BTreeMap::new(),
+        })
     }
 
     fn create_dpsw_in(

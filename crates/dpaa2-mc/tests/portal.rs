@@ -20,12 +20,13 @@ use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpio, CreateDpni, DestroyDpbp, DestroyDpni, GetConnection, GetObj,
-    GetObjCount, SetObjLabel,
+    Assign, Connect, CreateDpio, CreateDpni, CreateDpsw, DestroyDpbp, DestroyDpni, GetConnection,
+    GetObj, GetObjCount, SetObjLabel,
 };
+use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
 use dpaa2_hal::{
-    Capabilities, Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Family, Frame, FslMcSysfs,
-    ResponseFrame, TransportRefusal, Verb,
+    Capabilities, Carrier, CommandId, Dpmac, DpmacCounter, Dpni, Dprc, Dpsw, Family, Frame,
+    FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{
@@ -135,6 +136,7 @@ enum Opened {
     Dprc,
     Dpmac(u32),
     Dpni(u32),
+    Dpsw,
 }
 
 /// A fake MC answering each frame from `state`. Each answer starts from the request's
@@ -226,6 +228,10 @@ impl Carrier for FakeMc {
             let minted = 0x0300 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpni(id));
             answer = ResponseFrame::new(0, minted);
+        } else if word == Dpsw::OPEN {
+            let minted = 0x0400 | u16::try_from(id).expect("small id");
+            self.open.insert(minted, Opened::Dpsw);
+            answer = ResponseFrame::new(0, minted);
         } else if word == CLOSE {
             assert!(
                 self.open.remove(&token).is_some(),
@@ -272,6 +278,20 @@ impl Carrier for FakeMc {
             } else {
                 assert_eq!(word, SetPrimaryMac::ID, "unexpected dpni command");
             }
+        } else if opened == Some(Opened::Dpsw) {
+            assert_eq!(word, DpswGetAttributes::ID, "unexpected dpsw command");
+            // `struct dpsw_rsp_get_attr`, mirroring the shim fake's `dpsw info`: 2 ifs, 2
+            // FDBs, 16 VLANs, 1024 entries, aging 300, mem 768, 32 MC groups, C_VLAN, both
+            // replicators PER_FDB, no options.
+            for at in 0..32 {
+                answer.set_param_u8(at, 0);
+            }
+            answer.set_param_u32(0, 0x0002 | 0x02 << 16);
+            answer.set_param_u32(4, 16);
+            answer.set_param_u32(8, 0x0400 | 0x012c << 16);
+            answer.set_param_u32(12, 3);
+            answer.set_param_u32(16, 0x0300 | 0x0020 << 16);
+            answer.set_param_u8(22, 0x11);
         } else {
             panic!("command {word:?} on unopened token {token:#06x}");
         }
@@ -333,6 +353,9 @@ impl FakeMc {
             }
             // `struct mc_rsp_create` id at params 0, synthetic dpni.7.
             answer.set_param_u32(0, 7);
+        } else if word == CreateDpsw::ID {
+            // Synthetic dpsw.3.
+            answer.set_param_u32(0, 3);
         } else if word == CreateDpio::ID {
             // Synthetic dpio.4.
             answer.set_param_u32(0, 4);
