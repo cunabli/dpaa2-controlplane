@@ -664,8 +664,21 @@ mod tests {
         }
     }
 
+    /// The tag an error names.
+    fn tag(error: Option<Error>) -> String {
+        match error {
+            Some(Error::Backend(tag)) => tag,
+            other => panic!("no tag: {other:?}"),
+        }
+    }
+
     /// The carrier of every trait method, in trait order.
     fn every_carrier(mc: &impl McControl) -> Vec<String> {
+        every_error(mc).into_iter().map(tag).collect()
+    }
+
+    /// The error of every trait method, in trait order.
+    fn every_error(mc: &impl McControl) -> Vec<Option<Error>> {
         let (rc, ni, mac) = (DprcId::new(1), DpniId::new(1), DpmacId::new(1));
         let label = ConstructName::from("x");
         let obj = ObjectRef::new(Family::Dpbp, 1);
@@ -681,44 +694,46 @@ mod tests {
         })
         .unwrap();
         vec![
-            carrier(mc.observe()),
-            carrier(mc.read_inventory()),
-            carrier(mc.observe_dpmac(mac)),
-            carrier(mc.observe_dpseci(rc, obj)),
-            carrier(mc.create_dpni(&label, &dpni_cfg)),
-            carrier(mc.create_dpni_in(rc, &dpni_cfg, &label)),
-            carrier(mc.connect(ni, mac)),
-            carrier(mc.dprc_connect(rc, ni, obj)),
-            carrier(mc.dprc_get_connection(ni)),
-            carrier(mc.dpni_get_link_state(ni)),
-            carrier(mc.set_mac(ni, MacAddr::new([0; 6]))),
-            carrier(mc.set_label(ni, &label)),
-            carrier(mc.dprc_disconnect(rc, ni)),
-            carrier(mc.destroy(ni)),
-            carrier(mc.observe_containers()),
-            carrier(mc.observe_container(rc)),
-            carrier(mc.dprc_create(rc, dprc::Options::DEFAULT, &label)),
-            carrier(mc.dprc_destroy(rc)),
-            carrier(mc.dprc_assign(rc, obj, None, None)),
-            carrier(mc.dprc_unassign(rc, rc, obj)),
-            carrier(mc.dprc_set_label(rc, &label)),
-            carrier(mc.dprc_set_locked(rc, true)),
-            carrier(mc.dpbp_create(None, &label)),
-            carrier(mc.dpmcp_create(None, &label)),
-            carrier(mc.dpcon_create(None, Priorities::new(2).unwrap(), &label)),
-            carrier(mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label)),
-            carrier(mc.pool_destroy(&obj)),
-            carrier(mc.create_dpseci_in(None, &seci, &label)),
-            carrier(mc.destroy_dpseci(None, &obj)),
-            carrier(mc.observe_dpsw(rc, obj)),
-            carrier(mc.create_dpsw_in(None, &sw, &label)),
-            carrier(mc.destroy_dpsw(None, &obj)),
-            carrier(mc.create_dpdmux_in(None, &KERNEL_CFG, &label)),
-            carrier(mc.destroy_dpdmux(None, &obj)),
-            carrier(mc.observe_dpdmux(rc, obj)),
-            carrier(mc.connect_switch_port(rc, obj, 1, obj)),
-            carrier(mc.connect_demux_port(rc, obj, 1, obj)),
-            carrier(mc.observe_pool(None, Family::Dpbp)),
+            mc.observe().err(),
+            mc.read_inventory().err(),
+            mc.observe_dpmac(mac).err(),
+            mc.observe_dpseci(rc, obj).err(),
+            mc.create_dpni(&label, &dpni_cfg).err(),
+            mc.create_dpni_in(rc, &dpni_cfg, &label).err(),
+            mc.connect(ni, mac).err(),
+            mc.dprc_connect(rc, ni, obj).err(),
+            mc.dprc_get_connection(ni).err(),
+            mc.dpni_get_link_state(ni).err(),
+            mc.set_mac(ni, MacAddr::new([0; 6])).err(),
+            mc.set_label(ni, &label).err(),
+            mc.dprc_disconnect(rc, ni).err(),
+            mc.destroy(ni).err(),
+            mc.observe_containers().err(),
+            mc.observe_container(rc).err(),
+            mc.dprc_create(rc, dprc::Options::DEFAULT, &label).err(),
+            mc.dprc_destroy(rc).err(),
+            mc.dprc_assign(rc, obj, None, None).err(),
+            mc.dprc_unassign(rc, rc, obj).err(),
+            mc.dprc_set_label(rc, &label).err(),
+            mc.dprc_set_locked(rc, true).err(),
+            mc.dpbp_create(None, &label).err(),
+            mc.dpmcp_create(None, &label).err(),
+            mc.dpcon_create(None, Priorities::new(2).unwrap(), &label)
+                .err(),
+            mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label)
+                .err(),
+            mc.pool_destroy(&obj).err(),
+            mc.create_dpseci_in(None, &seci, &label).err(),
+            mc.destroy_dpseci(None, &obj).err(),
+            mc.observe_dpsw(rc, obj).err(),
+            mc.create_dpsw_in(None, &sw, &label).err(),
+            mc.destroy_dpsw(None, &obj).err(),
+            mc.create_dpdmux_in(None, &KERNEL_CFG, &label).err(),
+            mc.destroy_dpdmux(None, &obj).err(),
+            mc.observe_dpdmux(rc, obj).err(),
+            mc.connect_switch_port(rc, obj, 1, obj).err(),
+            mc.connect_demux_port(rc, obj, 1, obj).err(),
+            mc.observe_pool(None, Family::Dpbp).err(),
         ]
     }
 
@@ -851,6 +866,14 @@ mod tests {
 
     /// Every method's carrier keyed by its model name, `pool_destroy` once per pool family.
     fn named_carriers(mc: &impl McControl) -> BTreeMap<String, String> {
+        named_errors(mc)
+            .into_iter()
+            .map(|(method, error)| (method, tag(error)))
+            .collect()
+    }
+
+    /// Every method's error keyed by its model name, `pool_destroy` once per pool family.
+    fn named_errors(mc: &impl McControl) -> BTreeMap<String, Option<Error>> {
         const METHODS: [&str; 38] = [
             "observe",
             "read_inventory",
@@ -891,15 +914,15 @@ mod tests {
             "connect_demux_port",
             "observe_pool",
         ];
-        let mut named: BTreeMap<String, String> = METHODS
+        let mut named: BTreeMap<String, Option<Error>> = METHODS
             .iter()
             .map(|m| (*m).to_owned())
-            .zip(every_carrier(mc))
+            .zip(every_error(mc))
             .collect();
         for family in [Family::Dpcon, Family::Dpio, Family::Dpmcp] {
             named.insert(
                 format!("pool_destroy({family})", family = family.as_str()),
-                carrier(mc.pool_destroy(&ObjectRef::new(family, 1))),
+                mc.pool_destroy(&ObjectRef::new(family, 1)).err(),
             );
         }
         named
@@ -1035,6 +1058,192 @@ mod tests {
             );
         }
         assert_eq!(split_seen, pending, "the pending pin is stale or short");
+    }
+
+    /// Each family's dispatch-routed methods, transcribed for reading and held to the routing
+    /// by a drift check (portal-carried-surface design D1).
+    const ROUTED: [(Family, &[&str]); 10] = [
+        (
+            Family::Dprc,
+            &[
+                "observe",
+                "read_inventory",
+                "connect",
+                "dprc_connect",
+                "dprc_get_connection",
+                "set_label",
+                "dprc_disconnect",
+                "observe_containers",
+                "observe_container",
+                "dprc_create",
+                "dprc_destroy",
+                "dprc_assign",
+                "dprc_unassign",
+                "dprc_set_label",
+                "dprc_set_locked",
+                "connect_switch_port",
+                "connect_demux_port",
+                "observe_pool",
+            ],
+        ),
+        (
+            Family::Dpni,
+            &[
+                "create_dpni",
+                "create_dpni_in",
+                "dpni_get_link_state",
+                "set_mac",
+                "destroy",
+            ],
+        ),
+        (Family::Dpmac, &["observe_dpmac"]),
+        (Family::Dpbp, &["dpbp_create", "pool_destroy(dpbp)"]),
+        (Family::Dpio, &["dpio_create", "pool_destroy(dpio)"]),
+        (Family::Dpcon, &["dpcon_create", "pool_destroy(dpcon)"]),
+        (Family::Dpmcp, &["dpmcp_create", "pool_destroy(dpmcp)"]),
+        (
+            Family::Dpseci,
+            &["observe_dpseci", "create_dpseci_in", "destroy_dpseci"],
+        ),
+        (
+            Family::Dpsw,
+            &["observe_dpsw", "create_dpsw_in", "destroy_dpsw"],
+        ),
+        (
+            Family::Dpdmux,
+            &["create_dpdmux_in", "destroy_dpdmux", "observe_dpdmux"],
+        ),
+    ];
+
+    /// Each family's routed methods, re-derived from the dispatch.
+    fn routed() -> BTreeMap<&'static str, BTreeSet<String>> {
+        let mut routed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for (method, family) in owners() {
+            routed.entry(family).or_default().insert(method);
+        }
+        routed
+    }
+
+    /// A carrier that times out every frame and counts them; a timeout is never retried.
+    struct Inert(usize);
+
+    impl dpaa2_hal::Carrier for Inert {
+        fn carry(
+            &mut self,
+            _: dpaa2_hal::Frame,
+        ) -> Result<dpaa2_hal::ResponseFrame, dpaa2_hal::TransportRefusal> {
+            self.0 += 1;
+            Err(dpaa2_hal::TransportRefusal::TimedOut)
+        }
+    }
+
+    /// The methods the portal carries, probed: a not-carried method refuses typed before any
+    /// frame, a carried one sends its first frame and fails on the timeout.
+    fn carried() -> BTreeSet<String> {
+        let portal = crate::PortalMc::new(
+            Inert(0),
+            crate::portal_judgment::HeldCapabilities {
+                effective: dpaa2_hal::Capabilities::NET_ADMIN,
+            },
+            1,
+            dpaa2_hal::FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+        );
+        let carried: BTreeSet<String> = named_errors(&portal)
+            .into_iter()
+            .filter(|(_, error)| !matches!(error, Some(Error::NotCarried { .. })))
+            .map(|(method, _)| method)
+            .collect();
+        assert_eq!(
+            portal.carrier().0,
+            carried.len(),
+            "one frame per carried method"
+        );
+        carried
+    }
+
+    /// Each portal-flipped family's routed method the portal does not carry, as
+    /// `family: method` (portal-carried-surface design D1).
+    fn uncarried_flips(
+        rows: &[(String, String)],
+        routed: &BTreeMap<&str, BTreeSet<String>>,
+        carried: &BTreeSet<String>,
+    ) -> Vec<String> {
+        let flipped: BTreeSet<&str> = rows
+            .iter()
+            .filter(|(_, backend)| backend == "portal")
+            .map(|(family, _)| family.as_str())
+            .collect();
+        flipped
+            .into_iter()
+            .flat_map(|family| {
+                routed
+                    .get(family)
+                    .into_iter()
+                    .flatten()
+                    .filter(|method| !carried.contains(*method))
+                    .map(move |method| format!("{family}: {method}"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_routed_transcription_matches_the_dispatch() {
+        let transcribed: BTreeMap<&str, BTreeSet<String>> = ROUTED
+            .iter()
+            .map(|(family, methods)| {
+                let methods = methods.iter().map(|m| (*m).to_owned()).collect();
+                (family.as_str(), methods)
+            })
+            .collect();
+        assert_eq!(transcribed, routed());
+    }
+
+    #[test]
+    fn the_probe_names_the_carried_surface() {
+        let carried = carried();
+        let expected = [
+            "observe",
+            "observe_dpmac",
+            "create_dpni",
+            "connect",
+            "set_mac",
+            "destroy",
+        ];
+        assert_eq!(carried, expected.map(str::to_owned).into());
+    }
+
+    // The flip precondition over the exported ledger and over one synthetic portal row per
+    // family: dpmac's routed surface is carried, every other family names what is not.
+    #[test]
+    fn a_family_with_an_uncarried_routed_method_cannot_flip() {
+        let (routed, carried) = (routed(), carried());
+        assert_eq!(
+            uncarried_flips(&ledger(), &routed, &carried),
+            Vec::<String>::new()
+        );
+        let flip = |family: Family| {
+            let row = (family.as_str().to_owned(), "portal".to_owned());
+            uncarried_flips(&[row], &routed, &carried)
+        };
+        assert_eq!(flip(Family::Dpmac), Vec::<String>::new());
+        for (family, named) in [
+            (
+                Family::Dpio,
+                &["dpio: dpio_create", "dpio: pool_destroy(dpio)"][..],
+            ),
+            (Family::Dpni, &["dpni: dpni_get_link_state"]),
+            (Family::Dpsw, &["dpsw: observe_dpsw"]),
+        ] {
+            let red = flip(family);
+            for method in named {
+                assert!(red.iter().any(|r| r == method), "{family:?}: {red:?}");
+            }
+        }
+        for (family, _) in LEDGER_PROJECTION {
+            if family != Family::Dpmac {
+                assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
+            }
+        }
     }
 
     #[test]

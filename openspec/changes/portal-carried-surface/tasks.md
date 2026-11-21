@@ -15,7 +15,7 @@
       against the dispatch implementation per rule 6; verify the
       no-refused-leg and single-family-never-splits invariants hold and
       the replay re-derives the implementation's routing.
-- [ ] 1.4 Land the consumed-surface precondition (D1) over the completed
+- [x] 1.4 Land the consumed-surface precondition (D1) over the completed
       catalogue: enumerate each family's dispatch-routed composites from
       the routing itself, hold any transcription with a drift check, and
       extend the premature-flip refusal so a portal row for a family
@@ -40,8 +40,10 @@
 
 - [ ] 3.1 dpmac: nothing to carry — verify the precondition proves the
       composite surface complete and record it as the slice's evidence.
-- [ ] 3.2 dpni: carry `dpni_get_link_state`; verify contract suite and
-      precondition green.
+- [ ] 3.2 dpni: carry `dpni_get_link_state` and `create_dpni_in` (the 1.4
+      carried-surface probe found the latter uncarried — the re-derived
+      surface, not the hand inventory, is the scope); verify contract
+      suite and precondition green.
 - [ ] 3.3 dpsw: carry its observe/create/destroy trio; verify as 3.2.
 - [ ] 3.4 dpdmux: carry its trio; verify as 3.2.
 - [ ] 3.5 dpseci: carry its trio; verify as 3.2.
