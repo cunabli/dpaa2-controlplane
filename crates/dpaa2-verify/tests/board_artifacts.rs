@@ -716,3 +716,59 @@ fn the_retired_suite_breaks_conservation_against_its_trace() {
     let (_, regenerated) = account(&c.regenerate().script, c.trace.steps.len());
     assert!(regenerated.is_empty(), "{regenerated:?}");
 }
+
+/// A wire double counting the primitives it is handed.
+struct Counting(std::rc::Rc<std::cell::Cell<usize>>);
+
+impl dpaa2_api::contract::WireControl for Counting {
+    fn actuate(&self, _step: &dpaa2_api::contract::Primitive) -> dpaa2_api::contract::Actuated {
+        self.0.set(self.0.get() + 1);
+        dpaa2_api::contract::Actuated {
+            outcome: Ok(Ok(dpaa2_api::contract::Applied::Done)),
+            evidence: Vec::new(),
+        }
+    }
+}
+
+/// The V-FLIP-DPIO-1 non-vacuity law (mc-portal-backend design D8): routed by
+/// the dispatcher's owning-family rule under `Flip(dpio)`, at least one of the
+/// V-LIFE-DPIO-1 trace's wire primitives rides the portal, so the candidate leg
+/// differs from the restool baseline.
+#[test]
+fn the_dpio_lifecycle_trace_gives_a_dpio_flip_a_portal_step() {
+    use dpaa2_verify::board::driver::Southbound;
+
+    let path = board_suites::repo().join("models/board/V-LIFE-DPIO-1/vlife_dpio1.itf.json");
+    let trace =
+        parse_mbt_trace(&std::fs::read_to_string(path).expect("read trace")).expect("parse trace");
+    let projection = Southbound::flip(dpaa2_api::core::family::Family::Dpio)
+        .expect("dpio is a ledger family")
+        .projection();
+    let portal = std::rc::Rc::new(std::cell::Cell::new(0));
+    let wire = dpaa2_mc::DispatchMc::with_projection(
+        Counting(std::rc::Rc::default()),
+        Counting(std::rc::Rc::clone(&portal)),
+        &projection,
+        false,
+    );
+    let mut names = Binding::seed(&trace.init);
+    for (i, step) in trace.steps.iter().enumerate() {
+        let pre = if i == 0 {
+            &trace.init
+        } else {
+            &trace.steps[i - 1].post
+        };
+        let leg = actuation(&step.action, pre, &names, &CreateArgs::default())
+            .unwrap_or_else(|e| panic!("step {i}: {e}"));
+        if let Actuation::Wire(primitive) = leg {
+            dpaa2_api::contract::WireControl::actuate(&wire, &primitive);
+        }
+        if let Some(o) = created_object(pre, &step.post) {
+            names.bind_symbolic(o, o.to_string());
+        }
+    }
+    assert!(
+        portal.get() >= 1,
+        "no V-LIFE-DPIO-1 step rides the portal under Flip(dpio)"
+    );
+}

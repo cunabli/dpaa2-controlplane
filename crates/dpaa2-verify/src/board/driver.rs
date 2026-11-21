@@ -378,10 +378,16 @@ pub fn drive_trace_records(
     };
     recorder.preamble()?;
     let mut walked = Err("the capture bracket never ran the walk".to_owned());
-    recorder.step(&format!("trace-{}", cfg.southbound), &mut || {
+    recorder.step(&trace_tag(cfg.southbound), &mut || {
         walked = walk(trace, cfg, wire, captures, io, prompt, transcript, records);
     })?;
     walked
+}
+
+/// The capture tag of a trace walk's one bracket under `southbound`.
+#[must_use]
+pub fn trace_tag(southbound: Southbound) -> String {
+    format!("trace-{southbound}")
 }
 
 /// The trace walk itself.

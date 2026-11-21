@@ -18,7 +18,7 @@ use dpaa2_api::contract::WireControl;
 use dpaa2_api::core::model::{DprcId, ObservedTopology};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
-use dpaa2_trace::CaptureSource;
+use dpaa2_trace::{Attempt, CaptureSource};
 
 use crate::board::adapter::{
     Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
@@ -400,6 +400,9 @@ pub struct Report {
     pub refusals: Vec<(usize, Equivalence)>,
     /// The object classes the plan creates that the census cannot see, by name.
     pub uncounted: Vec<String>,
+    /// Every attempt each completed leg's wire sent, baseline first, for the capture
+    /// referee (mc-portal-backend design D10).
+    pub attempts: Vec<Vec<Attempt>>,
 }
 
 /// The object classes the census cannot see, as `(family, created in the root)`: the
@@ -563,6 +566,7 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         findings: Vec::new(),
         refusals: Vec::new(),
         uncounted: Vec::new(),
+        attempts: Vec::new(),
     };
     // A blind spot is known before the board is touched.
     match uncounted(d.trace, d.uncounted) {
@@ -599,6 +603,12 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
             report.verdict = Verdict::DirtyFloor { after: run, first };
             return Ok(report);
         }
+        report.attempts.push(
+            leg.records
+                .iter()
+                .flat_map(|r| r.attempts.clone())
+                .collect(),
+        );
         legs.push(leg);
     }
     let (b, c) = (&legs[0], &legs[1]);
@@ -983,6 +993,8 @@ mod tests {
         let (report, lines) = differential(&create(Family::Dpni), Seed::None, &UNCOUNTED);
         assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
         assert_eq!(report.findings, []);
+        // Both completed legs hand their journals to the referee, baseline first.
+        assert_eq!(report.attempts.len(), 2);
         // Every observation attempt is on the transcript with its instrumentation.
         let observes: Vec<_> = lines.iter().filter(|l| l["kind"] == "observe").collect();
         assert!(observes.len() >= 10, "{observes:?}");

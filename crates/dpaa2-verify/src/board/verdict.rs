@@ -586,7 +586,13 @@ pub fn from_transcript(
     let mut first_probe_suite = None;
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let value: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
-        if value.get("kind").and_then(serde_json::Value::as_str) == Some("probe") {
+        let kind = value.get("kind").and_then(serde_json::Value::as_str);
+        // A step record carries no `kind`; any other kind is a typed non-step record
+        // (a live differential's observe, leg, teardown, or referee line) and is skipped.
+        if kind.is_some_and(|k| k != "probe") {
+            continue;
+        }
+        if kind == Some("probe") {
             any_probe = true;
             let pr: ProbeRecord = serde_json::from_value(value).map_err(|e| e.to_string())?;
             if first_probe_suite.is_none() {
@@ -911,6 +917,21 @@ mod tests {
         let v = from_transcript(Some("V-X-1"), "t.jsonl", trace, 1, "d".to_owned()).unwrap();
         assert_eq!(v.suite, "V-X-1");
         assert_eq!(v.kind, Kind::Trace);
+    }
+
+    /// A live differential's typed lines fold out of the step count; a line that is
+    /// neither typed nor a step record still fails the fold.
+    #[test]
+    fn from_transcript_skips_typed_lines_and_rejects_garbage() {
+        let trace = r#"{"index":0,"title":"t","commands":[],"awaited":null,"instruction":null,"created":null,"stderr":"","expected":null,"observed":null,"verdict":null}"#;
+        let typed = r#"{"kind":"observe","point":"anchor","attempt":1}"#;
+        let text = format!("{typed}\n{trace}\n{{\"kind\":\"referee\"}}\n");
+        let v = from_transcript(Some("V-X-1"), "t.jsonl", &text, 1, "d".to_owned()).unwrap();
+        assert_eq!(v.steps.len(), 1);
+        for garbage in ["{\"index\":\"x\"}", "not json", "{\"kind\":3}"] {
+            let text = format!("{trace}\n{garbage}\n");
+            assert!(from_transcript(Some("V-X-1"), "t.jsonl", &text, 1, "d".to_owned()).is_err());
+        }
     }
 
     #[test]

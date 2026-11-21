@@ -196,6 +196,27 @@ enum Command {
         #[arg(long, conflicts_with = "southbound")]
         southbound_flip: Option<String>,
     },
+    /// Run the live differential (mc-portal-backend design D7, D8): one trace
+    /// runs over restool, then again with one family flipped, both legs under
+    /// the capture tap. Unattended; run this on the board, as the operator
+    /// (ADR-0003).
+    Livediff {
+        /// The `--mbt` ITF trace both legs run.
+        #[arg(long)]
+        trace: PathBuf,
+        /// The ledger family the candidate leg flips.
+        #[arg(long)]
+        flip: String,
+        /// Declared traffic class.
+        #[arg(long, value_enum, default_value = "lifecycle")]
+        class: ClassArg,
+        /// Explicit per-run flag for link/traffic runs on the wired pair.
+        #[arg(long)]
+        flagged: bool,
+        /// Transcript file (JSON lines, appended as steps complete).
+        #[arg(long)]
+        transcript: PathBuf,
+    },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
     Snapshot {
@@ -624,7 +645,183 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 _ => ExitCode::FAILURE,
             })
         }
+        Command::Livediff {
+            trace,
+            flip,
+            class,
+            flagged,
+            transcript,
+        } => run_livediff(
+            &trace,
+            &flip,
+            RunClass {
+                class: class.into(),
+                flagged,
+            },
+            &transcript,
+        ),
         Command::Snapshot { what } => run_snapshot(what),
+    }
+}
+
+/// Runs the live differential with `flip` riding its other backend on the
+/// candidate leg, writes the report and the kernel log window beside the
+/// transcript, and exits nonzero unless the candidate passed.
+fn run_livediff(
+    trace: &Path,
+    flip: &str,
+    run: RunClass,
+    transcript: &Path,
+) -> Result<ExitCode, String> {
+    use dpaa2_api::contract::McControl;
+    use dpaa2_verify::board::livediff::{self, Census};
+
+    let candidate = Southbound::flip(
+        dpaa2_api::core::family::ALL_FAMILIES
+            .into_iter()
+            .find(|f| f.as_str() == flip)
+            .ok_or_else(|| format!("unknown family `{flip}`"))?,
+    )?;
+    let json =
+        std::fs::read_to_string(trace).map_err(|e| format!("reading {}: {e}", trace.display()))?;
+    let parsed = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?;
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(transcript)
+        .map_err(|e| format!("opening {}: {e}", transcript.display()))?;
+    let marker = format!("dpaa2-verify livediff pid {} start", std::process::id());
+    let _ = std::fs::write("/dev/kmsg", &marker);
+    let results = transcript
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let bpftrace =
+        std::env::var_os("BPFTRACE").map_or_else(|| PathBuf::from("bpftrace"), PathBuf::from);
+    let mut recorder = dpaa2_verify::board::capture::BpftraceRecorder::new(bpftrace, &results);
+    // The census instrument is restool on both legs (mc-portal-backend design D8).
+    let instrument = dpaa2_mc::RestoolMc::new();
+    let mut observe = || -> Result<Census, String> {
+        Ok(Census {
+            topology: instrument.observe().map_err(|e| e.to_string())?,
+            containers: instrument.observe_containers().map_err(|e| e.to_string())?,
+        })
+    };
+    let report = livediff::run(
+        &livediff::Differential {
+            trace: &parsed,
+            run,
+            candidate,
+            budget: livediff::SettleBudget::default(),
+            uncounted: &livediff::UNCOUNTED,
+        },
+        &mut livediff::Seams {
+            build: &mut leg_wire,
+            observe: &mut observe,
+            io: &mut LiveBoard,
+            transcript: &mut out,
+            recorder: Some(&mut recorder),
+        },
+    )?;
+    let line = serde_json::json!({
+        "kind": "livediff",
+        "candidate": candidate.to_string(),
+        "pass": report.verdict.pass(),
+        "verdict": format!("{:?}", report.verdict),
+        "findings": format!("{:?}", report.findings),
+        "refusals": format!("{:?}", report.refusals),
+        "uncounted": report.uncounted,
+    });
+    std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
+        .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
+    // Each completed leg's tap corpus is refereed against the attempts its wire
+    // journaled; restool frames are foreign-writer (mc-portal-backend design D10).
+    let mut refereed = true;
+    for (forcing, attempts) in [Southbound::Restool, candidate]
+        .into_iter()
+        .zip(&report.attempts)
+    {
+        let line = referee_leg(&results, forcing, attempts);
+        if let Some(e) = line["error"].as_str() {
+            refereed = false;
+            eprintln!("referee ({forcing}): {e}");
+        }
+        std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
+            .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
+    }
+    let dmesg_path = results.join("dmesg.txt");
+    std::fs::write(&dmesg_path, kernel_log_window(&marker))
+        .map_err(|e| format!("writing {}: {e}", dmesg_path.display()))?;
+    let verdict_path = write_transcript_verdict(transcript, None)?;
+    println!(
+        "verdict: {:?}; referee: {}; transcript: {}; kernel log: {}; verdict: {}",
+        report.verdict,
+        if refereed { "clean" } else { "FAIL" },
+        transcript.display(),
+        dmesg_path.display(),
+        verdict_path.display()
+    );
+    Ok(if report.verdict.pass() && refereed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// One differential leg's wire, built as Drive builds it: restool alone, or the
+/// dispatcher over restool and the portal when the forcing puts a family on the
+/// portal (mc-portal-backend design D16).
+fn leg_wire(
+    forcing: Southbound,
+) -> Result<Box<dyn dpaa2_verify::board::livediff::LegWire>, String> {
+    let restool = dpaa2_mc::RestoolMc::new();
+    if !forcing.needs_portal() {
+        return Ok(Box::new(restool));
+    }
+    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+    Ok(Box::new(dpaa2_mc::DispatchMc::with_projection(
+        restool,
+        portal,
+        &forcing.projection(),
+        false,
+    )))
+}
+
+/// Referees one completed leg: its tap capture beside the transcript against the
+/// attempts its wire journaled, as one transcript line whose `error` names a
+/// failed law, a missing capture, or an unparsable one (mc-portal-backend design D10).
+fn referee_leg(
+    results: &Path,
+    forcing: Southbound,
+    attempts: &[dpaa2_trace::Attempt],
+) -> serde_json::Value {
+    let tag = dpaa2_verify::board::driver::trace_tag(forcing);
+    let path = results.join(dpaa2_verify::board::capture::capture_file(&tag, "mc"));
+    let judged = std::fs::read_to_string(&path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))
+        .and_then(|text| dpaa2_verify::board::capture::Corpus::parse(&text))
+        .and_then(|tap| {
+            let r =
+                dpaa2_verify::board::referee::referee(&tap, attempts, Some(std::process::id()))?;
+            Ok((r.sums(), r.check(tap.steps.len())))
+        });
+    match judged {
+        Ok((s, check)) => serde_json::json!({
+            "kind": "referee",
+            "southbound": forcing.to_string(),
+            "agreed": s.agreed,
+            "mismatched": s.mismatched,
+            "chatter": s.chatter,
+            "refused": s.refused,
+            "residue": s.residue,
+            "foreign": s.foreign,
+            "error": check.err(),
+        }),
+        Err(e) => serde_json::json!({
+            "kind": "referee",
+            "southbound": forcing.to_string(),
+            "error": e,
+        }),
     }
 }
 
@@ -1160,6 +1357,32 @@ mod tests {
             .is_err()
         );
         assert!(Cli::try_parse_from(["v", "drive", "--transcript", "r"]).is_err());
+    }
+
+    /// A livediff run names its trace, its flipped family, and its
+    /// transcript; none is optional.
+    #[test]
+    fn livediff_requires_a_trace_a_flip_and_a_transcript() {
+        let full = [
+            "v",
+            "livediff",
+            "--trace",
+            "t.json",
+            "--flip",
+            "dpio",
+            "--transcript",
+            "r",
+        ];
+        assert!(Cli::try_parse_from(full).is_ok());
+        for drop in [2, 4, 6] {
+            let partial: Vec<_> = full
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != drop && *i != drop + 1)
+                .map(|(_, a)| *a)
+                .collect();
+            assert!(Cli::try_parse_from(partial).is_err());
+        }
     }
 
     /// The kernel-log window keeps everything from the marker on when it

@@ -452,6 +452,13 @@ fn sanitize_tag(tag: &str) -> String {
         .collect()
 }
 
+/// The sanitized `capture-<tag>.<suffix>` file name one bracket banks under the
+/// results directory.
+#[must_use]
+pub fn capture_file(tag: &str, suffix: &str) -> String {
+    format!("capture-{}.{suffix}", sanitize_tag(tag))
+}
+
 /// The live recorder: a system-wide bpftrace program on the ioctl tracepoints,
 /// filtered to `SEND_MC_COMMAND` from restool and this harness. One instance per
 /// sitting; it spawns a fresh bpftrace per bracket so each bracket's payload is a
@@ -509,8 +516,7 @@ impl BpftraceRecorder {
     /// directory — the one seam both the start and attach reads build their
     /// names through (dpsw-typestate D7).
     fn capture_path(&self, tag: &str, suffix: &str) -> PathBuf {
-        self.results
-            .join(format!("capture-{}.{suffix}", sanitize_tag(tag)))
+        self.results.join(capture_file(tag, suffix))
     }
 
     /// Spawns a recorder writing stdout to `<tag>.mc` and stderr to
