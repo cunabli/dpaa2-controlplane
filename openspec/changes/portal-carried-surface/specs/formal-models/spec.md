@@ -2,7 +2,7 @@
 
 ## ADDED Requirements
 
-### Requirement: The composite choreography is modeled and replayed
+### Requirement: The backend routing contract is modeled and replayed
 A formal model SHALL state the mid-campaign routing law — for each
 ledger state and each composite, which backend carries each internal
 leg — and its invariants SHALL be replayed against the dispatch

@@ -85,14 +85,29 @@ missing consumed verbs (bead ogz) and the `set_locked` encode arm (bead
 ykb) land before the precondition task, and the precondition's own check
 asserts the catalogue covers the dispatch-consumed surface both ways.
 
-**D6 — The choreography is modeled, not only checked.** A Quint model
-states the routing law: for each ledger state and each composite, which
-backend carries each internal leg. Its invariants (no leg rides a
-backend its family's rows refuse; a half-flipped ledger never splits a
-single-family composite) replay against the dispatch implementation —
-the rule-6 twin pattern. The compiled precondition and drift pins remain
-the enforcement; the model is the exhaustive statement the pointwise
-checks are instances of, and tier-C families inherit it unchanged.
+**D6 — Backend routing is modeled, not only checked.** A Quint model
+(`models/orchestration/backend_routing.qnt`) states the routing contract
+for one dispatcher driving two transports mid-migration. It has two
+parts. (a) Each operation's per-family step list: a row is the
+structure of our typed operation, never restool's wire footprint;
+restool's wider chatter is documented only in
+`docs/findings/mc-response-surface.md`. The step lists are permanent and
+serve as the composite spec of the bead-t4s direction. (b) The routing
+rule: each step rides the backend its family's ledger row names; this
+part retires when the last family flips. Steps are credited as in D4: a
+create or destroy frame, with the dprc session and walk that reach it,
+is a step of its target family; free-standing dprc verbs are dprc steps;
+the bus rescan and the restool start-up dpmng check are no steps. The
+model draws its families from the core `Family` type, less the tier-C
+non-goal, and spells them as strings only in the frozen trace. Its
+invariants (no step rides a backend its family's rows refuse; a
+half-flipped ledger never splits a single-family operation) replay
+against the dispatch implementation — the rule-6 twin pattern. The
+model is not differential testing; comparing the two backends belongs
+to the livediff and sitting machinery in dpaa2-verify. The compiled
+precondition and drift pins remain the enforcement; the model is the
+exhaustive statement the pointwise checks are instances of, and tier-C
+families inherit it unchanged.
 
 ## Open Questions
 

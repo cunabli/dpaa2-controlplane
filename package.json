@@ -25,7 +25,7 @@
 		"model:typecheck:retro": "quint typecheck models/retro/reconciler.qnt",
 		"model:typecheck:board": "for f in models/board/*/*.qnt; do quint typecheck $f || exit 1; done",
 		"model:typecheck:intent": "quint typecheck models/intent/main.qnt && quint typecheck models/intent/alphabet.qnt && for f in models/intent/scenarios/*.qnt; do quint typecheck $f || exit 1; done && quint typecheck models/intent/replay.qnt && quint typecheck models/intent/intent_raw.qnt && quint typecheck models/intent/raw_alphabet.qnt && quint typecheck models/intent/raw_replay.qnt && quint typecheck models/intent/observed.qnt && quint typecheck models/intent/match.qnt && quint typecheck models/intent/edits.qnt",
-		"model:typecheck:orchestration": "quint typecheck models/orchestration/pipeline.qnt && quint typecheck models/orchestration/retro_oracle.qnt && quint typecheck models/orchestration/choreography.qnt",
+		"model:typecheck:orchestration": "quint typecheck models/orchestration/pipeline.qnt && quint typecheck models/orchestration/retro_oracle.qnt && quint typecheck models/orchestration/backend_routing.qnt",
 		"model:typecheck:pairing": "python3 models/helpers/intent-pairing.py",
 		"model:test:main": "quint test models/main.qnt --main=main",
 		"model:test:dprc": "quint test models/families/dprc.qnt --main=dprc_lifecycle",
@@ -40,7 +40,7 @@
 		"model:test:retro": "quint test models/retro/reconciler.qnt --main=retro",
 		"model:test:board": "for f in models/board/*/*.qnt; do quint test $f --main=$(basename $f .qnt) || exit 1; done",
 		"model:test:intent": "quint test models/intent/main.qnt --main=intent_main && for f in models/intent/scenarios/*.qnt; do quint test $f --main=$(basename $f .qnt) || exit 1; done && quint test models/intent/intent_raw.qnt --main=intent_raw && quint test models/intent/match.qnt --main=intent_match",
-		"model:test:orchestration": "quint test models/orchestration/pipeline.qnt --main=orchestration && quint test models/orchestration/choreography.qnt --main=choreography",
+		"model:test:orchestration": "quint test models/orchestration/pipeline.qnt --main=orchestration && quint test models/orchestration/backend_routing.qnt --main=backend_routing",
 		"model:simulate:main": "quint run models/main.qnt --main=main --invariant=stateInvariants --max-steps=40 --max-samples=200",
 		"model:simulate:dprc": "quint run models/families/dprc.qnt --main=dprc_lifecycle --invariant=stateInvariants --max-steps=20 --max-samples=200",
 		"model:simulate:dpni": "quint run models/families/dpni.qnt --main=dpni_lifecycle --invariant=stateInvariants --max-steps=20 --max-samples=200",
@@ -96,7 +96,7 @@
 		"model:freeze-dpsw": "quint test models/families/dpsw.qnt --main=dpsw_lifecycle --match 'createBindableAcceptedTest|vendorRecipeRefusedTest|ctrlIfDisabledRefusedTest|fewFdbsRefusedTest|probeDrawsAndBindsTest|resetFacetTotalTest|censusCompetitorDefersTest|destroySoleResizePathTest' --out-itf='models/traces/families/dpsw/{test}.itf.json'",
 		"model:freeze-dpdmux": "quint test models/families/dpdmux.qnt --main=dpdmux_lifecycle --match 'createKernelAcceptedTest|createDpdkAcceptedTest|inoperableMethodRefusedTest|vendorRecipeRefusedTest|immutableDriftRefusedTest|childDestroyExitLiesTest|destroyReadBackAbsentTest|bindNeverKnownCleanTest|bindIsOwnerStepTest' --out-itf='models/traces/families/dpdmux/{test}.itf.json' && quint test models/main.qnt --main=main --match 'DPDMUX_I8NonZeroUplinkTest|DPDMUX_I8DpniUplinkRefusedTest|DPDMUX_UplinkHeldRefusedTest' --out-itf='models/traces/families/dpdmux/edges/{test}.itf.json'",
 		"model:freeze-orch": "quint test models/orchestration/pipeline.qnt --main=orchestration --match 'convergeTest|handoverSafeTest|admissionRefusesTest|stableRefusalTest|unimplementedRefusesTest|envInterferenceTest|fdbRefusesTest|teardownPruneTest|overcommitRollbackTest' --out-itf='models/traces/orchestration/{test}.itf.json'",
-		"model:freeze-choreo": "quint test models/orchestration/choreography.qnt --main=choreography --match 'campaignTest' --out-itf='models/traces/choreography/{test}.itf.json'"
+		"model:freeze-routing": "quint test models/orchestration/backend_routing.qnt --main=backend_routing --match 'campaignTest' --out-itf='models/traces/backend_routing/{test}.itf.json'"
 	},
 	"dependencies": {
 		"@fission-ai/openspec": "^1.5.0"

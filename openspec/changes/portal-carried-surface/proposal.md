@@ -18,7 +18,7 @@ intents through the portal needs every composite the engine consumes.
   missing from the IR catalogue (bead ogz) gain rows and the ledger
   re-derives, and `set_locked` gains its encode arm (bead ykb) — the
   flip precondition certifies only over a complete catalogue.
-- The mid-campaign composite choreography gets a Quint model: ledger
+- The mid-campaign backend routing contract gets a Quint model: ledger
   state × composite → per-leg backend routing, its invariants replayed
   against the dispatch implementation (rule 6), reused by every carry
   slice and later by the tier-C families.
@@ -56,6 +56,6 @@ _None — the behavior belongs to existing capabilities._
 - `interface-descriptor-ir`: the catalogue is complete over the
   dispatch-consumed surface — every verb a production composite issues
   has a catalogue row, so the ledger cannot undercount.
-- `formal-models`: the composite choreography model — per-leg backend
+- `formal-models`: the backend routing model — per-leg backend
   routing under a partially migrated ledger, replayed against the
   implementation.

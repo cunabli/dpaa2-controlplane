@@ -1010,9 +1010,9 @@ mod tests {
         assert_eq!(carriers(true), BTreeSet::from(["restool"]));
     }
 
-    /// The choreography model's frozen D3 walk (portal-carried-surface design D6).
-    const CHOREOGRAPHY_ITF: &str =
-        include_str!("../../../models/traces/choreography/campaignTest.itf.json");
+    /// The backend routing model's frozen D3 walk (portal-carried-surface design D6).
+    const ROUTING_ITF: &str =
+        include_str!("../../../models/traces/backend_routing/campaignTest.itf.json");
 
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
@@ -1089,8 +1089,8 @@ mod tests {
     // and only the pinned composites split onto a refused portal
     // (portal-carried-surface design D4, D6).
     #[test]
-    fn the_choreography_walk_replays_against_the_dispatch() {
-        let itf: serde_json::Value = serde_json::from_str(CHOREOGRAPHY_ITF).unwrap();
+    fn the_routing_walk_replays_against_the_dispatch() {
+        let itf: serde_json::Value = serde_json::from_str(ROUTING_ITF).unwrap();
         let movers = moves();
         let pending: BTreeSet<&str> = PENDING.into_iter().collect();
         let mut split_seen = BTreeSet::new();
