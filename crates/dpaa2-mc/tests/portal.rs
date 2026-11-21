@@ -20,8 +20,8 @@ use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpio, CreateDpni, CreateDpsw, DestroyDpbp, DestroyDpni, GetConnection,
-    GetObj, GetObjCount, SetObjLabel,
+    Assign, Connect, CreateDpdmux, CreateDpio, CreateDpni, CreateDpsw, DestroyDpbp, DestroyDpni,
+    GetConnection, GetObj, GetObjCount, SetObjLabel,
 };
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
 use dpaa2_hal::{
@@ -353,6 +353,9 @@ impl FakeMc {
             }
             // `struct mc_rsp_create` id at params 0, synthetic dpni.7.
             answer.set_param_u32(0, 7);
+        } else if word == CreateDpdmux::ID {
+            // Synthetic dpdmux.5.
+            answer.set_param_u32(0, 5);
         } else if word == CreateDpsw::ID {
             // Synthetic dpsw.3.
             answer.set_param_u32(0, 3);

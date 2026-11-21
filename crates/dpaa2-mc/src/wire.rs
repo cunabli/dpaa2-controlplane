@@ -832,4 +832,30 @@ mod tests {
         };
         assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
     }
+
+    /// The dpdmux half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
+    /// shaped create and the label primitive, with no plug (portal-carried-surface design D4;
+    /// bead dpaa2-controlplane-teb.10).
+    #[test]
+    fn composite_dpdmux_create_renders_the_primitive_steps() {
+        let mc = mc(Echo::ok());
+        let child = DprcId::new(2);
+        let label = ConstructName::from("t");
+        let c = comp(&mc, &|| {
+            mc.create_dpdmux_in(Some(child), &KERNEL_CFG, &label)
+                .map(drop)
+        });
+        let create = Primitive::Create {
+            family: Family::Dpdmux,
+            container: child,
+            flags: None,
+            shape: Some(CreateShape::Dpdmux(KERNEL_CFG)),
+        };
+        let stamp = Primitive::SetLabel {
+            container: child,
+            object: ObjectRef::new(Family::Dpdmux, 7),
+            label: label.clone(),
+        };
+        assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
+    }
 }

@@ -444,8 +444,12 @@ impl<R: McControl + WireControl, P: McControl + WireControl> McControl for Dispa
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpdmux)
-            .create_dpdmux_in(container, cfg, label)
+        // Create and label, no plug, as `create_dpsw_in` (portal-carried-surface design D4).
+        if !self.on_portal(Family::Dpdmux) && !self.on_portal(Family::Dprc) {
+            return self.restool.create_dpdmux_in(container, cfg, label);
+        }
+        let container = container.unwrap_or(self.root);
+        self.composed_create(container, CreateShape::Dpdmux(*cfg), label, false)
     }
 
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
@@ -966,6 +970,23 @@ mod tests {
         );
     }
 
+    // With dpdmux on the portal and dprc on restool, the dpdmux create rides the portal and
+    // its label restool, with no plug (portal-carried-surface design D4; bead
+    // dpaa2-controlplane-teb.10).
+    #[test]
+    fn a_flipped_dpdmux_creates_on_the_portal_and_labels_on_restool() {
+        let mc = dispatch(&[(Family::Dpdmux, Backend::Portal)], false);
+        let created = mc.create_dpdmux_in(None, &KERNEL_CFG, &ConstructName::from("x"));
+        assert_eq!(created.unwrap(), ObjectRef::new(Family::Dpdmux, 7));
+        assert_eq!(
+            drain(&mc),
+            [
+                ("portal", Some(Family::Dpdmux)),
+                ("restool", Some(Family::Dprc))
+            ]
+        );
+    }
+
     /// The carrier of one primitive.
     fn wire_carrier(mc: &DispatchMc<Tag, Tag>, step: &Primitive) -> &'static str {
         mc.actuate(step);
@@ -1057,13 +1078,12 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 7] = [
+    const PENDING: [&str; 6] = [
         "dpbp_create",
         "dpmcp_create",
         "dpcon_create",
         "create_dpseci_in",
         "destroy_dpseci",
-        "create_dpdmux_in",
         "observe_dpdmux",
     ];
 
@@ -1276,6 +1296,7 @@ mod tests {
                 "create_dpni_in",
                 "dpio_create",
                 "create_dpsw_in",
+                "create_dpdmux_in",
                 "connect_switch_port",
                 "connect_demux_port",
                 "observe_pool",
@@ -1432,6 +1453,8 @@ mod tests {
             "dprc: create_dpsw_in",
             "dpsw: observe_dpsw",
             "dpsw: create_dpsw_in",
+            "dprc: create_dpdmux_in",
+            "dpdmux: create_dpdmux_in",
             "dpio: dpio_create",
             "dpio: pool_destroy(dpio)",
             "dpbp: pool_destroy(dpbp)",
@@ -1469,6 +1492,12 @@ mod tests {
             let red = flip(family);
             assert!(red.iter().any(|r| r == named), "{family:?}: {red:?}");
         }
+        // The destroy waits as dpsw's does; the observe needs dprc's plugged state and port
+        // connections (bead dpaa2-controlplane-teb.10 parcel report).
+        assert_eq!(
+            flip(Family::Dpdmux),
+            ["dpdmux: destroy_dpdmux", "dpdmux: observe_dpdmux"]
+        );
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
@@ -1491,6 +1520,7 @@ mod tests {
             uncarried_flips(&[row], &routed, &all)
         };
         assert_eq!(flip(Family::Dpbp), ["dpbp: dpbp_create"]);
+        assert_eq!(flip(Family::Dpdmux), ["dpdmux: observe_dpdmux"]);
         let clean = [
             Family::Dpni,
             Family::Dpio,

@@ -71,6 +71,7 @@ macro_rules! mc_contract_suite {
             create_dpni_in_returns_the_id_labelled_and_plugged_in_the_child,
             dpio_create_returns_the_created_ref_labelled_and_plugged,
             create_dpsw_in_returns_the_ref_labelled_and_unplugged,
+            create_dpdmux_in_returns_the_ref_labelled_and_unplugged,
         );
     };
     (@cases $backend:expr; $($case:ident),+ $(,)?) => {
@@ -185,6 +186,24 @@ pub fn create_dpsw_in_returns_the_ref_labelled_and_unplugged<M: McControl>(b: &B
     assert_eq!(
         (b.labels_stamped)(&mc),
         vec![("dpsw.3".to_owned(), "sw0".to_owned())]
+    );
+    assert_eq!((b.plugged)(&mc), Vec::<String>::new());
+}
+
+/// A dpdmux create returns the created ref, labelled and left unplugged.
+pub fn create_dpdmux_in_returns_the_ref_labelled_and_unplugged<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let dpdmux = mc
+        .create_dpdmux_in(
+            Some(DprcId::new(2)),
+            &dpaa2_api::families::dpdmux::KERNEL_CFG,
+            &ConstructName::from("mux0"),
+        )
+        .expect("create");
+    assert_eq!(dpdmux, ObjectRef::new(Family::Dpdmux, 5));
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        vec![("dpdmux.5".to_owned(), "mux0".to_owned())]
     );
     assert_eq!((b.plugged)(&mc), Vec::<String>::new());
 }

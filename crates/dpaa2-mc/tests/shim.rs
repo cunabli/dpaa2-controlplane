@@ -166,6 +166,7 @@ impl RecordingRunner {
         responses.insert("--script dpni".to_owned(), DPNI_CREATE.to_owned());
         responses.insert("--script dpio".to_owned(), "dpio.4\n".to_owned());
         responses.insert("--script dpsw".to_owned(), "dpsw.3\n".to_owned());
+        responses.insert("--script dpdmux".to_owned(), "dpdmux.5\n".to_owned());
         responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
         Self {
             calls: RefCell::new(Vec::new()),
