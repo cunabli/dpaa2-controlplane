@@ -168,19 +168,27 @@
 
 ## 7. Migration campaign (D8)
 
-- [ ] 7.1 Gate dpmac first — the instrument-calibration family: its
-      corpus is the richest banked, so a first-sitting failure attributes
-      to the gate machinery, not the family — through the five-signal
-      template (offline byte-diff, decode fixtures, error rows, batched
-      board confirmation, ledger flip with evidence); verify the ledger
-      row flips green with all five linked.
-- [ ] 7.2 Gate the high-risk wiring families risk-descending — dpni,
-      dpsw, dpdmux — one family per step against an otherwise-restool
-      baseline, board confirmations batched per sitting; verify each
-      family's ledger row flips with evidence before the next starts.
-- [ ] 7.3 Gate the remaining families — dpseci, then the unit-readback
-      leaves dpio/dpcon/dpmcp/dpbp — under the same discipline; verify
-      ledger rows green with evidence.
+- [ ] 7.1 Gate dpio first — the instrument-calibration family: fully
+      sayable at the wire (portal encoders landed, create/destroy
+      captures banked, lifecycle trace on disk), so a first-sitting
+      failure attributes to the gate machinery, not the family — through
+      the five-signal template (offline byte-diff, decode fixtures,
+      error rows where the family has them, batched board confirmation =
+      wire differential + observe differential under the tap (D19),
+      ledger flip with evidence); verify the ledger row flips green with
+      all five linked.
+- [ ] 7.2 Gate dpmac second on the proven instrument: land its
+      create/destroy encoders as their own round (the corpus holds no
+      dpmac create — fixtures cite restool source and the sitting's
+      restool leg is the first live witness), then run the
+      destroy-recreate witness of a lifecycle-only dpmac plus the
+      refusal probe on a non-DPC mac-id; verify its rows flip with
+      evidence.
+- [ ] 7.3 Gate the high-risk wiring families risk-descending — dpni,
+      dpsw, dpdmux — then the remaining leaves dpseci/dpcon/dpmcp/dpbp,
+      one family per step against an otherwise-restool baseline, board
+      confirmations batched per sitting; verify each family's ledger row
+      flips with evidence before the next starts.
 - [ ] 7.4 Gate dprc last (create/destroy/assign/connect/label/observe —
       the verbs every family's wiring rides); verify the full-portal run
       of the frozen MVP suite matches the restool baseline settled state

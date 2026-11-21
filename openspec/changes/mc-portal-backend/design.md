@@ -115,8 +115,15 @@ divergence).
 risk-descending, dprc last.** Each step gates exactly one family against
 an otherwise-restool baseline so a divergence attributes to the newest
 encoders. The first family calibrates the gate instrument itself: the
-richest-corpus family goes first because a first-sitting failure must
-attribute to the gate machinery, not the family; the rest follow in
+family fully sayable at the wire goes first — portal encoders landed,
+its create and destroy frames banked in the corpus, a lifecycle trace on
+disk (dpio) — because a first-sitting failure must attribute to the gate
+machinery, never to encoders no captured frame answers for. dpmac gates
+second on the proven instrument once its create/destroy arms land:
+corpus-coverage scoping left them unharvested (the DPL instantiates
+every DPC-enabled MAC, so no sitting ever captured a dpmac create) and
+the boot-reification goal — intents reified from a minimal DPL at boot —
+requires them. The rest follow in
 descending risk so real errors surface earliest on a trusted instrument.
 dprc stays last — its verbs carry every family's wiring. Board
 confirmations batch several families per sitting (sittings are the
@@ -367,6 +374,18 @@ emitter class. Guardrail: no field joins the attempt until a consumer
 reads it; the journal is run-scoped, so a later field costs nothing,
 unlike a banked corpus.
 
+**D19 — The board confirmation adds a portal-observe differential.**
+The live differential's census instrument is restool-fixed on both legs
+by design (one instrument, one bias), so the candidate leg never
+exercises the observe verbs — open, get-attributes, the read-backs,
+close: the surface a flipped family actually rides in production. Each
+family's sitting therefore runs that family's observation once via
+restool and once via the portal, both under the capture tap: the two
+typed observations must be equal, and the portal's tapped frames must
+re-render byte-identical under the offline byte-differential (D15 run
+live). The wire differential proves actuation; the observe differential
+proves the read path the flip changes.
+
 ## Risks / Trade-offs
 
 - [Post-migration fixtures are self-referential: the tap recorded
@@ -389,7 +408,8 @@ unlike a banked corpus.
 
 Phase order inside the change: codec substrate + handle typestates +
 status mapping (D9) → ledger generator red/green → calibration family
-(dpmac) through the five-signal gate → high-risk wiring families
+(dpio) through the five-signal gate → dpmac on the proven instrument →
+high-risk wiring families
 risk-descending → remaining leaves batched → dprc last → restool
 demoted to oracle-only; the incident lever
 is the standing rollback at every step (flip back = one flag, no
@@ -398,9 +418,11 @@ first suitable sitting after dprc migrates.
 
 ## Open Questions
 
-- Which family goes first — settled at the 7.x grilling: dpmac
-  calibrates the gate instrument (richest banked captures), then
-  dpni/dpsw/dpdmux risk-descending, then dpseci and the unit-readback
-  leaves (dpio/dpcon/dpmcp/dpbp), dprc last per D8.
+- Which family goes first — settled at the 7.x grilling, amended at the
+  7.1 re-grill: dpio calibrates the gate instrument (fully sayable at
+  the wire with banked create/destroy captures), dpmac second on the
+  proven instrument once its create/destroy arms land, then
+  dpni/dpsw/dpdmux risk-descending, then the remaining leaves
+  (dpseci/dpcon/dpmcp/dpbp), dprc last per D8.
 - Whether the batched board confirmations need one sitting or two —
   decided by sitting logistics, not design.

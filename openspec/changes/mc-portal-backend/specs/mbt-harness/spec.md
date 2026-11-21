@@ -66,6 +66,23 @@ asynchronous.
 - **THEN** the gate records agreement, and the pre-settle delta is kept as
   a finding about the settle window, not a backend divergence
 
+### Requirement: The observe path is confirmed live per family
+A family's board confirmation SHALL include an observe differential
+(design D19): the family's observation runs once via restool and once
+via the portal, both under the capture tap, and the two typed
+observations are compared.
+
+#### Scenario: Both backends observe the same family state
+- **WHEN** the observe differential runs a family's observation through
+  both backends under the tap
+- **THEN** the two typed observations are equal and the result joins the
+  family's gate evidence
+
+#### Scenario: The portal's live frames answer to the banked corpus
+- **WHEN** the portal leg's tapped frames decode offline
+- **THEN** each re-renders byte-identical under the byte-differential,
+  and a divergence fails the family's gate
+
 ### Requirement: The capture tap referees both backends
 During campaign sittings, the existing ioctl capture tap SHALL record the
 kernel-boundary payloads of both backends, giving the differential a
