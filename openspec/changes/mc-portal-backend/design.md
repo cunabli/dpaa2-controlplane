@@ -151,8 +151,8 @@ holds every frame as a value (the codec is pure), so the plan-rollback
 Recording idiom extends with the `dpaa2-trace` capture vocabulary
 (ADR-0027): a zero-dependency leaf below `dpaa2-api` whose `Capture`
 holds the frame pair, the `family`/`verb` names stamped from the types,
-and a run-scoped `seq` stamped at the tee. The backend tees the answered
-pairs above its retry layer; `Recording` drains them through the
+and a run-scoped `seq` stamped at the tee. The backend tees every attempt
+below its retry layer (D18); `Recording` drains them through the
 `CaptureSource` seam after each successful mutating verb and embeds the
 whole session's captures (open..close) in that verb's journal row.
 `dpaa2-hal` stays policy-free with no observer seam — it exposes the
@@ -348,6 +348,24 @@ outcome — that object's ladder stops short of destroy and the walk goes
 on with the objects whose ladders are intact. The generator's shell
 trap keeps rendering restool text for operator sessions; re-rendering
 it from this planner is deferred (bead dpaa2-controlplane-t4s).
+
+**D18 — The journal records every attempt with a typed outcome.**
+`dpaa2-trace` holds one more record kind (ADR-0027): an `Attempt` — the
+sent frame, the `family`/`verb` names, the run-scoped `seq` — whose
+outcome is `Answered` with the response frame or `Refused` with the
+positive errno of an ioctl that drew none. The outcome is raw numbers
+only; typing a refusal stays `dpaa2-mc` policy (D9). A firmware status
+rides inside the answered frame, so a refusal carries no status field.
+`Capture` stays the answered-pair view: an answered attempt projects to
+the `Capture` of the same `seq`, so a refused attempt is a seq gap in
+that view. The tee sits below the retry layer, so a busy window of N
+refusals and one answer journals as N+1 attempts and one capture. The
+journal row and the wire step's record carry the attempts beside their
+captures. Production consumers motivate it, not the test era: refusal
+forensics, the contention measurement of task 8.1, and ADR-0027's otel
+emitter class. Guardrail: no field joins the attempt until a consumer
+reads it; the journal is run-scoped, so a later field costs nothing,
+unlike a banked corpus.
 
 ## Risks / Trade-offs
 

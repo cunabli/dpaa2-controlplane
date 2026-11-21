@@ -39,7 +39,7 @@ use crate::families::dpsw::DpswCfg;
 use crate::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use crate::plan::dprc::ObservedContainer;
 use crate::plan::rollback::{ActuationRecord, RunJournal};
-use dpaa2_trace::{Capture, CaptureSource};
+use dpaa2_trace::{Attempt, CaptureSource};
 
 /// A single-threaded shared handle to the run journal. Dispatch is serialized, so interior
 /// mutability under `Rc<RefCell<_>>` suffices — no `Mutex` (plan-rollback design D3).
@@ -49,7 +49,7 @@ pub type JournalHandle = Rc<RefCell<RunJournal>>;
 /// mutating actuation to a shared [`RunJournal`] (plan-rollback design D3/D4). One generic
 /// struct serves both seams: it is [`McControl`] when `B` is, and [`KernelControl`] when `B`
 /// is, so a composed backend records both sides against one journal. An MC row also
-/// embeds the captures the backend drains after the verb (ADR-0027); a kernel row has none.
+/// embeds the attempts the backend drains after the verb (ADR-0027); a kernel row has none.
 pub struct Recording<B> {
     backend: B,
     journal: JournalHandle,
@@ -64,16 +64,16 @@ impl<B> Recording<B> {
     }
 
     /// Appends one observed actuation. Called only on a verb that returned `Ok`.
-    fn record(&self, record: ActuationRecord, captures: Vec<Capture>) {
-        self.journal.borrow_mut().append(record, captures);
+    fn record(&self, record: ActuationRecord, attempts: Vec<Attempt>) {
+        self.journal.borrow_mut().append(record, attempts);
     }
 }
 
 impl<B: CaptureSource> Recording<B> {
-    /// Appends one observed actuation with the captures its session left in the
+    /// Appends one observed actuation with the attempts its session left in the
     /// backend (ADR-0027). Called only on a verb that returned `Ok`.
     fn record_session(&self, record: ActuationRecord) {
-        self.record(record, self.backend.drain_captures());
+        self.record(record, self.backend.drain_attempts());
     }
 }
 

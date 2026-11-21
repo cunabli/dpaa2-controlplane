@@ -26,7 +26,7 @@
 
 use dpaa2_api::contract::{Actuated, Applied, Evidence, WireControl};
 use dpaa2_mc::{Backend, LEDGER_PROJECTION};
-use dpaa2_trace::{Capture, CaptureSource};
+use dpaa2_trace::{Attempt, Capture, CaptureSource};
 
 use crate::board::adapter::{
     Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe,
@@ -242,6 +242,11 @@ pub struct StepRecord {
     /// from the wire's capture log; never serialized (mc-portal-backend design D10).
     #[serde(skip)]
     pub captures: Vec<Capture>,
+    /// Every attempt the wire primitive sent, refused and resent ones included, in
+    /// wire order; `captures` is its answered view. Never serialized
+    /// (mc-portal-backend design D18).
+    #[serde(skip)]
+    pub attempts: Vec<Attempt>,
 }
 
 /// One raw backend run as the transcript keeps it: restool's own text, the
@@ -431,6 +436,7 @@ fn walk(
             portal: Vec::new(),
             actuated: None,
             captures: Vec::new(),
+            attempts: Vec::new(),
         };
 
         if per_step && prompt.confirm(&format!("step {i}: {title}"), false) == Decision::Abort {
@@ -509,7 +515,12 @@ fn walk(
                     record.created = Some(name);
                 }
                 record.actuated = Some(std::rc::Rc::new(actuated));
-                record.captures = captures.drain_captures();
+                record.attempts = captures.drain_attempts();
+                record.captures = record
+                    .attempts
+                    .iter()
+                    .filter_map(Attempt::capture)
+                    .collect();
             }
         }
 
@@ -1468,6 +1479,64 @@ mod tests {
         assert_eq!(tapped, untapped);
         assert_eq!(records[0].captures.len(), 1);
         assert_eq!(records[0].captures[0].verb, "create_cont");
+    }
+
+    /// A wire whose step drew one busy refusal before its answer.
+    struct Retried(FakeWire);
+
+    impl WireControl for Retried {
+        fn actuate(&self, step: &dpaa2_api::contract::Primitive) -> Actuated {
+            self.0.actuate(step)
+        }
+    }
+
+    impl CaptureSource for Retried {
+        fn drain_captures(&self) -> Vec<Capture> {
+            unreachable!("the walk drains attempts")
+        }
+
+        fn drain_attempts(&self) -> Vec<Attempt> {
+            let answered = Attempt::from(Capture {
+                seq: 1,
+                command: [1; 64],
+                response: [0; 64],
+                family: "dprc",
+                verb: "create_cont",
+            });
+            let refused = Attempt {
+                seq: 0,
+                outcome: dpaa2_trace::Outcome::Refused { errno: 16 },
+                ..answered
+            };
+            vec![refused, answered]
+        }
+    }
+
+    /// A wire step's record keeps every attempt and their answered view (mc-portal-backend design D18).
+    #[test]
+    fn a_wire_step_keeps_its_refused_attempts_beside_the_captures() {
+        let wire = Retried(FakeWire::new(2));
+        let mut board = FakeBoard {
+            show: "dprc.2   unplugged\n".to_owned(),
+        };
+        let (mut transcript, mut records) = (Vec::new(), Vec::new());
+        drive_trace_records(
+            &one_create(),
+            LIFECYCLE,
+            &wire,
+            &mut board,
+            &mut Scripted::new(vec![]),
+            &mut transcript,
+            Witness {
+                records: &mut records,
+                captures: &wire,
+                recorder: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(records[0].attempts, wire.drain_attempts());
+        let seqs: Vec<u64> = records[0].captures.iter().map(|c| c.seq).collect();
+        assert_eq!(seqs, [1]);
     }
 
     #[test]

@@ -44,13 +44,13 @@ use dpaa2_hal::{
     Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus, ObjectType, ResponseFrame,
     TransportRefusal, Verb,
 };
-use dpaa2_trace::{Capture, CaptureLog, CaptureSource};
+use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource};
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{
     self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, walk,
 };
-use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport};
+use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
     DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, classify_dpmac_counters,
     default_cores, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
@@ -285,11 +285,15 @@ impl<C: Carrier> Carrier for Retrying<C> {
     }
 }
 
-impl<C: Carrier> NamedCarrier for Retrying<C> {}
+impl<C: NamedCarrier> NamedCarrier for Retrying<C> {
+    fn note(&mut self, family: &'static str, verb: &'static str) {
+        self.inner.note(family, verb);
+    }
+}
 
-/// Records every answered pair under the names the send seam noted (ADR-0027).
-/// It sits above [`Retrying`], so a resent busy attempt never forms a pair
-/// (docs/findings/mc-response-surface.md §4.4).
+/// Records every attempt under the names the send seam noted (ADR-0027). It sits
+/// below [`Retrying`], so each busy resend journals as its own refused attempt
+/// (mc-portal-backend design D18).
 struct Teed<C: Carrier> {
     inner: C,
     family: &'static str,
@@ -310,10 +314,18 @@ impl<C: Carrier> Teed<C> {
 
 impl<C: Carrier> Carrier for Teed<C> {
     fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
-        let response = self.inner.carry(frame)?;
-        self.log
-            .append(frame.bytes(), response.bytes(), self.family, self.verb);
-        Ok(response)
+        let outcome = self.inner.carry(frame);
+        match &outcome {
+            Ok(response) => {
+                self.log
+                    .append(frame.bytes(), response.bytes(), self.family, self.verb);
+            }
+            Err(refusal) => {
+                self.log
+                    .refuse(frame.bytes(), errno_of(refusal), self.family, self.verb);
+            }
+        }
+        outcome
     }
 }
 
@@ -325,7 +337,7 @@ impl<C: Carrier> NamedCarrier for Teed<C> {
 
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
-    carrier: RefCell<Teed<Retrying<C>>>,
+    carrier: RefCell<Retrying<Teed<C>>>,
     caps: HeldCapabilities,
     root: u32,
     bus: FslMcSysfs,
@@ -369,7 +381,7 @@ impl<C: Carrier> PortalMc<C> {
     /// binding from `bus`. An unsized dpni create takes one queue per core.
     pub fn new(carrier: C, caps: HeldCapabilities, root: u32, bus: FslMcSysfs) -> Self {
         Self {
-            carrier: RefCell::new(Teed::new(Retrying::new(carrier))),
+            carrier: RefCell::new(Retrying::new(Teed::new(carrier))),
             caps,
             root,
             bus,
@@ -391,7 +403,7 @@ impl<C: Carrier> PortalMc<C> {
     /// # Panics
     /// Panics when a method holds the carrier, which no caller outside a method can see.
     pub fn carrier(&self) -> Ref<'_, C> {
-        Ref::map(self.carrier.borrow(), |teed| &teed.inner.inner)
+        Ref::map(self.carrier.borrow(), |retrying| &retrying.inner.inner)
     }
 
     /// Open the dprc session of `container`, run `body`, and close it. Captures left
@@ -400,11 +412,11 @@ impl<C: Carrier> PortalMc<C> {
     fn in_dprc<T>(
         &self,
         container: u32,
-        body: impl FnOnce(&mut Handle<Dprc>, &mut Teed<Retrying<C>>) -> Result<T, PortalError>,
+        body: impl FnOnce(&mut Handle<Dprc>, &mut Retrying<Teed<C>>) -> Result<T, PortalError>,
     ) -> Result<T, Error> {
         let mut carrier = self.carrier.borrow_mut();
         if !self.stepping.get() {
-            carrier.log.drain();
+            carrier.inner.log.drain();
         }
         session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(|e| {
             self.refused.set(Some(e));
@@ -427,7 +439,11 @@ impl<C: Carrier> PortalMc<C> {
 
 impl<C: Carrier> CaptureSource for PortalMc<C> {
     fn drain_captures(&self) -> Vec<Capture> {
-        self.carrier.borrow_mut().log.drain()
+        self.carrier.borrow_mut().inner.log.drain()
+    }
+
+    fn drain_attempts(&self) -> Vec<Attempt> {
+        self.carrier.borrow_mut().inner.log.drain_attempts()
     }
 }
 
@@ -719,7 +735,7 @@ impl<C: Carrier> WireControl for PortalMc<C> {
         // Frames ride the capture log (ADR-0027); a refusal leaves its neutral facts as
         // evidence, a guard the api error alone carries included (mc-portal-backend design D16).
         // A step's captures are every session it opens; the stale log goes first.
-        self.carrier.borrow_mut().log.drain();
+        self.carrier.borrow_mut().inner.log.drain();
         self.refused.set(None);
         self.stepping.set(true);
         let result = self.wire_step(step);
@@ -1123,6 +1139,7 @@ mod tests {
     use std::collections::VecDeque;
 
     use dpaa2_hal::{Capabilities, CommandId, Family as _};
+    use dpaa2_trace::Outcome;
 
     use super::*;
 
@@ -1154,6 +1171,8 @@ mod tests {
         }
     }
 
+    impl NamedCarrier for FakeMc {}
+
     /// A retrying carrier over `refusals` that does not pause between attempts.
     fn retrying(refusals: impl IntoIterator<Item = TransportRefusal>) -> Retrying<FakeMc> {
         Retrying {
@@ -1184,7 +1203,7 @@ mod tests {
             1,
             FslMcSysfs::new("dprc.1"),
         );
-        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
+        backend.carrier.get_mut().backoff = Duration::ZERO;
         let err = backend.observe().expect_err("the busy window never clears");
         assert!(
             matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
@@ -1231,10 +1250,11 @@ mod tests {
         assert_eq!(carrier.inner.carries, 1);
     }
 
-    // A busy open resent below the tee forms one pair, so the session's captures
-    // name each verb once (ADR-0027, docs/findings/mc-response-surface.md §4.4).
+    // Spec "A busy-retried send journals every attempt": two busy refusals then an
+    // answer are three open attempts in wire order, and the capture view keeps the
+    // answered one (mc-portal-backend design D18).
     #[test]
-    fn a_busy_retried_open_forms_exactly_one_pair() {
+    fn a_busy_retried_open_journals_every_attempt_and_one_pair() {
         let mut backend = PortalMc::new(
             FakeMc::new([TransportRefusal::Busy, TransportRefusal::Busy]),
             HELD,
@@ -1242,23 +1262,72 @@ mod tests {
             FslMcSysfs::new("dprc.1"),
         )
         .with_queues(1);
-        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
+        backend.carrier.get_mut().backoff = Duration::ZERO;
         backend
             .create_dpni(&ConstructName::from("wan0"), &DpniCfg::defaults())
             .expect("the busy window clears");
-        let captures = backend.drain_captures();
-        let named: Vec<_> = captures.iter().map(|c| (c.family, c.verb, c.seq)).collect();
+        let attempts = backend.drain_attempts();
+        let busy = Outcome::Refused { errno: 16 };
+        let named: Vec<_> = attempts
+            .iter()
+            .map(|a| {
+                (
+                    a.family,
+                    a.verb,
+                    a.seq,
+                    matches!(a.outcome, Outcome::Answered(_)),
+                )
+            })
+            .collect();
         assert_eq!(
             named,
             [
-                ("dprc", "open", 0),
-                ("dpni", "create", 1),
-                ("dprc", "set_obj_label", 2),
-                ("dprc", "close", 3),
+                ("dprc", "open", 0, false),
+                ("dprc", "open", 1, false),
+                ("dprc", "open", 2, true),
+                ("dpni", "create", 3, true),
+                ("dprc", "set_obj_label", 4, true),
+                ("dprc", "close", 5, true),
+            ]
+        );
+        assert_eq!((attempts[0].outcome, attempts[1].outcome), (busy, busy));
+        assert!(
+            attempts[..3]
+                .iter()
+                .all(|a| a.command == attempts[2].command)
+        );
+        let captures: Vec<_> = attempts.iter().filter_map(Attempt::capture).collect();
+        let seqs: Vec<_> = captures.iter().map(|c| (c.verb, c.seq)).collect();
+        assert_eq!(
+            seqs,
+            [
+                ("open", 2),
+                ("create", 3),
+                ("set_obj_label", 4),
+                ("close", 5)
             ]
         );
         assert_eq!(backend.carrier().carries, 2 + 4);
-        assert_eq!(backend.drain_captures(), []);
+        assert_eq!(backend.drain_attempts(), []);
+    }
+
+    // Spec "A refused send journals its frame and errno": the allowlist refusal draws
+    // no answer, so it journals as one refused attempt and no capture.
+    #[test]
+    fn a_refused_send_journals_its_frame_and_errno() {
+        let backend = PortalMc::new(
+            FakeMc::new([TransportRefusal::WhitelistDenied]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+        );
+        backend.observe().expect_err("the open is refused");
+        let attempts = backend.drain_attempts();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!((attempts[0].family, attempts[0].verb), ("dprc", "open"));
+        assert_eq!(attempts[0].command[6..8], [0x51, 0x80], "DPRC_OPEN");
+        assert_eq!(attempts[0].outcome, Outcome::Refused { errno: 13 });
+        assert_eq!(attempts[0].capture(), None);
     }
 
     // A timed-out command may have run, so it is never resent.
@@ -1392,7 +1461,7 @@ mod tests {
             1,
             FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
         );
-        backend.carrier.get_mut().inner.backoff = Duration::ZERO;
+        backend.carrier.get_mut().backoff = Duration::ZERO;
         backend
     }
 

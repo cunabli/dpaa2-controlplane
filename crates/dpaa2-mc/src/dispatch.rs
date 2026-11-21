@@ -21,7 +21,7 @@ use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::DpswCfg;
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
-use dpaa2_trace::{Capture, CaptureSource};
+use dpaa2_trace::{Attempt, Capture, CaptureSource};
 
 /// The backend a ledger family rides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +129,12 @@ impl<R: CaptureSource, P: CaptureSource> CaptureSource for DispatchMc<R, P> {
         let mut captures = self.restool.drain_captures();
         captures.extend(self.portal.drain_captures());
         captures
+    }
+
+    fn drain_attempts(&self) -> Vec<Attempt> {
+        let mut attempts = self.restool.drain_attempts();
+        attempts.extend(self.portal.drain_attempts());
+        attempts
     }
 }
 

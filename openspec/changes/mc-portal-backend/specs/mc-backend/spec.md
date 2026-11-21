@@ -103,10 +103,23 @@ The Recording journal SHALL extend each portal-carried actuation with the
 ordered captures of its whole session — each the raw command frame, the
 raw response frame, the family/verb names, and a run-scoped sequence
 number — the introspection seam and the trace source for live-run
-conformance.
+conformance. It SHALL record every attempt, refused and busy-retried
+sends included, each with its sent frame and boundary outcome (D18).
 
 #### Scenario: A journaled actuation carries its frames
 - **WHEN** a plan actuates through the portal backend with recording on
 - **THEN** each journal entry holds its session's captures in wire order,
   each with the sent frame, the received frame, the family/verb names,
   and a sequence number, beside the observed-values record
+
+#### Scenario: A refused send journals its frame and errno
+- **WHEN** the portal backend sends a command and the ioctl fails with no
+  response frame
+- **THEN** the journal holds one refused attempt with the sent frame, the
+  family/verb names, a sequence number, and the errno, and no capture
+
+#### Scenario: A busy-retried send journals every attempt
+- **WHEN** a send is refused busy N times and then answered
+- **THEN** the journal holds N+1 attempts of the same frame in wire order,
+  N refused with the busy errno and one answered, and the answered one is
+  the single capture the captures view holds

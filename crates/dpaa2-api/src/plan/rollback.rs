@@ -57,7 +57,7 @@
 
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, ObjectRef};
-use dpaa2_trace::Capture;
+use dpaa2_trace::{Attempt, Capture};
 
 /// The per-run mid-run failure policy, chosen by the caller at planning time and never
 /// prompted mid-run (plan-rollback design D6; spec "The mid-run failure policy is a
@@ -163,15 +163,19 @@ pub enum ActuationRecord {
     },
 }
 
-/// One journal row: the observed actuation and the ordered wire captures of the
-/// session that produced it (ADR-0027). A backend that carries no frames leaves
-/// `captures` empty.
+/// One journal row: the observed actuation and the ordered wire attempts of the
+/// session that produced it, refused and resent sends included, beside their
+/// answered-pair view (ADR-0027; mc-portal-backend design D18). A backend that
+/// carries no frames leaves both empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JournalEntry {
     /// The observed actuation the rollback executor reverses.
     pub record: ActuationRecord,
-    /// The session's captures in wire order, open through close.
+    /// The session's captures in wire order, open through close: the answered
+    /// attempts.
     pub captures: Vec<Capture>,
+    /// The session's attempts in wire order, open through close.
+    pub attempts: Vec<Attempt>,
 }
 
 /// The run journal: a run-scoped, append-only, in-memory record of the run's observed
@@ -194,10 +198,15 @@ impl RunJournal {
         Self::default()
     }
 
-    /// Appends one observed actuation with its session's captures. The recording layer
+    /// Appends one observed actuation with its session's attempts. The recording layer
     /// calls this only for a verb that succeeded (spec "A failed verb leaves no journal row").
-    pub fn append(&mut self, record: ActuationRecord, captures: Vec<Capture>) {
-        self.entries.push(JournalEntry { record, captures });
+    pub fn append(&mut self, record: ActuationRecord, attempts: Vec<Attempt>) {
+        let captures = attempts.iter().filter_map(Attempt::capture).collect();
+        self.entries.push(JournalEntry {
+            record,
+            captures,
+            attempts,
+        });
     }
 
     /// The number of recorded actuations.
