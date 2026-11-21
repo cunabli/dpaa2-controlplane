@@ -29,7 +29,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -57,7 +58,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -85,7 +87,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -110,7 +113,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -135,7 +139,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -160,7 +165,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -188,7 +194,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -202,6 +209,11 @@
             "show",
             "dprc.3"
           ]
+        },
+        {
+          "SysfsRead": {
+            "path": "/sys/bus/fsl-mc/devices/dpni.0/driver"
+          }
         }
       ],
       "created": null,
@@ -213,7 +225,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": false,
+        "link_up": null
       }
     },
     {
@@ -238,7 +251,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -263,7 +277,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -288,7 +303,8 @@
         "present": false,
         "plugged": null,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -313,7 +329,8 @@
         "present": false,
         "plugged": null,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -338,7 +355,8 @@
         "present": false,
         "plugged": null,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     }
   ]

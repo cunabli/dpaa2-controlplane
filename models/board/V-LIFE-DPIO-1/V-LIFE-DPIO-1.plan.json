@@ -29,7 +29,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -57,7 +58,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -82,7 +84,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -107,7 +110,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -138,7 +142,8 @@
         "present": null,
         "plugged": null,
         "endpoint": null,
-        "driver_bound": false
+        "driver_bound": false,
+        "link_up": null
       }
     }
   ]

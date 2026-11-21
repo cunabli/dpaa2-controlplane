@@ -170,22 +170,10 @@ const RETIRED: [(&str, &str); 1] = [(
 )];
 
 /// Committed plans the current generator would render differently, left
-/// unregenerated pending a re-bless (bead dpaa2-controlplane-bhd). A plan that
-/// regenerates byte-identical must leave this list.
-const PLAN_DRIFT: [&str; 12] = [
-    "V-DPCI-1",
-    "V-DPDMUX-1",
-    "V-DPNI-1",
-    "V-DPRC-1",
-    "V-DPSW-1",
-    "V-LIFE-DPDCEI-1",
-    "V-LIFE-DPDMAI-1",
-    "V-LIFE-DPIO-1",
-    "V-LIFE-DPNI-1",
-    "V-LIFE-DPSECI-1",
-    "V-LINK-5",
-    "V-RECOVERY-1",
-];
+/// unregenerated: only the retired suites, whose plans stay in their committed
+/// bytes (bead dpaa2-controlplane-lah.25.4). A plan that regenerates
+/// byte-identical must leave this list.
+const PLAN_DRIFT: [&str; 1] = ["V-LINK-5"];
 
 /// The text between `first` (a whole line) and the end of the line opening
 /// with `last`, inclusive.
@@ -357,7 +345,7 @@ fn split_and_inline_scripts_issue_the_same_command_lines() {
 /// is exactly what its frozen trace and plan regenerate, script and post-boot
 /// half alike, so generator-vs-blessed drift cannot accumulate silently. The
 /// retired suites are named, never skipped quietly; drifted plans are pinned
-/// by an allowlist that fails when it goes stale. Regenerate the scripts with
+/// by an allowlist that fails when it goes stale. Regenerate the scripts and plans with
 /// `WRITE_SUITES=1 cargo test -p dpaa2-verify --test board_artifacts`.
 #[test]
 fn every_committed_suite_regenerates_byte_for_byte() {
@@ -374,6 +362,8 @@ fn every_committed_suite_regenerates_byte_for_byte() {
             if let Some(postboot) = &suite.postboot {
                 std::fs::write(c.postboot_path(), postboot).expect("write post-boot");
             }
+            let plan = serde_json::to_string_pretty(&suite.plan).expect("serialize plan");
+            std::fs::write(c.dir.join(format!("{}.plan.json", c.id)), plan).expect("write plan");
             continue;
         }
         let committed = std::fs::read_to_string(c.script_path()).expect("read script");

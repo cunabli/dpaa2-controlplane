@@ -29,7 +29,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -57,7 +58,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -85,7 +87,8 @@
         "present": true,
         "plugged": false,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -119,7 +122,8 @@
           },
           "port": 0
         },
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -144,7 +148,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -169,7 +174,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -194,7 +200,8 @@
         "present": true,
         "plugged": true,
         "endpoint": null,
-        "driver_bound": null
+        "driver_bound": null,
+        "link_up": null
       }
     },
     {
@@ -225,7 +232,8 @@
         "present": null,
         "plugged": null,
         "endpoint": null,
-        "driver_bound": true
+        "driver_bound": true,
+        "link_up": null
       }
     }
   ]
