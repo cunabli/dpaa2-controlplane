@@ -11,7 +11,7 @@ use dpaa2_api::core::family::Family;
 
 use crate::restool::{
     RestoolMc, SYNC_ARGV, assign_argv, connect_argv, created_ref, destroy_argv, disconnect_argv,
-    set_locked_argv, set_mac_argv, unassign_argv,
+    set_label_argv, set_locked_argv, set_mac_argv, unassign_argv,
 };
 use crate::runner::Runner;
 
@@ -140,6 +140,7 @@ impl<R: Runner> RestoolMc<R> {
             Primitive::Disconnect { ancestor, endpoint } => disconnect_argv(ancestor, endpoint),
             Primitive::Rescan => SYNC_ARGV.map(str::to_owned).to_vec(),
             Primitive::SetLocked { container, locked } => set_locked_argv(*container, *locked),
+            Primitive::SetLabel { object, label, .. } => set_label_argv(object, label),
             // Same restool law on the way out: dpdbg destroy names no object,
             // because restool destroys id 0 by definition and refuses an
             // argument (dpdbg_commands.c, cmd_dpdbg_destroy).
@@ -265,6 +266,11 @@ mod tests {
             Primitive::SetLocked {
                 container: DprcId::new(2),
                 locked: true,
+            },
+            Primitive::SetLabel {
+                container: root,
+                object: dpni(5),
+                label: ConstructName::from("t"),
             },
         ];
         for family in dpaa2_api::core::family::ALL_FAMILIES {
@@ -583,6 +589,16 @@ mod tests {
                     family,
                     container: child,
                     flags: None,
+                }),
+                "{family:?}"
+            );
+            // The stamp is the label primitive (portal-carried-surface design D4).
+            assert_eq!(
+                c[2],
+                prim(Primitive::SetLabel {
+                    container: child,
+                    object: ObjectRef::new(family, 7),
+                    label: label.clone(),
                 }),
                 "{family:?}"
             );

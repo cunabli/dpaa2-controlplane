@@ -10,6 +10,7 @@
 use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+use crate::core::types::ConstructName;
 
 /// Raw restool create flags a committed suite plan states verbatim (mc-portal-backend design D16). Only the
 /// restool backend can carry them; any other backend refuses a create that names them,
@@ -108,6 +109,16 @@ pub enum Primitive {
         container: DprcId,
         /// Locked (`true`) or unlocked.
         locked: bool,
+    },
+    /// Stamps `label` on `object` in its holding `container`, a dprc verb on the
+    /// container's handle (portal-carried-surface design D4).
+    SetLabel {
+        /// The holding container.
+        container: DprcId,
+        /// The labelled object.
+        object: ObjectRef,
+        /// The construct name the object carries.
+        label: ConstructName,
     },
     /// Destroys one object.
     Destroy {

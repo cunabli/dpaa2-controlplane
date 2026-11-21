@@ -601,6 +601,7 @@ child_lifecycle! {
 
 impl<C: Carrier> PortalMc<C> {
     /// One primitive's outcome, or the not-carried shape name.
+    #[allow(clippy::too_many_lines)] // one arm per primitive shape
     fn wire_step(&self, step: &Primitive) -> Result<Applied, Error> {
         let caps = self.caps;
         match step {
@@ -677,6 +678,11 @@ impl<C: Carrier> PortalMc<C> {
                 })
                 .map(|()| Applied::Done)
             }
+            Primitive::SetLabel {
+                container,
+                object,
+                label,
+            } => self.wire_set_label(*container, *object, label),
             Primitive::Connect { ancestor, a, b } => {
                 let (Some(a), Some(b)) = (hal_endpoint(*a), hal_endpoint(*b)) else {
                     return Err(not_carried("wire connect"));
@@ -704,6 +710,29 @@ impl<C: Carrier> PortalMc<C> {
             Primitive::Rescan => Err(not_carried("wire rescan")),
             Primitive::SetLocked { .. } => Err(not_carried("wire set locked")),
         }
+    }
+
+    /// The label stamp on the holding container's handle; an oversize label refuses before
+    /// any frame, as in `create_dpni`.
+    fn wire_set_label(
+        &self,
+        container: DprcId,
+        object: ObjectRef,
+        label: &ConstructName,
+    ) -> Result<Applied, Error> {
+        let ty = object_type(object.family()).ok_or_else(|| not_carried("wire set label"))?;
+        let label = Label::try_from(label.as_str())
+            .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
+        let caps = self.caps;
+        self.in_dprc(container.into_inner(), |dprc, carrier| {
+            send(
+                dprc,
+                carrier,
+                caps,
+                SetObjLabel(ty, object.ordinal(), label),
+            )
+        })
+        .map(|()| Applied::Done)
     }
 
     /// restool's destroy order: the driver guard, the existence check, then the verb on
@@ -1622,6 +1651,11 @@ mod tests {
                 dpni: DpniId::new(5),
                 mac: MacAddr::new([2, 0, 0, 0, 0, 1]),
             },
+            Primitive::SetLabel {
+                container: child,
+                object: ObjectRef::new(Family::Dpio, 3),
+                label: ConstructName::from("vpp"),
+            },
         ];
         for step in &steps {
             let a = backend.actuate(step);
@@ -1666,6 +1700,31 @@ mod tests {
             SetPrimaryMac::decode_operands(&verbs[6]),
             Some(SetPrimaryMac([2, 0, 0, 0, 0, 1]))
         );
+        assert_eq!(
+            SetObjLabel::decode_operands(&verbs[7]),
+            Some(SetObjLabel(
+                ObjectType::Dpio,
+                3,
+                Label::try_from("vpp").unwrap()
+            ))
+        );
+    }
+
+    // An oversize label refuses as a config error before any frame, as `create_dpni` does.
+    #[test]
+    fn an_oversize_label_refuses_before_any_frame() {
+        let backend = echo_portal(vec![]);
+        let a = backend.actuate(&Primitive::SetLabel {
+            container: DprcId::ROOT,
+            object: ObjectRef::new(Family::Dpio, 3),
+            label: ConstructName::from("sixteen-chars-xx"),
+        });
+        assert!(
+            matches!(a.outcome, Ok(Err(Error::Config(_)))),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(backend.carrier().sent.len(), 0);
     }
 
     // Steps outside the portal vocabulary keep the typed refusal, named per step

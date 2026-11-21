@@ -112,7 +112,8 @@ impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
             | Primitive::Connect { .. }
             | Primitive::Disconnect { .. }
             | Primitive::Rescan
-            | Primitive::SetLocked { .. } => Family::Dprc,
+            | Primitive::SetLocked { .. }
+            | Primitive::SetLabel { .. } => Family::Dprc,
         };
         if self.on_portal(family) {
             self.portal.actuate(step)
@@ -842,25 +843,18 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 19] = [
+    const PENDING: [&str; 12] = [
         "create_dpni",
         "create_dpni_in",
-        "destroy",
         "dpbp_create",
         "dpmcp_create",
         "dpcon_create",
         "dpio_create",
-        "pool_destroy(dpbp)",
-        "pool_destroy(dpcon)",
-        "pool_destroy(dpio)",
-        "pool_destroy(dpmcp)",
         "create_dpseci_in",
         "destroy_dpseci",
         "observe_dpsw",
         "create_dpsw_in",
-        "destroy_dpsw",
         "create_dpdmux_in",
-        "destroy_dpdmux",
         "observe_dpdmux",
     ];
 

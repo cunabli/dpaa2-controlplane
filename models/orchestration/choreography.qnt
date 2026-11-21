@@ -5,9 +5,12 @@
 // A ledger state is the set of families flipped to the portal; the projection
 // drift check in crates/dpaa2-mc/src/dispatch.rs keeps every family's rows on
 // one backend, so a leg is judged by its family. Legs are the K1 "needed verbs"
-// of docs/findings/mc-response-surface.md §1, as families; a dprc session that
-// a create or destroy rides counts as a dprc leg, the restool start-up dpmng
-// check does not.
+// of docs/findings/mc-response-surface.md §1, as families. The dprc session a
+// create or destroy frame rides, and the walk that finds it, are credited to
+// the frame's target family, as the ledger credits the frame itself
+// (mc-portal-backend design D4); free-standing dprc verbs (plug, label,
+// connect, get_connection, a standalone get_obj scan) are dprc legs. The bus
+// rescan and the restool start-up dpmng check are no legs.
 //
 // The law is portal-carried-surface design D4's: each leg rides its own
 // family's backend, so a composite whose legs are all one family routes as one
@@ -48,7 +51,7 @@ module choreography {
     { method: "set_mac", owner: "dpni", legs: ["dpni"] },                                // K1 #11
     { method: "set_label", owner: "dprc", legs: ["dprc"] },                              // K1 #12
     { method: "dprc_disconnect", owner: "dprc", legs: ["dprc"] },                        // K1 #13
-    { method: "destroy", owner: "dpni", legs: ["dprc", "dpni"] },                        // K1 #14
+    { method: "destroy", owner: "dpni", legs: ["dpni"] },                                // K1 #14
     { method: "observe_containers", owner: "dprc", legs: ["dprc"] },                     // K1 #15
     { method: "observe_container", owner: "dprc", legs: ["dprc"] },                      // K1 #16
     { method: "dprc_create", owner: "dprc", legs: ["dprc"] },                            // K1 #17
@@ -61,17 +64,17 @@ module choreography {
     { method: "dpmcp_create", owner: "dpmcp", legs: ["dprc", "dpmcp"] },                 // K1 #24
     { method: "dpcon_create", owner: "dpcon", legs: ["dprc", "dpcon"] },                 // K1 #25
     { method: "dpio_create", owner: "dpio", legs: ["dprc", "dpio"] },                    // K1 #26
-    { method: "pool_destroy(dpbp)", owner: "dpbp", legs: ["dprc", "dpbp"] },             // K1 #27
-    { method: "pool_destroy(dpcon)", owner: "dpcon", legs: ["dprc", "dpcon"] },          // K1 #27
-    { method: "pool_destroy(dpio)", owner: "dpio", legs: ["dprc", "dpio"] },             // K1 #27
-    { method: "pool_destroy(dpmcp)", owner: "dpmcp", legs: ["dprc", "dpmcp"] },          // K1 #27
+    { method: "pool_destroy(dpbp)", owner: "dpbp", legs: ["dpbp"] },                     // K1 #27
+    { method: "pool_destroy(dpcon)", owner: "dpcon", legs: ["dpcon"] },                  // K1 #27
+    { method: "pool_destroy(dpio)", owner: "dpio", legs: ["dpio"] },                     // K1 #27
+    { method: "pool_destroy(dpmcp)", owner: "dpmcp", legs: ["dpmcp"] },                  // K1 #27
     { method: "create_dpseci_in", owner: "dpseci", legs: ["dprc", "dpseci"] },           // K1 #28
     { method: "destroy_dpseci", owner: "dpseci", legs: ["dprc", "dpseci"] },             // K1 #29
     { method: "observe_dpsw", owner: "dpsw", legs: ["dpsw", "dprc"] },                   // K1 #30
     { method: "create_dpsw_in", owner: "dpsw", legs: ["dpsw", "dprc"] },                 // K1 #31
-    { method: "destroy_dpsw", owner: "dpsw", legs: ["dprc", "dpsw"] },                   // K1 #32
+    { method: "destroy_dpsw", owner: "dpsw", legs: ["dpsw"] },                           // K1 #32
     { method: "create_dpdmux_in", owner: "dpdmux", legs: ["dpdmux", "dprc"] },           // K1 #33
-    { method: "destroy_dpdmux", owner: "dpdmux", legs: ["dprc", "dpdmux"] },             // K1 #34
+    { method: "destroy_dpdmux", owner: "dpdmux", legs: ["dpdmux"] },                     // K1 #34
     { method: "observe_dpdmux", owner: "dpdmux", legs: ["dprc", "dpdmux"] },             // K1 #35
     { method: "connect_switch_port", owner: "dprc", legs: ["dprc"] },                    // K1 #36
     { method: "connect_demux_port", owner: "dprc", legs: ["dprc"] },                     // K1 #37

@@ -244,6 +244,9 @@ pub fn check_primitive(run: RunClass, step: &Primitive) -> Result<(), Violation>
         } => refs.extend([parent.to_string(), object.to_string(), child.to_string()]),
         Primitive::SetPlugged {
             container, object, ..
+        }
+        | Primitive::SetLabel {
+            container, object, ..
         } => refs.extend([container.to_string(), object.to_string()]),
         Primitive::Connect { ancestor, a, b } => {
             refs.extend([ancestor.to_string(), a.to_string(), b.to_string()]);

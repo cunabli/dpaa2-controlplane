@@ -1227,6 +1227,16 @@ pub(crate) fn script_create_argv(
     argv
 }
 
+/// `dprc set-label <object> --label=<label>`; restool finds the holding container itself.
+pub(crate) fn set_label_argv(object: impl std::fmt::Display, label: &ConstructName) -> Vec<String> {
+    vec![
+        "dprc".to_owned(),
+        "set-label".to_owned(),
+        object.to_string(),
+        format!("--label={label}"),
+    ]
+}
+
 /// `dprc assign <container> --object=<o> [--child=<c>] [--plugged=<0|1>]`: one verb bears
 /// both the re-parent and the plug face.
 pub(crate) fn assign_argv(
@@ -1444,7 +1454,7 @@ impl<R: Runner> RestoolMc<R> {
     /// locked container (V-DPRC-3). The name is bounded to the MC's 15-char cap by
     /// ADR-0015 decision 13, so it is never truncated.
     fn stamp_label(&self, obj: &str, label: &ConstructName) -> Result<(), Error> {
-        self.run_verb(&["dprc", "set-label", obj, &format!("--label={label}")])?;
+        self.run_argv(&set_label_argv(obj, label))?;
         Ok(())
     }
 
