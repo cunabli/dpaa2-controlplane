@@ -651,3 +651,25 @@ dpdmux's edge passes once they land — consume edges, not plan-entry families,
 and draw no budget, so the ORCH-I6 pairwise diamond over the pass alphabet
 deliberately excludes them); and ORCH-I6's full confluence treatment (behind the
 ADR-0023 revisit trigger, bounded pairwise only here).
+
+## Choreography law (portal-carried-surface task 1.3)
+
+The mid-campaign composite routing law (`models/orchestration/choreography.qnt`
+`choreography`, portal-carried-surface design D6). It is a pure law over the
+1024 ledger states of the ten flippable families and 41 composite rows (the 38
+`McControl` methods, `pool_destroy` once per pool family), so it carries no
+simulate or Apalache rung. Legs are the K1 needed verbs
+(`docs/findings/mc-response-surface.md` §1) as families; a leg is refused only
+when it rides the portal while its family's rows name restool. The walk
+(portal-carried-surface design D3) is frozen for replay (`pnpm model:freeze-choreo`, in
+`models/traces/choreography/`); the `crates/dpaa2-mc/src/dispatch.rs` replay
+(in `pnpm model:replay`) re-derives each method's owner by single-family flips,
+each state's verdicts from its routes, and each split from the dispatch's own
+carriers, and pins the cross-family composites still backend-local as an exact
+`PENDING` list that each dispatch-altitude slice shrinks
+(portal-carried-surface design D4).
+
+| Invariant | Witness | Lane | Anchor |
+|---|---|---|---|
+| noRefusedLeg | `noRefusedLeg` + `campaignTest` (every walk state) + `exhaustiveLawTest` (all ledger states) | quint test + itf-replay | portal-carried-surface design D4/D6; the formal-models spec delta |
+| singleNeverSplits | `singleNeverSplits` + `campaignTest` + `exhaustiveLawTest`; `wholeSplitsTest` (whole routing splits `dpio_create` ahead of dprc, never a single-family row) | quint test + itf-replay | portal-carried-surface design D4/D6; the formal-models spec delta |

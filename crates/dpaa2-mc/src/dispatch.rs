@@ -820,6 +820,223 @@ mod tests {
         assert_eq!(forced, vec!["restool"; forced.len()]);
     }
 
+    /// The choreography model's frozen D3 walk (portal-carried-surface design D6).
+    const CHOREOGRAPHY_ITF: &str =
+        include_str!("../../../models/traces/choreography/campaignTest.itf.json");
+
+    /// Cross-family composites whose whole routing puts a leg on the portal against restool
+    /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
+    /// the dispatch altitude drops it here.
+    const PENDING: [&str; 19] = [
+        "create_dpni",
+        "create_dpni_in",
+        "destroy",
+        "dpbp_create",
+        "dpmcp_create",
+        "dpcon_create",
+        "dpio_create",
+        "pool_destroy(dpbp)",
+        "pool_destroy(dpcon)",
+        "pool_destroy(dpio)",
+        "pool_destroy(dpmcp)",
+        "create_dpseci_in",
+        "destroy_dpseci",
+        "observe_dpsw",
+        "create_dpsw_in",
+        "destroy_dpsw",
+        "create_dpdmux_in",
+        "destroy_dpdmux",
+        "observe_dpdmux",
+    ];
+
+    /// Every method's carrier keyed by its model name, `pool_destroy` once per pool family.
+    fn named_carriers(mc: &impl McControl) -> BTreeMap<String, String> {
+        const METHODS: [&str; 38] = [
+            "observe",
+            "read_inventory",
+            "observe_dpmac",
+            "observe_dpseci",
+            "create_dpni",
+            "create_dpni_in",
+            "connect",
+            "dprc_connect",
+            "dprc_get_connection",
+            "dpni_get_link_state",
+            "set_mac",
+            "set_label",
+            "dprc_disconnect",
+            "destroy",
+            "observe_containers",
+            "observe_container",
+            "dprc_create",
+            "dprc_destroy",
+            "dprc_assign",
+            "dprc_unassign",
+            "dprc_set_label",
+            "dprc_set_locked",
+            "dpbp_create",
+            "dpmcp_create",
+            "dpcon_create",
+            "dpio_create",
+            "pool_destroy(dpbp)",
+            "create_dpseci_in",
+            "destroy_dpseci",
+            "observe_dpsw",
+            "create_dpsw_in",
+            "destroy_dpsw",
+            "create_dpdmux_in",
+            "destroy_dpdmux",
+            "observe_dpdmux",
+            "connect_switch_port",
+            "connect_demux_port",
+            "observe_pool",
+        ];
+        let mut named: BTreeMap<String, String> = METHODS
+            .iter()
+            .map(|m| (*m).to_owned())
+            .zip(every_carrier(mc))
+            .collect();
+        for family in [Family::Dpcon, Family::Dpio, Family::Dpmcp] {
+            named.insert(
+                format!("pool_destroy({family})", family = family.as_str()),
+                carrier(mc.pool_destroy(&ObjectRef::new(family, 1))),
+            );
+        }
+        named
+    }
+
+    /// Each method's owner, re-derived as the one family whose lone flip moves it.
+    fn owners() -> BTreeMap<String, &'static str> {
+        let mut moved: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+        for (family, _) in LEDGER_PROJECTION {
+            for (method, carried) in named_carriers(&dispatch(&[(family, Backend::Portal)], false))
+            {
+                let entry = moved.entry(method).or_default();
+                if carried == "portal" {
+                    entry.push(family.as_str());
+                }
+            }
+        }
+        moved
+            .into_iter()
+            .map(|(method, families)| {
+                assert_eq!(families.len(), 1, "{method} moves with {families:?}");
+                (method, families[0])
+            })
+            .collect()
+    }
+
+    fn strs(value: &serde_json::Value) -> Vec<&str> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    }
+
+    // Rule 6: each walk state's verdicts are re-derived from its routes, and the routes from
+    // the dispatch itself; a single-family composite routes whole to its owner, and only the
+    // pinned composites split onto a refused portal (portal-carried-surface design D4, D6).
+    #[test]
+    fn the_choreography_walk_replays_against_the_dispatch() {
+        let itf: serde_json::Value = serde_json::from_str(CHOREOGRAPHY_ITF).unwrap();
+        let owners = owners();
+        let pending: BTreeSet<&str> = PENDING.into_iter().collect();
+        let mut split_seen = BTreeSet::new();
+        for (i, state) in itf["states"].as_array().unwrap().iter().enumerate() {
+            let portal: BTreeSet<&str> = strs(&state["portal"]).into_iter().collect();
+            let rides = |f: &str| {
+                if portal.contains(f) {
+                    Backend::Portal
+                } else {
+                    Backend::Restool
+                }
+            };
+            let backend = |f: &str| name(rides(f));
+            let refused = |f: &str, b: &str| b == "portal" && !portal.contains(f);
+            let projection = LEDGER_PROJECTION.map(|(family, _)| (family, rides(family.as_str())));
+            let carriers = named_carriers(&dispatch(&projection, false));
+            let routes = state["routes"].as_array().unwrap();
+            let methods: BTreeSet<&str> = routes
+                .iter()
+                .map(|r| r["method"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                methods,
+                carriers.keys().map(String::as_str).collect(),
+                "state {i}"
+            );
+            let (mut no_refused, mut never_splits) = (true, true);
+            for route in routes {
+                let (method, owner) = (
+                    route["method"].as_str().unwrap(),
+                    route["owner"].as_str().unwrap(),
+                );
+                assert_eq!(
+                    owners.get(method),
+                    Some(&owner),
+                    "state {i}: {method} owner"
+                );
+                let legs: Vec<(&str, &str)> = route["legs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|l| {
+                        (
+                            l["family"].as_str().unwrap(),
+                            l["backend"].as_str().unwrap(),
+                        )
+                    })
+                    .collect();
+                let single = legs.iter().all(|(f, _)| *f == owner);
+                for &(f, b) in &legs {
+                    assert_eq!(b, backend(f), "state {i}: {method} leg {f} off the law");
+                    no_refused &= !refused(f, b);
+                    never_splits &= !single || b == backend(owner);
+                }
+                let model_split: Vec<&str> = legs
+                    .iter()
+                    .filter(|(f, _)| refused(f, backend(owner)))
+                    .map(|(f, _)| *f)
+                    .collect();
+                assert_eq!(
+                    strs(&route["split"]),
+                    model_split,
+                    "state {i}: {method} split"
+                );
+                // Backend-local today: every leg rides the method's carrier.
+                let carried = carriers[method].as_str();
+                let split: Vec<&str> = legs
+                    .iter()
+                    .filter(|(f, _)| refused(f, carried))
+                    .map(|(f, _)| *f)
+                    .collect();
+                if single {
+                    assert_eq!(carried, backend(owner), "state {i}: {method} split whole");
+                }
+                if pending.contains(method) {
+                    assert_eq!(split, model_split, "state {i}: {method}");
+                } else {
+                    assert!(
+                        split.is_empty(),
+                        "state {i}: {method} rides a refused portal"
+                    );
+                }
+                if !split.is_empty() {
+                    split_seen.insert(method);
+                }
+            }
+            assert_eq!(state["noRefused"].as_bool(), Some(no_refused), "state {i}");
+            assert_eq!(
+                state["neverSplits"].as_bool(),
+                Some(never_splits),
+                "state {i}"
+            );
+        }
+        assert_eq!(split_seen, pending, "the pending pin is stale or short");
+    }
+
     #[test]
     fn a_drain_carries_the_restool_leg_then_the_portal_leg() {
         let families: Vec<_> = dispatch(&LEDGER_PROJECTION, false)

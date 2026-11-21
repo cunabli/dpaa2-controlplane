@@ -10,7 +10,7 @@
 - [x] 1.2 Land the `set_locked` encode arm (bead ykb) with its fixture
       and sweep-pin updates; verify the whitelist sweep and ledger
       checks stay green.
-- [ ] 1.3 Land the choreography model (D6): the Quint routing law over
+- [x] 1.3 Land the choreography model (D6): the Quint routing law over
       ledger state × composite → per-leg backend, invariants replayed
       against the dispatch implementation per rule 6; verify the
       no-refused-leg and single-family-never-splits invariants hold and
