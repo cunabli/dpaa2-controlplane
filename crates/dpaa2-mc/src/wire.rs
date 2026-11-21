@@ -91,6 +91,23 @@ impl<R: Runner> RestoolMc<R> {
         self.run_verb_into(&arg_refs, evidence)
     }
 
+    /// A shaped create's argv. A dpni create names its container only outside the shim's
+    /// own; restool's dpsw, dpdmux, and dpseci creates always name it, as their composites
+    /// render them.
+    fn shape_argv(
+        &self,
+        shape: &CreateShape,
+        container: dpaa2_api::core::model::DprcId,
+    ) -> Vec<String> {
+        let name = container.to_string();
+        match shape {
+            CreateShape::Dpni(cfg) => self.dpni_create_argv(cfg, container),
+            CreateShape::Dpsw(cfg) => crate::restool::build_dpsw_create_args(cfg, &name),
+            CreateShape::Dpdmux(cfg) => crate::restool::build_dpdmux_create_args(cfg, &name),
+            CreateShape::Dpseci(cfg) => crate::restool::dpseci_create_args(cfg, &name),
+        }
+    }
+
     fn take(&self, step: &Primitive, evidence: &mut Vec<Evidence>) -> Result<Applied, Error> {
         let flags_or = |flags: &Option<_>, family| -> Vec<String> {
             match flags {
@@ -134,23 +151,13 @@ impl<R: Runner> RestoolMc<R> {
                 shape: Some(_),
                 ..
             } => return Err(both_flags_and_shape()),
-            // A dpni create names its container only outside the shim's own; restool's dpsw
-            // and dpdmux creates always name it, as their composites render them.
             Primitive::Create {
                 family,
                 container,
                 shape: Some(shape),
                 ..
             } if shape.family() == *family => {
-                let argv = match shape {
-                    CreateShape::Dpni(cfg) => self.dpni_create_argv(cfg, *container),
-                    CreateShape::Dpsw(cfg) => {
-                        crate::restool::build_dpsw_create_args(cfg, &container.to_string())
-                    }
-                    CreateShape::Dpdmux(cfg) => {
-                        crate::restool::build_dpdmux_create_args(cfg, &container.to_string())
-                    }
-                };
+                let argv = self.shape_argv(shape, *container);
                 let out = self.wire_run(&argv, evidence)?;
                 return created_ref(*family, &out).map(Applied::Created);
             }
@@ -397,6 +404,12 @@ mod tests {
             flags: None,
             shape: Some(CreateShape::Dpdmux(KERNEL_CFG)),
         });
+        steps.push(Primitive::Create {
+            family: Family::Dpseci,
+            container: root,
+            flags: None,
+            shape: Some(CreateShape::Dpseci(dpseci_cfg())),
+        });
         for family in dpaa2_api::core::family::ALL_FAMILIES {
             steps.push(Primitive::Create {
                 family,
@@ -606,6 +619,33 @@ mod tests {
                 &KERNEL_CFG,
                 "dprc.2"
             )]
+        );
+    }
+
+    /// A three-queue dpseci block at the deployed priorities, no options.
+    fn dpseci_cfg() -> dpaa2_api::families::dpseci::DpseciCfg {
+        use dpaa2_api::families::dpseci::{DpseciCfg, OptionMask};
+        DpseciCfg::new(OptionMask::empty(), 3, vec![2, 2, 2]).expect("in envelope")
+    }
+
+    /// A dpseci shape renders restool's dpseci create, which always names its container
+    /// (ruling R2 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.11).
+    #[test]
+    fn a_dpseci_shape_renders_the_dpseci_create() {
+        let mc = mc(Echo::ok());
+        let a = mc.actuate(&Primitive::Create {
+            family: Family::Dpseci,
+            container: DprcId::new(2),
+            flags: None,
+            shape: Some(CreateShape::Dpseci(dpseci_cfg())),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpseci, 7))
+        );
+        assert_eq!(
+            mc.runner().take(),
+            [crate::restool::dpseci_create_args(&dpseci_cfg(), "dprc.2")]
         );
     }
 

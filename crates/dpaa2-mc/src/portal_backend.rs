@@ -57,7 +57,8 @@ use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transp
 use crate::restool::{
     DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF,
     classify_dpmac_counters, decode_dpdmux_options, decode_dpsw_connection, decode_dpsw_options,
-    default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask, map_dpmac_eth_if,
+    default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask, dpseci_options_mask,
+    map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -230,6 +231,43 @@ impl DpswActuator {
             max_fdb_entries: cfg.max_fdb_entries(),
             fdb_aging_time: cfg.fdb_aging_time(),
             max_fdb_mc_groups: cfg.max_fdb_mc_groups(),
+        }))
+    }
+}
+
+/// The dpseci plug.
+enum DpseciActuator {}
+
+impl FamilyActuator for DpseciActuator {
+    type Family = dpaa2_hal::Dpseci;
+    type Create = CreateDpseci;
+}
+
+impl DpseciActuator {
+    /// The create operands for `cfg`, both queue counts the one `num_queues` as restool sets
+    /// them. The hal create has no options slot and no slot for the priorities of queues 8 to
+    /// 15, so a block setting options or more than eight queues is not carried rather than
+    /// silently dropped (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
+    /// dpaa2-controlplane-teb.11).
+    fn create(cfg: &DpseciCfg) -> Result<CreateDpseci, Error> {
+        if dpseci_options_mask(cfg.options()) != 0 {
+            return Err(not_carried("create_dpseci_in with options"));
+        }
+        let mut priorities = [0u8; 8];
+        if cfg.priorities().len() > priorities.len() {
+            return Err(not_carried("create_dpseci_in with more than eight queues"));
+        }
+        priorities[..cfg.priorities().len()].copy_from_slice(cfg.priorities());
+        let queues = u8::try_from(cfg.num_queues()).map_err(|_| {
+            Error::Config(format!(
+                "dpseci num_queues {} exceeds one byte",
+                cfg.num_queues()
+            ))
+        })?;
+        Ok(CreateDpseci(DpseciCreate {
+            priorities,
+            num_tx_queues: queues,
+            num_rx_queues: queues,
         }))
     }
 }
@@ -736,6 +774,18 @@ impl<C: Carrier> PortalMc<C> {
                     create_shaped::<DpdmuxActuator, _>(dprc, carrier, caps, create)
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpdmux, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpseci,
+                container,
+                shape: Some(CreateShape::Dpseci(cfg)),
+                ..
+            } => {
+                let create = DpseciActuator::create(cfg)?;
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    create_shaped::<DpseciActuator, _>(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpseci, id)))
             }
             Primitive::Create {
                 family,
@@ -2135,6 +2185,51 @@ mod tests {
             link("dpni", 2, 0, 7),
             face(DpswIfFace::Connected(ObjectRef::new(Family::Dpni, 2)), None)
         );
+    }
+
+    // A dpseci shape sends its queue count as both counts and its priorities in the first
+    // slots; options and a ninth queue, which the hal create has no slot for, refuse typed
+    // before any frame (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
+    // dpaa2-controlplane-teb.11).
+    #[test]
+    fn a_dpseci_shape_sends_its_block_and_refuses_the_slotless_fields() {
+        use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
+        let backend = echo_portal(vec![]);
+        let create = |cfg| Primitive::Create {
+            family: Family::Dpseci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpseci(cfg)),
+        };
+        let cfg = |options, n: usize| DpseciCfg::new(options, n, vec![2; n]).expect("envelope");
+        let a = backend.actuate(&create(cfg(OptionMask::empty(), 3)));
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpseci, CREATED))
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(
+            CreateDpseci::decode_operands(&verbs[0]),
+            Some(CreateDpseci(DpseciCreate {
+                priorities: [2, 2, 2, 0, 0, 0, 0, 0],
+                num_tx_queues: 3,
+                num_rx_queues: 3,
+            }))
+        );
+        drop(verbs);
+        let sent = backend.carrier().sent.len();
+        for cfg in [
+            cfg(OptionMask::empty().with_flag(DpseciOpt::HasCg), 3),
+            cfg(OptionMask::empty(), 9),
+        ] {
+            let a = backend.actuate(&create(cfg));
+            assert!(
+                matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
+                "{:?}",
+                a.outcome
+            );
+        }
+        assert_eq!(backend.carrier().sent.len(), sent);
     }
 
     // A dpdmux shape sends restool's operands: the block, `BRIDGE_EN`, no custom key size.

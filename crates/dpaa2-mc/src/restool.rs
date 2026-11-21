@@ -279,7 +279,7 @@ const fn dpseci_opt_bit(opt: dpseci::DpseciOpt) -> u32 {
 /// OR-ing each named flag's bit with every escape's raw value — the [`dpni_options_mask`]
 /// idiom. restool parses `--options` via `strtoull`, so hex text is accepted, and this
 /// computed mask is the single source (the shim never emits an option-name token).
-fn dpseci_options_mask(mask: &dpseci::OptionMask) -> u32 {
+pub(crate) fn dpseci_options_mask(mask: &dpseci::OptionMask) -> u32 {
     let mut raw = 0u32;
     for &flag in mask.flags() {
         raw |= dpseci_opt_bit(flag);
@@ -324,7 +324,7 @@ fn decode_dpseci_options(raw: u32) -> dpseci::OptionMask {
 /// ([`DpseciCfg::new`]). `--options` is one computed raw mask, emitted only when nonzero
 /// (an empty mask sends no flag), never a name token — the [`dpni_create_args`] idiom. The
 /// container arg rides last, as the dprc-script create recipe renders it.
-fn dpseci_create_args(cfg: &DpseciCfg, container: &str) -> Vec<String> {
+pub(crate) fn dpseci_create_args(cfg: &DpseciCfg, container: &str) -> Vec<String> {
     let priorities = cfg
         .priorities()
         .iter()

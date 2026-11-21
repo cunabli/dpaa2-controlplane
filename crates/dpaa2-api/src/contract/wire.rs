@@ -16,6 +16,7 @@ use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpni::DpniCfg;
+use crate::families::dpseci::DpseciCfg;
 use crate::families::dpsw::{CounterReadout, DpswCfg, IfLinkState};
 
 /// Raw restool create flags a committed suite plan states verbatim (mc-portal-backend design D16). Only the
@@ -51,6 +52,9 @@ pub enum CreateShape {
     /// A dpdmux's create block; the portal refuses the fields its create has no slot for
     /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.10).
     Dpdmux(DpdmuxCfg),
+    /// A dpseci's create block; the portal refuses the fields its create has no slot for
+    /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.11).
+    Dpseci(DpseciCfg),
 }
 
 impl CreateShape {
@@ -61,6 +65,7 @@ impl CreateShape {
             Self::Dpni(_) => Family::Dpni,
             Self::Dpsw(_) => Family::Dpsw,
             Self::Dpdmux(_) => Family::Dpdmux,
+            Self::Dpseci(_) => Family::Dpseci,
         }
     }
 }
