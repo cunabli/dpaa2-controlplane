@@ -73,13 +73,31 @@ if [ "$bead_n" -ne 1 ]; then
 fi
 beadid="$(grep -E '^BeadId: dpaa2-controlplane-[a-z0-9.]+$' "$msgfile" | sed 's/^BeadId: //')"
 
-# (g) Close-then-commit: the bead must already be closed. Without bd, warn only.
+# (g) Close-then-commit: the bead must already be closed, or be in_progress
+# with an open blocker that records when it closes. Without bd, warn only.
 if command -v bd >/dev/null 2>&1; then
   if json="$(bd show "$beadid" --json 2>/dev/null)"; then
-    status="$(printf '%s' "$json" | grep -oE '"status"[[:space:]]*:[[:space:]]*"[a-z]+"' | head -n1 | sed -E 's/.*"([a-z]+)"$/\1/')"
+    # Prints the top-level status and its count of open "blocks" dependencies.
+    read_bead='import json,sys
+i=json.load(sys.stdin); i=i[0] if isinstance(i,list) else i
+deps=i.get("dependencies") or []
+print(i.get("status",""), sum(1 for d in deps if d.get("dependency_type")=="blocks" and d.get("status")!="closed"))'
+    blockers=""
+    if command -v python3 >/dev/null 2>&1; then
+      verdict="$(printf '%s' "$json" | python3 -c "$read_bead" 2>/dev/null || true)"
+      status="${verdict% *}"
+      blockers="${verdict##* }"
+    else
+      # bd lists the issue's own status before its dependencies.
+      status="$(printf '%s' "$json" | grep -oE '"status"[[:space:]]*:[[:space:]]*"[a-z_]+"' | head -n1 | sed -E 's/.*"([a-z_]+)"$/\1/')"
+    fi
     if [ -z "$status" ]; then
       echo >&2 "commit-msg: warning — could not read status for $beadid; skipping close-then-commit check"
-    elif [ "$status" != "closed" ]; then
+    elif [ "$status" = "in_progress" ] && [ -z "$blockers" ]; then
+      echo >&2 "commit-msg: warning — python3 not on PATH, cannot read blockers of $beadid; skipping close-then-commit check"
+    elif [ "$status" = "in_progress" ] && [ "$blockers" -eq 0 ]; then
+      fail "$beadid is in_progress with no open blocker — close it, or link the blocker that holds it open: bd dep add $beadid <blocker>"
+    elif [ "$status" != "closed" ] && [ "$status" != "in_progress" ]; then
       fail "close the bead first (close-then-commit): $beadid is '$status'"
     fi
   else

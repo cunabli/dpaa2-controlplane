@@ -7,13 +7,14 @@ check="$root/scripts/checks/commit-msg-check.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# A bd shim that always reports the bead closed, so the close-then-commit
-# check passes without touching the real tracker.
+# A bd shim that prints $BD_JSON (a closed bead unless a case overrides it),
+# so the close-then-commit check runs without touching the real tracker.
 mkdir "$tmp/bin"
 cat > "$tmp/bin/bd" <<'EOF'
 #!/usr/bin/env sh
-echo '[{"id":"dpaa2-controlplane-xxx","status":"closed"}]'
+echo "$BD_JSON"
 EOF
+export BD_JSON='[{"id":"dpaa2-controlplane-xxx","status":"closed"}]'
 chmod +x "$tmp/bin/bd"
 PATH="$tmp/bin:$PATH"
 export PATH
@@ -99,5 +100,13 @@ mc: bind child containers to VFIO and report sysfs state
 A perfectly reasonable body that simply forgets its trailers.
 EOF
 assert_fail "$tmp/rule-f" "rule f (required trailers)" "trailer"
+
+# Rule g: the dependency's status must not be mistaken for the bead's own.
+BD_JSON='[{"id":"x","status":"in_progress","dependencies":[{"id":"y","status":"open","dependency_type":"blocks"}]}]'
+assert_ok "$tmp/valid" "rule g (in_progress with open blocker)"
+BD_JSON='[{"id":"x","status":"in_progress","dependencies":[{"id":"y","status":"closed","dependency_type":"blocks"},{"id":"z","status":"open","dependency_type":"parent-child"}]}]'
+assert_fail "$tmp/valid" "rule g (in_progress without open blocker)" "no open blocker"
+BD_JSON='[{"id":"x","status":"open","dependencies":[{"id":"y","status":"closed","dependency_type":"blocks"}]}]'
+assert_fail "$tmp/valid" "rule g (open bead)" "is 'open'"
 
 exit $fails
