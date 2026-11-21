@@ -402,6 +402,11 @@ mod tests {
             token,
             cmd,
             rsp,
+            ns: None,
+            cpu: None,
+            pid: None,
+            tid: None,
+            comm: None,
         }
     }
 

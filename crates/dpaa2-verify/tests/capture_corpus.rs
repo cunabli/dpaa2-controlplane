@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dpaa2_verify::board::capture::Corpus;
+use dpaa2_verify::board::capture::{Corpus, PortalStep};
 use dpaa2_verify::board::differential::{Outcome, Summary, check_ledger, check_uncovered, diff};
 
 /// Every `*.mc` under `models/board/`, the per-suite `corpus/` files and the
@@ -34,21 +34,19 @@ fn capture_files() -> Vec<PathBuf> {
 #[test]
 fn every_banked_capture_parses_and_the_totals_hold() {
     let files = capture_files();
-    let commands: usize = files
+    let corpora = banked();
+    let commands: usize = corpora.iter().map(|c| c.steps.len()).sum();
+    let refused: Vec<i32> = corpora
         .iter()
-        .map(|path| {
-            let text = std::fs::read_to_string(path).expect("read banked capture");
-            Corpus::parse(&text)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-                .steps
-                .len()
-        })
-        .sum();
+        .flat_map(|c| c.steps.iter().filter_map(PortalStep::refusal))
+        .collect();
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
     assert_eq!(files.len(), 34, "banked capture files");
     assert_eq!(commands, 99_114, "banked MC commands");
+    // The refused pairs ride inside the total, every one ENXIO.
+    assert_eq!(refused, [6; 78], "banked refused pairs");
 }
 
 /// The capture under `models/board/` at `rel`, parsed.

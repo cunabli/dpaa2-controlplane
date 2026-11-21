@@ -4,8 +4,9 @@
 //! `SEND_MC_COMMAND` ioctl with a system-wide bpftrace program filtered on the
 //! one request value and on its writers: `comm == "restool"` or the harness's
 //! own pid, so the payloads of both backends cross the tap
-//! (mc-portal-backend design D10). The widened predicate needs a re-blessed
-//! self-test capture at the first sitting that runs it. This module is the
+//! (mc-portal-backend design D10). The widened predicate and the v2 line
+//! format need a re-blessed self-test capture at the first sitting that runs
+//! them. This module is the
 //! offline half — it parses that recorder's text into typed per-step records and
 //! serializes them as the `mc-portal-backend` (#10) encode-fixture corpus — and
 //! the live half: the `Recorder` seam the driver brackets each step with, its
@@ -15,12 +16,21 @@
 //! bytes and lifts only the two header fields #10's decode is anchored on (the
 //! command id and the token); the full decode is #10's own work.
 //!
-//! The recorder's grammar — bpftrace `%r` escaping — is each line
-//! `CMD fd=<n> <64 bytes>` or `RSP ret=<n> <64 bytes>`, a CMD immediately
-//! before its RSP. In the byte field a printable ASCII byte prints literally
-//! including backslash printed as a single `\` (board-observed, v0.23.2, 2026-10-18); every other byte prints as `\xNN`
+//! The recorder's grammar comes in two versions. The banked v1 corpora hold
+//! `CMD fd=<n> <64 bytes>` and `RSP ret=<n> <64 bytes>`, a CMD immediately
+//! before its RSP. The v2 program writes keyed fields, `comm` last before the
+//! byte field: `CMD ns=<n> cpu=<n> pid=<n> tid=<n> fd=<n> comm=<text> <64 bytes>`
+//! and the same with `ret=<n>` for RSP. A v2 RSP pairs with the open CMD of its
+//! own tid, so interleaved writers pair exactly; an unknown key is reserved and
+//! ignored. A comm may hold spaces, so the 64-byte frame law picks the one
+//! split between comm and byte field. An RSP whose `ret` is negative is a
+//! refusal: its byte field is the unmodified command, never a response.
+//!
+//! In the byte field — bpftrace `%r` escaping — a printable ASCII byte prints
+//! literally including backslash printed as a single `\` (board-observed, v0.23.2, 2026-10-18); every other byte prints as `\xNN`
 //! (two lowercase hex digits).
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -55,9 +65,32 @@ pub struct PortalStep {
     /// The 64 command bytes, lowercase hex.
     #[serde(with = "hexbytes")]
     pub cmd: Vec<u8>,
-    /// The 64 response bytes, lowercase hex.
+    /// The 64 response bytes, lowercase hex; a refusal's are the echoed command.
     #[serde(with = "hexbytes")]
     pub rsp: Vec<u8>,
+    /// The CMD's monotonic timestamp in ns; v2 lines only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ns: Option<u64>,
+    /// The CPU the CMD ran on; v2 lines only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<u32>,
+    /// The writer's pid; v2 lines only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// The writer's tid, the v2 pairing key; v2 lines only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tid: Option<u32>,
+    /// The writer's comm; v2 lines only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comm: Option<String>,
+}
+
+impl PortalStep {
+    /// The positive errno of a refused ioctl (`ret` negative), `None` when answered.
+    #[must_use]
+    pub fn refusal(&self) -> Option<i32> {
+        (self.ret < 0).then(|| i32::try_from(-self.ret).unwrap_or(i32::MAX))
+    }
 }
 
 /// A suite's captured corpus: the per-step records in capture order.
@@ -68,8 +101,9 @@ pub struct Corpus {
 }
 
 impl Corpus {
-    /// Parses the recorder's output into a corpus. Strict: a CMD must be
-    /// immediately followed by its RSP, so an unpaired CMD (or an RSP with no
+    /// Parses the recorder's output into a corpus, in CMD order. Strict: a v1
+    /// CMD must be immediately followed by its RSP, and a v2 CMD by an RSP of its
+    /// own tid before that tid's next CMD, so an unpaired CMD (or an RSP with no
     /// CMD) is an error, not a skipped line. Blank lines are ignored, as is
     /// bpftrace's one `Attaching <n> probe(s)...` banner — it rides stdout into
     /// every genuine capture (board sitting 2026-10-18, v0.23.2), so tolerating
@@ -81,8 +115,9 @@ impl Corpus {
     /// Returns the first grammar breach, naming the line: a broken pair, a byte
     /// field that is not exactly 64 bytes, or a line that is neither kind.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut steps = Vec::new();
+        let mut steps: Vec<PortalStep> = Vec::new();
         let mut pending: Option<(i64, Vec<u8>)> = None;
+        let mut open: HashMap<u32, usize> = HashMap::new();
         for (n, raw) in text.lines().enumerate() {
             let line = raw.trim_end_matches('\r');
             if line.trim().is_empty() {
@@ -111,7 +146,40 @@ impl Corpus {
                     token: le16(&cmd, 4),
                     cmd,
                     rsp,
+                    ns: None,
+                    cpu: None,
+                    pid: None,
+                    tid: None,
+                    comm: None,
                 });
+            } else if let Some(rest) = line.strip_prefix("CMD ") {
+                let v2 = Keyed::parse(rest, "fd", at)?;
+                if open.insert(v2.tid, steps.len()).is_some() {
+                    return Err(format!(
+                        "line {at}: a CMD with no RSP before the next CMD on tid {}",
+                        v2.tid
+                    ));
+                }
+                steps.push(PortalStep {
+                    fd: v2.count,
+                    ret: 0,
+                    cmd_id: le16(&v2.frame, 6),
+                    token: le16(&v2.frame, 4),
+                    cmd: v2.frame,
+                    rsp: Vec::new(),
+                    ns: Some(v2.ns),
+                    cpu: Some(v2.cpu),
+                    pid: Some(v2.pid),
+                    tid: Some(v2.tid),
+                    comm: Some(v2.comm),
+                });
+            } else if let Some(rest) = line.strip_prefix("RSP ") {
+                let v2 = Keyed::parse(rest, "ret", at)?;
+                let i = open.remove(&v2.tid).ok_or_else(|| {
+                    format!("line {at}: an RSP with no preceding CMD on tid {}", v2.tid)
+                })?;
+                steps[i].ret = v2.count;
+                steps[i].rsp = v2.frame;
             } else {
                 return Err(format!(
                     "line {at}: neither a CMD nor an RSP line: {line:?}"
@@ -120,6 +188,9 @@ impl Corpus {
         }
         if pending.is_some() {
             return Err("trailing CMD with no RSP".to_owned());
+        }
+        if let Some(tid) = open.keys().min() {
+            return Err(format!("trailing CMD with no RSP on tid {tid}"));
         }
         Ok(Self { steps })
     }
@@ -145,6 +216,76 @@ fn split_field(rest: &str, at: usize) -> Result<(i64, Vec<u8>), String> {
         .parse()
         .map_err(|_| format!("line {at}: bad integer {num:?}"))?;
     Ok((n, unescape(payload, at)?))
+}
+
+/// One v2 line's keyed fields and decoded frame; `count` is the CMD's `fd` or
+/// the RSP's `ret`.
+struct Keyed {
+    ns: u64,
+    cpu: u32,
+    pid: u32,
+    tid: u32,
+    count: i64,
+    comm: String,
+    frame: Vec<u8>,
+}
+
+impl Keyed {
+    /// Parses `key=value ... comm=<text> <64 bytes>`. Keys before `comm` are
+    /// single tokens; an unknown one is reserved and skipped. The comm is at
+    /// most 15 bytes and may hold spaces, so every split within that bound is
+    /// tried and exactly one must decode to 64 bytes.
+    fn parse(rest: &str, count_key: &str, at: usize) -> Result<Self, String> {
+        let (keys, tail) = rest
+            .split_once("comm=")
+            .ok_or_else(|| format!("line {at}: no comm field"))?;
+        let mut fields: HashMap<&str, &str> = HashMap::new();
+        for token in keys.split_whitespace() {
+            let (key, value) = token
+                .split_once('=')
+                .ok_or_else(|| format!("line {at}: {token:?} is not a key=value field"))?;
+            fields.insert(key, value);
+        }
+        let num = |key: &str| -> Result<i64, String> {
+            let value = fields
+                .get(key)
+                .ok_or_else(|| format!("line {at}: no {key} field"))?;
+            value
+                .parse()
+                .map_err(|_| format!("line {at}: bad integer {key}={value:?}"))
+        };
+        let narrow = |key: &str| -> Result<u32, String> {
+            u32::try_from(num(key)?).map_err(|_| format!("line {at}: {key} out of range"))
+        };
+        let ns = u64::try_from(num("ns")?).map_err(|_| format!("line {at}: ns out of range"))?;
+        let (cpu, pid, tid, count) = (
+            narrow("cpu")?,
+            narrow("pid")?,
+            narrow("tid")?,
+            num(count_key)?,
+        );
+        let mut readings = tail
+            .match_indices(' ')
+            .take_while(|(i, _)| *i <= 15)
+            .filter_map(|(i, _)| Some((&tail[..i], unescape(&tail[i + 1..], at).ok()?)));
+        match (readings.next(), readings.next()) {
+            (Some((comm, frame)), None) => Ok(Self {
+                ns,
+                cpu,
+                pid,
+                tid,
+                count,
+                comm: comm.to_owned(),
+                frame,
+            }),
+            (None, _) => Err(format!(
+                "line {at}: no comm split leaves a {FRAME_LEN}-byte field"
+            )),
+            (Some(_), Some(_)) => Err(format!(
+                "line {at}: several comm splits leave a {FRAME_LEN}-byte field"
+            )),
+        }
+    }
 }
 
 /// Decodes one bpftrace `%r` byte field into its 64-byte frame under rule R3
@@ -356,9 +497,11 @@ impl BpftraceRecorder {
         let harness = std::process::id();
         format!(
             "tracepoint:syscalls:sys_enter_ioctl /(comm == \"restool\" || pid == {harness}) && args->cmd == {MC_IOCTL_CMD:#x}/ \
-             {{ @p[tid] = args->arg; printf(\"CMD fd=%d %r\\n\", args->fd, buf(args->arg, 64)); }} \
+             {{ @p[tid] = args->arg; printf(\"CMD ns=%llu cpu=%d pid=%d tid=%d fd=%d comm=%s %r\\n\", \
+             nsecs, cpu, pid, tid, args->fd, comm, buf(args->arg, 64)); }} \
              tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ \
-             {{ printf(\"RSP ret=%d %r\\n\", args->ret, buf(@p[tid], 64)); delete(@p[tid]); }}"
+             {{ printf(\"RSP ns=%llu cpu=%d pid=%d tid=%d ret=%d comm=%s %r\\n\", \
+             nsecs, cpu, pid, tid, args->ret, comm, buf(@p[tid], 64)); delete(@p[tid]); }}"
         )
     }
 
@@ -656,6 +799,100 @@ mod tests {
                 .unwrap_err()
                 .contains("no preceding CMD")
         );
+    }
+
+    /// One v2 line of `kind` (`CMD` with `fd=3`, `RSP` with `ret`) on `tid`.
+    fn v2(kind: &str, tid: u32, ret: i64, comm: &str, f: &[u8; FRAME_LEN]) -> String {
+        let count = if kind == "CMD" {
+            "fd=3".to_owned()
+        } else {
+            format!("ret={ret}")
+        };
+        let esc: String = f.iter().map(|&b| escape_byte(b)).collect();
+        format!("{kind} ns=1000{tid} cpu=2 pid=77 tid={tid} {count} comm={comm} {esc}\n")
+    }
+
+    /// An answered v2 pair lifts its keyed fields; a comm with a space and a
+    /// payload with a literal space still split one way, and an unknown key is
+    /// reserved and ignored.
+    #[test]
+    fn a_v2_pair_lifts_its_keyed_fields() {
+        let mut cmd = frame(&[0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x11, 0x83]);
+        cmd[20] = b' ';
+        let rsp = frame(&[0xd1, 0, 0, 0, 0, 0, 0x11, 0x83]);
+        let text = format!(
+            "Attaching 2 probes...\n{}{}",
+            v2("CMD", 9, 0, "my tool", &cmd).replace(" fd=3", " fd=3 later=x"),
+            v2("RSP", 9, 0, "my tool", &rsp)
+        );
+        let corpus = Corpus::parse(&text).expect("v2 parses");
+        let step = &corpus.steps[0];
+        assert_eq!(
+            (step.cmd.as_slice(), step.rsp.as_slice()),
+            (&cmd[..], &rsp[..])
+        );
+        assert_eq!((step.fd, step.ret, step.cmd_id), (3, 0, 0x8311));
+        assert_eq!(
+            (step.ns, step.cpu, step.pid, step.tid),
+            (Some(10009), Some(2), Some(77), Some(9))
+        );
+        assert_eq!(step.comm.as_deref(), Some("my tool"));
+        assert_eq!(step.refusal(), None);
+        let back: Corpus = serde_json::from_str(&corpus.to_json().unwrap()).unwrap();
+        assert_eq!(corpus, back);
+    }
+
+    /// A refused v2 call (`ret=-13`) pairs on its tid; its byte field is the
+    /// echoed command and the refusal is the errno.
+    #[test]
+    fn a_refused_v2_cmd_pairs_as_a_refusal() {
+        let cmd = frame(&[0x00, 0x00, 0x01, 0x00, 0x3e, 0x03, 0xa1, 0x15]);
+        let text = v2("CMD", 4, 0, "restool", &cmd) + &v2("RSP", 4, -13, "restool", &cmd);
+        let step = Corpus::parse(&text).unwrap().steps.remove(0);
+        assert_eq!(step.refusal(), Some(13));
+        assert_eq!(step.rsp, step.cmd);
+    }
+
+    /// Two writers interleave: adjacency would hand tid 2's answer to tid 1's
+    /// command; per-tid pairing keeps each pair whole, in CMD order.
+    #[test]
+    fn interleaved_v2_writers_pair_per_tid() {
+        let a = frame(&[0, 0, 1, 0, 0, 0, 0x11, 0x83]);
+        let b = frame(&[0, 0, 1, 0, 0, 0, 0x51, 0x80, 0x01]);
+        let (ra, rb) = (
+            frame(&[0xd1, 0, 0, 0, 0, 0, 0x11, 0x83]),
+            frame(&[0xd1, 0, 0, 0, 0x3e, 0x03, 0x51, 0x80]),
+        );
+        let text = [
+            v2("CMD", 1, 0, "restool", &a),
+            v2("CMD", 2, 0, "dpaa2-verify", &b),
+            v2("RSP", 2, 0, "dpaa2-verify", &rb),
+            v2("RSP", 1, 0, "restool", &ra),
+        ]
+        .concat();
+        let steps = Corpus::parse(&text).unwrap().steps;
+        assert_eq!((steps[0].tid, steps[0].rsp.as_slice()), (Some(1), &ra[..]));
+        assert_eq!((steps[1].tid, steps[1].rsp.as_slice()), (Some(2), &rb[..]));
+        let esc = |f: &[u8; FRAME_LEN]| -> String { f.iter().map(|&b| escape_byte(b)).collect() };
+        let adjacent = format!(
+            "CMD fd=3 {}\nCMD fd=3 {}\nRSP ret=0 {}\nRSP ret=0 {}\n",
+            esc(&a),
+            esc(&b),
+            esc(&rb),
+            esc(&ra)
+        );
+        assert!(Corpus::parse(&adjacent).unwrap_err().contains("no RSP"));
+    }
+
+    /// An unpaired v2 CMD stays an error naming its tid, as does an RSP on a
+    /// tid with no open CMD.
+    #[test]
+    fn an_unpaired_v2_cmd_is_an_error_naming_the_tid() {
+        let cmd = frame(&[0, 0, 1, 0, 0, 0, 0x11, 0x83]);
+        let err = Corpus::parse(&v2("CMD", 5, 0, "restool", &cmd)).unwrap_err();
+        assert!(err.contains("trailing CMD with no RSP on tid 5"), "{err}");
+        let err = Corpus::parse(&v2("RSP", 6, 0, "restool", &cmd)).unwrap_err();
+        assert!(err.contains("no preceding CMD on tid 6"), "{err}");
     }
 
     #[test]
