@@ -614,15 +614,21 @@ family_verbs! {
     /// Omitted: explicit icid and portal id. The readback is the child
     /// container id, the le32 at params byte 8 of `struct
     /// dprc_rsp_create_container` (`restool/mc_v10/fsl_dprc_cmd.h`:99;
-    /// `restool/mc_v10/dprc.c`:141).
-    CreateContainer(pub u32, pub Label) as "create_cont" = CommandId::versioned(0x151, 2), Capabilities::NET_ADMIN => u32 {
+    /// `restool/mc_v10/dprc.c`:141). The firmware accepts an empty label, so
+    /// `None` is the all-zero label field (bead dpaa2-controlplane-0gc).
+    CreateContainer(pub u32, pub Option<Label>) as "create_cont" = CommandId::versioned(0x151, 2), Capabilities::NET_ADMIN => u32 {
         encode |CreateContainer(options, label), frame| {
             frame.set_param_u32(0, *options);
             frame.set_param_u32(4, u32::from(u16::MAX)); // DPRC_GET_ICID_FROM_POOL
             frame.set_param_u32(12, u32::MAX); // DPRC_GET_PORTAL_ID_FROM_POOL
-            set_bytes(frame, 16, &label.0);
+            set_bytes(frame, 16, &label.map_or([0; 16], |label| label.0));
         }
-        decode_operands |frame| { Some(CreateContainer(frame.param_u32(0), label_at(frame, 16)?)) }
+        decode_operands |frame| {
+            let field = field16(frame, 16);
+            let text = field_text(&field)?;
+            let label = if text.is_empty() { None } else { Some(Label::try_from(text).ok()?) };
+            Some(CreateContainer(frame.param_u32(0), label))
+        }
         decode |response| { response.param_u32(8) }
     }
 
@@ -1339,7 +1345,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                |t| sent(t, CreateContainer(0x47, label("remote"))),
+                |t| sent(t, CreateContainer(0x47, Some(label("remote")))),
             ),
             (
                 "V-DPSW-5/capture-02-step-1-flat-converge@L4340",
@@ -1350,7 +1356,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                |t| sent(t, CreateContainer(0x47, label("edge"))),
+                |t| sent(t, CreateContainer(0x47, Some(label("edge")))),
             ),
             (
                 "V-DPDMUX-4/capture-06-step-7-typed-teardown@L10332",
@@ -1995,6 +2001,25 @@ mod tests {
         }
     }
 
+    // Under the label-field mask the empty label is the all-zero field `None` encodes (0gc).
+    #[test]
+    fn an_unlabeled_create_cont_matches_the_captured_frame_under_the_mask() {
+        // V-DPSW-2/capture-01-create---label-scratch-child-dprc-as-vdpsw2@L6.
+        let captured: [u8; 64] = [
+            0x00, 0x00, 0x01, 0x00, 0xa6, 0x01, 0x12, 0x15, 0x47, 0x00, 0x00, 0x00, 0xff, 0xff,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0x4f, 0x90, 0xc8,
+            0xff, 0xff, 0x00, 0x00, 0x64, 0x70, 0x72, 0x63, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let mut masked = captured;
+        masked[24..40].fill(0);
+        assert_eq!(
+            sent(token_of(&captured), CreateContainer(0x47, None)).0,
+            masked
+        );
+    }
+
     /// A NUL-padded 16-byte name field holding `text`.
     fn name(text: &str) -> [u8; 16] {
         let mut field = [0; 16];
@@ -2392,7 +2417,7 @@ mod tests {
         frame.set_param_u32(4, 0x3);
         assert_eq!(Assign::decode_operands(&frame), None);
         // A label field with no NUL.
-        let mut frame = encoded(&CreateContainer(0, Label::try_from("x").unwrap()), 0);
+        let mut frame = encoded(&CreateContainer(0, Label::try_from("x").ok()), 0);
         set_bytes(&mut frame, 16, &[b'x'; 16]);
         assert_eq!(CreateContainer::decode_operands(&frame), None);
         // A channel mode past the enum.

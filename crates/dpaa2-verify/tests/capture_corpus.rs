@@ -121,9 +121,9 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 90_609,
+            clean: 90_610,
             diverged: 0,
-            undecodable: 1,
+            undecodable: 0,
             chatter: 8_504,
             out_of_gate: 0,
             unattributed: 0,
@@ -132,12 +132,7 @@ fn the_banked_corpus_conserves_every_frame() {
     run.summary.check(99_114).expect("conservation laws");
     assert_eq!(run.verb_frames, 90_610);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
-    // The one create_cont restool sent with an empty label: `Label` refuses
-    // empty text even after the string-field mask.
-    assert_eq!(
-        run.undecodable,
-        BTreeMap::from([(("dprc", "create_cont"), 1)])
-    );
+    assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");
     check_ledger(run.undecodable.keys().copied(), LEDGER).expect("ledger cross-foot");
 }
