@@ -20,7 +20,10 @@ no observation records that absence in its gate evidence.
 #### Scenario: The root census is the standing instrument check
 - **WHEN** any family's sitting runs the observe differential
 - **THEN** the root-census observation passes through both backends and
-  compares equal, independent of the family under gate
+  compares equal over the shared carried projection — the fields both
+  backends observe today — with the excluded fields named in the gate
+  evidence as gaps until their carry slices land, independent of the
+  family under gate
 
 #### Scenario: The portal's live frames answer to the banked corpus
 - **WHEN** the portal leg's tapped frames decode offline

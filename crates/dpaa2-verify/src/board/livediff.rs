@@ -9,6 +9,10 @@
 //! (mc-portal-backend design D17), and passes the floor gate: the board must settle
 //! back to the census anchored before the first leg. Every observation attempt lands in
 //! the transcript; wall-clock is instrumentation only and never takes part in equality.
+//!
+//! Once the anchor settles, the observe differential (mc-portal-backend design D19)
+//! reads the root census and the gated family's carried observes once through restool
+//! and once through the portal, each under the tap, and compares the typed readings.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -23,7 +27,8 @@ use dpaa2_trace::{Attempt, CaptureSource};
 use crate::board::adapter::{
     Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
 };
-use crate::board::capture::Recorder;
+use crate::board::capture::{Corpus, Recorder};
+use crate::board::differential::{Summary, diff};
 use crate::board::driver::{
     BoardIo, Decision, DriveConfig, Outcome, Prompt, Southbound, StepRecord, Witness,
     drive_trace_records,
@@ -298,6 +303,9 @@ pub struct RowDelta {
 pub enum Divergence {
     /// The settled canonical censuses differ at this row.
     Census(RowDelta),
+    /// The restool and portal readings of the observe differential differ at this row:
+    /// the baseline side is restool's, the candidate side the portal's.
+    Observe(RowDelta),
     /// The refusal surfaces differ at this step, and no equivalence class explains it.
     Refusal {
         /// The step's run-scoped sequence number.
@@ -403,6 +411,77 @@ pub struct Report {
     /// Every attempt each completed leg's wire sent, baseline first, for the capture
     /// referee (mc-portal-backend design D10).
     pub attempts: Vec<Vec<Attempt>>,
+    /// The observe differential's gate evidence (mc-portal-backend design D19); `None`
+    /// when it did not complete.
+    pub observe: Option<ObserveEvidence>,
+}
+
+/// What the observe differential compared and what it could not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObserveEvidence {
+    /// The gated family's carried observes compared; empty records that the family's
+    /// production path consumes no observation.
+    pub family: Vec<String>,
+    /// The census columns, as `<kind> <field>`, that restool populates and the portal
+    /// leaves empty: gaps until their carry slices land, never compared.
+    pub gaps: Vec<String>,
+}
+
+/// The tap tag of an observe-differential read through `run`'s backend.
+#[must_use]
+pub fn observe_tag(run: Run) -> String {
+    match run {
+        Run::Baseline => "observe-restool".to_owned(),
+        Run::Candidate => "observe-portal".to_owned(),
+    }
+}
+
+/// A census row's column: the object's kind and the field.
+fn column(key: &(String, &'static str)) -> (String, &'static str) {
+    let kind = key.0.split('.').next().unwrap_or_default();
+    (kind.to_owned(), key.1)
+}
+
+/// Whether a canonical value carries no reading.
+fn empty(value: &str) -> bool {
+    matches!(value, "" | "None" | "{}")
+}
+
+/// The two readings over the columns the portal populates, and the gaps: the columns
+/// restool populates that the portal leaves empty everywhere. The projection widens on
+/// its own as the portal census gains fields.
+// ponytail: a portal regression that empties a whole column reads as a gap, not a
+// divergence; the named gaps in the gate evidence are where it shows.
+fn shared(restool: &Rows, portal: &Rows) -> (Rows, Rows, Vec<String>) {
+    let populated = |rows: &Rows| -> BTreeSet<(String, &'static str)> {
+        rows.iter()
+            .filter(|(_, value)| !empty(value))
+            .map(|(key, _)| column(key))
+            .collect()
+    };
+    let (r, p) = (populated(restool), populated(portal));
+    let gaps: BTreeSet<_> = r.difference(&p).cloned().collect();
+    let keep = |rows: &Rows| -> Rows {
+        rows.iter()
+            .filter(|(key, _)| !gaps.contains(&column(key)))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    };
+    let named = gaps.iter().map(|(kind, field)| format!("{kind} {field}"));
+    (keep(restool), keep(portal), named.collect())
+}
+
+/// The live byte-differential of one tapped capture (mc-portal-backend design D15): every
+/// frame re-renders byte-identical, and the bucket laws hold.
+///
+/// # Errors
+///
+/// Names an incoherent corpus or the first broken law.
+pub fn rerender(tap: &Corpus) -> Result<Summary, String> {
+    let mut summary = Summary::default();
+    summary.add(&diff(tap)?);
+    summary.check(tap.steps.len())?;
+    Ok(summary)
 }
 
 /// The object classes the census cannot see, as `(family, created in the root)`: the
@@ -525,6 +604,12 @@ pub struct Seams<'a> {
     pub build: &'a mut dyn FnMut(Southbound) -> Result<Box<dyn LegWire>, String>,
     /// The fixed instrument: restool's census walk, for both legs.
     pub observe: &'a mut dyn FnMut() -> Result<Census, String>,
+    /// The observe differential's root census through restool (`Run::Baseline`) or the
+    /// portal (`Run::Candidate`).
+    pub census: &'a mut dyn FnMut(Run) -> Result<Census, String>,
+    /// The gated family's carried observes through either backend, each named with its
+    /// typed reading rendered; empty when the family's production path consumes none.
+    pub family: &'a mut dyn FnMut(Run) -> Result<Vec<(String, String)>, String>,
     /// Read-backs and sysfs.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
@@ -567,6 +652,7 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         refusals: Vec::new(),
         uncounted: Vec::new(),
         attempts: Vec::new(),
+        observe: None,
     };
     // A blind spot is known before the board is touched.
     match uncounted(d.trace, d.uncounted) {
@@ -584,6 +670,13 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         }
     };
     report.findings.extend(finding(&anchor));
+    let observed = match observe_differential(d, seams, &mut report.observe)? {
+        Ok(observed) => observed,
+        Err(why) => {
+            report.verdict = Verdict::Incomplete(why);
+            return Ok(report);
+        }
+    };
     let mut legs = Vec::new();
     for (run, forcing) in [
         (Run::Baseline, Southbound::Restool),
@@ -619,13 +712,82 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
                 &canonical(&c.observed.last, &renames(d.trace, &c.records)),
             )
             .map(Divergence::Census)
-        });
+        })
+        .or(observed);
     report.verdict = match divergence {
         Some(divergence) => Verdict::Diverged(divergence),
         None if report.findings.is_empty() => Verdict::Equal,
         None => Verdict::SettleWindow,
     };
     Ok(report)
+}
+
+/// The observe differential (mc-portal-backend design D19): the root census and the gated
+/// family's carried observes, read through restool and through the portal, each under
+/// the tap. Returns the first divergence over the shared projection.
+fn observe_differential(
+    d: &Differential<'_>,
+    seams: &mut Seams<'_>,
+    evidence: &mut Option<ObserveEvidence>,
+) -> Result<Result<Option<Divergence>, Incomplete>, String> {
+    // The tap proves itself before the first bracket, as before each leg.
+    if let Some(recorder) = seams.recorder.as_mut()
+        && let Err(error) = recorder.preamble()
+    {
+        let run = Run::Baseline;
+        return Ok(Err(Incomplete::Failed { run, error }));
+    }
+    let mut reads = Vec::new();
+    for run in [Run::Baseline, Run::Candidate] {
+        let point = observe_tag(run);
+        let (census, family) = (&mut *seams.census, &mut *seams.family);
+        let transcript = &mut *seams.transcript;
+        let mut read = || -> Result<_, String> {
+            let settled = settle(&point, &mut || census(run), d.budget, transcript)?;
+            Ok((settled, family(run)))
+        };
+        let mut out = None;
+        let mut bracket = || out = Some(read());
+        match seams.recorder.as_mut() {
+            Some(recorder) => {
+                if let Err(error) = recorder.step(&point, &mut bracket) {
+                    return Ok(Err(Incomplete::Failed { run, error }));
+                }
+            }
+            None => bracket(),
+        }
+        let (settled, family) = out.expect("the bracket ran the read")?;
+        let census = match settled {
+            Ok(settled) => settled.last,
+            Err(why) => return Ok(Err(why)),
+        };
+        let family = match family {
+            Ok(family) => family,
+            Err(error) => return Ok(Err(Incomplete::Failed { run, error })),
+        };
+        reads.push((census, family));
+    }
+    let (restool, portal) = (&reads[0], &reads[1]);
+    let (r, p, gaps) = shared(&restool.0, &portal.0);
+    let family = restool.1.iter().map(|(name, _)| name.clone()).collect();
+    let recorded = evidence.insert(ObserveEvidence { family, gaps });
+    write_line(
+        seams.transcript,
+        &serde_json::json!({
+            "kind": "observe-differential",
+            "family": recorded.family,
+            "gaps": recorded.gaps,
+        }),
+    )?;
+    let named = |reads: &[(String, String)]| -> Rows {
+        reads
+            .iter()
+            .map(|(name, reading)| ((name.clone(), "reading"), reading.clone()))
+            .collect()
+    };
+    Ok(Ok(first_delta(&r, &p)
+        .or_else(|| first_delta(&named(&restool.1), &named(&portal.1)))
+        .map(Divergence::Observe)))
 }
 
 /// Drives one leg, observes it settled, tears it down, and settles the floor.
@@ -767,7 +929,10 @@ mod tests {
     use std::rc::Rc;
 
     use dpaa2_api::contract::{Actuated, Applied, Primitive};
-    use dpaa2_api::core::model::{DpniId, ObjectRef, ObservedDpni};
+    use dpaa2_api::core::model::{
+        DpmacId, DpniId, LinkType, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni,
+    };
+    use dpaa2_api::core::types::ConstructName;
 
     use super::*;
     use crate::board::adapter::{BindView, MbtStep, ObjRef, ObjView};
@@ -934,12 +1099,67 @@ mod tests {
         pause: Duration::ZERO,
     };
 
+    /// What the portal's observe-differential reading carries.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Look {
+        /// Every field restool reads.
+        Full,
+        /// The portal's census today: no dpni MAC or attribute block.
+        Partial,
+        /// [`Look::Partial`], with a dpni label restool does not read.
+        Relabelled,
+    }
+
+    /// The boot root census as `run`'s backend reads it under `look`.
+    fn boot(run: Run, look: Look) -> Census {
+        let portal = run == Run::Candidate;
+        let label = if portal && look == Look::Relabelled {
+            "eth1"
+        } else {
+            "eth0"
+        };
+        let mac = |last| Some(MacAddr::new([0, 0, 0, 0, 0, last]));
+        Census {
+            topology: ObservedTopology {
+                dpnis: vec![ObservedDpni {
+                    id: DpniId::new(0),
+                    label: Some(ConstructName::from(label)),
+                    connected_to: Some(DpmacId::new(7)),
+                    mac: if portal && look != Look::Full {
+                        None
+                    } else {
+                        mac(1)
+                    },
+                    netdev: None,
+                    attributes: BTreeMap::new(),
+                    cfg_observation: None,
+                }],
+                dpmacs: vec![ObservedDpmac {
+                    id: DpmacId::new(7),
+                    link_type: LinkType::Phy,
+                    mac: mac(9),
+                }],
+            },
+            containers: BTreeMap::new(),
+        }
+    }
+
     /// Runs the differential over `trace` with the candidate seeded `seed`, and
     /// returns the report and the transcript lines.
     fn differential(
         trace: &MbtTrace,
         seed: Seed,
         allowlist: &[(Family, bool)],
+    ) -> (Report, Vec<serde_json::Value>) {
+        differential_looking(trace, seed, allowlist, Look::Full)
+    }
+
+    /// [`differential`], with the portal's observe-differential reading under `look`.
+    fn differential_looking(
+        trace: &MbtTrace,
+        seed: Seed,
+        allowlist: &[(Family, bool)],
+        look: Look,
     ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::flip(Family::Dpni).unwrap();
@@ -955,7 +1175,9 @@ mod tests {
             }))
         };
         let w = Rc::clone(&world);
-        let mut look = move || Ok(observe(&w));
+        let mut observe_world = move || Ok(observe(&w));
+        let mut census = move |run| Ok(boot(run, look));
+        let mut family = |_| Ok(Vec::new());
         let mut transcript = Vec::new();
         let d = Differential {
             trace,
@@ -971,7 +1193,9 @@ mod tests {
             &d,
             &mut Seams {
                 build: &mut build,
-                observe: &mut look,
+                observe: &mut observe_world,
+                census: &mut census,
+                family: &mut family,
                 io: &mut Quiet,
                 transcript: &mut transcript,
                 recorder: None,
@@ -1102,5 +1326,57 @@ mod tests {
         let mut stale = UNCOUNTED.to_vec();
         stale.push((Family::Dpni, true));
         assert!(check_uncounted(&stale).unwrap_err().contains("stale"));
+    }
+
+    /// Spec "Both backends observe the same family state" over the shared projection:
+    /// identical readings pass with no gaps, and a dpio-shaped family leg records its
+    /// absence.
+    #[test]
+    fn identical_readings_pass_the_observe_differential() {
+        let (report, lines) = differential(&create(Family::Dpni), Seed::None, &UNCOUNTED);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let evidence = report.observe.expect("the observe differential completed");
+        assert_eq!(evidence.family, Vec::<String>::new());
+        assert_eq!(evidence.gaps, Vec::<String>::new());
+        assert!(lines.iter().any(|l| l["kind"] == "observe-differential"));
+        assert!(lines.iter().any(|l| l["point"] == "observe-portal"));
+    }
+
+    /// Positive control: a divergence inside the shared projection fails, naming the row.
+    #[test]
+    fn a_shared_field_divergence_fails_the_observe_differential() {
+        let trace = create(Family::Dpni);
+        let (report, _) = differential_looking(&trace, Seed::None, &UNCOUNTED, Look::Relabelled);
+        let Verdict::Diverged(Divergence::Observe(delta)) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!((delta.object.as_str(), delta.field), ("dpni.0", "label"));
+        assert!(!report.verdict.pass());
+    }
+
+    /// A field only restool reads is a named gap, never a divergence.
+    #[test]
+    fn an_excluded_field_is_a_named_gap() {
+        let trace = create(Family::Dpni);
+        let (report, _) = differential_looking(&trace, Seed::None, &UNCOUNTED, Look::Partial);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(report.observe.unwrap().gaps, ["dpni mac"]);
+    }
+
+    /// The live byte-differential: a banked capture re-renders clean, and a flipped
+    /// operand byte fails the law.
+    #[test]
+    fn a_tapped_capture_rerenders_or_fails() {
+        let text = include_str!("../../../../models/board/V-DPSW-2/capture-dprc-list.mc");
+        let mut tap = Corpus::parse(text).unwrap();
+        let clean = rerender(&tap).unwrap();
+        assert!(clean.clean > 0, "{clean:?}");
+        let at = tap
+            .steps
+            .iter()
+            .position(|s| s.cmd_id >> 4 == 0x159)
+            .expect("a get_obj_count frame");
+        tap.steps[at].cmd[20] ^= 0xff;
+        assert!(rerender(&tap).unwrap_err().contains("diverged"));
     }
 }

@@ -80,9 +80,33 @@ be named bracketing chatter. One `"kind": "referee"` line per completed leg
 records the bucket sums; a broken referee law, or a missing or unparsable
 capture, is named in that line's `error`. The command then folds the
 transcript into a verdict file beside it and exits nonzero unless the
-candidate passed and both referee lines are clean.
+candidate passed, both referee lines are clean, and the observe-bytes line
+of step 3 is clean.
 
-### Step 3 — the bead dpaa2-controlplane-vum batch
+### Step 3 — the observe differential
+
+The `livediff` command of step 2 runs this step too, once the anchor census
+settles and before the baseline leg (mc-portal-backend design D19). The root
+census is read once through restool and once through the portal, each under
+its own tap bracket (`capture-observe-restool.mc`,
+`capture-observe-portal.mc`), and the two typed readings are compared over
+the shared projection: every census column the portal populates. A column
+restool populates and the portal leaves empty is a named gap, never
+compared. Today's gaps are the dpni MAC and attribute block (until the dpni
+observer plug, portal-carried-surface task 3.2) and the child containers
+(until the dprc slice, portal-carried-surface task 3.7). The operator checks
+that the gaps named are exactly these.
+
+dpio's production path consumes no observation (its readbacks have no
+consumer), so its family leg is the recorded absence: an empty `family`
+list. One `"kind": "observe-differential"` line names the family list and
+the gaps. A reading that differs inside the shared projection fails the
+candidate as `Diverged(Observe(..))`. One `"kind": "observe-bytes"` line
+then re-renders the portal bracket's frames through the offline
+byte-differential (mc-portal-backend design D15); a diverged frame, residue,
+or a missing capture is named in its `error` and fails the run.
+
+### Step 4 — the bead dpaa2-controlplane-vum batch
 
 The V-HARVEST-1 corpus holds no GET_API_VERSION frame for dpio, dpcon, or
 dpmcp (DPIO_CMD 0xa03, DPCON_CMD 0xa08, DPMCP_CMD 0xa0b). In restool at
@@ -103,16 +127,17 @@ done
 Each family's first resident object answers; `info` mutates nothing. A
 family with no resident object is recorded as such, not a failure.
 
-### Step 4 — bring-home artifacts
+### Step 5 — bring-home artifacts
 
 The operator archives the results directory whole:
 
-- `transcript.jsonl` — every step, observation, teardown, livediff, and
-  referee line.
+- `transcript.jsonl` — every step, observation, teardown, livediff,
+  referee, observe-differential, and observe-bytes line.
 - The capture files, each with its `.err` sibling: `capture-selftest.mc`
-  (the last leg's self-test), `capture-trace-restool.mc` (baseline leg),
+  (the last leg's self-test), `capture-observe-restool.mc` and
+  `capture-observe-portal.mc` (step 3), `capture-trace-restool.mc` (baseline leg),
   `capture-trace-ledger--dpio-flipped-to-portal.mc` (candidate leg), and
-  `capture-phase-vum-api-version.mc` from step 3.
+  `capture-phase-vum-api-version.mc` from step 4.
 - `dmesg.txt` — the kernel log from the run's start marker on.
 - `transcript.verdict.json` — the verdict folded from the transcript.
 

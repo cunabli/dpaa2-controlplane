@@ -674,15 +674,13 @@ fn run_livediff(
     run: RunClass,
     transcript: &Path,
 ) -> Result<ExitCode, String> {
-    use dpaa2_api::contract::McControl;
-    use dpaa2_verify::board::livediff::{self, Census};
+    use dpaa2_verify::board::livediff;
 
-    let candidate = Southbound::flip(
-        dpaa2_api::core::family::ALL_FAMILIES
-            .into_iter()
-            .find(|f| f.as_str() == flip)
-            .ok_or_else(|| format!("unknown family `{flip}`"))?,
-    )?;
+    let gated = dpaa2_api::core::family::ALL_FAMILIES
+        .into_iter()
+        .find(|f| f.as_str() == flip)
+        .ok_or_else(|| format!("unknown family `{flip}`"))?;
+    let candidate = Southbound::flip(gated)?;
     let json =
         std::fs::read_to_string(trace).map_err(|e| format!("reading {}: {e}", trace.display()))?;
     let parsed = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?;
@@ -702,12 +700,14 @@ fn run_livediff(
     let mut recorder = dpaa2_verify::board::capture::BpftraceRecorder::new(bpftrace, &results);
     // The census instrument is restool on both legs (mc-portal-backend design D8).
     let instrument = dpaa2_mc::RestoolMc::new();
-    let mut observe = || -> Result<Census, String> {
-        Ok(Census {
-            topology: instrument.observe().map_err(|e| e.to_string())?,
-            containers: instrument.observe_containers().map_err(|e| e.to_string())?,
-        })
+    let mut observe = || read_census(&instrument);
+    // The observe differential reads through the portal directly (mc-portal-backend design D19).
+    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+    let mut census = |run: livediff::Run| match run {
+        livediff::Run::Baseline => read_census(&instrument),
+        livediff::Run::Candidate => read_census(&portal),
     };
+    let mut family = |_: livediff::Run| family_reads(gated);
     let report = livediff::run(
         &livediff::Differential {
             trace: &parsed,
@@ -719,6 +719,8 @@ fn run_livediff(
         &mut livediff::Seams {
             build: &mut leg_wire,
             observe: &mut observe,
+            census: &mut census,
+            family: &mut family,
             io: &mut LiveBoard,
             transcript: &mut out,
             recorder: Some(&mut recorder),
@@ -732,6 +734,10 @@ fn run_livediff(
         "findings": format!("{:?}", report.findings),
         "refusals": format!("{:?}", report.refusals),
         "uncounted": report.uncounted,
+        "observe": report.observe.as_ref().map(|o| serde_json::json!({
+            "family": o.family,
+            "gaps": o.gaps,
+        })),
     });
     std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
         .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
@@ -747,6 +753,13 @@ fn run_livediff(
             refereed = false;
             eprintln!("referee ({forcing}): {e}");
         }
+        std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
+            .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
+    }
+    // The portal's observe frames re-render byte-identical (mc-portal-backend design D15, D19).
+    if report.observe.is_some() {
+        let line = observe_bytes(&results);
+        refereed &= line["error"].is_null();
         std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
             .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
     }
@@ -787,6 +800,53 @@ fn leg_wire(
         &forcing.projection(),
         false,
     )))
+}
+
+/// One census through `mc`; a census the portal does not carry yet reads empty and lands
+/// in the observe differential's gaps.
+fn read_census(
+    mc: &dyn dpaa2_api::contract::McControl,
+) -> Result<dpaa2_verify::board::livediff::Census, String> {
+    let containers = match mc.observe_containers() {
+        Err(dpaa2_api::core::error::Error::NotCarried { .. }) => std::collections::BTreeMap::new(),
+        other => other.map_err(|e| e.to_string())?,
+    };
+    Ok(dpaa2_verify::board::livediff::Census {
+        topology: mc.observe().map_err(|e| e.to_string())?,
+        containers,
+    })
+}
+
+/// The gated family's carried observes for the observe differential. dpio's readbacks
+/// have no production consumer (K1), so its leg is the recorded absence; a family whose
+/// observes are not wired here refuses loudly.
+fn family_reads(gated: dpaa2_api::core::family::Family) -> Result<Vec<(String, String)>, String> {
+    match gated {
+        dpaa2_api::core::family::Family::Dpio => Ok(Vec::new()),
+        other => Err(format!("no observe differential is wired for {other}")),
+    }
+}
+
+/// The live byte-differential of the portal's observe capture beside the transcript, as
+/// one transcript line whose `error` names a broken law or a missing capture.
+fn observe_bytes(results: &Path) -> serde_json::Value {
+    let tag =
+        dpaa2_verify::board::livediff::observe_tag(dpaa2_verify::board::livediff::Run::Candidate);
+    let path = results.join(dpaa2_verify::board::capture::capture_file(&tag, "mc"));
+    let judged = std::fs::read_to_string(&path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))
+        .and_then(|text| dpaa2_verify::board::capture::Corpus::parse(&text))
+        .and_then(|tap| dpaa2_verify::board::livediff::rerender(&tap));
+    match judged {
+        Ok(s) => serde_json::json!({
+            "kind": "observe-bytes",
+            "clean": s.clean,
+            "chatter": s.chatter,
+            "undecodable": s.undecodable,
+            "error": null,
+        }),
+        Err(e) => serde_json::json!({"kind": "observe-bytes", "error": e}),
+    }
 }
 
 /// Referees one completed leg: its tap capture beside the transcript against the

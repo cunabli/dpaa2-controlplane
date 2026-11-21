@@ -29,7 +29,7 @@
       `pool_destroy` legs single-family vs cross-family, settle the
       altitude, then carry them; verify the shared contract suite passes
       the portal unforked and the precondition turns green for dpio.
-- [ ] 2.2 Implement the observe differential in the livediff instrument
+- [x] 2.2 Implement the observe differential in the livediff instrument
       (mc-portal-backend D19, the held design): the family's carried
       observes plus the root-census instrument check through both
       backends under the tap; verify offline against the fake MC with a
