@@ -1,14 +1,27 @@
 # Tasks
 
-## 1. Flip precondition (D1)
+## 1. Foundations (D5, D6)
 
-- [ ] 1.1 Land the consumed-surface precondition: enumerate each
-      family's dispatch-routed composites from the routing itself, hold
-      any transcription with a drift check, and extend the premature-flip
-      refusal so a portal row for a family with an uncarried routed
-      method fails at compile-test time; verify the check names the
-      uncarried method and passes for dpmac (already complete) while
-      refusing every other family today.
+- [ ] 1.1 Complete the catalogue over the dispatch-consumed surface
+      (bead ogz): the nine missing consumed verbs gain IR rows, the
+      ledger re-derives, and the both-ways coverage check lands; verify
+      the check names a deliberately removed row and the exported ledger
+      counts grow accordingly.
+- [ ] 1.2 Land the `set_locked` encode arm (bead ykb) with its fixture
+      and sweep-pin updates; verify the whitelist sweep and ledger
+      checks stay green.
+- [ ] 1.3 Land the choreography model (D6): the Quint routing law over
+      ledger state × composite → per-leg backend, invariants replayed
+      against the dispatch implementation per rule 6; verify the
+      no-refused-leg and single-family-never-splits invariants hold and
+      the replay re-derives the implementation's routing.
+- [ ] 1.4 Land the consumed-surface precondition (D1) over the completed
+      catalogue: enumerate each family's dispatch-routed composites from
+      the routing itself, hold any transcription with a drift check, and
+      extend the premature-flip refusal so a portal row for a family
+      with an uncarried routed method fails at compile-test time; verify
+      the check names the uncarried method and passes for dpmac (already
+      complete) while refusing every other family today.
 
 ## 2. dpio slice — unblocks the calibration sitting
 

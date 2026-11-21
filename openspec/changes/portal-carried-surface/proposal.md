@@ -14,6 +14,14 @@ intents through the portal needs every composite the engine consumes.
 
 ## What Changes
 
+- Catalogue completeness lands first: the nine production-consumed verbs
+  missing from the IR catalogue (bead ogz) gain rows and the ledger
+  re-derives, and `set_locked` gains its encode arm (bead ykb) — the
+  flip precondition certifies only over a complete catalogue.
+- The mid-campaign composite choreography gets a Quint model: ledger
+  state × composite → per-leg backend routing, its invariants replayed
+  against the dispatch implementation (rule 6), reused by every carry
+  slice and later by the tier-C families.
 - Per-family carry slices land the portal `McControl` composites each
   family's production path consumes: dpio/dpcon/dpmcp/dpbp
   (`<fam>_create`, `pool_destroy`), dpni (`dpni_get_link_state`),
@@ -45,3 +53,9 @@ _None — the behavior belongs to existing capabilities._
 - `mbt-harness`: the observe differential becomes implementable per
   family — the requirement gains the carry-slice coupling and the
   root-census instrument check.
+- `interface-descriptor-ir`: the catalogue is complete over the
+  dispatch-consumed surface — every verb a production composite issues
+  has a catalogue row, so the ledger cannot undercount.
+- `formal-models`: the composite choreography model — per-leg backend
+  routing under a partially migrated ledger, replayed against the
+  implementation.

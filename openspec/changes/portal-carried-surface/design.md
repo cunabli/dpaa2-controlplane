@@ -20,7 +20,9 @@ spec.
 Goals:
 
 - Every family the ledger can flip has its consumed composite surface
-  carried before its sitting, enforced by a compiled precondition.
+  carried before its sitting, enforced by a compiled precondition — so
+  each family flips exactly once, after its whole ladder stands, never
+  twice.
 - The D19 observe differential becomes implementable and lands in the
   livediff instrument.
 - The carried surface is complete enough at campaign end to found the
@@ -33,6 +35,15 @@ Non-Goals:
 - Wire-primitive encoders — those stay in mc-portal-backend (the dpmac
   create/destroy arms ride its 7.2 round).
 - New capture machinery — the tap and referee are mc-portal-backend's.
+- The tier-C families (dpaiop, dpci, dpdcei, dpdmai, dprtc, dpdbg) —
+  per-family changes under roadmap #13, climbing the same ladder with
+  this change's machinery reused.
+- CLI/script workflow parity (the ls-addni/ls-listmac/ls-delete
+  surface) — out of scope by ruling; the parity map is the ledger plus
+  the tier-C ladders, nothing else.
+- Retiring restool from the verify harness — restool remains the
+  independent differential instrument; a differential needs an
+  instrument that is not the thing under test.
 
 ## Decisions
 
@@ -66,6 +77,22 @@ remain only where every inner verb belongs to the one family. This is
 the bead-t4s choreography direction pulled forward for exactly the
 composites that need it; the full composites-as-choreography endgame
 stays on t4s.
+
+**D5 — Catalogue completeness precedes the precondition.** The
+precondition certifies a family complete by walking its catalogue-backed
+ledger rows, so an undercounting catalogue would certify blind: the nine
+missing consumed verbs (bead ogz) and the `set_locked` encode arm (bead
+ykb) land before the precondition task, and the precondition's own check
+asserts the catalogue covers the dispatch-consumed surface both ways.
+
+**D6 — The choreography is modeled, not only checked.** A Quint model
+states the routing law: for each ledger state and each composite, which
+backend carries each internal leg. Its invariants (no leg rides a
+backend its family's rows refuse; a half-flipped ledger never splits a
+single-family composite) replay against the dispatch implementation —
+the rule-6 twin pattern. The compiled precondition and drift pins remain
+the enforcement; the model is the exhaustive statement the pointwise
+checks are instances of, and tier-C families inherit it unchanged.
 
 ## Open Questions
 
