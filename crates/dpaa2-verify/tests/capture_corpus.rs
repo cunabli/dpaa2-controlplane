@@ -60,10 +60,11 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 
 /// Compiled verbs with no banked instance, named so a new gap fails until
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
-/// Empty: every compiled verb has a corpus instance. The vum gaps (dpio,
+/// One entry: dprc `set_locked` has no banked capture yet; it goes stale at
+/// the sitting that runs `dprc set-locked` under the tap. The vum gaps (dpio,
 /// dpcon, dpmcp `GET_API_VERSION`) are not compiled verbs, so they cannot
 /// appear here.
-const UNCOVERED: &[(&str, &str)] = &[];
+const UNCOVERED: &[(&str, &str)] = &[("dprc", "set_locked")];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -176,7 +177,11 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let run = run(&corpora);
     let err = check_uncovered(&run.covered, UNCOVERED).unwrap_err();
     assert!(err.contains("set_prim_mac"), "{err}");
-    let named = [("dpni", "set_prim_mac"), ("dprc", "get_obj")];
+    let named = [
+        ("dpni", "set_prim_mac"),
+        ("dprc", "set_locked"),
+        ("dprc", "get_obj"),
+    ];
     let stale = check_uncovered(&run.covered, &named).unwrap_err();
     assert!(
         stale.contains("get_obj") && stale.contains("stale"),

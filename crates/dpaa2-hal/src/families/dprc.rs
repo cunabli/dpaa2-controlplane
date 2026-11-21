@@ -412,7 +412,7 @@ fn object_id(response: &ResponseFrame) -> u32 {
     response.param_u32(0)
 }
 
-// The allowlisted, board-captured verbs carried on a dprc token (descriptor
+// The allowlisted, capture- or header-cited verbs carried on a dprc token (descriptor
 // IR allowlist rows, dprc; ADR-0026). A child create or destroy is a dprc verb
 // whatever its id's family prefix (mc-portal-backend design D4). Readbacks
 // decode only what dpaa2-mc consumes (`docs/findings/mc-response-surface.md`
@@ -571,6 +571,25 @@ family_verbs! {
         }
         decode_operands |frame| {
             Some(SetObjLabel(object_at(frame, 24)?, frame.param_u32(0), label_at(frame, 8)?))
+        }
+        decode |_response| {}
+    }
+
+    /// `DPRC_CMDID_SET_LOCKED`; operands: child container id, locked. `struct
+    /// dprc_cmd_set_locked`: `locked` u8 at params 0, `child_container_id` le32
+    /// at params 4 (`restool/mc_v10/fsl_dprc_cmd.h`:110; `restool/mc_v10/dprc.c`:253).
+    SetLocked(pub u32, pub bool) as "set_locked" = CommandId::v1(0x16b), Capabilities::NET_ADMIN => () {
+        encode |SetLocked(child, locked), frame| {
+            frame.set_param_u8(0, u8::from(*locked));
+            frame.set_param_u32(4, *child);
+        }
+        decode_operands |frame| {
+            let locked = match frame.param_u8(0) {
+                1 => true,
+                0 => false,
+                _ => return None,
+            };
+            Some(SetLocked(frame.param_u32(4), locked))
         }
         decode |_response| {}
     }
@@ -2001,6 +2020,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn set_locked_matches_the_header_layout() {
+        // No banked capture carries 0x16b1; layout-backed until harvested (precedent: bead dpaa2-controlplane-vum).
+        let layout: [u8; 64] = [
+            0x00, 0x00, 0x01, 0x00, 0x3a, 0x01, 0xb1, 0x16, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(sent(token_of(&layout), SetLocked(2, true)).0, layout);
+    }
+
     // Under the label-field mask the empty label is the all-zero field `None` encodes (0gc).
     #[test]
     fn an_unlabeled_create_cont_matches_the_captured_frame_under_the_mask() {
@@ -2416,6 +2448,10 @@ mod tests {
         let mut frame = encoded(&Assign(1, ObjectType::Dpni, 2, false), 0);
         frame.set_param_u32(4, 0x3);
         assert_eq!(Assign::decode_operands(&frame), None);
+        // A locked byte past the 0/1 bit.
+        let mut frame = encoded(&SetLocked(2, true), 0);
+        frame.set_param_u8(0, 2);
+        assert_eq!(SetLocked::decode_operands(&frame), None);
         // A label field with no NUL.
         let mut frame = encoded(&CreateContainer(0, Label::try_from("x").ok()), 0);
         set_bytes(&mut frame, 16, &[b'x'; 16]);

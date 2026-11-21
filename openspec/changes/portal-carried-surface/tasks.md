@@ -7,7 +7,7 @@
       ledger re-derives, and the both-ways coverage check lands; verify
       the check names a deliberately removed row and the exported ledger
       counts grow accordingly.
-- [ ] 1.2 Land the `set_locked` encode arm (bead ykb) with its fixture
+- [x] 1.2 Land the `set_locked` encode arm (bead ykb) with its fixture
       and sweep-pin updates; verify the whitelist sweep and ledger
       checks stay green.
 - [ ] 1.3 Land the choreography model (D6): the Quint routing law over
