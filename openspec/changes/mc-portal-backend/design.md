@@ -111,11 +111,16 @@ asynchronous; restool's spawn latency masked races the in-process portal
 will expose — a pre-settle delta is a settle-window finding, not a
 divergence).
 
-**D8 — Campaign: one family at a time, leaves first, dprc last.** Each
-step gates exactly one family against an otherwise-restool baseline so a
-divergence attributes to the newest encoders. Board confirmations batch
-several families per sitting (sittings are the scarce resource; the
-offline gate did the volume).
+**D8 — Campaign: one family at a time, calibration first, then
+risk-descending, dprc last.** Each step gates exactly one family against
+an otherwise-restool baseline so a divergence attributes to the newest
+encoders. The first family calibrates the gate instrument itself: the
+richest-corpus family goes first because a first-sitting failure must
+attribute to the gate machinery, not the family; the rest follow in
+descending risk so real errors surface earliest on a trusted instrument.
+dprc stays last — its verbs carry every family's wiring. Board
+confirmations batch several families per sitting (sittings are the
+scarce resource; the offline gate did the volume).
 
 **D9 — Error mapping lands first; the uapi path types refusals by
 static disambiguation.** The enumerated MC status → typed refusal table
@@ -365,17 +370,19 @@ it from this planner is deferred (bead dpaa2-controlplane-t4s).
 ## Migration Plan
 
 Phase order inside the change: codec substrate + handle typestates +
-status mapping (D9) → ledger generator red/green → first leaf family
-through the five-signal gate → remaining leaves batched → pool/wiring
-families → dprc last → restool demoted to oracle-only; the incident lever
+status mapping (D9) → ledger generator red/green → calibration family
+(dpmac) through the five-signal gate → high-risk wiring families
+risk-descending → remaining leaves batched → dprc last → restool
+demoted to oracle-only; the incident lever
 is the standing rollback at every step (flip back = one flag, no
 rebuild). The ADR-0024 witness re-arm and the contention row ride the
 first suitable sitting after dprc migrates.
 
 ## Open Questions
 
-- Which leaf family goes first (dpseci has the read-slice precedent;
-  dpmac has the richest banked captures) — pick at apply time from corpus
-  coverage; does not change specs or tasks.
+- Which family goes first — settled at the 7.x grilling: dpmac
+  calibrates the gate instrument (richest banked captures), then
+  dpni/dpsw/dpdmux risk-descending, then dpseci and the unit-readback
+  leaves (dpio/dpcon/dpmcp/dpbp), dprc last per D8.
 - Whether the batched board confirmations need one sitting or two —
   decided by sitting logistics, not design.

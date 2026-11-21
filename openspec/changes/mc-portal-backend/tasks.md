@@ -168,17 +168,19 @@
 
 ## 7. Migration campaign (D8)
 
-- [ ] 7.1 Gate the first leaf family through the five-signal template
-      (offline byte-diff, decode fixtures, error rows, batched board
-      confirmation, ledger flip with evidence); verify the ledger row
-      flips green with all five linked.
-- [ ] 7.2 Gate the remaining leaf families in ledger order, one family per
-      step against an otherwise-restool baseline, board confirmations
-      batched per sitting; verify each family's ledger row flips with
-      evidence before the next starts.
-- [ ] 7.3 Gate the pool and wiring families (dpbp/dpio/dpcon/dpmcp, dpni,
-      dpmac, dpsw, dpdmux) under the same discipline; verify ledger rows
-      green with evidence.
+- [ ] 7.1 Gate dpmac first — the instrument-calibration family: its
+      corpus is the richest banked, so a first-sitting failure attributes
+      to the gate machinery, not the family — through the five-signal
+      template (offline byte-diff, decode fixtures, error rows, batched
+      board confirmation, ledger flip with evidence); verify the ledger
+      row flips green with all five linked.
+- [ ] 7.2 Gate the high-risk wiring families risk-descending — dpni,
+      dpsw, dpdmux — one family per step against an otherwise-restool
+      baseline, board confirmations batched per sitting; verify each
+      family's ledger row flips with evidence before the next starts.
+- [ ] 7.3 Gate the remaining families — dpseci, then the unit-readback
+      leaves dpio/dpcon/dpmcp/dpbp — under the same discipline; verify
+      ledger rows green with evidence.
 - [ ] 7.4 Gate dprc last (create/destroy/assign/connect/label/observe —
       the verbs every family's wiring rides); verify the full-portal run
       of the frozen MVP suite matches the restool baseline settled state
