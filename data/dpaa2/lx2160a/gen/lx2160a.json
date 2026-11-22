@@ -6205,6 +6205,23 @@
                     }
                 },
                 {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L248",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 248,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
                     "id": "V-HARVEST-1/capture-phase-4-dpio-dpseci@L1042",
                     "file": "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc",
                     "line": 1042,
@@ -6691,6 +6708,57 @@
                     "id": "V-DPSW-5/capture-04-step-3-switched-converge@L21370",
                     "file": "models/board/V-DPSW-5/corpus/capture-04-step-3-switched-converge.mc",
                     "line": 21370,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L256",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 256,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L257",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 257,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L264",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 264,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",

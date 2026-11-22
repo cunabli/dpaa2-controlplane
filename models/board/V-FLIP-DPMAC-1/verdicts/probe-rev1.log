@@ -1,0 +1,341 @@
++ restool dprc show dprc.1
+  stdout: dprc.1 contains 97 objects:
+  stdout: object		label		plugged-state
+  stdout: dpni.0				plugged
+  stdout: dpbp.0				plugged
+  stdout: dpmac.17			plugged
+  stdout: dpmac.10			plugged
+  stdout: dpmac.9				plugged
+  stdout: dpmac.8				plugged
+  stdout: dpmac.7				plugged
+  stdout: dpmac.6				plugged
+  stdout: dpmac.5				plugged
+  stdout: dpmac.4				plugged
+  stdout: dpmac.3				plugged
+  stdout: dpseci.0			plugged
+  stdout: dpmcp.52			plugged
+  stdout: dpmcp.51			plugged
+  stdout: dpmcp.50			plugged
+  stdout: dpmcp.49			plugged
+  stdout: dpmcp.48			plugged
+  stdout: dpmcp.47			plugged
+  stdout: dpmcp.46			plugged
+  stdout: dpmcp.45			plugged
+  stdout: dpmcp.44			plugged
+  stdout: dpmcp.43			plugged
+  stdout: dpmcp.42			plugged
+  stdout: dpmcp.41			plugged
+  stdout: dpmcp.40			plugged
+  stdout: dpmcp.39			plugged
+  stdout: dpmcp.38			plugged
+  stdout: dpmcp.37			plugged
+  stdout: dpmcp.36			plugged
+  stdout: dpmcp.35			plugged
+  stdout: dpmcp.34			plugged
+  stdout: dpmcp.33			plugged
+  stdout: dpmcp.32			plugged
+  stdout: dpmcp.31			plugged
+  stdout: dpmcp.30			plugged
+  stdout: dpmcp.29			plugged
+  stdout: dpmcp.28			plugged
+  stdout: dpmcp.27			plugged
+  stdout: dpmcp.26			plugged
+  stdout: dpmcp.25			plugged
+  stdout: dpmcp.24			plugged
+  stdout: dpmcp.23			plugged
+  stdout: dpmcp.22			plugged
+  stdout: dpmcp.21			plugged
+  stdout: dpmcp.20			plugged
+  stdout: dpmcp.19			plugged
+  stdout: dpmcp.18			plugged
+  stdout: dpmcp.17			plugged
+  stdout: dpmcp.16			plugged
+  stdout: dpmcp.15			plugged
+  stdout: dpmcp.14			plugged
+  stdout: dpmcp.13			plugged
+  stdout: dpmcp.12			plugged
+  stdout: dpmcp.11			plugged
+  stdout: dpmcp.10			plugged
+  stdout: dpmcp.9				plugged
+  stdout: dpmcp.8				plugged
+  stdout: dpmcp.7				plugged
+  stdout: dpmcp.6				plugged
+  stdout: dpmcp.5				plugged
+  stdout: dpmcp.4				plugged
+  stdout: dpmcp.3				plugged
+  stdout: dpmcp.2				plugged
+  stdout: dpmcp.1				plugged
+  stdout: dprtc.0				plugged
+  stdout: dpio.15				plugged
+  stdout: dpio.14				plugged
+  stdout: dpio.13				plugged
+  stdout: dpio.12				plugged
+  stdout: dpio.11				plugged
+  stdout: dpio.10				plugged
+  stdout: dpio.9				plugged
+  stdout: dpio.8				plugged
+  stdout: dpio.7				plugged
+  stdout: dpio.6				plugged
+  stdout: dpio.5				plugged
+  stdout: dpio.4				plugged
+  stdout: dpio.3				plugged
+  stdout: dpio.2				plugged
+  stdout: dpio.1				plugged
+  stdout: dpio.0				plugged
+  stdout: dpcon.15			plugged
+  stdout: dpcon.14			plugged
+  stdout: dpcon.13			plugged
+  stdout: dpcon.12			plugged
+  stdout: dpcon.11			plugged
+  stdout: dpcon.10			plugged
+  stdout: dpcon.9				plugged
+  stdout: dpcon.8				plugged
+  stdout: dpcon.7				plugged
+  stdout: dpcon.6				plugged
+  stdout: dpcon.5				plugged
+  stdout: dpcon.4				plugged
+  stdout: dpcon.3				plugged
+  stdout: dpcon.2				plugged
+  stdout: dpcon.1				plugged
+  stdout: dpcon.0				plugged
+  exit: 0
+pre-state driver link: ../../../../../../bus/fsl-mc/drivers/fsl_dpaa2_mac
++ echo dpmac.5 > /sys/bus/fsl-mc/drivers/fsl_dpaa2_mac/unbind
+driver link gone
++ restool dpmac destroy dpmac.5
+  stdout: dpmac.5 is destroyed
+  exit: 0
++ restool dpmac create --mac-id=5
+  stdout: dpmac.5 is created under dprc.1
+  exit: 0
+created dpmac.5: the created id equals the mac id (b)
++ restool dpmac create --mac-id=11
+  stderr: MC error: Invalid state (status 0xc)
+  exit: 237
+dpmac create --mac-id=11 refused: the stderr above is the boundary's refusal shape (d)
++ restool dprc show dprc.1
+  stdout: dprc.1 contains 97 objects:
+  stdout: object		label		plugged-state
+  stdout: dpni.0				plugged
+  stdout: dpbp.0				plugged
+  stdout: dpmac.5				unplugged
+  stdout: dpmac.17			plugged
+  stdout: dpmac.10			plugged
+  stdout: dpmac.9				plugged
+  stdout: dpmac.8				plugged
+  stdout: dpmac.7				plugged
+  stdout: dpmac.6				plugged
+  stdout: dpmac.4				plugged
+  stdout: dpmac.3				plugged
+  stdout: dpseci.0			plugged
+  stdout: dpmcp.52			plugged
+  stdout: dpmcp.51			plugged
+  stdout: dpmcp.50			plugged
+  stdout: dpmcp.49			plugged
+  stdout: dpmcp.48			plugged
+  stdout: dpmcp.47			plugged
+  stdout: dpmcp.46			plugged
+  stdout: dpmcp.45			plugged
+  stdout: dpmcp.44			plugged
+  stdout: dpmcp.43			plugged
+  stdout: dpmcp.42			plugged
+  stdout: dpmcp.41			plugged
+  stdout: dpmcp.40			plugged
+  stdout: dpmcp.39			plugged
+  stdout: dpmcp.38			plugged
+  stdout: dpmcp.37			plugged
+  stdout: dpmcp.36			plugged
+  stdout: dpmcp.35			plugged
+  stdout: dpmcp.34			plugged
+  stdout: dpmcp.33			plugged
+  stdout: dpmcp.32			plugged
+  stdout: dpmcp.31			plugged
+  stdout: dpmcp.30			plugged
+  stdout: dpmcp.29			plugged
+  stdout: dpmcp.28			plugged
+  stdout: dpmcp.27			plugged
+  stdout: dpmcp.26			plugged
+  stdout: dpmcp.25			plugged
+  stdout: dpmcp.24			plugged
+  stdout: dpmcp.23			plugged
+  stdout: dpmcp.22			plugged
+  stdout: dpmcp.21			plugged
+  stdout: dpmcp.20			plugged
+  stdout: dpmcp.19			plugged
+  stdout: dpmcp.18			plugged
+  stdout: dpmcp.17			plugged
+  stdout: dpmcp.16			plugged
+  stdout: dpmcp.15			plugged
+  stdout: dpmcp.14			plugged
+  stdout: dpmcp.13			plugged
+  stdout: dpmcp.12			plugged
+  stdout: dpmcp.11			plugged
+  stdout: dpmcp.10			plugged
+  stdout: dpmcp.9				plugged
+  stdout: dpmcp.8				plugged
+  stdout: dpmcp.7				plugged
+  stdout: dpmcp.6				plugged
+  stdout: dpmcp.5				plugged
+  stdout: dpmcp.4				plugged
+  stdout: dpmcp.3				plugged
+  stdout: dpmcp.2				plugged
+  stdout: dpmcp.1				plugged
+  stdout: dprtc.0				plugged
+  stdout: dpio.15				plugged
+  stdout: dpio.14				plugged
+  stdout: dpio.13				plugged
+  stdout: dpio.12				plugged
+  stdout: dpio.11				plugged
+  stdout: dpio.10				plugged
+  stdout: dpio.9				plugged
+  stdout: dpio.8				plugged
+  stdout: dpio.7				plugged
+  stdout: dpio.6				plugged
+  stdout: dpio.5				plugged
+  stdout: dpio.4				plugged
+  stdout: dpio.3				plugged
+  stdout: dpio.2				plugged
+  stdout: dpio.1				plugged
+  stdout: dpio.0				plugged
+  stdout: dpcon.15			plugged
+  stdout: dpcon.14			plugged
+  stdout: dpcon.13			plugged
+  stdout: dpcon.12			plugged
+  stdout: dpcon.11			plugged
+  stdout: dpcon.10			plugged
+  stdout: dpcon.9				plugged
+  stdout: dpcon.8				plugged
+  stdout: dpcon.7				plugged
+  stdout: dpcon.6				plugged
+  stdout: dpcon.5				plugged
+  stdout: dpcon.4				plugged
+  stdout: dpcon.3				plugged
+  stdout: dpcon.2				plugged
+  stdout: dpcon.1				plugged
+  stdout: dpcon.0				plugged
+  exit: 0
+plugged state: booted 'plugged', recreated 'unplugged'
++ restool dprc assign dprc.1 --object=dpmac.5 --plugged=1
+  exit: 0
++ echo dpmac.5 > /sys/bus/fsl-mc/drivers/fsl_dpaa2_mac/bind
+the bind write failed; settling through the bus
+post-state driver link: ../../../../../../bus/fsl-mc/drivers/fsl_dpaa2_mac
++ restool dprc show dprc.1
+  stdout: dprc.1 contains 97 objects:
+  stdout: object		label		plugged-state
+  stdout: dpni.0				plugged
+  stdout: dpbp.0				plugged
+  stdout: dpmac.5				plugged
+  stdout: dpmac.17			plugged
+  stdout: dpmac.10			plugged
+  stdout: dpmac.9				plugged
+  stdout: dpmac.8				plugged
+  stdout: dpmac.7				plugged
+  stdout: dpmac.6				plugged
+  stdout: dpmac.4				plugged
+  stdout: dpmac.3				plugged
+  stdout: dpseci.0			plugged
+  stdout: dpmcp.52			plugged
+  stdout: dpmcp.51			plugged
+  stdout: dpmcp.50			plugged
+  stdout: dpmcp.49			plugged
+  stdout: dpmcp.48			plugged
+  stdout: dpmcp.47			plugged
+  stdout: dpmcp.46			plugged
+  stdout: dpmcp.45			plugged
+  stdout: dpmcp.44			plugged
+  stdout: dpmcp.43			plugged
+  stdout: dpmcp.42			plugged
+  stdout: dpmcp.41			plugged
+  stdout: dpmcp.40			plugged
+  stdout: dpmcp.39			plugged
+  stdout: dpmcp.38			plugged
+  stdout: dpmcp.37			plugged
+  stdout: dpmcp.36			plugged
+  stdout: dpmcp.35			plugged
+  stdout: dpmcp.34			plugged
+  stdout: dpmcp.33			plugged
+  stdout: dpmcp.32			plugged
+  stdout: dpmcp.31			plugged
+  stdout: dpmcp.30			plugged
+  stdout: dpmcp.29			plugged
+  stdout: dpmcp.28			plugged
+  stdout: dpmcp.27			plugged
+  stdout: dpmcp.26			plugged
+  stdout: dpmcp.25			plugged
+  stdout: dpmcp.24			plugged
+  stdout: dpmcp.23			plugged
+  stdout: dpmcp.22			plugged
+  stdout: dpmcp.21			plugged
+  stdout: dpmcp.20			plugged
+  stdout: dpmcp.19			plugged
+  stdout: dpmcp.18			plugged
+  stdout: dpmcp.17			plugged
+  stdout: dpmcp.16			plugged
+  stdout: dpmcp.15			plugged
+  stdout: dpmcp.14			plugged
+  stdout: dpmcp.13			plugged
+  stdout: dpmcp.12			plugged
+  stdout: dpmcp.11			plugged
+  stdout: dpmcp.10			plugged
+  stdout: dpmcp.9				plugged
+  stdout: dpmcp.8				plugged
+  stdout: dpmcp.7				plugged
+  stdout: dpmcp.6				plugged
+  stdout: dpmcp.5				plugged
+  stdout: dpmcp.4				plugged
+  stdout: dpmcp.3				plugged
+  stdout: dpmcp.2				plugged
+  stdout: dpmcp.1				plugged
+  stdout: dprtc.0				plugged
+  stdout: dpio.15				plugged
+  stdout: dpio.14				plugged
+  stdout: dpio.13				plugged
+  stdout: dpio.12				plugged
+  stdout: dpio.11				plugged
+  stdout: dpio.10				plugged
+  stdout: dpio.9				plugged
+  stdout: dpio.8				plugged
+  stdout: dpio.7				plugged
+  stdout: dpio.6				plugged
+  stdout: dpio.5				plugged
+  stdout: dpio.4				plugged
+  stdout: dpio.3				plugged
+  stdout: dpio.2				plugged
+  stdout: dpio.1				plugged
+  stdout: dpio.0				plugged
+  stdout: dpcon.15			plugged
+  stdout: dpcon.14			plugged
+  stdout: dpcon.13			plugged
+  stdout: dpcon.12			plugged
+  stdout: dpcon.11			plugged
+  stdout: dpcon.10			plugged
+  stdout: dpcon.9				plugged
+  stdout: dpcon.8				plugged
+  stdout: dpcon.7				plugged
+  stdout: dpcon.6				plugged
+  stdout: dpcon.5				plugged
+  stdout: dpcon.4				plugged
+  stdout: dpcon.3				plugged
+  stdout: dpcon.2				plugged
+  stdout: dpcon.1				plugged
+  stdout: dpcon.0				plugged
+  exit: 0
+PROBE FAIL: dprc.1 differs from the pre-state:
+--- /data/.btrfs/build/workspace/dev/clearfog-cx-lx2/src/dpaa2-controlplane/results/V-FLIP-DPMAC-1-probe-rev1/pre-dprc-show.txt	2026-11-22 21:07:44.016973451 +0100
++++ /data/.btrfs/build/workspace/dev/clearfog-cx-lx2/src/dpaa2-controlplane/results/V-FLIP-DPMAC-1-probe-rev1/post-dprc-show.txt	2026-11-22 21:07:45.496885074 +0100
+@@ -2,13 +2,13 @@
+ object		label		plugged-state
+ dpni.0				plugged
+ dpbp.0				plugged
++dpmac.5				plugged
+ dpmac.17			plugged
+ dpmac.10			plugged
+ dpmac.9				plugged
+ dpmac.8				plugged
+ dpmac.7				plugged
+ dpmac.6				plugged
+-dpmac.5				plugged
+ dpmac.4				plugged
+ dpmac.3				plugged
+ dpseci.0			plugged

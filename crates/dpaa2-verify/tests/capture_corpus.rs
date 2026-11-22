@@ -43,10 +43,13 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 35, "banked capture files");
-    assert_eq!(commands, 99_602, "banked MC commands");
-    // The refused pairs ride inside the total, every one ENXIO.
-    assert_eq!(refused, [6; 78], "banked refused pairs");
+    assert_eq!(files.len(), 36, "banked capture files");
+    assert_eq!(commands, 99_941, "banked MC commands");
+    // The refused pairs ride inside the total, every one ENXIO but the
+    // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11.
+    let mut expected = [6; 79];
+    expected[76] = 19;
+    assert_eq!(refused, expected, "banked refused pairs");
 }
 
 /// The capture under `models/board/` at `rel`, parsed.
@@ -61,17 +64,12 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// Compiled verbs with no banked instance, named so a new gap fails until
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
 /// dprc `set_locked` has no banked capture yet; it goes stale at the sitting
-/// that runs `dprc set-locked` under the tap. dpmac `create` and `destroy` have
-/// none because the DPL instantiates every DPC-enabled MAC (corpus-coverage
-/// scoping, mc-portal-backend design D8); the V-FLIP-DPMAC-1 sitting's restool
-/// leg destroys then recreates a dpmac, so both captures bank there and both
-/// entries go stale together. The vum gaps (dpio, dpcon, dpmcp
-/// `GET_API_VERSION`) are not compiled verbs, so they cannot appear here.
-const UNCOVERED: &[(&str, &str)] = &[
-    ("dprc", "set_locked"),
-    ("dpmac", "create"),
-    ("dpmac", "destroy"),
-];
+/// that runs `dprc set-locked` under the tap. The vum gaps (dpio, dpcon, dpmcp
+/// `GET_API_VERSION`) are not compiled verbs, so they cannot appear here. The
+/// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
+/// probe rev1 banked the first dpmac destroy and recreate (bead
+/// dpaa2-controlplane-lah.26.7).
+const UNCOVERED: &[(&str, &str)] = &[("dprc", "set_locked")];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -127,16 +125,16 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 91_071,
+            clean: 91_389,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_531,
+            chatter: 8_552,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(99_602).expect("conservation laws");
-    assert_eq!(run.verb_frames, 91_071);
+    run.summary.check(99_941).expect("conservation laws");
+    assert_eq!(run.verb_frames, 91_389);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");
@@ -187,8 +185,6 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let named = [
         ("dpni", "set_prim_mac"),
         ("dprc", "set_locked"),
-        ("dpmac", "create"),
-        ("dpmac", "destroy"),
         ("dprc", "get_obj"),
     ];
     let stale = check_uncovered(&run.covered, &named).unwrap_err();

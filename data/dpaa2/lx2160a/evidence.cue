@@ -220,6 +220,10 @@ _evidence: {
 	"V-DPSW-5/capture-06-step-5-idempotence@L6999": {file: "models/board/V-DPSW-5/corpus/capture-06-step-5-idempotence.mc", line: 6999}
 	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L346": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 346}
 	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L347": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 347}
+	"V-FLIP-DPMAC-1/capture-probe-recreate@L248": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 248}
+	"V-FLIP-DPMAC-1/capture-probe-recreate@L256": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 256}
+	"V-FLIP-DPMAC-1/capture-probe-recreate@L257": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 257}
+	"V-FLIP-DPMAC-1/capture-probe-recreate@L264": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 264}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L204": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 204}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L206": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 206}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L208": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 208}
@@ -270,7 +274,7 @@ _evidence: {
 // carries each verb's command count in the corpus census, under restool's
 // verb name (fsl_*_cmd.h); the row name stays the kernel's.
 _armed: {
-	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2360, DPSECI CLOSE: 5, DPSW CLOSE: 5
+	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2367, DPSECI CLOSE: 5, DPSW CLOSE: 5
 	"CLOSE": [
 		"V-DPDMUX-4/capture-00-selftest@L202",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376",
@@ -301,7 +305,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L406",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L412",
 	]
-	// DPBP CREATE: 14, DPCON CREATE: 49, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
+	// DPBP CREATE: 14, DPCON CREATE: 49, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMAC CREATE: 2, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
 	"CREATE": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991",
@@ -325,12 +329,15 @@ _armed: {
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L219",
 		"V-DPSW-2/capture-08-FDB-budget--dpsw.md-unknown-6--bind-outcome-half---a-spli@L76",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L21370",
+		"V-FLIP-DPMAC-1/capture-probe-recreate@L256",
+		"V-FLIP-DPMAC-1/capture-probe-recreate@L257",
+		"V-FLIP-DPMAC-1/capture-probe-recreate@L264",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L14",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L15",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L30",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L46",
 	]
-	// DPBP DESTROY: 9, DPCON DESTROY: 16, DPDMUX DESTROY: 1, DPIO DESTROY: 3, DPMCP DESTROY: 3, DPNI DESTROY: 14, DPSECI DESTROY: 3, DPSW DESTROY: 3
+	// DPBP DESTROY: 9, DPCON DESTROY: 16, DPDMUX DESTROY: 1, DPIO DESTROY: 3, DPMAC DESTROY: 1, DPMCP DESTROY: 3, DPNI DESTROY: 14, DPSECI DESTROY: 3, DPSW DESTROY: 3
 	"DESTROY": [
 		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916",
 		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962",
@@ -343,6 +350,7 @@ _armed: {
 		"V-DPSW-5/capture-04-step-3-switched-converge@L10102",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L10632",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L11162",
+		"V-FLIP-DPMAC-1/capture-probe-recreate@L248",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L1042",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L1102",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L342",
@@ -420,7 +428,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-2-set-prim-mac@L72",
 		"V-HARVEST-1/capture-phase-2-set-prim-mac@L86",
 	]
-	// DPRC ASSIGN: 164
+	// DPRC ASSIGN: 165
 	"DPRC_ASSIGN": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14290",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5442",
@@ -458,7 +466,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L28603",
 	]
-	// DPRC GET_OBJ: 68152
+	// DPRC GET_OBJ: 68461
 	"DPRC_GET_OBJ": [
 		"V-DPDMUX-4/capture-00-selftest@L13",
 		"V-DPDMUX-4/capture-00-selftest@L139",
@@ -468,7 +476,7 @@ _armed: {
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12485",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
 	]
-	// DPRC GET_OBJ_COUNT: 1524
+	// DPRC GET_OBJ_COUNT: 1529
 	"DPRC_GET_OBJ_COUNT": [
 		"V-DPDMUX-4/capture-00-selftest@L6",
 		"V-DPDMUX-4/capture-00-selftest@L7",
@@ -594,7 +602,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L404",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L410",
 	]
-	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2360, DPSECI OPEN: 5, DPSW OPEN: 5
+	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2367, DPSECI OPEN: 5, DPSW OPEN: 5
 	"OPEN": [
 		"V-DPDMUX-4/capture-00-selftest@L4",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1018",
