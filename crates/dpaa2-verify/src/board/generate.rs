@@ -1073,6 +1073,16 @@ fn generate_shaped(
                 .to_owned(),
         );
     }
+    // A boot object's restore depends on run-time facts (did the destroy apply, did
+    // the trace recreate it) no render-time trap can know; livediff's records-based
+    // teardown carries it instead.
+    if let Some(i) = trace.steps.iter().position(
+        |s| matches!(&s.action, ModelAction::Destroy { obj } if trace.init.objs.contains_key(obj)),
+    ) {
+        return Err(format!(
+            "step {i}: a boot-object destroy has no batch trap rendering; drive it through livediff"
+        ));
+    }
     // The hook is board-touching text like any step, so it is screened
     // before it can be sourced.
     if let Some(ref hook) = spec.hook {
@@ -2549,6 +2559,40 @@ mod tests {
             v.mismatches.iter().any(|m| m.contains("present")),
             "{:?}",
             v.mismatches
+        );
+    }
+
+    /// A boot-object destroy has no batch trap rendering: its restore depends on run-time
+    /// facts, so the generator refuses it and names livediff. No committed suite destroys
+    /// a boot object (all 56 frozen `models/board/*/*.itf.json` traces scanned at bead
+    /// dpaa2-controlplane-lah.26.4), so the refusal fires for nothing that exists.
+    #[test]
+    fn a_boot_object_destroy_has_no_batch_rendering() {
+        let dpmac = ObjRef {
+            fam: Family::Dpmac,
+            num: 4,
+        };
+        let mut init = MachineView::default();
+        init.objs.insert(dprc(1), obj(None, true));
+        init.objs.insert(dpmac, obj(Some(dprc(1)), true));
+        let mut post = init.clone();
+        post.objs.remove(&dpmac);
+        let trace = MbtTrace {
+            init,
+            steps: vec![MbtStep {
+                action: ModelAction::Destroy { obj: dpmac },
+                post,
+            }],
+        };
+        let err = generate(
+            &spec(SuiteKind::Standard),
+            &trace,
+            RecoveryGuarantee::Verified,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "step 0: a boot-object destroy has no batch trap rendering; drive it through livediff"
         );
     }
 

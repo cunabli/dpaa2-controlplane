@@ -349,7 +349,16 @@ pub fn drive_trace(
         captures: &NoFrames,
         recorder: None,
     };
-    drive_trace_records(trace, cfg, wire, io, prompt, transcript, witness)
+    drive_trace_records(
+        trace,
+        cfg,
+        &CreateArgs::default(),
+        wire,
+        io,
+        prompt,
+        transcript,
+        witness,
+    )
 }
 
 /// What a walk keeps beside its transcript (mc-portal-backend design D10).
@@ -379,10 +388,13 @@ impl CaptureSource for NoFrames {
 /// # Errors
 ///
 /// As [`drive_trace`], plus a dead capture tap. With [`DriveConfig::complete`] set,
-/// an unmappable step is recorded and passed rather than failing the walk.
+/// an unmappable step is recorded and passed rather than failing the walk. `create`
+/// carries the trace's own creates' restool flags, as a suite's `--create-args` does.
+#[allow(clippy::too_many_arguments)] // one argument per seam the walk drives
 pub fn drive_trace_records(
     trace: &MbtTrace,
     cfg: DriveConfig,
+    create: &CreateArgs,
     wire: &dyn WireControl,
     io: &mut dyn BoardIo,
     prompt: &mut dyn Prompt,
@@ -395,12 +407,16 @@ pub fn drive_trace_records(
         recorder,
     } = witness;
     let Some(recorder) = recorder else {
-        return walk(trace, cfg, wire, captures, io, prompt, transcript, records);
+        return walk(
+            trace, cfg, create, wire, captures, io, prompt, transcript, records,
+        );
     };
     recorder.preamble()?;
     let mut walked = Err("the capture bracket never ran the walk".to_owned());
     recorder.step(&trace_tag(cfg.southbound), &mut || {
-        walked = walk(trace, cfg, wire, captures, io, prompt, transcript, records);
+        walked = walk(
+            trace, cfg, create, wire, captures, io, prompt, transcript, records,
+        );
     })?;
     walked
 }
@@ -417,6 +433,7 @@ pub fn trace_tag(southbound: Southbound) -> String {
 fn walk(
     trace: &MbtTrace,
     cfg: DriveConfig,
+    create: &CreateArgs,
     wire: &dyn WireControl,
     captures: &dyn CaptureSource,
     io: &mut dyn BoardIo,
@@ -475,7 +492,7 @@ fn walk(
         let mut exit_ok = true;
         // A complete walk records a step it cannot map (an object a refused create left
         // unbound) and passes it (mc-portal-backend design D7).
-        let act = match actuation(&step.action, &pre, &names, &CreateArgs::default()) {
+        let act = match actuation(&step.action, &pre, &names, create) {
             Ok(act) => act,
             Err(e) if cfg.complete => {
                 record.outcome = Some(format!("not actuated: {e}"));
@@ -1485,6 +1502,7 @@ mod tests {
             let outcome = drive_trace_records(
                 &one_create(),
                 LIFECYCLE,
+                &CreateArgs::default(),
                 &wire,
                 &mut board,
                 &mut Scripted::new(vec![]),
@@ -1550,6 +1568,7 @@ mod tests {
         drive_trace_records(
             &one_create(),
             LIFECYCLE,
+            &CreateArgs::default(),
             &wire,
             &mut board,
             &mut Scripted::new(vec![]),

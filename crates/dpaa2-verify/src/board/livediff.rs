@@ -18,20 +18,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use dpaa2_api::contract::WireControl;
+use dpaa2_api::contract::{Applied, Primitive, RestoolCreateFlags, WireControl};
 use dpaa2_api::core::model::{DprcId, ObservedTopology};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
 use dpaa2_trace::{Attempt, CaptureSource};
 
 use crate::board::adapter::{
-    Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
+    CreateArgs, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
 };
 use crate::board::capture::{Corpus, Recorder};
 use crate::board::differential::{Summary, diff};
 use crate::board::driver::{
     BoardIo, Decision, DriveConfig, Outcome, Prompt, Southbound, StepRecord, Witness,
-    drive_trace_records,
+    drive_trace_records, render_outcome,
 };
 use crate::board::safety::RunClass;
 use crate::board::teardown::{self, TeardownRecord};
@@ -375,6 +375,16 @@ pub enum Verdict {
     /// The plan creates an object class the census cannot see and the uncounted
     /// allowlist does not name: residue.
     Uncounted(String),
+    /// A refusal probe's create was accepted where it must be refused; the object was
+    /// destroyed again through the same backend.
+    ProbeAccepted {
+        /// The first side that accepted it.
+        run: Run,
+        /// What the create answered.
+        created: String,
+        /// The same-backend destroy's outcome.
+        cleanup: String,
+    },
     /// No comparison was possible.
     Incomplete(Incomplete),
 }
@@ -426,6 +436,15 @@ pub struct ObserveEvidence {
     /// leaves empty: gaps until their carry slices land, never compared. The gated
     /// family's named projected-out readings follow them.
     pub gaps: Vec<String>,
+}
+
+/// The tap tag of a refusal-probe create through `run`'s backend.
+#[must_use]
+pub fn probe_tag(run: Run) -> String {
+    match run {
+        Run::Baseline => "probe-restool".to_owned(),
+        Run::Candidate => "probe-portal".to_owned(),
+    }
 }
 
 /// The tap tag of an observe-differential read through `run`'s backend.
@@ -638,6 +657,10 @@ pub struct Differential<'a> {
     pub budget: SettleBudget,
     /// The uncounted allowlist; [`UNCOUNTED`] on the board.
     pub uncounted: &'a [(Family, bool)],
+    /// The trace's own creates' restool flags, the same for both legs (mc-portal-backend design D8).
+    pub create_args: &'a CreateArgs,
+    /// A create both backends must refuse, `(family, flags)`, probed at sitting start.
+    pub probe: Option<(Family, &'a [String])>,
 }
 
 /// What one completed leg left.
@@ -677,6 +700,19 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         }
     };
     report.findings.extend(finding(&anchor));
+    if let Some(probe) = d.probe {
+        match refusal_probe(seams, d.candidate, probe)? {
+            Ok(None) => {}
+            Ok(Some(accepted)) => {
+                report.verdict = accepted;
+                return Ok(report);
+            }
+            Err(why) => {
+                report.verdict = Verdict::Incomplete(why);
+                return Ok(report);
+            }
+        }
+    }
     let observed = match observe_differential(d, seams, &mut report.observe)? {
         Ok(observed) => observed,
         Err(why) => {
@@ -727,6 +763,85 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         None => Verdict::SettleWindow,
     };
     Ok(report)
+}
+
+/// The refusal probe: one create through restool and through the candidate, each under
+/// its own tap bracket, both of which must refuse. One `refusal-probe` transcript line
+/// keeps both refusals verbatim, the DPC-boundary evidence; they differ in text by
+/// construction (restool's stderr against the portal's typed status), so they are never
+/// equated. A side that accepts fails the run, its object destroyed at once through the
+/// same backend; a transport failure is no refusal and leaves the run incomplete. The
+/// probe's portal attempts are not journaled; the tap brackets carry its frames.
+fn refusal_probe(
+    seams: &mut Seams<'_>,
+    candidate: Southbound,
+    (family, flags): (Family, &[String]),
+) -> Result<Result<Option<Verdict>, Incomplete>, String> {
+    let step = Primitive::Create {
+        family,
+        container: DprcId::ROOT,
+        flags: Some(RestoolCreateFlags::new(flags.to_vec())),
+        shape: None,
+    };
+    let mut sides = Vec::new();
+    let mut accepted = None;
+    let mut cleanup = Vec::new();
+    for (run, forcing) in [
+        (Run::Baseline, Southbound::Ledger),
+        (Run::Candidate, candidate),
+    ] {
+        let wire = match (seams.build)(forcing) {
+            Ok(wire) => wire,
+            Err(error) => return Ok(Err(Incomplete::Failed { run, error })),
+        };
+        let mut out = None;
+        let mut bracket = || out = Some(wire.actuate(&step).outcome);
+        match seams.recorder.as_mut() {
+            Some(recorder) => {
+                if let Err(error) = recorder.step(&probe_tag(run), &mut bracket) {
+                    return Ok(Err(Incomplete::Failed { run, error }));
+                }
+            }
+            None => bracket(),
+        }
+        let outcome = out.expect("the bracket ran the probe");
+        if let Err(e) = &outcome {
+            let error = format!("probe transport: {e}");
+            return Ok(Err(Incomplete::Failed { run, error }));
+        }
+        if let Ok(Ok(applied)) = &outcome {
+            let undone = match applied {
+                Applied::Created(object) => render_outcome(
+                    &wire
+                        .actuate(&Primitive::Destroy { object: *object })
+                        .outcome,
+                ),
+                Applied::Done => "nothing created to destroy".to_owned(),
+            };
+            cleanup.push(format!("{}: {undone}", run.as_str()));
+            accepted.get_or_insert((run, render_outcome(&outcome), undone));
+        }
+        sides.push(render_outcome(&outcome));
+    }
+    write_line(
+        seams.transcript,
+        &serde_json::json!({
+            "kind": "refusal-probe",
+            "primitive": format!("{step:?}"),
+            "restool": sides[0],
+            "portal": sides[1],
+            "pass": accepted.is_none(),
+            "cleanup": cleanup,
+            "attempts": "untracked; the probe tap brackets carry the frames",
+        }),
+    )?;
+    Ok(Ok(accepted.map(|(run, created, cleanup)| {
+        Verdict::ProbeAccepted {
+            run,
+            created,
+            cleanup,
+        }
+    })))
 }
 
 /// The observe differential (mc-portal-backend design D19): the root census and the gated
@@ -827,6 +942,7 @@ fn leg(
     let walked = drive_trace_records(
         d.trace,
         cfg,
+        d.create_args,
         &*wire,
         seams.io,
         &mut Unattended,
@@ -963,6 +1079,8 @@ mod tests {
         Leak,
         /// Creates are refused with an MC status.
         Refuse,
+        /// The probe create is refused as the portal's errno-only answer.
+        Ambiguous,
     }
 
     /// The fake board both wires and the observer share.
@@ -985,6 +1103,23 @@ mod tests {
         fn actuate(&self, step: &Primitive) -> Actuated {
             let mut w = self.world.borrow_mut();
             let outcome = match step {
+                // The fake DPC defines no dpmac 11: both backends refuse it.
+                Primitive::Create {
+                    flags: Some(flags), ..
+                } if flags.as_slice() == ["--mac-id=11"] => {
+                    let refusal = if self.seed == Seed::Ambiguous {
+                        dpaa2_api::core::error::Error::PortalAmbiguous {
+                            errno: 19,
+                            status: Some(0x0c),
+                        }
+                    } else {
+                        dpaa2_api::core::error::Error::McStatus { status: 0x8 }
+                    };
+                    return Actuated {
+                        outcome: Ok(Err(refusal)),
+                        evidence: Vec::new(),
+                    };
+                }
                 Primitive::Create { .. } if self.seed == Seed::Refuse => {
                     return Actuated {
                         outcome: Ok(Err(dpaa2_api::core::error::Error::McStatus { status: 0x4 })),
@@ -1191,9 +1326,15 @@ mod tests {
         allowlist: &[(Family, bool)],
         look: Look,
     ) -> (Report, Vec<serde_json::Value>) {
-        differential_reading(trace, seed, allowlist, look, &mut |_| {
-            Ok((Vec::new(), Vec::new()))
-        })
+        differential_reading(
+            trace,
+            seed,
+            allowlist,
+            look,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+        )
     }
 
     /// [`differential_looking`], with the gated family's leg read through `family`.
@@ -1203,6 +1344,8 @@ mod tests {
         allowlist: &[(Family, bool)],
         look: Look,
         family: &mut dyn FnMut(Run) -> Result<FamilyReads, String>,
+        create_args: &CreateArgs,
+        probe: Option<(Family, &[String])>,
     ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
@@ -1230,6 +1373,8 @@ mod tests {
             candidate,
             budget: BUDGET,
             uncounted: allowlist,
+            create_args,
+            probe,
         };
         let report = run(
             &d,
@@ -1431,8 +1576,15 @@ mod tests {
                 gaps(),
             ))
         };
-        let (report, _) =
-            differential_reading(&trace, Seed::None, &UNCOUNTED, Look::Partial, &mut equal);
+        let (report, _) = differential_reading(
+            &trace,
+            Seed::None,
+            &UNCOUNTED,
+            Look::Partial,
+            &mut equal,
+            &CreateArgs::default(),
+            None,
+        );
         assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
         let evidence = report.observe.unwrap();
         assert_eq!(evidence.family, ["observe_dpmac(dpmac.5)"]);
@@ -1445,8 +1597,15 @@ mod tests {
                 gaps(),
             ))
         };
-        let (report, _) =
-            differential_reading(&trace, Seed::None, &UNCOUNTED, Look::Full, &mut drifted);
+        let (report, _) = differential_reading(
+            &trace,
+            Seed::None,
+            &UNCOUNTED,
+            Look::Full,
+            &mut drifted,
+            &CreateArgs::default(),
+            None,
+        );
         let Verdict::Diverged(Divergence::Observe(delta)) = &report.verdict else {
             panic!("{report:?}");
         };
@@ -1454,6 +1613,125 @@ mod tests {
             (delta.object.as_str(), delta.field),
             ("observe_dpmac(dpmac.5)", "reading")
         );
+    }
+
+    /// [`differential`] with a refusal probe and the legs' create flags.
+    fn probed(
+        seed: Seed,
+        probe: Option<(Family, &[String])>,
+        create_args: &CreateArgs,
+    ) -> (Report, Vec<serde_json::Value>) {
+        differential_reading(
+            &create(Family::Dpni),
+            seed,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            create_args,
+            probe,
+        )
+    }
+
+    /// A create both backends refuse passes the probe, and the run goes on to its legs;
+    /// the one probe line keeps both refusals verbatim, never equated.
+    #[test]
+    fn a_probe_both_backends_refuse_passes_and_records_both_refusals() {
+        let flags = ["--mac-id=11".to_owned()];
+        let (report, lines) = probed(
+            Seed::None,
+            Some((Family::Dpmac, &flags)),
+            &CreateArgs::default(),
+        );
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probe: Vec<_> = lines
+            .iter()
+            .filter(|l| l["kind"] == "refusal-probe")
+            .collect();
+        assert_eq!(probe.len(), 1);
+        assert_eq!(probe[0]["pass"], true);
+        for side in ["restool", "portal"] {
+            let text = probe[0][side].as_str().unwrap();
+            assert!(text.starts_with("refused"), "{side}: {text}");
+        }
+        assert!(
+            probe[0]["primitive"]
+                .as_str()
+                .unwrap()
+                .contains("--mac-id=11")
+        );
+        assert_eq!(probe[0]["cleanup"], serde_json::json!([]));
+        assert!(lines.iter().any(|l| l["kind"] == "leg"), "the legs ran");
+    }
+
+    /// The V-FLIP-DPMAC-1 rev1 kill, offline: the portal's errno-only refusal is a
+    /// decided refusal, so the probe records both sides verbatim and passes, and the run
+    /// goes on (mc-portal-backend design D9).
+    #[test]
+    fn a_probe_the_portal_refuses_ambiguously_passes() {
+        let flags = ["--mac-id=11".to_owned()];
+        let (report, lines) = probed(
+            Seed::Ambiguous,
+            Some((Family::Dpmac, &flags)),
+            &CreateArgs::default(),
+        );
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probe = lines.iter().find(|l| l["kind"] == "refusal-probe").unwrap();
+        assert_eq!(probe["pass"], true);
+        assert_eq!(
+            probe["restool"],
+            "refused: MC command refused with status 0x08"
+        );
+        assert_eq!(
+            probe["portal"],
+            "refused: MC portal refused with errno 19 and no status copied back"
+        );
+        assert!(lines.iter().any(|l| l["kind"] == "leg"), "the legs ran");
+    }
+
+    /// A create a backend accepts fails the run loudly before any leg, and the object
+    /// it made is destroyed at once through the same backend.
+    #[test]
+    fn an_accepted_probe_fails_the_run_and_destroys_what_it_made() {
+        let flags = ["--mac-id=5".to_owned()];
+        let (report, lines) = probed(
+            Seed::None,
+            Some((Family::Dpmac, &flags)),
+            &CreateArgs::default(),
+        );
+        let Verdict::ProbeAccepted {
+            run,
+            created,
+            cleanup,
+        } = &report.verdict
+        else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Baseline);
+        assert!(created.starts_with("created dpmac."), "{created}");
+        assert_eq!(cleanup, "applied");
+        assert!(!report.verdict.pass());
+        let probe = lines.iter().find(|l| l["kind"] == "refusal-probe").unwrap();
+        assert_eq!(probe["pass"], false);
+        assert_eq!(
+            probe["cleanup"],
+            serde_json::json!(["baseline: applied", "candidate: applied"])
+        );
+        assert!(!lines.iter().any(|l| l["kind"] == "leg"), "no leg ran");
+    }
+
+    /// Both legs carry the same create flags: the trace's create states them on each.
+    #[test]
+    fn both_legs_carry_the_same_create_args() {
+        let create_args: CreateArgs = [(Family::Dpni, vec!["--num-queues=2".to_owned()])]
+            .into_iter()
+            .collect();
+        let (report, lines) = probed(Seed::None, None, &create_args);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let carried = lines
+            .iter()
+            .filter(|l| l["commands"].to_string().contains("--num-queues=2"))
+            .count();
+        assert_eq!(carried, 2, "one create per leg");
     }
 
     /// The live byte-differential: a banked capture re-renders clean, and a flipped

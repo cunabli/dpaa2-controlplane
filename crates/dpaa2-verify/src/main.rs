@@ -216,6 +216,14 @@ enum Command {
         /// Transcript file (JSON lines, appended as steps complete).
         #[arg(long)]
         transcript: PathBuf,
+        /// Per-family `restool <fam> create` arguments the trace's creates carry on both
+        /// legs, e.g. `dpmac=--mac-id=7`. Repeatable, once per family.
+        #[arg(long, value_name = "FAM=ARGS")]
+        create_args: Vec<String>,
+        /// A create both backends must refuse, `<fam>=<flags>` (e.g. `dpmac=--mac-id=11`),
+        /// probed once at sitting start.
+        #[arg(long, value_name = "FAM=FLAGS")]
+        probe: Option<String>,
     },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
@@ -650,6 +658,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             class,
             flagged,
             transcript,
+            create_args,
+            probe,
         } => run_livediff(
             &trace,
             &route,
@@ -658,6 +668,16 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 flagged,
             },
             &transcript,
+            &create_args
+                .iter()
+                .map(|f| dpaa2_verify::board::adapter::CreateArgs::parse_flag(f))
+                .collect::<Result<_, String>>()?,
+            probe
+                .as_deref()
+                .map(dpaa2_verify::board::adapter::CreateArgs::parse_flag)
+                .transpose()?
+                .as_ref()
+                .map(|(family, flags)| (*family, flags.as_slice())),
         ),
         Command::Snapshot { what } => run_snapshot(what),
     }
@@ -685,6 +705,8 @@ fn run_livediff(
     route: &str,
     run: RunClass,
     transcript: &Path,
+    create_args: &dpaa2_verify::board::adapter::CreateArgs,
+    probe: Option<(dpaa2_api::core::family::Family, &[String])>,
 ) -> Result<ExitCode, String> {
     use dpaa2_verify::board::livediff;
 
@@ -724,6 +746,8 @@ fn run_livediff(
             candidate,
             budget: livediff::SettleBudget::default(),
             uncounted: &livediff::UNCOUNTED,
+            create_args,
+            probe,
         },
         &mut livediff::Seams {
             build: &mut leg_wire,

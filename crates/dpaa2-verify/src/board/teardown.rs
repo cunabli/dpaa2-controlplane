@@ -3,13 +3,14 @@
 //! [`plan`](crate::board::teardown::plan) is pure: from a trace and the transcript its
 //! run left, it derives the batch generator's trap order (ADR-0003 §6, ADR-0008 §8) —
 //! created objects newest first, each one's ladder (sever its dpmac edge, unbind,
-//! unplug, destroy), then the boot edges the run severed, restored last.
+//! unplug, destroy), then the boot objects the run destroyed and the boot edges it
+//! severed, restored last.
 //! [`walk`](crate::board::teardown::walk) executes a plan over the wire-primitive port
 //! and the sysfs seam, transcribing every step. A destroy is only issued with an
 //! `Unbound` proof, which only a confirmed sysfs read mints (the finding-49 class,
 //! mc-portal-backend design D11).
 
-use dpaa2_api::contract::{Actuated, Primitive, WireControl};
+use dpaa2_api::contract::{Actuated, Applied, Primitive, RestoolCreateFlags, WireControl};
 use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
 
 use crate::board::adapter::{
@@ -31,6 +32,20 @@ pub struct Ladder {
     pub unplug_in: Option<DprcId>,
 }
 
+/// A boot object the run destroyed and did not recreate itself, recreated under its
+/// boot id. Only a dpmac restates its hardware id at create (`--mac-id=N`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rebuild {
+    /// The boot object, by its board name.
+    pub object: ObjectRef,
+    /// The container it booted in.
+    pub container: DprcId,
+    /// Plug it back, as it booted plugged.
+    pub plug: bool,
+    /// Rescan the bus after, as it booted bus-visible.
+    pub rescan: bool,
+}
+
 /// A run's whole teardown, in execution order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -38,20 +53,25 @@ pub struct Plan {
     pub root: DprcId,
     /// One ladder per created object, newest first.
     pub ladders: Vec<Ladder>,
-    /// Boot edges the run severed, reconnected after every ladder.
+    /// Boot objects the run destroyed, recreated after every ladder.
+    pub rebuilds: Vec<Rebuild>,
+    /// Boot edges the run severed, reconnected after every rebuild.
     pub restores: Vec<(Endpoint, Endpoint)>,
 }
 
 /// Derives the teardown of the run `records` transcribes over `trace`.
 ///
 /// Only creates that bound a board name are torn down, and only disconnects that
-/// applied are restored. The model state the run reached (its last transcribed step's
-/// post-state) decides which dpni is severed.
+/// applied are restored. A boot object whose destroy applied is recreated, unless a
+/// later create re-bound its board name: the run restored it itself, and that create is
+/// no scratch object to tear down. The model state the run reached (its last
+/// transcribed step's post-state) decides which dpni is severed.
 ///
 /// # Errors
 ///
 /// Fails when a record names a step the trace lacks, a created name does not match its
-/// model object, or the trace has no root container.
+/// model object, the trace has no root container, or an applied boot-object destroy
+/// names a family whose hardware id cannot be restated at create.
 pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
     let pre_of = |i: usize| -> Result<&MachineView, String> {
         match i {
@@ -70,17 +90,45 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
         None => &trace.init,
     };
     let mut created = Vec::new();
+    let mut rebuilds: Vec<Rebuild> = Vec::new();
     let mut restores = Vec::new();
     for r in records {
         let (pre, post) = (pre_of(r.index)?, pre_of(r.index + 1)?);
+        let applied = r
+            .actuated
+            .as_ref()
+            .is_some_and(|a| matches!(a.outcome, Ok(Ok(_))));
         if let (Some(name), Some(c)) = (&r.created, created_object(pre, post)) {
-            names.bind_created(c, name)?;
-            created.push((c, post.objs.get(&c).and_then(|o| o.parent)));
+            let bound = names.bind_created(c, name)?;
+            let before = rebuilds.len();
+            rebuilds.retain(|b| b.object.to_string() != bound);
+            if rebuilds.len() == before {
+                created.push((c, post.objs.get(&c).and_then(|o| o.parent)));
+            }
+        }
+        if let ModelAction::Destroy { obj } = &trace.steps[r.index].action
+            && applied
+            && let Some(boot) = trace.init.objs.get(obj)
+        {
+            if obj.fam != Family::Dpmac {
+                return Err(format!(
+                    "{obj}: a boot {} destroy cannot be restored, its hardware id is not \
+                     restated at create",
+                    obj.fam.as_str()
+                ));
+            }
+            let container = boot
+                .parent
+                .ok_or_else(|| format!("{obj} has no boot container"))?;
+            rebuilds.push(Rebuild {
+                object: names.object(*obj)?,
+                container: names.container(container)?,
+                plug: boot.plugged,
+                rescan: boot.bus_visible,
+            });
         }
         if let ModelAction::DisconnectEdge { e } = &trace.steps[r.index].action
-            && r.actuated
-                .as_ref()
-                .is_some_and(|a| matches!(a.outcome, Ok(Ok(_))))
+            && applied
             && let Some(peer) = pre.peer_of(e.obj)
             && trace.init.objs.contains_key(&e.obj)
             && trace.init.objs.contains_key(&peer.obj)
@@ -113,6 +161,7 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
     Ok(Plan {
         root,
         ladders,
+        rebuilds,
         restores,
     })
 }
@@ -172,6 +221,50 @@ fn confirm_unbound(io: &mut dyn BoardIo, object: ObjectRef) -> Option<Unbound> {
 /// safety law in the signature.
 fn destroy(wire: &dyn WireControl, object: ObjectRef, _proof: Unbound) -> Actuated {
     wire.actuate(&Primitive::Destroy { object })
+}
+
+/// Recreates one boot object under `--mac-id=<its id>`, then plugs it and rescans as it
+/// booted; each step's outcome text and success, stopping after a failed recreate. A
+/// rebuild rides the leg's own wire: under a dpmac=portal candidate the create goes to
+/// the portal and the rescan, dprc-owned, still routes to restool, by design.
+fn rebuild_steps(wire: &dyn WireControl, rebuild: &Rebuild) -> Vec<(String, bool)> {
+    let outcome = wire
+        .actuate(&Primitive::Create {
+            family: rebuild.object.family(),
+            container: rebuild.container,
+            flags: Some(RestoolCreateFlags::new(vec![format!(
+                "--mac-id={}",
+                rebuild.object.ordinal()
+            )])),
+            shape: None,
+        })
+        .outcome;
+    let ok = matches!(&outcome, Ok(Ok(Applied::Created(o))) if *o == rebuild.object);
+    let mut steps = vec![(format!("recreate: {}", render_outcome(&outcome)), ok)];
+    if !ok {
+        return steps;
+    }
+    let mut wired = |what: &str, step: Primitive| {
+        let outcome = wire.actuate(&step).outcome;
+        steps.push((
+            format!("{what}: {}", render_outcome(&outcome)),
+            matches!(outcome, Ok(Ok(_))),
+        ));
+    };
+    if rebuild.plug {
+        wired(
+            "plug",
+            Primitive::SetPlugged {
+                container: rebuild.container,
+                object: rebuild.object,
+                plugged: true,
+            },
+        );
+    }
+    if rebuild.rescan {
+        wired("rescan", Primitive::Rescan);
+    }
+    steps
 }
 
 /// Executes `plan`, appending one [`TeardownRecord`] per step to `transcript` (JSON
@@ -266,6 +359,12 @@ pub fn walk(
         )?;
         // Each destroy re-walks the container in the bus's irq thread; a second one
         // mid-walk detaches bystanders (ADR-0008 §4).
+        io.settle();
+    }
+    for rebuild in &plan.rebuilds {
+        for (text, ok) in rebuild_steps(wire, rebuild) {
+            note(Phase::Restore, rebuild.object.to_string(), text, ok)?;
+        }
         io.settle();
     }
     for (a, b) in &plan.restores {
@@ -544,6 +643,170 @@ mod tests {
         );
     }
 
+    const DPMAC: ObjRef = ObjRef {
+        fam: Family::Dpmac,
+        num: 7,
+    };
+
+    /// Boot: dprc.1 holding dpmac.7. The run destroys the boot dpmac, recreates a
+    /// dpmac in the root, then creates scratch dpbp.101 there.
+    fn boot_destroy() -> MbtTrace {
+        let mut init = MachineView::default();
+        init.objs.insert(ROOT_DPRC, view(None));
+        init.objs.insert(DPMAC, view(Some(ROOT_DPRC)));
+        let mut steps = Vec::new();
+        let mut post = init.clone();
+        post.objs.remove(&DPMAC);
+        steps.push(MbtStep {
+            action: ModelAction::Destroy { obj: DPMAC },
+            post: post.clone(),
+        });
+        post.objs
+            .insert(o(Family::Dpmac, 100), view(Some(ROOT_DPRC)));
+        steps.push(MbtStep {
+            action: ModelAction::CreateObject {
+                fam: Family::Dpmac,
+                container: ROOT_DPRC,
+            },
+            post: post.clone(),
+        });
+        post.objs
+            .insert(o(Family::Dpbp, 101), view(Some(ROOT_DPRC)));
+        steps.push(MbtStep {
+            action: ModelAction::CreateObject {
+                fam: Family::Dpbp,
+                container: ROOT_DPRC,
+            },
+            post,
+        });
+        MbtTrace { init, steps }
+    }
+
+    /// A boot object the run destroyed and recreated under its own name is neither
+    /// rebuilt nor laddered: the run restored it itself.
+    #[test]
+    fn a_recreated_boot_object_is_neither_rebuilt_nor_laddered() {
+        let records = [
+            rec(0, None, "applied"),
+            rec(1, Some("dpmac.7"), "created dpmac.7"),
+        ];
+        let plan = plan(&boot_destroy(), &records).unwrap();
+        assert_eq!(plan.ladders, []);
+        assert_eq!(plan.rebuilds, []);
+    }
+
+    /// A boot dpmac the run destroyed and never recreated comes back last, after the
+    /// ladders: created under `--mac-id=<its id>` in its boot container, plugged, and
+    /// rescanned, as it booted.
+    #[test]
+    fn a_destroyed_boot_dpmac_is_rebuilt_after_the_ladders() {
+        let mut records = vec![rec(0, None, "applied"), rec(1, None, "refused: 0x04")];
+        records.push(rec(2, Some("dpbp.101"), "created dpbp.101"));
+        let plan = plan(&boot_destroy(), &records).unwrap();
+        let dpmac = ObjectRef::new(Family::Dpmac, 7);
+        assert_eq!(
+            plan.rebuilds,
+            [Rebuild {
+                object: dpmac,
+                container: DprcId::new(1),
+                plug: true,
+                rescan: true,
+            }]
+        );
+        let wire = FakeWire::new(7);
+        let mut board = Board {
+            bound: BTreeSet::new(),
+            refuse: BTreeSet::new(),
+            stuck: BTreeSet::new(),
+            settles: 0,
+        };
+        let mut transcript = Vec::new();
+        let outcome = walk(&plan, &wire, &mut board, &mut transcript).unwrap();
+        assert_eq!(outcome, Outcome::Clean);
+        let dpbp = ObjectRef::new(Family::Dpbp, 101);
+        assert_eq!(
+            wire.steps(),
+            [
+                Primitive::SetPlugged {
+                    container: DprcId::new(1),
+                    object: dpbp,
+                    plugged: false,
+                },
+                Primitive::Destroy { object: dpbp },
+                Primitive::Create {
+                    family: Family::Dpmac,
+                    container: DprcId::new(1),
+                    flags: Some(RestoolCreateFlags::new(vec!["--mac-id=7".to_owned()])),
+                    shape: None,
+                },
+                Primitive::SetPlugged {
+                    container: DprcId::new(1),
+                    object: dpmac,
+                    plugged: true,
+                },
+                Primitive::Rescan,
+            ]
+        );
+        assert!(
+            lines_of(&transcript)
+                .iter()
+                .rev()
+                .take(3)
+                .all(|r| r.phase == Phase::Restore)
+        );
+    }
+
+    /// A scratch object the run created and destroyed itself leaves no rebuild and no
+    /// ladder; only boot objects are rebuilt.
+    #[test]
+    fn a_created_then_destroyed_scratch_object_leaves_nothing() {
+        let mut init = MachineView::default();
+        init.objs.insert(ROOT_DPRC, view(None));
+        let scratch = o(Family::Dpbp, 100);
+        let mut post = init.clone();
+        post.objs.insert(scratch, view(Some(ROOT_DPRC)));
+        let mut steps = vec![MbtStep {
+            action: ModelAction::CreateObject {
+                fam: Family::Dpbp,
+                container: ROOT_DPRC,
+            },
+            post: post.clone(),
+        }];
+        post.objs.remove(&scratch);
+        steps.push(MbtStep {
+            action: ModelAction::Destroy { obj: scratch },
+            post,
+        });
+        let records = [
+            rec(0, Some("dpbp.100"), "created dpbp.100"),
+            rec(1, None, "applied"),
+        ];
+        let plan = plan(&MbtTrace { init, steps }, &records).unwrap();
+        assert_eq!(plan.rebuilds, []);
+        assert_eq!(plan.restores, []);
+        assert_eq!(plan.ladders.len(), 1, "the scratch ladder, unchanged");
+    }
+
+    /// A boot object whose hardware id no create restates fails the plan loudly.
+    #[test]
+    fn a_destroyed_boot_dpni_fails_the_plan() {
+        let mut init = MachineView::default();
+        init.objs.insert(ROOT_DPRC, view(None));
+        let dpni = o(Family::Dpni, 1);
+        init.objs.insert(dpni, view(Some(ROOT_DPRC)));
+        let mut post = init.clone();
+        post.objs.remove(&dpni);
+        let steps = vec![MbtStep {
+            action: ModelAction::Destroy { obj: dpni },
+            post,
+        }];
+        let err = plan(&MbtTrace { init, steps }, &[rec(0, None, "applied")]).unwrap_err();
+        assert!(
+            err.contains("boot dpni destroy cannot be restored"),
+            "{err}"
+        );
+    }
+
     /// Board double: each name in `bound` holds a driver link until a successful
     /// unbind write; writes for names in `refuse` fail, names in `stuck` stay bound.
     struct Board {
@@ -619,6 +882,7 @@ mod tests {
                 root_ladder(Family::Dpcon, 8),
                 root_ladder(Family::Dpbp, 7),
             ],
+            rebuilds: Vec::new(),
             restores: Vec::new(),
         };
         let wire = FakeWire::new(0);
