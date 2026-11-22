@@ -28,7 +28,8 @@ use dpaa2_api::intent::compiled::Attributes;
 pub enum State {
     /// `dprc.1` holds dpni.0 and dpni.7 (dpni.0 connected to dpmac.7) and dpmac.17/3/7;
     /// dpmac.7 is a phy-managed XFI 10G link with a full 28-counter readout, and a DPNI
-    /// create yields dpni.7.
+    /// create yields dpni.7. The root also lists the child `dprc.2` ("vpp", default
+    /// options) holding dpni.8 ("lan1", unplugged) and dpbp.4 (plugged).
     Populated,
     /// [`State::Populated`], but the MC refuses every DPNI create.
     DpniCreateRefused,
@@ -65,6 +66,11 @@ macro_rules! mc_contract_suite {
             observe_dpmac_reads_the_fixed_caui_link_as_other_serdes,
             observe_dpmac_dead_read_is_a_typed_failure,
             pool_destroy_succeeds,
+            observe_containers_reads_the_child,
+            observe_container_reads_one_child_or_none,
+            observe_pool_reads_the_family_rows,
+            dprc_get_connection_reads_the_far_end,
+            read_inventory_offers_the_dpmacs_labels_and_ceilings,
         );
     };
     // The dispatch-altitude composites: a backend runs them whole only when every leg
@@ -473,4 +479,108 @@ pub fn observe_dpmac_dead_read_is_a_typed_failure<M: McControl>(b: &Backend<M>) 
         .observe_dpmac(DpmacId::new(7))
         .expect_err("dead read");
     assert!(matches!(err, Error::Backend(_)), "got {err:?}");
+}
+
+/// The child container [`State::Populated`] lists.
+fn populated_child() -> dpaa2_api::plan::dprc::ObservedContainer {
+    use dpaa2_api::families::dprc::{ContainerState, ObservedResident, Options};
+    let resident = |plugged| ObservedResident {
+        origin: None,
+        plugged,
+    };
+    dpaa2_api::plan::dprc::ObservedContainer {
+        state: ContainerState::Populated,
+        options: Options::DEFAULT,
+        label: ConstructName::from("vpp"),
+        placement: dpaa2_api::intent::compiled::Container::Root,
+        residents: [
+            (ObjectRef::new(Family::Dpni, 8), resident(false)),
+            (ObjectRef::new(Family::Dpbp, 4), resident(true)),
+        ]
+        .into(),
+    }
+}
+
+/// The census of the root's children: the one child, its options, label, and residents.
+pub fn observe_containers_reads_the_child<M: McControl>(b: &Backend<M>) {
+    let containers = (b.build)(State::Populated)
+        .observe_containers()
+        .expect("observe containers");
+    assert_eq!(containers, [(DprcId::new(2), populated_child())].into());
+}
+
+/// A child of the root reads back whole; an id no root row lists reads absent.
+pub fn observe_container_reads_one_child_or_none<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    assert_eq!(
+        mc.observe_container(DprcId::new(2)).expect("observe"),
+        Some(populated_child())
+    );
+    assert_eq!(mc.observe_container(DprcId::new(9)).expect("observe"), None);
+}
+
+/// A family's rows in the root by default, or in the named container.
+pub fn observe_pool_reads_the_family_rows<M: McControl>(b: &Backend<M>) {
+    use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+    let mc = (b.build)(State::Populated);
+    let row = |family, id, label, plugged| ObservedPoolObject {
+        object: ObjectRef::new(family, id),
+        label: RawLabel::from(label),
+        plugged,
+        drawn: false,
+    };
+    assert_eq!(
+        mc.observe_pool(None, Family::Dpbp).expect("root pool"),
+        [row(Family::Dpbp, 0, "", true)]
+    );
+    assert_eq!(
+        mc.observe_pool(Some(DprcId::new(2)), Family::Dpni)
+            .expect("child pool"),
+        [row(Family::Dpni, 8, "lan1", false)]
+    );
+}
+
+/// A connected dpni names its far end.
+pub fn dprc_get_connection_reads_the_far_end<M: McControl>(b: &Backend<M>) {
+    let peer = (b.build)(State::Populated)
+        .dprc_get_connection(DpniId::new(0))
+        .expect("get connection");
+    assert_eq!(peer, Some(ObjectRef::new(Family::Dpmac, 7)));
+}
+
+/// The offer of each root dpmac, the root rows' raw labels, and the MC-level ceilings. The
+/// cpu count is a host fact, so it is not compared.
+pub fn read_inventory_offers_the_dpmacs_labels_and_ceilings<M: McControl>(b: &Backend<M>) {
+    use dpaa2_api::core::inventory::{Availability, Ceiling, DpmacLinkType, EthInterface};
+    let inventory = (b.build)(State::Populated)
+        .read_inventory()
+        .expect("read inventory");
+    let ids: Vec<u32> = inventory.dpmacs.keys().map(|id| id.into_inner()).collect();
+    assert_eq!(ids, [3, 7, 17]);
+    let dpmac7 = &inventory.dpmacs[&DpmacId::new(7)];
+    assert_eq!(
+        (dpmac7.max_rate, dpmac7.eth_if, dpmac7.link_type),
+        (10_000, EthInterface::Xfi, DpmacLinkType::Phy)
+    );
+    assert_eq!(dpmac7.avail, Availability::Foreign("eth0".to_owned()));
+    assert_eq!(inventory.dpmacs[&DpmacId::new(3)].avail, Availability::Free);
+    assert!(matches!(
+        inventory.dpmacs[&DpmacId::new(17)].avail,
+        Availability::Reserved(_)
+    ));
+    for (key, label) in [
+        ((Family::Dpni, 0), "eth0"),
+        ((Family::Dpni, 7), "wan0"),
+        ((Family::Dpbp, 0), ""),
+        ((Family::Dprc, 2), "vpp"),
+    ] {
+        assert_eq!(inventory.labels.get(&key).map(String::as_str), Some(label));
+    }
+    assert!(!inventory.labels.keys().any(|(f, _)| *f == Family::Dpmac));
+    assert_eq!(inventory.ceilings[&Family::Dpbp], Ceiling::Counted(63));
+    assert_eq!(inventory.ceilings[&Family::Dpcon], Ceiling::Counted(112));
+    assert!(matches!(
+        inventory.ceilings[&Family::Dpmcp],
+        Ceiling::Observed { n: 203, .. }
+    ));
 }

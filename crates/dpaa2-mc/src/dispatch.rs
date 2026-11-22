@@ -1638,6 +1638,39 @@ mod tests {
             .collect()
     }
 
+    /// The campaign families still on restool while `rows` flip dprc, as `family: unflipped`:
+    /// dprc's backend-local cross-family reads are safe only with dprc last
+    /// (portal-carried-surface design D3, D4; ruling R-3.7-3).
+    fn dprc_flips_early(rows: &[(String, String)]) -> Vec<String> {
+        let on_portal = |family: Family| {
+            rows.iter()
+                .any(|(f, b)| f == family.as_str() && b == "portal")
+        };
+        if !on_portal(Family::Dprc) {
+            return Vec::new();
+        }
+        LEDGER_PROJECTION
+            .iter()
+            .map(|(family, _)| *family)
+            .filter(|family| *family != Family::Dprc && !on_portal(*family))
+            .map(|family| format!("{family}: unflipped"))
+            .collect()
+    }
+
+    // The exported ledger holds the dprc-last order; a dprc row flipped ahead of the other
+    // campaign families names each one still on restool, and none once all have flipped.
+    #[test]
+    fn the_dprc_flip_waits_for_every_other_family() {
+        assert_eq!(dprc_flips_early(&ledger()), Vec::<String>::new());
+        let row = |family: Family| (family.as_str().to_owned(), "portal".to_owned());
+        let early = dprc_flips_early(&[row(Family::Dprc), row(Family::Dpio)]);
+        assert_eq!(early.len(), LEDGER_PROJECTION.len() - 2, "{early:?}");
+        assert!(early.contains(&"dpmac: unflipped".to_owned()), "{early:?}");
+        assert!(!early.iter().any(|e| e.starts_with("dpio")), "{early:?}");
+        let all: Vec<_> = LEDGER_PROJECTION.iter().map(|(f, _)| row(*f)).collect();
+        assert_eq!(dprc_flips_early(&all), Vec::<String>::new());
+    }
+
     #[test]
     fn the_routed_transcription_matches_the_dispatch() {
         let transcribed: BTreeMap<&str, BTreeSet<String>> = ROUTED
@@ -1654,6 +1687,11 @@ mod tests {
     fn the_probe_names_the_carried_surface() {
         let expected = [
             "dprc: observe",
+            "dprc: read_inventory",
+            "dprc: observe_containers",
+            "dprc: observe_container",
+            "dprc: observe_pool",
+            "dprc: dprc_get_connection",
             "dprc: connect",
             "dprc: create_dpni",
             "dprc: create_dpni_in",

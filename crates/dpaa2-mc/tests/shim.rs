@@ -55,6 +55,23 @@ number of interfaces: 2\n\
 component_type: DPSW_COMPONENT_TYPE_C_VLAN\n\
 flooding cfg: DPSW_FLOODING_PER_FDB\n\
 broadcast cfg: DPSW_BRODCAST_PER_FDB\n";
+/// The child dprc.2 as `dprc info` prints it (`print_dprc_attr`,
+/// `restool/dprc_commands.c`:950-961): the restool default mask, `IRQ_CFG` included.
+const DPRC_INFO_CHILD: &str = "container id: 2\n\
+icid: 5\n\
+portal id: 2\n\
+dprc options: 0x47\n\
+\tDPRC_CFG_OPT_SPAWN_ALLOWED\n\
+\tDPRC_CFG_OPT_ALLOC_ALLOWED\n\
+\tDPRC_CFG_OPT_OBJ_CREATE_ALLOWED\n\
+\tDPRC_CFG_OPT_IRQ_CFG_ALLOWED\n\
+object label: vpp\n";
+/// The child dprc.2's rows as `dprc show dprc.2` lists them.
+const DPRC_SHOW_CHILD: &str = "dprc.2 contains 2 objects:\n\
+object          label           plugged-state\n\
+dpni.8          lan1            unplugged\n\
+dpbp.4                          plugged\n";
+const MC_GLOBAL_RESOURCES: &str = include_str!("fixtures/mc_global_resources.txt");
 const DPNI_CONNECTED: &str = include_str!("fixtures/dpni_info_connected.txt");
 const DPNI_UNCONNECTED: &str = include_str!("fixtures/dpni_info_unconnected.txt");
 const DPMAC_PHY: &str = include_str!("fixtures/dpmac_info_phy.txt");
@@ -149,8 +166,8 @@ fn a_restool_journaled_row_carries_no_captures() {
     assert_eq!(rows[0].captures, []);
 }
 
-/// A runner that returns canned output keyed by the first two args and records the
-/// exact argument vectors issued, so command construction can be asserted.
+/// A runner that returns canned output keyed by the first three args, else the first two,
+/// and records the exact argument vectors issued, so command construction can be asserted.
 struct RecordingRunner {
     calls: RefCell<Vec<Vec<String>>>,
     responses: HashMap<String, String>,
@@ -173,6 +190,20 @@ impl RecordingRunner {
         responses.insert("dpdmux info".to_owned(), contract::dpdmux_info_text());
         responses.insert("dpseci info".to_owned(), DPSECI_INFO.to_owned());
         responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
+        responses.insert("dprc info dprc.2".to_owned(), DPRC_INFO_CHILD.to_owned());
+        responses.insert("dprc show dprc.2".to_owned(), DPRC_SHOW_CHILD.to_owned());
+        responses.insert(
+            "dprc show mc.global".to_owned(),
+            MC_GLOBAL_RESOURCES.to_owned(),
+        );
+        // dpmac.7 faces dpni.0, as `print_dpmac_endpoint` prints it before the counters.
+        responses.insert(
+            "dpmac info dpmac.7".to_owned(),
+            DPMAC_PHY.replace(
+                "Counters:",
+                "endpoint state: 1\nendpoint: dpni.0, link is up\nCounters:",
+            ),
+        );
         Self {
             calls: RefCell::new(Vec::new()),
             responses,
@@ -189,8 +220,13 @@ impl Runner for RecordingRunner {
         self.calls
             .borrow_mut()
             .push(args.iter().map(|s| (*s).to_owned()).collect());
-        let key = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-        Ok(self.responses.get(&key).cloned().unwrap_or_default())
+        let key = |n| args.iter().take(n).copied().collect::<Vec<_>>().join(" ");
+        Ok(self
+            .responses
+            .get(&key(3))
+            .or_else(|| self.responses.get(&key(2)))
+            .cloned()
+            .unwrap_or_default())
     }
 }
 

@@ -76,7 +76,14 @@ composed from per-family-routed primitives; backend-local composites
 remain only where every inner verb belongs to the one family. This is
 the bead-t4s choreography direction pulled forward for exactly the
 composites that need it; the full composites-as-choreography endgame
-stays on t4s.
+stays on t4s. One refinement bounds the rule: a cross-family read
+whose owner is dprc stays backend-local. dprc flips last (D3), so no
+reachable ledger state lands such a read's leg on a refused backend —
+and a pinned precondition makes the order a construct, not a
+schedule: the dprc flip refuses while any other campaign family is
+unflipped. The model's `splitLegs` export names the divergence this
+refinement bounds; reads own no state (both backends query the same
+MC), so the livediff differential measures their agreement.
 
 **D5 — Catalogue completeness precedes the precondition.** The
 precondition certifies a family complete by walking its catalogue-backed
@@ -98,6 +105,9 @@ part retires when the last family flips. Steps are credited as in D4: a
 create or destroy frame, with the dprc session and walk that reach it,
 is a step of its target family; free-standing dprc verbs are dprc steps;
 the bus rescan and the restool start-up dpmng check are no steps. The
+dispatch routes the rescan on a fixed path outside the ledger — it is
+a kernel bus write, not an MC frame, so no family's row governs it —
+and the replay checks it as no step. The
 model draws its families from the core `Family` type, less the tier-C
 non-goal, and spells them as strings only in the frozen trace. Its
 invariants (no step rides a backend its family's rows refuse; a
@@ -114,8 +124,6 @@ families inherit it unchanged.
 - Which composites are single-family (backend-local carry) versus
   cross-family (dispatch-altitude choreography) — settled per slice at
   its grilling, with the t4s drift pin extended as slices land.
-- Whether `observe_pool` (dprc-routed today) moves to per-family
-  crediting when the pool families flip, or waits for the dprc slice.
 - Whether the mbt-harness "sitting is complete or it does not run"
   gate needs machinery (a check the runbook template runs) or stays a
   scheduling discipline recorded per sitting.

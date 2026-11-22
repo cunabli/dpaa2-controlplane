@@ -146,6 +146,9 @@ pub fn parse_dprc_rows(stdout: &str) -> Vec<DprcRow> {
 pub(crate) struct OptionBit {
     /// The token restool prints and accepts for this bit.
     pub token: &'static str,
+    /// The raw `DPRC_CFG_OPT_*` bit (`restool/mc_v10/fsl_dprc.h`:82-104), for the portal's
+    /// `GET_ATTR` decode.
+    pub bit: u32,
     /// Reads the bit from an [`dprc::Options`] value (drives render).
     pub get: fn(dprc::Options) -> bool,
     /// Sets the bit on an [`dprc::Options`] value (drives decode).
@@ -156,21 +159,25 @@ pub(crate) struct OptionBit {
 pub(crate) const OPTION_BITS: &[OptionBit] = &[
     OptionBit {
         token: "DPRC_CFG_OPT_SPAWN_ALLOWED",
+        bit: 0x1,
         get: |o| o.spawn,
         set: |o| o.spawn = true,
     },
     OptionBit {
         token: "DPRC_CFG_OPT_ALLOC_ALLOWED",
+        bit: 0x2,
         get: |o| o.alloc,
         set: |o| o.alloc = true,
     },
     OptionBit {
         token: "DPRC_CFG_OPT_OBJ_CREATE_ALLOWED",
+        bit: 0x4,
         get: |o| o.obj_create,
         set: |o| o.obj_create = true,
     },
     OptionBit {
         token: "DPRC_CFG_OPT_TOPOLOGY_CHANGES_ALLOWED",
+        bit: 0x8,
         get: |o| o.topology_changes,
         set: |o| o.topology_changes = true,
     },

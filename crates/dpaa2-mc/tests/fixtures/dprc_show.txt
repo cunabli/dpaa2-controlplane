@@ -8,3 +8,4 @@ dpni.7          wan0            plugged
 dpbp.0                          plugged
 dpcon.0                         plugged
 dpmcp.1                         plugged
+dprc.2          vpp             unplugged

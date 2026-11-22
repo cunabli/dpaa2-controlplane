@@ -87,6 +87,47 @@ fn reserved_reason(id: DpmacId) -> Option<&'static str> {
     }
 }
 
+/// One dpmac's inventory offer from its parsed `dpmac info`, against the root rows'
+/// labels; shared by both backends so the offer cannot drift between them.
+pub(crate) fn dpmac_offer(
+    id: DpmacId,
+    raw: &parse::RawDpmacOffer,
+    labels: &BTreeMap<(Family, u32), String>,
+) -> Result<DpmacOffer, Error> {
+    // DPMAC-I3: these attributes are immutable; a missing one is a parse
+    // failure, not a default — an invented rate/media would misdescribe the
+    // port to `compile`.
+    let (Some(max_rate), Some(eth_if), Some(link_type)) = (raw.max_rate, raw.eth_if, raw.link_type)
+    else {
+        return Err(Error::Parse(format!(
+            "dpmac info {id}: missing max_rate/eth_if/link_type"
+        )));
+    };
+    // Availability precedence: (1) the ADR-0003 §3 safety matrix is strongest
+    // — a reserved dpmac is Reserved even when it anchors a labelled dpni;
+    // (2) else if it anchors a dpni, it reports that dpni's raw label as the
+    // owner verbatim (empty included); the api side judges it — empty ⇒ the DPL
+    // resident "dpl", a declared name ⇒ Free (ADR-0010 §4 refined by ADR-0015,
+    // Inventory::availability_of); (3) else Free.
+    let avail = if let Some(why) = reserved_reason(id) {
+        Availability::Reserved(why.to_owned())
+    } else if let Some(label) = raw
+        .endpoint
+        .and_then(|ep| labels.get(&(Family::Dpni, ep.into_inner())))
+    {
+        Availability::Foreign(label.clone())
+    } else {
+        Availability::Free
+    };
+    Ok(DpmacOffer {
+        id,
+        max_rate,
+        eth_if,
+        link_type,
+        avail,
+    })
+}
+
 /// ADR-0011's per-family ceiling policy, transcribed once (task 3.5). It is *not* a
 /// plain "listed pool ⇒ [`Ceiling::Counted`]" rule: only dpbp's `bp` pool (decision 1)
 /// and dpcon's `swpch.2wq` pool are true counts — dpcon's at one unit per create at the
@@ -100,7 +141,7 @@ fn reserved_reason(id: DpmacId) -> Option<&'static str> {
 /// static bracket; dpni's ceiling of 18 is measured but *unlisted* (decision 2); every other
 /// derived family was never measured and stays [`Ceiling::Unknown`]. This never invents a
 /// number — the two `Observed` values are the ones ADR-0011/`REF_INVENTORY` record.
-fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
+pub(crate) fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
     match family {
         Family::Dpbp => pools
             .get("bp")
@@ -1112,6 +1153,28 @@ fn render_options(options: dprc::Options) -> Option<String> {
     Some(format!("--options={}", bits.join(",")))
 }
 
+/// Every bit `print_dprc_options` names, restool's `ALL_DPRC_OPTS`
+/// (`restool/dprc_commands.c`:46-53).
+const PRINTED_DPRC_OPTS: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x40 | 0x80;
+
+/// A raw `GET_ATTR` options mask read as [`parse::parse_dprc_info`] reads restool's print of
+/// it: an unnamed bit makes restool print no token at all, so every option reads unset
+/// (`print_dprc_options`, `restool/dprc_commands.c`:894-921).
+pub(crate) fn decode_dprc_options(raw: u32) -> dprc::Options {
+    let mut options = dprc::Options {
+        spawn: false,
+        alloc: false,
+        obj_create: false,
+        topology_changes: false,
+    };
+    if raw & !PRINTED_DPRC_OPTS == 0 {
+        for bit in parse::OPTION_BITS.iter().filter(|b| raw & b.bit != 0) {
+            (bit.set)(&mut options);
+        }
+    }
+    options
+}
+
 /// The restool `--channel-mode` token for a [`ChannelMode`] (`docs/baseline/dpio.md`
 /// "Option inventory": `DPIO_LOCAL_CHANNEL` | `DPIO_NO_CHANNEL`, case-sensitive). Adapter
 /// policy — the token spelling stays in the southbound (ADR-0018), never on the domain
@@ -1848,42 +1911,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
             let id = DpmacId::from(row.num);
             let raw =
                 parse::parse_dpmac_offer(&self.run_verb(&["dpmac", "info", &id.to_string()])?);
-            // DPMAC-I3: these attributes are immutable; a missing one is a parse
-            // failure, not a default — an invented rate/media would misdescribe the
-            // port to `compile`.
-            let (Some(max_rate), Some(eth_if), Some(link_type)) =
-                (raw.max_rate, raw.eth_if, raw.link_type)
-            else {
-                return Err(Error::Parse(format!(
-                    "dpmac info {id}: missing max_rate/eth_if/link_type"
-                )));
-            };
-            // Availability precedence: (1) the ADR-0003 §3 safety matrix is strongest
-            // — a reserved dpmac is Reserved even when it anchors a labelled dpni;
-            // (2) else if it anchors a dpni, it reports that dpni's raw label as the
-            // owner verbatim (empty included); the api side judges it — empty ⇒ the DPL
-            // resident "dpl", a declared name ⇒ Free (ADR-0010 §4 refined by ADR-0015,
-            // Inventory::availability_of); (3) else Free.
-            let avail = if let Some(why) = reserved_reason(id) {
-                Availability::Reserved(why.to_owned())
-            } else if let Some(label) = raw
-                .endpoint
-                .and_then(|ep| labels.get(&(Family::Dpni, ep.into_inner())))
-            {
-                Availability::Foreign(label.clone())
-            } else {
-                Availability::Free
-            };
-            dpmacs.insert(
-                id,
-                DpmacOffer {
-                    id,
-                    max_rate,
-                    eth_if,
-                    link_type,
-                    avail,
-                },
-            );
+            dpmacs.insert(id, dpmac_offer(id, &raw, &labels)?);
         }
 
         // Ceilings: the MC-level resource listing, mapped per ADR-0011's policy.
@@ -3891,6 +3919,26 @@ mod tests {
         assert!(!args.iter().any(|a| a.starts_with("--options")));
         assert!(args.contains(&"--priorities=2,2".to_owned()));
         assert!(args.contains(&"--num-queues=2".to_owned()));
+    }
+
+    // The decode reads what restool's print of the mask parses to: the restool default
+    // (IRQ_CFG beside the three create bits) drops IRQ_CFG, and an unnamed bit blanks all.
+    #[test]
+    fn dprc_options_decode_as_restool_prints_them() {
+        let printed = "dprc options: 0x47\n\tDPRC_CFG_OPT_SPAWN_ALLOWED\n\tDPRC_CFG_OPT_ALLOC_ALLOWED\n\
+                       \tDPRC_CFG_OPT_OBJ_CREATE_ALLOWED\n\tDPRC_CFG_OPT_IRQ_CFG_ALLOWED\n";
+        assert_eq!(
+            decode_dprc_options(0x47),
+            parse::parse_dprc_info(printed).unwrap()
+        );
+        assert_eq!(decode_dprc_options(0x47), dprc::Options::DEFAULT);
+        assert!(decode_dprc_options(0x8).topology_changes);
+        let unrecognized = "dprc options: 0x101\n\tUnrecognized options found...\n";
+        assert_eq!(
+            decode_dprc_options(0x101),
+            parse::parse_dprc_info(unrecognized).unwrap()
+        );
+        assert!(!decode_dprc_options(0x101).spawn);
     }
 
     #[test]

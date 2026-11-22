@@ -17,7 +17,7 @@ use dpaa2_api::contract::{
     WireRead,
 };
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::family::Family;
+use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
 use dpaa2_api::core::inventory::Inventory;
 use dpaa2_api::core::model::{
     DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
@@ -27,25 +27,27 @@ use dpaa2_api::families::dpdmux::{DpdmuxCfg, DpdmuxOpt, Method};
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, DpniOpt, LinkState};
-use dpaa2_api::families::dprc;
+use dpaa2_api::families::dprc::{self, ContainerState, ObservedResident};
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, CounterReadout, DpswCfg, DpswCounterRead, FloodingCfg, IfLinkState,
 };
-use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
     CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
-    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect, GetConnection,
-    SetObjLabel, Unassign,
+    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
+    GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
+    GetResCount, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
     Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
-    DpniAttributes, DpniCreate, Dprc, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding,
-    Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus, ObjectType, ResponseFrame,
-    TransportRefusal, Verb,
+    DpniAttributes, DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate, DpswBroadcast,
+    DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus,
+    ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource};
 
@@ -55,10 +57,10 @@ use crate::portal::{
 };
 use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
 use crate::restool::{
-    DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF,
-    classify_dpmac_counters, decode_dpdmux_options, decode_dpseci_options, decode_dpsw_connection,
-    decode_dpsw_options, default_cores, dpdmux_opt_bit, dpni_opt_bit, dpni_options_mask,
-    dpseci_options_mask, map_dpmac_eth_if,
+    DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, ceiling_of,
+    classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
+    decode_dpsw_connection, decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer,
+    dpni_opt_bit, dpni_options_mask, dpseci_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -1169,6 +1171,114 @@ fn port_face(link: &dpaa2_hal::families::dprc::DprcConnection) -> PortFace {
     PortFace { face, link }
 }
 
+// ---- dprc reads (portal-carried-surface task 3.7) ----
+//
+// The dprc reads ride backend-local (portal-carried-surface design D4, the dprc-owned
+// refinement of ruling R-3.7-3), each read back as restool prints and parses it so both
+// backends assemble the same observation.
+
+/// The core family a row's type field names; a row of any other type is skipped, as
+/// `parse_dprc_rows` skips it.
+fn family_of(field: &[u8; 16]) -> Option<Family> {
+    let name = name_of(field);
+    ALL_FAMILIES
+        .iter()
+        .copied()
+        .find(|family| family.as_str() == name)
+}
+
+/// `DPRC_OBJ_STATE_PLUGGED` (`restool/mc_v10/fsl_dprc.h`:241).
+fn plugged(row: &DprcObject) -> bool {
+    row.state & 0x2 != 0
+}
+
+/// The `endpoint:` line restool prints for a link: a switch or demux peer with its
+/// interface, another peer only on interface 0, and no line otherwise
+/// (`print_dpni_endpoint`, `restool/dpni_commands.c`:646-657; `print_dpmac_endpoint` alike).
+fn endpoint_line(link: &DprcConnection) -> String {
+    if link.state == -1 {
+        return "endpoint: No object associated".to_owned();
+    }
+    let peer = name_of(&link.ep2_type);
+    if peer == "dpsw" || peer == "dpdmux" {
+        format!("endpoint: {peer}.{}.{}", link.ep2_id, link.ep2_interface_id)
+    } else if link.ep2_interface_id == 0 {
+        format!("endpoint: {peer}.{}", link.ep2_id)
+    } else {
+        String::new()
+    }
+}
+
+/// One container's object rows on its open dprc session, as `dprc show` lists them.
+fn rows_on<C: NamedCarrier>(
+    dprc: &mut Handle<Dprc>,
+    carrier: &mut C,
+    caps: HeldCapabilities,
+) -> Result<Vec<DprcObject>, PortalError> {
+    let count = send(dprc, carrier, caps, GetObjCount)?;
+    (0..count)
+        .map(|index| send(dprc, carrier, caps, GetObj(index)))
+        .collect()
+}
+
+impl<C: Carrier> PortalMc<C> {
+    /// One container's object rows in one dprc session.
+    fn rows(&self, container: u32) -> Result<Vec<DprcObject>, Error> {
+        let caps = self.caps;
+        self.in_dprc(container, |dprc, carrier| rows_on(dprc, carrier, caps))
+    }
+
+    /// A root child as restool's `observe_child` reads it: the options and residents from
+    /// the child's own session, the label from its root row.
+    fn child(&self, row: &DprcObject) -> Result<ObservedContainer, Error> {
+        let caps = self.caps;
+        let (attributes, rows) = self.in_dprc(row.id, |dprc, carrier| {
+            let attributes = send(dprc, carrier, caps, DprcGetAttributes)?;
+            Ok((attributes, rows_on(dprc, carrier, caps)?))
+        })?;
+        // A grandchild container is no resident, and origin is unobservable.
+        let residents: BTreeMap<ObjectRef, ObservedResident> = rows
+            .iter()
+            .filter_map(|r| {
+                let family = family_of(&r.obj_type).filter(|f| *f != Family::Dprc)?;
+                let resident = ObservedResident {
+                    origin: None,
+                    plugged: plugged(r),
+                };
+                Some((ObjectRef::new(family, r.id), resident))
+            })
+            .collect();
+        Ok(ObservedContainer {
+            state: ContainerState::classify(&residents),
+            options: decode_dprc_options(attributes.options),
+            label: label_of(&row.label).unwrap_or_else(ConstructName::empty),
+            placement: Container::Root,
+            residents,
+        })
+    }
+
+    /// The MC-level pools `dprc show mc.global --resources` lists: dprc.0's pools, each with
+    /// its count (`show_mc_resources`, `restool/dprc_commands.c`:681-731).
+    fn mc_pools(&self) -> Result<BTreeMap<String, i64>, Error> {
+        let caps = self.caps;
+        self.in_dprc(0, |dprc, carrier| {
+            let count = send(dprc, carrier, caps, GetPoolCount)?;
+            let mut pools = BTreeMap::new();
+            for index in 0..count {
+                let field = send(dprc, carrier, caps, GetPool(index))?;
+                let name = name_of(&field).to_owned();
+                // A name the operand cannot carry has no count to read.
+                let Ok(ty) = ResourceType::try_from(name.as_str()) else {
+                    continue;
+                };
+                let n = send(dprc, carrier, caps, GetResCount(ty))?;
+                pools.insert(name, i64::from(n));
+            }
+            Ok(pools)
+        })
+    }
+}
+
 impl<C: Carrier> WireRead for PortalMc<C> {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
         match probe {
@@ -1267,8 +1377,49 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Ok(ObservedTopology { dpnis, dpmacs })
     }
 
+    // The census walk and its dpmac reads, then the MC-level pools (ruling R-3.7-3, option
+    // A). Each offer reads back through restool's `dpmac info` print and parse.
     fn read_inventory(&self) -> Result<Inventory, Error> {
-        Err(not_carried("read_inventory"))
+        let census = portal::observe(&mut *self.carrier.borrow_mut(), self.caps, self.root)
+            .map_err(api_error)?;
+        let rows = census
+            .containers
+            .first()
+            .map_or(&[][..], |root| &root.objects[..]);
+        let labels: BTreeMap<(Family, u32), String> = rows
+            .iter()
+            .filter_map(|row| {
+                let family = family_of(&row.obj_type).filter(|f| *f != Family::Dpmac)?;
+                Some(((family, row.id), name_of(&row.label).to_owned()))
+            })
+            .collect();
+        let mut dpmacs = BTreeMap::new();
+        for dpmac in census.dpmacs.iter().filter(|dpmac| {
+            rows.iter()
+                .any(|row| row.id == dpmac.id && names::<dpaa2_hal::Dpmac>(&row.obj_type))
+        }) {
+            let id = DpmacId::new(dpmac.id);
+            let attributes = dpmac.detail.attributes;
+            let printed = format!(
+                "DPMAC ethernet interface: {}\nDPMAC link type: {}\nmaximum supported rate {} Mbps\n{}\n",
+                token(&ETH_IF_TOKENS, attributes.eth_if, "eth_if")?,
+                token(&LINK_TYPE_TOKENS, attributes.link_type, "link type")?,
+                attributes.max_rate,
+                dpmac.links.first().map_or_else(String::new, endpoint_line),
+            );
+            let raw = crate::parse::parse_dpmac_offer(&printed);
+            dpmacs.insert(id, dpmac_offer(id, &raw, &labels)?);
+        }
+        let pools = self.mc_pools()?;
+        Ok(Inventory {
+            cpus: u32::try_from(default_cores()).unwrap_or(u32::MAX),
+            dpmacs,
+            labels,
+            ceilings: DERIVED_FAMILIES
+                .iter()
+                .map(|&family| (family, ceiling_of(family, &pools)))
+                .collect(),
+        })
     }
 
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
@@ -1394,8 +1545,18 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("dprc_connect"))
     }
 
-    fn dprc_get_connection(&self, _dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
-        Err(not_carried("dprc_get_connection"))
+    // The far end on the root's session, read back through `dpni info`'s endpoint line.
+    fn dprc_get_connection(&self, dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
+        let caps = self.caps;
+        let end = Endpoint {
+            object: ObjectType::Dpni,
+            id: dpni.into_inner(),
+            interface: 0,
+        };
+        let link = self.in_dprc(self.root, |dprc, carrier| {
+            send(dprc, carrier, caps, GetConnection(end))
+        })?;
+        Ok(crate::parse::parse_dpni_endpoint(&endpoint_line(&link)))
     }
 
     // A single-family read, carried backend-local (portal-carried-surface design D4): only
@@ -1456,11 +1617,22 @@ impl<C: Carrier> McControl for PortalMc<C> {
     }
 
     fn observe_containers(&self) -> Result<BTreeMap<DprcId, ObservedContainer>, Error> {
-        Err(not_carried("observe_containers"))
+        let mut containers = BTreeMap::new();
+        for row in self.rows(self.root)? {
+            if names::<Dprc>(&row.obj_type) {
+                containers.insert(DprcId::new(row.id), self.child(&row)?);
+            }
+        }
+        Ok(containers)
     }
 
-    fn observe_container(&self, _id: DprcId) -> Result<Option<ObservedContainer>, Error> {
-        Err(not_carried("observe_container"))
+    // An id no root row lists is no child of the root, with no session of its own.
+    fn observe_container(&self, id: DprcId) -> Result<Option<ObservedContainer>, Error> {
+        let rows = self.rows(self.root)?;
+        let row = rows
+            .iter()
+            .find(|row| names::<Dprc>(&row.obj_type) && row.id == id.into_inner());
+        row.map(|row| self.child(row)).transpose()
     }
 
     fn dprc_create(
@@ -1667,12 +1839,25 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("connect_demux_port"))
     }
 
+    // One container's rows of `family`, dprc-credited (ruling R-3.7-1). Drawn-ness has no
+    // row field, so it reads undrawn, as the shim does (pool-objects design D10).
     fn observe_pool(
         &self,
-        _container: Option<DprcId>,
-        _family: Family,
+        container: Option<DprcId>,
+        family: Family,
     ) -> Result<Vec<ObservedPoolObject>, Error> {
-        Err(not_carried("observe_pool"))
+        let container = container.map_or(self.root, DprcId::into_inner);
+        Ok(self
+            .rows(container)?
+            .iter()
+            .filter(|row| family_of(&row.obj_type) == Some(family))
+            .map(|row| ObservedPoolObject {
+                object: ObjectRef::new(family, row.id),
+                label: RawLabel::from(name_of(&row.label)),
+                plugged: plugged(row),
+                drawn: false,
+            })
+            .collect())
     }
 }
 
@@ -1690,6 +1875,28 @@ mod tests {
     use dpaa2_trace::Outcome;
 
     use super::*;
+
+    // A far end reads as restool prints and parses it: no link and a switch peer (printed
+    // with its interface) read absent, as does a peer past interface 0, which prints no line.
+    #[test]
+    fn a_far_end_reads_as_restool_parses_its_endpoint_line() {
+        let read = |peer: &str, interface, state| {
+            let mut ep2_type = [0; 16];
+            ep2_type[..peer.len()].copy_from_slice(peer.as_bytes());
+            let link = DprcConnection {
+                ep2_id: 3,
+                ep2_interface_id: interface,
+                ep2_type,
+                state,
+            };
+            crate::parse::parse_dpni_endpoint(&endpoint_line(&link))
+        };
+        assert_eq!(read("dpmac", 0, 1), Some(ObjectRef::new(Family::Dpmac, 3)));
+        assert_eq!(read("dpni", 0, 0), Some(ObjectRef::new(Family::Dpni, 3)));
+        assert_eq!(read("", 0, -1), None);
+        assert_eq!(read("dpsw", 1, 1), None);
+        assert_eq!(read("dpni", 1, 1), None);
+    }
 
     const HELD: HeldCapabilities = HeldCapabilities {
         effective: Capabilities::NET_ADMIN,

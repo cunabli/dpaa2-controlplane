@@ -24,8 +24,8 @@ use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
-    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, GetConnection, GetObj, GetObjCount,
-    SetObjLabel,
+    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, GetAttributes as DprcGetAttributes,
+    GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetObjLabel,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -53,9 +53,12 @@ const ROOT_TOKEN: u16 = 0x0093;
 /// `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1373`).
 const ENXIO: i32 = 6;
 
-/// One root-container row: type, id, label, and whether it is plugged. Mirrors
-/// `tests/fixtures/dprc_show.txt`, plus the contract's dpdmux.2.
-const ROOT_ROWS: [(&str, u32, &str, bool); 9] = [
+/// One container row: type, id, label, and whether it is plugged.
+type Row = (&'static str, u32, &'static str, bool);
+
+/// The root container's rows. Mirrors `tests/fixtures/dprc_show.txt`, plus the contract's
+/// dpdmux.2.
+const ROOT_ROWS: [Row; 10] = [
     ("dpmac", 17, "", true),
     ("dpni", 0, "eth0", true),
     ("dpmac", 3, "", false),
@@ -65,7 +68,18 @@ const ROOT_ROWS: [(&str, u32, &str, bool); 9] = [
     ("dpdmux", 2, "mux", true),
     ("dpcon", 0, "", true),
     ("dpmcp", 1, "", true),
+    ("dprc", 2, "vpp", false),
 ];
+
+/// The child dprc.2's rows, mirroring the shim's `dprc show dprc.2`.
+const CHILD_ROWS: [Row; 2] = [("dpni", 8, "lan1", false), ("dpbp", 4, "", true)];
+
+/// mc.global's one row: the root container.
+const GLOBAL_ROWS: [Row; 1] = [("dprc", 1, "", false)];
+
+/// mc.global's pools and their counts, the ceiling-bearing rows of
+/// `tests/fixtures/mc_global_resources.txt`.
+const POOLS: [(&str, u32); 3] = [("bp", 63), ("mcp", 203), ("swpch.2wq", 112)];
 
 /// The counters `dpmac info` prints, in its order (`restool/dpmac_commands.c`:279-307).
 const PRINT_ORDER: [DpmacCounter; 28] = [
@@ -142,12 +156,21 @@ const FIXED_CAUI: DpmacFacts = DpmacFacts {
 /// Which object a minted token names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Opened {
-    Dprc,
+    Dprc(u32),
     Dpmac(u32),
     Dpni(u32),
     Dpsw,
     Dpdmux,
     Dpseci,
+}
+
+/// The token a dprc open mints: the root's board token, another container its own.
+fn dprc_token(id: u32) -> u16 {
+    if id == 1 {
+        ROOT_TOKEN
+    } else {
+        0x0100 | u16::try_from(id).expect("small id")
+    }
 }
 
 /// A fake MC answering each frame from `state`. Each answer starts from the request's
@@ -226,8 +249,9 @@ impl Carrier for FakeMc {
         let opened = self.open.get(&token).copied();
         let id = frame.param_u32(0);
         if word == Dprc::OPEN {
-            self.open.insert(ROOT_TOKEN, Opened::Dprc);
-            answer = ResponseFrame::new(0, ROOT_TOKEN);
+            let minted = dprc_token(id);
+            self.open.insert(minted, Opened::Dprc(id));
+            answer = ResponseFrame::new(0, minted);
         } else if word == Dpmac::OPEN {
             if matches!(self.state, State::DpmacReadDies) {
                 return Err(TransportRefusal::TimedOut);
@@ -259,8 +283,8 @@ impl Carrier for FakeMc {
                 self.open.remove(&token).is_some(),
                 "close of an unopened token"
             );
-        } else if opened == Some(Opened::Dprc) {
-            self.dprc(word, &frame, &mut answer)?;
+        } else if let Some(Opened::Dprc(container)) = opened {
+            self.dprc(container, word, &frame, &mut answer)?;
         } else if let Some(Opened::Dpmac(dpmac)) = opened {
             let facts = self.dpmac(dpmac);
             if word == DpmacGetAttributes::ID {
@@ -361,19 +385,43 @@ fn dpdmux(word: CommandId, frame: &Frame, answer: &mut ResponseFrame) {
 }
 
 impl FakeMc {
-    /// A dprc-token command over the root container.
+    /// A dprc-token command over `container`: the root, its child dprc.2, or mc.global.
     fn dprc(
         &mut self,
+        container: u32,
         word: CommandId,
         frame: &Frame,
         answer: &mut ResponseFrame,
     ) -> Result<(), TransportRefusal> {
+        let rows: &[Row] = match container {
+            0 => &GLOBAL_ROWS,
+            2 => &CHILD_ROWS,
+            _ => &ROOT_ROWS,
+        };
         if word == GetObjCount::ID {
-            answer.set_param_u32(4, u32::try_from(ROOT_ROWS.len()).expect("row count"));
+            answer.set_param_u32(4, u32::try_from(rows.len()).expect("row count"));
+        } else if word == DprcGetAttributes::ID {
+            // `struct dprc_rsp_get_attributes`: id, icid 5, the restool default options
+            // (SPAWN | ALLOC | OBJ_CREATE | IRQ_CFG), portal id, as the shim's `dprc info`.
+            answer.set_param_u32(0, container);
+            answer.set_param_u32(4, 5);
+            answer.set_param_u32(8, 0x47);
+            answer.set_param_u32(12, container);
+        } else if word == GetPoolCount::ID {
+            answer.set_param_u32(0, u32::try_from(POOLS.len()).expect("pool count"));
+        } else if word == GetPool::ID {
+            put_name(answer, 8, POOLS[frame.param_u32(0) as usize].0);
+        } else if word == GetResCount::ID {
+            let pool = name_at(frame, 8);
+            let (_, count) = POOLS
+                .iter()
+                .find(|(name, _)| *name == pool)
+                .expect("a pool");
+            answer.set_param_u32(0, *count);
         } else if word == GetObj::ID {
             // `struct dprc_rsp_get_obj` layout, evidence
             // `V-DPDMUX-4/capture-00-selftest@L13`; values per row type from that capture.
-            let (obj_type, id, label, plugged) = ROOT_ROWS[frame.param_u32(0) as usize];
+            let (obj_type, id, label, plugged) = rows[frame.param_u32(0) as usize];
             let (irq, regions, major, minor) = match obj_type {
                 "dpmac" => (1, 0, 4, 10),
                 "dpni" => (1, 0, 8, 5),
@@ -399,6 +447,7 @@ impl FakeMc {
             let (ty, id, interface) = (name_at(frame, 8), frame.param_u32(0), frame.param_u32(4));
             let (peer, peer_id, state) = match (ty.as_str(), id, interface & 0xffff) {
                 ("dpmac", 7, _) => ("dpni", 0, 1),
+                ("dpni", 0, 0) => ("dpmac", 7, 1),
                 ("dpdmux", 2, 0) => ("dpmac", 4, 1),
                 ("dpdmux", 2, 1) => ("dpni", 7, 0),
                 _ => ("", 0, u32::MAX),
@@ -588,12 +637,14 @@ fn destroy_of_an_absent_dpni_is_refused_after_the_walk() {
 #[test]
 fn an_uncarried_method_is_the_one_not_carried_refusal() {
     let backend = portal(FakeMc::new(State::Populated));
-    let err = backend.read_inventory().expect_err("not carried");
+    let err = backend
+        .dprc_destroy(DprcId::new(2))
+        .expect_err("not carried");
     assert!(
         matches!(
             &err,
             Error::NotCarried {
-                method: "read_inventory"
+                method: "dprc_destroy"
             }
         ),
         "got {err:?}"
