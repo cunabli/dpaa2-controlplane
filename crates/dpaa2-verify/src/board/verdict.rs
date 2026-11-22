@@ -584,12 +584,20 @@ pub fn from_transcript(
     let mut created = Vec::new();
     let mut any_probe = false;
     let mut first_probe_suite = None;
+    let mut typed_fail = false;
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let value: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
         let kind = value.get("kind").and_then(serde_json::Value::as_str);
         // A step record carries no `kind`; any other kind is a typed non-step record
-        // (a live differential's observe, leg, teardown, or referee line) and is skipped.
-        if kind.is_some_and(|k| k != "probe") {
+        // (a live differential's observe, leg, teardown, or referee line) and is skipped
+        // from judging, though a failed livediff or an errored referee or byte check still
+        // fails the verdict, so a failed run never folds a vacuous pass.
+        if let Some(k) = kind.filter(|k| *k != "probe") {
+            typed_fail |= match k {
+                "livediff" => value.get("pass") == Some(&serde_json::Value::Bool(false)),
+                "referee" | "observe-bytes" => value.get("error").is_some_and(|e| !e.is_null()),
+                _ => false,
+            };
             continue;
         }
         if kind == Some("probe") {
@@ -614,7 +622,7 @@ pub fn from_transcript(
         .ok_or("transcript names no suite; pass --id")?;
     let judged = steps.iter().filter(|s| s.conform.is_some()).count();
     let passed = steps.iter().filter(|s| s.conform == Some(true)).count();
-    let pass = steps.iter().all(|s| s.conform != Some(false));
+    let pass = !typed_fail && steps.iter().all(|s| s.conform != Some(false));
 
     Ok(Verdict {
         suite,
@@ -932,6 +940,34 @@ mod tests {
             let text = format!("{trace}\n{garbage}\n");
             assert!(from_transcript(Some("V-X-1"), "t.jsonl", &text, 1, "d".to_owned()).is_err());
         }
+    }
+
+    /// A failed livediff or an errored referee or byte check fails the folded verdict
+    /// without adding a judged step; clean typed lines leave the steps in charge.
+    #[test]
+    fn from_transcript_folds_failed_typed_lines_into_the_pass_bit() {
+        let fold = |typed: &str| {
+            let text = format!("{typed}\n");
+            from_transcript(Some("V-X-1"), "t.jsonl", &text, 1, "d".to_owned()).unwrap()
+        };
+        for failing in [
+            r#"{"kind":"livediff","pass":false}"#,
+            r#"{"kind":"referee","southbound":"portal","error":"law broken"}"#,
+            r#"{"kind":"observe-bytes","error":"reading x: missing"}"#,
+        ] {
+            let v = fold(failing);
+            assert!(!v.pass, "{failing}");
+            assert_eq!(v.judged, 0);
+        }
+        let clean = [
+            r#"{"kind":"livediff","pass":true}"#,
+            r#"{"kind":"referee","southbound":"portal","error":null}"#,
+            r#"{"kind":"observe-bytes","clean":1,"error":null}"#,
+        ]
+        .join("\n");
+        assert!(fold(&clean).pass);
+        let failing_step = r#"{"index":0,"title":"t","commands":[],"awaited":null,"instruction":null,"created":null,"stderr":"","expected":null,"observed":null,"verdict":{"pass":false,"mismatches":["m"],"exit":{"ok":true}}}"#;
+        assert!(!fold(&format!("{clean}\n{failing_step}")).pass);
     }
 
     #[test]

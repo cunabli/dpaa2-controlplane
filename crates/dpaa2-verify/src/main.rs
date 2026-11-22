@@ -558,7 +558,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             // Stamp the kernel log so the window saved after the run
             // starts here (best-effort, like the generated suites do).
             let marker = format!("dpaa2-verify drive pid {} start", std::process::id());
-            let _ = std::fs::write("/dev/kmsg", &marker);
+            stamp_kmsg(&marker);
             let outcome = if let Some(probes) = probes {
                 let json = std::fs::read_to_string(&probes)
                     .map_err(|e| format!("reading {}: {e}", probes.display()))?;
@@ -665,6 +665,20 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     }
 }
 
+/// Stamps the kernel log so the dmesg window saved after the run starts here. A failed
+/// write warns by name and the run goes on (mc-portal-backend task 7.1).
+fn stamp_kmsg(marker: &str) {
+    if let Err(e) = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/kmsg")
+        .and_then(|mut kmsg| std::io::Write::write_all(&mut kmsg, marker.as_bytes()))
+    {
+        eprintln!(
+            "run marker not written to /dev/kmsg: {e}; the dmesg window will span the whole log"
+        );
+    }
+}
+
 /// Runs the live differential with `flip` riding its other backend on the
 /// candidate leg, writes the report and the kernel log window beside the
 /// transcript, and exits nonzero unless the candidate passed.
@@ -690,7 +704,7 @@ fn run_livediff(
         .open(transcript)
         .map_err(|e| format!("opening {}: {e}", transcript.display()))?;
     let marker = format!("dpaa2-verify livediff pid {} start", std::process::id());
-    let _ = std::fs::write("/dev/kmsg", &marker);
+    stamp_kmsg(&marker);
     let results = transcript
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
