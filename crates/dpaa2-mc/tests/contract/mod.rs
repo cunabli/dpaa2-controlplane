@@ -77,6 +77,8 @@ macro_rules! mc_contract_suite {
             dprc_assign_plugs_in_place,
             dprc_assign_moves_and_unassign_returns,
             dprc_set_locked_succeeds,
+            dprc_create_returns_the_new_child,
+            dprc_destroy_succeeds,
         );
     };
     // The dispatch-altitude composites: a backend runs them whole only when every leg
@@ -662,4 +664,20 @@ pub fn dprc_set_locked_succeeds<M: McControl>(b: &Backend<M>) {
     (b.build)(State::Populated)
         .dprc_set_locked(DprcId::new(2), true)
         .expect("set locked");
+}
+
+/// A child create under the root returns the MC-assigned child id.
+pub fn dprc_create_returns_the_new_child<M: McControl>(b: &Backend<M>) {
+    use dpaa2_api::families::dprc::Options;
+    let child = (b.build)(State::Populated)
+        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("edge"))
+        .expect("dprc create");
+    assert_eq!(child, DprcId::new(3));
+}
+
+/// `dprc_destroy` of an existing child succeeds.
+pub fn dprc_destroy_succeeds<M: McControl>(b: &Backend<M>) {
+    (b.build)(State::Populated)
+        .dprc_destroy(DprcId::new(2))
+        .expect("dprc destroy");
 }

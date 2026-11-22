@@ -23,10 +23,10 @@ use dpaa2_hal::families::dpdmux::{
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
-    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, Disconnect,
-    GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
-    GetResCount, SetLocked, SetObjLabel, Unassign,
+    Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
+    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpni,
+    Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool,
+    GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -489,6 +489,9 @@ impl FakeMc {
             answer.set_param_u32(0, 2);
         } else if word == CreateDpcon::ID {
             answer.set_param_u32(0, 3);
+        } else if word == CreateContainer::ID {
+            // `struct dprc_rsp_create_container` child id at params 8, synthetic dprc.3.
+            answer.set_param_u32(8, 3);
         } else {
             assert!(
                 [
@@ -498,6 +501,7 @@ impl FakeMc {
                     Connect::ID,
                     Disconnect::ID,
                     SetLocked::ID,
+                    DestroyContainer::ID,
                     DestroyDpni::ID,
                     DestroyDpbp::ID,
                 ]
@@ -698,6 +702,36 @@ fn each_dprc_actuation_sends_its_one_verb() {
     );
 }
 
+#[test]
+fn the_container_lifecycle_sends_create_and_destroy_on_the_parent() {
+    use dpaa2_api::families::dprc::Options;
+    use dpaa2_hal::Label;
+    let mc = portal(FakeMc::new(State::Populated));
+    let edge = ConstructName::from("edge");
+    assert_eq!(
+        mc.dprc_create(DprcId::ROOT, Options::DEFAULT, &edge)
+            .unwrap(),
+        DprcId::new(3)
+    );
+    mc.dprc_destroy(DprcId::new(2)).unwrap();
+    let carrier = mc.carrier();
+    let create: Vec<&Frame> = carrier.sent_with(CreateContainer::ID).collect();
+    assert_eq!(create.len(), 1);
+    assert_eq!(create[0].token(), ROOT_TOKEN);
+    let label = Label::try_from("edge").unwrap();
+    assert_eq!(
+        CreateContainer::decode_operands(create[0]),
+        Some(CreateContainer(0x47, Some(label)))
+    );
+    let destroy: Vec<&Frame> = carrier.sent_with(DestroyContainer::ID).collect();
+    assert_eq!(destroy.len(), 1);
+    assert_eq!(destroy[0].token(), ROOT_TOKEN);
+    assert_eq!(
+        DestroyContainer::decode_operands(destroy[0]),
+        Some(DestroyContainer(2))
+    );
+}
+
 // restool's move guard: a plugged object refuses before any assign is sent
 // (`restool/dprc_commands.c`:1578-1587).
 #[test]
@@ -722,15 +756,14 @@ fn moving_a_plugged_object_is_refused_before_the_assign() {
 
 #[test]
 fn an_uncarried_method_is_the_one_not_carried_refusal() {
+    // Dispatch-altitude composites never run whole here (portal-carried-surface design D4).
     let backend = portal(FakeMc::new(State::Populated));
-    let err = backend
-        .dprc_destroy(DprcId::new(2))
-        .expect_err("not carried");
+    let err = create_wan0(&backend).expect_err("not carried");
     assert!(
         matches!(
             &err,
             Error::NotCarried {
-                method: "dprc_destroy"
+                method: "create_dpni"
             }
         ),
         "got {err:?}"

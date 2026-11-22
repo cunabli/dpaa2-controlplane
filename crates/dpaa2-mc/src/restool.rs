@@ -1157,6 +1157,19 @@ fn render_options(options: dprc::Options) -> Option<String> {
 /// (`restool/dprc_commands.c`:46-53).
 const PRINTED_DPRC_OPTS: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x40 | 0x80;
 
+/// The raw mask restool's `dprc create` sends for `options`: its own default, `IRQ_CFG`
+/// included, when the shim omits `--options`, else the rendered tokens' bits
+/// (`restool/dprc_commands.c`:1186-1198).
+pub(crate) fn dprc_options_mask(options: dprc::Options) -> u32 {
+    if options == dprc::Options::DEFAULT {
+        return 0x1 | 0x2 | 0x4 | 0x40;
+    }
+    parse::OPTION_BITS
+        .iter()
+        .filter(|b| (b.get)(options))
+        .fold(0, |mask, b| mask | b.bit)
+}
+
 /// A raw `GET_ATTR` options mask read as [`parse::parse_dprc_info`] reads restool's print of
 /// it: an unnamed bit makes restool print no token at all, so every option reads unset
 /// (`print_dprc_options`, `restool/dprc_commands.c`:894-921).
@@ -3939,6 +3952,18 @@ mod tests {
             parse::parse_dprc_info(unrecognized).unwrap()
         );
         assert!(!decode_dprc_options(0x101).spawn);
+    }
+
+    #[test]
+    fn dprc_create_masks_read_back_as_their_options() {
+        assert_eq!(dprc_options_mask(dprc::Options::DEFAULT), 0x47);
+        let open = dprc::Options {
+            topology_changes: true,
+            ..dprc::Options::DEFAULT
+        };
+        for options in [dprc::Options::DEFAULT, open] {
+            assert_eq!(decode_dprc_options(dprc_options_mask(options)), options);
+        }
     }
 
     #[test]

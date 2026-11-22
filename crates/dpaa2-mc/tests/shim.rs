@@ -191,6 +191,11 @@ impl RecordingRunner {
         responses.insert("dpseci info".to_owned(), DPSECI_INFO.to_owned());
         responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
         responses.insert("dprc info dprc.2".to_owned(), DPRC_INFO_CHILD.to_owned());
+        // `create_child_dprc`'s echo (`restool/dprc_commands.c`:1087-1100).
+        responses.insert(
+            "dprc create".to_owned(),
+            "dprc.3 is created under dprc.1\n".to_owned(),
+        );
         responses.insert("dprc show dprc.2".to_owned(), DPRC_SHOW_CHILD.to_owned());
         responses.insert(
             "dprc show mc.global".to_owned(),

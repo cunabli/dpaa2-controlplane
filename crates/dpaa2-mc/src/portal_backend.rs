@@ -37,9 +37,9 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
-    CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
-    DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
+    Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
+    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon,
+    DestroyDpdmux, DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
     GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
     GetResCount, SetLocked, SetObjLabel, Unassign,
 };
@@ -60,7 +60,7 @@ use crate::restool::{
     DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, ceiling_of,
     classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
     decode_dpsw_connection, decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer,
-    dpni_opt_bit, dpni_options_mask, dpseci_options_mask, map_dpmac_eth_if,
+    dpni_opt_bit, dpni_options_mask, dprc_options_mask, dpseci_options_mask, map_dpmac_eth_if,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -1699,17 +1699,25 @@ impl<C: Carrier> McControl for PortalMc<C> {
         row.map(|row| self.child(row)).transpose()
     }
 
+    // No plug follows: restool cannot plug a dprc.
     fn dprc_create(
         &self,
-        _parent: DprcId,
-        _options: dprc::Options,
-        _label: &ConstructName,
+        parent: DprcId,
+        options: dprc::Options,
+        label: &ConstructName,
     ) -> Result<DprcId, Error> {
-        Err(not_carried("dprc_create"))
+        let label = Label::try_from(label.as_str())
+            .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
+        let (caps, mask) = (self.caps, dprc_options_mask(options));
+        self.in_dprc(parent.into_inner(), |dprc, carrier| {
+            send(dprc, carrier, caps, CreateContainer(mask, Some(label)))
+        })
+        .map(DprcId::new)
     }
 
-    fn dprc_destroy(&self, _container: DprcId) -> Result<(), Error> {
-        Err(not_carried("dprc_destroy"))
+    // The wire leg's destroy, with no survival read after it, as the shim makes none.
+    fn dprc_destroy(&self, container: DprcId) -> Result<(), Error> {
+        self.wire_destroy(ObjectRef::new(Family::Dprc, container.into_inner()))
     }
 
     // `dprc assign` bears two faces: a move to `child`, or a plug-state change in place

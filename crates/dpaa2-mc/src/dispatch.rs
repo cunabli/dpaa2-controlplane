@@ -194,11 +194,14 @@ impl<
 }
 
 /// Each primitive routes by the family that owns its verb, as the intent verbs do: a child
-/// create or destroy credits its target family, a MAC write rides dpni, and wiring,
-/// plugging, and the rescan ride dprc (mc-portal-backend design D4, D16).
+/// create or destroy credits its target family, a MAC write rides dpni, and wiring and
+/// plugging ride dprc (mc-portal-backend design D4, D16). The rescan is a kernel bus write,
+/// no MC frame, so it rides restool on a fixed path outside the ledger
+/// (portal-carried-surface design D6; ruling R-3.7-2).
 impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
     fn actuate(&self, step: &Primitive) -> Actuated {
         let family = match step {
+            Primitive::Rescan => return self.restool.actuate(step),
             Primitive::Create { family, .. } => *family,
             Primitive::Destroy { object } => object.family(),
             Primitive::SetMac { .. } => Family::Dpni,
@@ -208,7 +211,6 @@ impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
             | Primitive::SetPlugged { .. }
             | Primitive::Connect { .. }
             | Primitive::Disconnect { .. }
-            | Primitive::Rescan
             | Primitive::SetLocked { .. }
             | Primitive::SetLabel { .. } => Family::Dprc,
         };
@@ -1275,6 +1277,15 @@ mod tests {
         }
     }
 
+    // The rescan is a kernel bus write, never an MC frame: it rides restool whatever the
+    // ledger says, so it is no routed step (portal-carried-surface design D6; ruling R-3.7-2).
+    #[test]
+    fn the_rescan_rides_restool_outside_the_ledger() {
+        let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
+        let mc = dispatch(&all_portal, false);
+        assert_eq!(wire_carrier(&mc, &Primitive::Rescan), "restool");
+    }
+
     #[test]
     fn the_lever_sends_every_method_to_restool() {
         let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
@@ -1705,6 +1716,8 @@ mod tests {
             "dprc: dprc_assign",
             "dprc: dprc_unassign",
             "dprc: dprc_set_locked",
+            "dprc: dprc_create",
+            "dprc: dprc_destroy",
             "dprc: create_dpni",
             "dprc: create_dpni_in",
             "dprc: dpio_create",
@@ -1740,8 +1753,7 @@ mod tests {
     }
 
     // The flip precondition over the exported ledger and over one synthetic portal row per
-    // family: dpmac's, dpio's, dpni's, and the pool families' routed surfaces are carried with
-    // no composite pending, every other family names what is not.
+    // family: the listed families flip clean, every other names what is not.
     #[test]
     fn a_family_with_an_uncarried_routed_method_cannot_flip() {
         let routed = routed();
@@ -1761,6 +1773,7 @@ mod tests {
             Family::Dpbp,
             Family::Dpcon,
             Family::Dpmcp,
+            Family::Dprc,
         ];
         for family in flippable {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
@@ -1773,11 +1786,6 @@ mod tests {
         // dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
         assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
-        // The container create and destroy carry last (portal-carried-surface task 3.7).
-        assert_eq!(
-            flip(Family::Dprc),
-            ["dprc: dprc_create", "dprc: dprc_destroy"]
-        );
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
