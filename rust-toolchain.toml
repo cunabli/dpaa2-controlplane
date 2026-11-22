@@ -1,0 +1,5 @@
+# The compile-fail suite's blessed stderr embeds std source snippets,
+# which rustc renders only when rust-src is installed (ADR-0016).
+[toolchain]
+channel = "stable"
+components = ["rust-src"]
