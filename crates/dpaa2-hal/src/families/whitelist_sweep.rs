@@ -130,6 +130,10 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
     });
     words.push(("GET_API_VERSION dpdmux".to_owned(), word));
     let word = sent_word(|r| {
+        let _ = Dpio::api_version(r);
+    });
+    words.push(("GET_API_VERSION dpio".to_owned(), word));
+    let word = sent_word(|r| {
         let _ = Dpmac::api_version(r);
     });
     words.push(("GET_API_VERSION dpmac".to_owned(), word));
@@ -226,7 +230,7 @@ fn the_sweep_covers_every_variant() {
         super::dpseci::VERBS.len(),
     ];
     assert_eq!(counts, [31, 3, 6, 4, 3, 1, 1, 1, 1, 2]);
-    assert_eq!(every_word().len(), 53 + 11 + 6 + 1);
+    assert_eq!(every_word().len(), 53 + 11 + 7 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of

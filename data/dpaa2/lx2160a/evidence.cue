@@ -218,6 +218,8 @@ _evidence: {
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L266": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 266}
 	"V-DPSW-5/capture-05-step-4-converged-dry-run@L326": {file: "models/board/V-DPSW-5/corpus/capture-05-step-4-converged-dry-run.mc", line: 326}
 	"V-DPSW-5/capture-06-step-5-idempotence@L6999": {file: "models/board/V-DPSW-5/corpus/capture-06-step-5-idempotence.mc", line: 6999}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L346": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 346}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L347": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 347}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L204": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 204}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L206": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 206}
 	"V-HARVEST-1/capture-phase-1-generate-dpl@L208": {file: "models/board/V-HARVEST-1/corpus/capture-phase-1-generate-dpl.mc", line: 208}
@@ -268,7 +270,7 @@ _evidence: {
 // carries each verb's command count in the corpus census, under restool's
 // verb name (fsl_*_cmd.h); the row name stays the kernel's.
 _armed: {
-	// DPBP CLOSE: 3, DPCON CLOSE: 16, DPDMUX CLOSE: 3, DPIO CLOSE: 16, DPMAC CLOSE: 558, DPMCP CLOSE: 52, DPNI CLOSE: 49, DPRC CLOSE: 2354, DPSECI CLOSE: 5, DPSW CLOSE: 5
+	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2360, DPSECI CLOSE: 5, DPSW CLOSE: 5
 	"CLOSE": [
 		"V-DPDMUX-4/capture-00-selftest@L202",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376",
@@ -456,7 +458,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L28603",
 	]
-	// DPRC GET_OBJ: 67700
+	// DPRC GET_OBJ: 68152
 	"DPRC_GET_OBJ": [
 		"V-DPDMUX-4/capture-00-selftest@L13",
 		"V-DPDMUX-4/capture-00-selftest@L139",
@@ -466,7 +468,7 @@ _armed: {
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12485",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
 	]
-	// DPRC GET_OBJ_COUNT: 1518
+	// DPRC GET_OBJ_COUNT: 1524
 	"DPRC_GET_OBJ_COUNT": [
 		"V-DPDMUX-4/capture-00-selftest@L6",
 		"V-DPDMUX-4/capture-00-selftest@L7",
@@ -537,7 +539,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L262",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L768",
 	]
-	// DPBP GET_API_VERSION: 3, DPDMUX GET_API_VERSION: 3, DPMAC GET_API_VERSION: 558, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
+	// DPBP GET_API_VERSION: 3, DPDMUX GET_API_VERSION: 3, DPIO GET_API_VERSION: 1, DPMAC GET_API_VERSION: 558, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
 	"GET_API_VERSION": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1352",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1353",
@@ -556,8 +558,10 @@ _armed: {
 		"V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L246",
 		"V-DPSW-5/capture-02-step-1-flat-converge@L220",
 		"V-DPSW-5/capture-02-step-1-flat-converge@L221",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L346",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L347",
 	]
-	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 16, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 16, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 52, DPNI GET_ATTR: 49, DPRC GET_ATTR: 61, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
+	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 17, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 17, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 53, DPNI GET_ATTR: 49, DPRC GET_ATTR: 61, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
 	"GET_ATTR": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351",
@@ -590,7 +594,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L404",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L410",
 	]
-	// DPBP OPEN: 3, DPCON OPEN: 16, DPDMUX OPEN: 3, DPIO OPEN: 16, DPMAC OPEN: 558, DPMCP OPEN: 52, DPNI OPEN: 49, DPRC OPEN: 2354, DPSECI OPEN: 5, DPSW OPEN: 5
+	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2360, DPSECI OPEN: 5, DPSW OPEN: 5
 	"OPEN": [
 		"V-DPDMUX-4/capture-00-selftest@L4",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1018",

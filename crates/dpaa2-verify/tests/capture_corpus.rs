@@ -43,8 +43,8 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 34, "banked capture files");
-    assert_eq!(commands, 99_114, "banked MC commands");
+    assert_eq!(files.len(), 35, "banked capture files");
+    assert_eq!(commands, 99_602, "banked MC commands");
     // The refused pairs ride inside the total, every one ENXIO.
     assert_eq!(refused, [6; 78], "banked refused pairs");
 }
@@ -120,16 +120,16 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 90_610,
+            clean: 91_071,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_504,
+            chatter: 8_531,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(99_114).expect("conservation laws");
-    assert_eq!(run.verb_frames, 90_610);
+    run.summary.check(99_602).expect("conservation laws");
+    assert_eq!(run.verb_frames, 91_071);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");
