@@ -454,6 +454,51 @@ impl<C: Carrier> NamedCarrier for Teed<C> {
     }
 }
 
+/// The portal carrier that opens `/dev/dprc.N` for one command and closes it after. The
+/// device admits one opener at a time, so holding it for a whole run fails every concurrent
+/// restool open (V-CONC-1, bead dpaa2-controlplane-f59); a busy open is retried within the
+/// shared bounds (mc-portal-backend design D9).
+#[derive(Debug)]
+pub struct ReopeningPortal {
+    device: String,
+}
+
+impl Carrier for ReopeningPortal {
+    fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+        let mut portal = open_retrying(|| McPortal::open(&self.device), PORTAL_OPEN_BACKOFF)?;
+        portal.carry(frame)
+    }
+}
+
+/// Runs `open` until it succeeds or stops colliding with another opener. EINVAL is the
+/// board's collision errno and EBUSY its likely drift (V-CONC-1), matched by the kinds the OS
+/// errnos map to; exhaustion reads busy, any other error returns verbatim on the first attempt.
+fn open_retrying<T>(
+    mut open: impl FnMut() -> std::io::Result<T>,
+    backoff: Duration,
+) -> Result<T, TransportRefusal> {
+    let mut attempt = 1;
+    loop {
+        match open() {
+            Ok(opened) => return Ok(opened),
+            Err(e)
+                if e.raw_os_error().is_some()
+                    && matches!(
+                        e.kind(),
+                        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::ResourceBusy
+                    ) =>
+            {
+                if attempt == PORTAL_OPEN_ATTEMPTS {
+                    return Err(TransportRefusal::Busy);
+                }
+                std::thread::sleep(backoff);
+                attempt += 1;
+            }
+            Err(e) => return Err(TransportRefusal::Io(e)),
+        }
+    }
+}
+
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
     carrier: RefCell<Retrying<Teed<C>>>,
@@ -469,9 +514,10 @@ pub struct PortalMc<C: Carrier> {
     stepping: Cell<bool>,
 }
 
-impl PortalMc<McPortal> {
+impl PortalMc<ReopeningPortal> {
     /// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming
-    /// the failing step on any error. Shared by every CLI that seats the portal.
+    /// the failing step on any error. Shared by every CLI that seats the portal. A probe open
+    /// checks the device now; each command then holds it alone ([`ReopeningPortal`]).
     ///
     /// # Errors
     /// Returns the failing step: a container name that is not `dprc.N`, the device open,
@@ -482,12 +528,11 @@ impl PortalMc<McPortal> {
             .and_then(|(_, n)| n.parse::<u32>().ok())
             .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
         let device = format!("/dev/{container}");
-        let portal =
-            McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
+        McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
         let capabilities = HeldCapabilities::read()
             .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
         Ok(Self::new(
-            portal,
+            ReopeningPortal { device },
             capabilities,
             root,
             FslMcSysfs::new(container),
@@ -1976,6 +2021,41 @@ mod tests {
     use dpaa2_trace::Outcome;
 
     use super::*;
+
+    // An open collision (EINVAL on the board, EBUSY as drift) retries within the shared bound
+    // and reads busy on exhaustion; any other open error returns at once (V-CONC-1).
+    #[test]
+    fn a_colliding_open_retries_and_another_error_returns_at_once() {
+        const EINVAL: i32 = 22;
+        const EBUSY: i32 = 16;
+        const ENOENT: i32 = 2;
+        let run = |errno: i32, fails: u32| {
+            let mut attempts = 0;
+            let outcome = open_retrying(
+                || {
+                    attempts += 1;
+                    if attempts > fails {
+                        Ok(())
+                    } else {
+                        Err(std::io::Error::from_raw_os_error(errno))
+                    }
+                },
+                Duration::ZERO,
+            );
+            (outcome, attempts)
+        };
+        assert!(matches!(run(EINVAL, 3), (Ok(()), 4)));
+        assert!(matches!(run(EBUSY, 1), (Ok(()), 2)));
+        assert!(matches!(
+            run(EINVAL, u32::MAX),
+            (Err(TransportRefusal::Busy), PORTAL_OPEN_ATTEMPTS)
+        ));
+        let (outcome, attempts) = run(ENOENT, u32::MAX);
+        assert_eq!(attempts, 1);
+        assert!(
+            matches!(outcome, Err(TransportRefusal::Io(e)) if e.raw_os_error() == Some(ENOENT))
+        );
+    }
 
     // A far end reads as restool prints and parses it: no link and a switch peer (printed
     // with its interface) read absent, as does a peer past interface 0, which prints no line.
