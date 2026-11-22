@@ -1671,9 +1671,7 @@ mod tests {
             "dpdmux: create_dpdmux_in",
             "dpdmux: observe_dpdmux",
             "dprc: observe_dpdmux",
-            // No `dprc: create_dpseci_in`: the hal names no dpseci object type, so the portal
-            // cannot plug or label a dpseci yet; the dprc flip refuses on it (bead
-            // dpaa2-controlplane-teb.11 parcel report).
+            "dprc: create_dpseci_in",
             "dpseci: create_dpseci_in",
             "dpseci: observe_dpseci",
             "dpio: dpio_create",

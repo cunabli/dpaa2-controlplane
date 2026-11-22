@@ -576,9 +576,8 @@ impl<C: Carrier> CaptureSource for PortalMc<C> {
 // `send` a real actuation uses. Steps the portal has no verb for keep the typed
 // not-carried refusal, named per step shape.
 
-/// The hal object type a dprc verb names for `family`. `None` where the hal names
-/// none: dpseci has no `ObjectType`, and the restool-forever families have no portal
-/// vocabulary at all.
+/// The hal object type a dprc verb names for `family`. `None` for the restool-forever
+/// families, which have no portal vocabulary at all.
 const fn object_type(family: Family) -> Option<ObjectType> {
     match family {
         Family::Dpbp => Some(ObjectType::Dpbp),
@@ -589,9 +588,9 @@ const fn object_type(family: Family) -> Option<ObjectType> {
         Family::Dpmcp => Some(ObjectType::Dpmcp),
         Family::Dpni => Some(ObjectType::Dpni),
         Family::Dprc => Some(ObjectType::Dprc),
+        Family::Dpseci => Some(ObjectType::Dpseci),
         Family::Dpsw => Some(ObjectType::Dpsw),
-        Family::Dpseci
-        | Family::Dpaiop
+        Family::Dpaiop
         | Family::Dpci
         | Family::Dpdcei
         | Family::Dpdmai
@@ -2640,7 +2639,7 @@ mod tests {
             (
                 Primitive::Connect {
                     ancestor: DprcId::ROOT,
-                    a: api_endpoint(Family::Dpseci, 0, None),
+                    a: api_endpoint(Family::Dpci, 0, None),
                     b: api_endpoint(Family::Dpni, 5, None),
                 },
                 "wire connect",
