@@ -155,10 +155,11 @@ module invariants {
   // DPC-born — the runtime set never grows past the boot inventory —
   // and RootOnly-pinned to the Linux root container. The create face is
   // answered DPC-gated (a DPC-absent mac-id is refused Invalid state,
-  // V-DPMAC-2 rev 1). Whether restool destroy of a DPC-born dpmac is
-  // accepted is off-nominal and board-pending (dpmac.md destroy caveat,
-  // DPMAC-I1 row), so the invariant asserts no-additions and no-drift,
-  // not constancy.
+  // V-DPMAC-2 rev 1). The V-FLIP-DPMAC-1 probe rev1 answered the destroy
+  // caveat (dpmac.md, DPMAC-I1 row): the MC accepts destroy of an unbound
+  // boot dpmac and recreates it in-DPC under the same id, while a DPC-absent
+  // mac id is still refused. The set may shrink and regrow, so the
+  // invariant asserts no-additions and no-drift, not constancy.
   pure def DPMAC_I1(s: CoreState, bootMacs: Set[int]): bool =
     s.objs.keys().filter(o => o.fam == Dpmac).forall(m => and {
       bootMacs.contains(m.num),

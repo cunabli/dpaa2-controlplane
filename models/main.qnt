@@ -113,6 +113,7 @@ module main {
   pure val dpci1: ObjId = { fam: Dpci, num: 1 }
   pure val dpdbg0: ObjId = { fam: Dpdbg, num: 0 }
   pure def ep(o: ObjId): Endpoint = { obj: o, port: 0 }
+  pure val mac5: ObjId = { fam: Dpmac, num: 5 }
   pure val mac7: ObjId = { fam: Dpmac, num: 7 }
   pure val mac8: ObjId = { fam: Dpmac, num: 8 }
   pure val mac9: ObjId = { fam: Dpmac, num: 9 }
@@ -518,6 +519,56 @@ module main {
         s.objs.get(mac7).linkUp,
         not(s.conns.exists(c => c._1.obj == mac7 or c._2.obj == mac7)),
       }))
+
+  // DPMAC-I1 recreate (V-FLIP-DPMAC-1 probe rev1; bead
+  // dpaa2-controlplane-lah.26): a destroyed boot dpmac comes back under its
+  // own id and hwId, unplugged, and DPMAC-I1 holds. Refusals are terminal,
+  // so each refusal face is its own run off the shared prefix.
+  run DPMAC_I1GenericCreateAtBootRefusedTest =
+    init
+      .then(createObjectAt(Dpmac, dprc1).fail())   // generic create refused at boot
+
+  run DPMAC_I1RecreateDestroyedPrefix =
+    init
+      .then(destroyAt(mac5))                       // boot dpmacs are Unbound in-model
+      .then(check(not(s.objs.keys().contains(mac5))))
+
+  run DPMAC_I1RecreateTest =
+    DPMAC_I1RecreateDestroyedPrefix
+      .then(recreateBootDpmacAt(5))
+      .then(check(and {
+        DPMAC_I1,
+        s.objs.get(mac5).parent == Some(dprc1),
+        not(s.objs.get(mac5).plugged),
+        not(s.objs.get(mac5).busVisible),
+        s.objs.get(mac5).hwId == 5,
+        lastVerbs == Set("dpmac create"),
+      }))
+
+  run DPMAC_I1RecreateTwiceRefusedTest =
+    DPMAC_I1RecreateDestroyedPrefix
+      .then(recreateBootDpmacAt(5))
+      .then(recreateBootDpmacAt(5).fail())         // the object exists again
+
+  // The mac-id-11 refusal's model face: outside the boot set.
+  run DPMAC_I1RecreateOutsideBootRefusedTest =
+    DPMAC_I1RecreateDestroyedPrefix
+      .then(recreateBootDpmacAt(11).fail())
+
+  // Destroying the root cascades its dpmacs away; no recreate without it.
+  run DPMAC_I1RecreateWithoutRootRefusedTest =
+    init
+      .then(destroyAt(dprc1))
+      .then(recreateBootDpmacAt(5).fail())
+
+  run DPMAC_I1GenericCreateAfterDestroyRefusedTest =
+    DPMAC_I1RecreateDestroyedPrefix
+      .then(createObjectAt(Dpmac, dprc1).fail())
+
+  run DPMAC_I1GenericCreateAfterRecreateRefusedTest =
+    DPMAC_I1RecreateDestroyedPrefix
+      .then(recreateBootDpmacAt(5))
+      .then(createObjectAt(Dpmac, dprc1).fail())
 
   // DPBP-I5 (Breaking) / DPBP-I1: the MC-assigned hwId (bpid) is not
   // the object id — the model carries both, and they diverge.

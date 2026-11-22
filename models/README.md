@@ -129,7 +129,7 @@ models/
 │   ├── create_allocate.qnt view 3 — create gates, pool membership
 │   ├── pools.qnt         view 4 — draw census predicates
 │   ├── lifecycle.qnt     view 5 — pure CoreState -> CoreState transforms
-│   ├── machine.qnt       the composed machine: consts, init, 20 actions, EVIDENCE;
+│   ├── machine.qnt       the composed machine: consts, init, 21 actions, EVIDENCE;
 │   │                     `lastVerbs` records the §2 verb keys each action emits
 │   │                     through the ioctl path, checked by main.qnt `IOCTL_OK`
 │   ├── ioctl_policy.qnt  generated (never hand-edited): the /dev/dprc.N verb

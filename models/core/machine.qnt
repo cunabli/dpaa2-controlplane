@@ -567,11 +567,34 @@ module machine {
     destroyAt(o)
   }
 
+  // The boot dpmac recreate (V-FLIP-DPMAC-1 probe rev1; bead
+  // dpaa2-controlplane-lah.26): the MC re-creates a destroyed boot dpmac
+  // inside the DPC with `dpmac create --mac-id=n`, answering id n, so the
+  // object returns with its own number and hwId (createT would mint
+  // nextHw). It lands unplugged, unlike the boot-born object. A mac id
+  // outside the boot set is refused (DPMAC-I1); generic dpmac create
+  // stays refused (creatable false).
+  action recreateBootDpmacAt(n: int): bool = all {
+    BOOT_DPMACS.contains(n),
+    not(s.objs.keys().contains({ fam: Dpmac, num: n })),
+    // The root must still exist: destroying dprc1 cascades its dpmacs away.
+    s.dprcs.keys().contains(dprc1),
+    not(lockedAnywhere(s, dprc1)),
+    s' = setObj(s, { fam: Dpmac, num: n },
+      bootObj(Some(dprc1), n).with("plugged", false).with("busVisible", false)),
+    lastVerbs' = Set("dpmac create"),
+  }
+
+  action recreateBootDpmac = {
+    nondet n = BOOT_DPMACS.oneOf()
+    recreateBootDpmacAt(n)
+  }
+
   action step = any {
     createContainer, createObject, preplugMutate, assignChild, plug,
     unplug, kernelBind, vfioBind, unbind, connectEdge, disconnectEdge,
     rescan, childIrqRefresh, allocate, free, enable, disable, setLocked,
-    linkChange, destroy,
+    linkChange, destroy, recreateBootDpmac,
   }
 
   // Per-transition evidence (design D2; ADR-0002). Anchors are the object-model.md
@@ -597,6 +620,7 @@ module machine {
     "disable" -> Read,
     "setLocked" -> Read,                 // DPRC-I11 board-pending
     "linkChange" -> BoardExercised,      // link work on flagged ports (DPMAC-I4/I5)
-    "destroy" -> BoardExercised          // C1 teardown [verified]
+    "destroy" -> BoardExercised,         // C1 teardown [verified]
+    "recreateBootDpmac" -> BoardExercised // V-FLIP-DPMAC-1 probe rev1 (lah.26)
   )
 }
