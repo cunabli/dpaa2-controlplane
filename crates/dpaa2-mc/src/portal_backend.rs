@@ -787,6 +787,41 @@ impl<C: Carrier> PortalMc<C> {
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpseci, id)))
             }
+            // The pool shapes map onto the hal's per-family creates, dpcon's priority count
+            // carried whole (rulings R-3.6-1 and R-3.6-2 on bead dpaa2-controlplane-teb.12).
+            Primitive::Create {
+                family: Family::Dpbp,
+                container,
+                shape: Some(CreateShape::Dpbp),
+                ..
+            } => {
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDpbp)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpbp, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpmcp,
+                container,
+                shape: Some(CreateShape::Dpmcp),
+                ..
+            } => {
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDpmcp)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpmcp, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpcon,
+                container,
+                shape: Some(CreateShape::Dpcon(priorities)),
+                ..
+            } => {
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDpcon(priorities.get()))
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpcon, id)))
+            }
             Primitive::Create {
                 family,
                 shape: Some(_),
@@ -2261,6 +2296,28 @@ mod tests {
             );
         }
         assert_eq!(backend.carrier().sent.len(), sent);
+    }
+
+    // A dpcon shape sends its priority count whole, a non-default count included (ruling
+    // R-3.6-2 on bead dpaa2-controlplane-teb.12).
+    #[test]
+    fn a_dpcon_shape_sends_its_priority_count() {
+        let backend = echo_portal(vec![]);
+        let a = backend.actuate(&Primitive::Create {
+            family: Family::Dpcon,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpcon(Priorities::new(5).expect("in range"))),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpcon, CREATED))
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(
+            CreateDpcon::decode_operands(&verbs[0]),
+            Some(CreateDpcon(5))
+        );
     }
 
     // A dpdmux shape sends restool's operands: the block, `BRIDGE_EN`, no custom key size.

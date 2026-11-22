@@ -15,6 +15,7 @@ use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::dpdmux::DpdmuxCfg;
+use crate::families::dpio::Priorities;
 use crate::families::dpni::DpniCfg;
 use crate::families::dpseci::DpseciCfg;
 use crate::families::dpsw::{CounterReadout, DpswCfg, IfLinkState};
@@ -55,6 +56,15 @@ pub enum CreateShape {
     /// A dpseci's create block; the portal refuses the fields its create has no slot for
     /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.11).
     Dpseci(DpseciCfg),
+    /// A dpbp's create, which takes no operands (ruling R-3.6-1 on bead
+    /// dpaa2-controlplane-teb.12).
+    Dpbp,
+    /// A dpmcp's create, which takes no operands the reconciler sets (ruling R-3.6-1 on bead
+    /// dpaa2-controlplane-teb.12).
+    Dpmcp,
+    /// A dpcon's create, its sole operand the priority count, carried whole by both backends
+    /// (rulings R-3.6-1 and R-3.6-2 on bead dpaa2-controlplane-teb.12).
+    Dpcon(Priorities),
 }
 
 impl CreateShape {
@@ -66,6 +76,9 @@ impl CreateShape {
             Self::Dpsw(_) => Family::Dpsw,
             Self::Dpdmux(_) => Family::Dpdmux,
             Self::Dpseci(_) => Family::Dpseci,
+            Self::Dpbp => Family::Dpbp,
+            Self::Dpmcp => Family::Dpmcp,
+            Self::Dpcon(_) => Family::Dpcon,
         }
     }
 }

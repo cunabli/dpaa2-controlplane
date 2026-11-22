@@ -92,8 +92,8 @@ impl<R: Runner> RestoolMc<R> {
     }
 
     /// A shaped create's argv. A dpni create names its container only outside the shim's
-    /// own; restool's dpsw, dpdmux, and dpseci creates always name it, as their composites
-    /// render them.
+    /// own; restool's dpsw, dpdmux, dpseci, and pool creates always name it, as their
+    /// composites render them.
     fn shape_argv(
         &self,
         shape: &CreateShape,
@@ -105,6 +105,12 @@ impl<R: Runner> RestoolMc<R> {
             CreateShape::Dpsw(cfg) => crate::restool::build_dpsw_create_args(cfg, &name),
             CreateShape::Dpdmux(cfg) => crate::restool::build_dpdmux_create_args(cfg, &name),
             CreateShape::Dpseci(cfg) => crate::restool::dpseci_create_args(cfg, &name),
+            CreateShape::Dpbp => crate::restool::script_create_argv(Family::Dpbp, &[], &name),
+            CreateShape::Dpmcp => crate::restool::script_create_argv(Family::Dpmcp, &[], &name),
+            CreateShape::Dpcon(priorities) => {
+                let prio = format!("--num-priorities={}", priorities.get());
+                crate::restool::script_create_argv(Family::Dpcon, &[&prio], &name)
+            }
         }
     }
 
@@ -410,6 +416,14 @@ mod tests {
             flags: None,
             shape: Some(CreateShape::Dpseci(dpseci_cfg())),
         });
+        for shape in pool_shapes() {
+            steps.push(Primitive::Create {
+                family: shape.family(),
+                container: root,
+                flags: None,
+                shape: Some(shape),
+            });
+        }
         for family in dpaa2_api::core::family::ALL_FAMILIES {
             steps.push(Primitive::Create {
                 family,
@@ -647,6 +661,48 @@ mod tests {
             mc.runner().take(),
             [crate::restool::dpseci_create_args(&dpseci_cfg(), "dprc.2")]
         );
+    }
+
+    /// The three pool shapes, dpcon at a non-default priority count.
+    fn pool_shapes() -> [CreateShape; 3] {
+        let priorities = dpaa2_api::families::dpio::Priorities::new(5).expect("in range");
+        [
+            CreateShape::Dpbp,
+            CreateShape::Dpmcp,
+            CreateShape::Dpcon(priorities),
+        ]
+    }
+
+    /// A pool shape renders the shim's own pool create, dpcon's priority count carried
+    /// whole (rulings R-3.6-1 and R-3.6-2 on bead dpaa2-controlplane-teb.12).
+    #[test]
+    fn a_pool_shape_renders_the_pool_create() {
+        let mc = mc(Echo::ok());
+        let rendered = [
+            vec!["--script", "dpbp", "create", "--container=dprc.2"],
+            vec!["--script", "dpmcp", "create", "--container=dprc.2"],
+            vec![
+                "--script",
+                "dpcon",
+                "create",
+                "--num-priorities=5",
+                "--container=dprc.2",
+            ],
+        ];
+        for (shape, argv) in pool_shapes().into_iter().zip(rendered) {
+            let family = shape.family();
+            let a = mc.actuate(&Primitive::Create {
+                family,
+                container: DprcId::new(2),
+                flags: None,
+                shape: Some(shape),
+            });
+            assert_eq!(
+                a.outcome.unwrap().unwrap(),
+                Applied::Created(ObjectRef::new(family, 7))
+            );
+            assert_eq!(mc.runner().take(), [argv]);
+        }
     }
 
     /// A refusal is an inner `Err` with restool's own text beside it; a signal death
