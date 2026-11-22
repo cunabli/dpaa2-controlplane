@@ -887,41 +887,48 @@ mod tests {
         let c = comp(&|| mc.pool_destroy(&pool));
         assert_eq!(c[0], prim(Primitive::Destroy { object: pool }));
 
-        // The bare pool creates share the create step with the default table: dpbp and
-        // dpmcp take no flag, dpcon's default is the intent verb's two priorities.
-        for (family, c) in [
+        // Shaped create, plug, then label (portal-carried-surface design D4; R-3.6-1..3).
+        let priorities = Priorities::new(5).expect("5");
+        for (shape, c) in [
             (
-                Family::Dpbp,
+                CreateShape::Dpbp,
                 comp(&|| mc.dpbp_create(Some(child), &label).map(drop)),
             ),
             (
-                Family::Dpmcp,
+                CreateShape::Dpmcp,
                 comp(&|| mc.dpmcp_create(Some(child), &label).map(drop)),
             ),
             (
-                Family::Dpcon,
-                comp(&|| {
-                    mc.dpcon_create(Some(child), Priorities::new(2).expect("2"), &label)
-                        .map(drop)
-                }),
+                CreateShape::Dpcon(priorities),
+                comp(&|| mc.dpcon_create(Some(child), priorities, &label).map(drop)),
             ),
         ] {
+            let family = shape.family();
+            let object = ObjectRef::new(family, 7);
             assert_eq!(
                 c[0],
                 prim(Primitive::Create {
                     family,
                     container: child,
                     flags: None,
-                    shape: None,
+                    shape: Some(shape),
                 }),
                 "{family:?}"
             );
-            // The stamp is the label primitive (portal-carried-surface design D4).
+            assert_eq!(
+                c[1],
+                prim(Primitive::SetPlugged {
+                    container: child,
+                    object,
+                    plugged: true,
+                }),
+                "{family:?}"
+            );
             assert_eq!(
                 c[2],
                 prim(Primitive::SetLabel {
                     container: child,
-                    object: ObjectRef::new(family, 7),
+                    object,
                     label: label.clone(),
                 }),
                 "{family:?}"

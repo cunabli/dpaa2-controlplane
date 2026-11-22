@@ -53,8 +53,10 @@
 - [ ] 3.5 dpseci: carry its trio; verify as 3.2.
       (observe and create sealed, destroy row settled single-family;
       destroy waits on the shared probe — bead teb.11)
-- [ ] 3.6 dpcon, dpmcp, dpbp: carry the remaining pool creates and
-      destroys; verify as 3.2.
+- [x] 3.6 dpcon, dpmcp, dpbp: carry the remaining pool creates; verify
+      as 3.2. (the pool destroys were already carried generically by
+      the 2.1 ruling — bead teb.12 records the scope cut and the slice
+      rulings)
 - [ ] 3.7 dprc: carry the census walk (`observe_containers`,
       `observe_container`, `read_inventory`), the assign/connect/label
       surface, and settle `observe_pool`'s crediting; verify the

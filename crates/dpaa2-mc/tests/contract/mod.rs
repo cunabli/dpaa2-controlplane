@@ -76,6 +76,9 @@ macro_rules! mc_contract_suite {
             create_refusal_is_a_typed_failure_with_no_stamp,
             create_dpni_in_returns_the_id_labelled_and_plugged_in_the_child,
             dpio_create_returns_the_created_ref_labelled_and_plugged,
+            dpbp_create_returns_the_created_ref_labelled_and_plugged,
+            dpmcp_create_returns_the_created_ref_labelled_and_plugged,
+            dpcon_create_returns_the_created_ref_labelled_and_plugged,
             create_dpsw_in_returns_the_ref_labelled_and_unplugged,
             create_dpdmux_in_returns_the_ref_labelled_and_unplugged,
             observe_dpdmux_reads_the_composed_detail,
@@ -392,6 +395,43 @@ pub fn dpio_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b:
         vec![("dpio.4".to_owned(), "vpp".to_owned())]
     );
     assert_eq!((b.plugged)(&mc), vec!["dpio.4".to_owned()]);
+}
+
+fn pool_created<M: McControl>(b: &Backend<M>, mc: &M, created: ObjectRef, object: ObjectRef) {
+    assert_eq!(created, object);
+    assert_eq!(
+        (b.labels_stamped)(mc),
+        vec![(object.to_string(), "vpp".to_owned())]
+    );
+    assert_eq!((b.plugged)(mc), vec![object.to_string()]);
+}
+
+/// A dpbp create returns the created ref, labelled and plugged (bead dpaa2-controlplane-teb.12).
+pub fn dpbp_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let dpbp = mc
+        .dpbp_create(None, &ConstructName::from("vpp"))
+        .expect("create");
+    pool_created(b, &mc, dpbp, ObjectRef::new(Family::Dpbp, 1));
+}
+
+/// A dpmcp create returns the created ref, labelled and plugged (bead dpaa2-controlplane-teb.12).
+pub fn dpmcp_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let dpmcp = mc
+        .dpmcp_create(None, &ConstructName::from("vpp"))
+        .expect("create");
+    pool_created(b, &mc, dpmcp, ObjectRef::new(Family::Dpmcp, 2));
+}
+
+/// A dpcon create at 5 priorities is labelled and plugged (bead dpaa2-controlplane-teb.12).
+pub fn dpcon_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let priorities = dpaa2_api::families::dpio::Priorities::new(5).expect("in range");
+    let dpcon = mc
+        .dpcon_create(None, priorities, &ConstructName::from("vpp"))
+        .expect("create");
+    pool_created(b, &mc, dpcon, ObjectRef::new(Family::Dpcon, 3));
 }
 
 /// The phy dpmac reads back typed, with every counter `Known` and a present zero kept as

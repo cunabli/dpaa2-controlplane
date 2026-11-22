@@ -23,8 +23,9 @@ use dpaa2_hal::families::dpdmux::{
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateDpdmux, CreateDpio, CreateDpni, CreateDpseci, CreateDpsw, DestroyDpbp,
-    DestroyDpni, GetConnection, GetObj, GetObjCount, SetObjLabel,
+    Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
+    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, GetConnection, GetObj, GetObjCount,
+    SetObjLabel,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -432,6 +433,12 @@ impl FakeMc {
         } else if word == CreateDpio::ID {
             // Synthetic dpio.4.
             answer.set_param_u32(0, 4);
+        } else if word == CreateDpbp::ID {
+            answer.set_param_u32(0, 1);
+        } else if word == CreateDpmcp::ID {
+            answer.set_param_u32(0, 2);
+        } else if word == CreateDpcon::ID {
+            answer.set_param_u32(0, 3);
         } else {
             assert!(
                 [

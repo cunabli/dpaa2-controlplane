@@ -345,12 +345,22 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
         self.owner(Family::Dprc).dprc_set_locked(child, locked)
     }
 
+    // Plug then label, restool's pool order (portal-carried-surface design D4; R-3.6-3).
     fn dpbp_create(
         &self,
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpbp).dpbp_create(container, label)
+        if !self.on_portal(Family::Dpbp) && !self.on_portal(Family::Dprc) {
+            return self.restool.dpbp_create(container, label);
+        }
+        let container = container.unwrap_or(self.root);
+        self.composed_create(
+            container,
+            CreateShape::Dpbp,
+            label,
+            &[After::Plug, After::Label],
+        )
     }
 
     fn dpmcp_create(
@@ -358,7 +368,16 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpmcp).dpmcp_create(container, label)
+        if !self.on_portal(Family::Dpmcp) && !self.on_portal(Family::Dprc) {
+            return self.restool.dpmcp_create(container, label);
+        }
+        let container = container.unwrap_or(self.root);
+        self.composed_create(
+            container,
+            CreateShape::Dpmcp,
+            label,
+            &[After::Plug, After::Label],
+        )
     }
 
     fn dpcon_create(
@@ -367,8 +386,12 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
         priorities: Priorities,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        self.owner(Family::Dpcon)
-            .dpcon_create(container, priorities, label)
+        if !self.on_portal(Family::Dpcon) && !self.on_portal(Family::Dprc) {
+            return self.restool.dpcon_create(container, priorities, label);
+        }
+        let container = container.unwrap_or(self.root);
+        let shape = CreateShape::Dpcon(priorities);
+        self.composed_create(container, shape, label, &[After::Plug, After::Label])
     }
 
     // A cross-family composite rides the dispatch altitude: the create leg on dpio's
@@ -1240,7 +1263,7 @@ mod tests {
     /// Cross-family composites whose whole routing puts a leg on the portal against restool
     /// rows in some walk state (portal-carried-surface design D4). A slice that moves one to
     /// the dispatch altitude drops it here.
-    const PENDING: [&str; 3] = ["dpbp_create", "dpmcp_create", "dpcon_create"];
+    const PENDING: [&str; 0] = [];
 
     /// The families whose lone flip moves any call of each method onto the portal.
     fn moves() -> BTreeMap<String, BTreeSet<&'static str>> {
@@ -1451,6 +1474,9 @@ mod tests {
                 "create_dpni",
                 "create_dpni_in",
                 "dpio_create",
+                "dpbp_create",
+                "dpmcp_create",
+                "dpcon_create",
                 "create_dpseci_in",
                 "create_dpsw_in",
                 "create_dpdmux_in",
@@ -1624,13 +1650,19 @@ mod tests {
             "dpbp: pool_destroy(dpbp)",
             "dpcon: pool_destroy(dpcon)",
             "dpmcp: pool_destroy(dpmcp)",
+            "dprc: dpbp_create",
+            "dpbp: dpbp_create",
+            "dprc: dpmcp_create",
+            "dpmcp: dpmcp_create",
+            "dprc: dpcon_create",
+            "dpcon: dpcon_create",
         ];
         assert_eq!(carried(&routed()), expected.map(str::to_owned).into());
     }
 
     // The flip precondition over the exported ledger and over one synthetic portal row per
-    // family: dpmac's, dpio's, and dpni's routed surfaces are carried with no composite
-    // pending, every other family names what is not.
+    // family: dpmac's, dpio's, dpni's, and the pool families' routed surfaces are carried with
+    // no composite pending, every other family names what is not.
     #[test]
     fn a_family_with_an_uncarried_routed_method_cannot_flip() {
         let routed = routed();
@@ -1643,19 +1675,21 @@ mod tests {
             let row = (family.as_str().to_owned(), "portal".to_owned());
             uncarried_flips(&[row], &routed, &carried)
         };
-        let flippable = [Family::Dpmac, Family::Dpio, Family::Dpni];
+        let flippable = [
+            Family::Dpmac,
+            Family::Dpio,
+            Family::Dpni,
+            Family::Dpbp,
+            Family::Dpcon,
+            Family::Dpmcp,
+        ];
         for family in flippable {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
-        for (family, named) in [
-            // The re-open absence witness awaits its not-found status (bead
-            // dpaa2-controlplane-teb.9 parcel report).
-            (Family::Dpsw, "dpsw: destroy_dpsw"),
-            (Family::Dpbp, "dpbp: dpbp_create"),
-        ] {
-            let red = flip(family);
-            assert!(red.iter().any(|r| r == named), "{family:?}: {red:?}");
-        }
+        // The re-open absence witness awaits its not-found status (bead
+        // dpaa2-controlplane-teb.9 parcel report).
+        let red = flip(Family::Dpsw);
+        assert!(red.iter().any(|r| r == "dpsw: destroy_dpsw"), "{red:?}");
         // The destroy waits for its absence witness, as dpsw's does (bead
         // dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
@@ -1681,10 +1715,12 @@ mod tests {
             let row = (family.as_str().to_owned(), "portal".to_owned());
             uncarried_flips(&[row], &routed, &all)
         };
-        assert_eq!(flip(Family::Dpbp), ["dpbp: dpbp_create"]);
         let clean = [
             Family::Dpni,
             Family::Dpio,
+            Family::Dpbp,
+            Family::Dpcon,
+            Family::Dpmcp,
             Family::Dpmac,
             Family::Dpsw,
             Family::Dpdmux,

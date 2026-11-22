@@ -165,6 +165,9 @@ impl RecordingRunner {
         // The `--script <type> create` calls echo the new object reference.
         responses.insert("--script dpni".to_owned(), DPNI_CREATE.to_owned());
         responses.insert("--script dpio".to_owned(), "dpio.4\n".to_owned());
+        responses.insert("--script dpbp".to_owned(), "dpbp.1\n".to_owned());
+        responses.insert("--script dpmcp".to_owned(), "dpmcp.2\n".to_owned());
+        responses.insert("--script dpcon".to_owned(), "dpcon.3\n".to_owned());
         responses.insert("--script dpsw".to_owned(), "dpsw.3\n".to_owned());
         responses.insert("--script dpdmux".to_owned(), "dpdmux.5\n".to_owned());
         responses.insert("dpdmux info".to_owned(), contract::dpdmux_info_text());
