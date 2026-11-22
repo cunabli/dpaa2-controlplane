@@ -2,6 +2,7 @@
 //! routes by the ledger family that owns its verb, through a per-family backend projection;
 //! one global lever forces every method back to restool (mc-portal-backend design D5).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
@@ -67,6 +68,10 @@ pub struct DispatchMc<R, P> {
     projection: BTreeMap<Family, Backend>,
     root: DprcId,
     force_restool: bool,
+    /// Earlier legs' attempts: each portal leg drains its backend's log at entry, so the
+    /// dispatch gathers every leg's frames before the next leg runs (ADR-0027;
+    /// portal-carried-surface design D4).
+    gathered: RefCell<Vec<Attempt>>,
 }
 
 impl<R, P> DispatchMc<R, P> {
@@ -92,6 +97,7 @@ impl<R, P> DispatchMc<R, P> {
             projection: projection.iter().copied().collect(),
             root,
             force_restool,
+            gathered: RefCell::default(),
         }
     }
 
@@ -106,8 +112,10 @@ impl<R, P> DispatchMc<R, P> {
     }
 }
 
-impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRead>
-    DispatchMc<R, P>
+impl<
+    R: McControl + WireControl + WireRead + CaptureSource,
+    P: McControl + WireControl + WireRead + CaptureSource,
+> DispatchMc<R, P>
 {
     /// The backend that carries `family`'s verbs; a family the projection omits rides restool.
     fn owner(&self, family: Family) -> &dyn McControl {
@@ -120,11 +128,13 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
 
     /// One leg of a dispatch-altitude composite, on the backend `family` rides.
     fn leg(&self, family: Family, step: &Primitive) -> Result<Applied, Error> {
-        let actuated = if self.on_portal(family) {
-            self.portal.actuate(step)
+        let (actuated, attempts) = if self.on_portal(family) {
+            (self.portal.actuate(step), self.portal.drain_attempts())
         } else {
-            self.restool.actuate(step)
+            (self.restool.actuate(step), self.restool.drain_attempts())
         };
+        // Gathered before the outcome, so a refused leg keeps its frames too.
+        self.gathered.borrow_mut().extend(attempts);
         actuated.outcome.and_then(|outcome| outcome)
     }
 
@@ -148,6 +158,9 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
         label: &ConstructName,
         after: &[After],
     ) -> Result<ObjectRef, Error> {
+        // A refused composite journals nothing, so its gathered frames are stale here, as a
+        // portal primitive discards its stale log at entry.
+        self.gathered.take();
         let family = shape.family();
         let create = Primitive::Create {
             family,
@@ -207,25 +220,31 @@ impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
     }
 }
 
-/// Drains the restool leg, then the portal leg. The portal leg carries the frames (ADR-0027);
-/// restool's drain is empty today (mc-portal-backend task 5.5).
+/// Drains the gathered composite legs, then the restool leg, then the portal leg. The portal
+/// leg carries the frames (ADR-0027); restool's drain is empty today (mc-portal-backend task
+/// 5.5).
 impl<R: CaptureSource, P: CaptureSource> CaptureSource for DispatchMc<R, P> {
     fn drain_captures(&self) -> Vec<Capture> {
-        let mut captures = self.restool.drain_captures();
+        let gathered = self.gathered.take();
+        let mut captures: Vec<Capture> = gathered.iter().filter_map(Attempt::capture).collect();
+        captures.extend(self.restool.drain_captures());
         captures.extend(self.portal.drain_captures());
         captures
     }
 
     fn drain_attempts(&self) -> Vec<Attempt> {
-        let mut attempts = self.restool.drain_attempts();
+        let mut attempts = self.gathered.take();
+        attempts.extend(self.restool.drain_attempts());
         attempts.extend(self.portal.drain_attempts());
         attempts
     }
 }
 
 // Child create/destroy credit the target family; wiring and census verbs ride dprc (mc-portal-backend design D4).
-impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRead> McControl
-    for DispatchMc<R, P>
+impl<
+    R: McControl + WireControl + WireRead + CaptureSource,
+    P: McControl + WireControl + WireRead + CaptureSource,
+> McControl for DispatchMc<R, P>
 {
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.owner(Family::Dprc).observe()
@@ -413,6 +432,7 @@ impl<R: McControl + WireControl + WireRead, P: McControl + WireControl + WireRea
             });
         }
         let container = container.unwrap_or(self.root);
+        self.gathered.take();
         let create = Primitive::Create {
             family: Family::Dpio,
             container,
@@ -677,7 +697,7 @@ mod tests {
 
     /// A backend whose every method fails with its tag, so a call names who carried it. A
     /// primitive succeeds instead, so a composite runs every leg; each call is logged.
-    struct Tag(&'static str, Log);
+    struct Tag(&'static str, Log, RefCell<Vec<Capture>>);
 
     impl Tag {
         fn hit<T>(&self) -> Result<T, Error> {
@@ -872,6 +892,20 @@ mod tests {
                 _ => (Family::Dprc, Applied::Done),
             };
             self.1.borrow_mut().push((self.0, Some(family)));
+            let verb = match step {
+                Primitive::Create { .. } => "create",
+                Primitive::SetLabel { .. } => "set_label",
+                Primitive::SetPlugged { .. } => "set_plugged",
+                _ => "other",
+            };
+            // One capture per primitive, the stale log discarded at entry as the portal does.
+            self.2.replace(vec![Capture {
+                seq: 0,
+                command: [0; 64],
+                response: [0; 64],
+                family: self.0,
+                verb,
+            }]);
             Actuated {
                 outcome: Ok(Ok(applied)),
                 evidence: Vec::new(),
@@ -934,19 +968,16 @@ mod tests {
 
     impl CaptureSource for Tag {
         fn drain_captures(&self) -> Vec<Capture> {
-            vec![Capture {
-                seq: 0,
-                command: [0; 64],
-                response: [0; 64],
-                family: self.0,
-                verb: "open",
-            }]
+            self.2.take()
         }
     }
 
     fn dispatch(projection: &[(Family, Backend)], force_restool: bool) -> DispatchMc<Tag, Tag> {
         let log = Log::default();
-        let (restool, portal) = (Tag("restool", Rc::clone(&log)), Tag("portal", log));
+        let (restool, portal) = (
+            Tag("restool", Rc::clone(&log), RefCell::default()),
+            Tag("portal", log, RefCell::default()),
+        );
         DispatchMc::with_projection(restool, portal, DprcId::ROOT, projection, force_restool)
     }
 
@@ -1553,7 +1584,7 @@ mod tests {
                 1,
                 dpaa2_hal::FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
             );
-            let restool = Tag("restool", Log::default());
+            let restool = Tag("restool", Log::default(), RefCell::default());
             let projection = [(family, Backend::Portal)];
             let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
             let errors = named_errors(&mc);
@@ -1734,11 +1765,40 @@ mod tests {
 
     #[test]
     fn a_drain_carries_the_restool_leg_then_the_portal_leg() {
-        let families: Vec<_> = dispatch(&LEDGER_PROJECTION, false)
+        let mc = dispatch(&[(Family::Dpbp, Backend::Portal)], false);
+        let create = Primitive::Create {
+            family: Family::Dpbp,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: None,
+        };
+        mc.actuate(&create);
+        mc.actuate(&Primitive::Rescan);
+        let families: Vec<_> = mc.drain_captures().iter().map(|c| c.family).collect();
+        assert_eq!(families, ["restool", "portal"]);
+    }
+
+    // All-portal, a composed create's every leg reaches the drain: each portal leg drains
+    // its backend at entry, so the dispatch gathers between legs (ADR-0027; bead
+    // dpaa2-controlplane-teb.13).
+    #[test]
+    fn an_all_portal_composite_drains_every_legs_frames() {
+        let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
+        let mc = dispatch(&all_portal, false);
+        mc.dpbp_create(None, &ConstructName::from("x")).unwrap();
+        let legs: Vec<_> = mc
             .drain_captures()
             .iter()
-            .map(|c| c.family)
+            .map(|c| (c.family, c.verb))
             .collect();
-        assert_eq!(families, ["restool", "portal"]);
+        assert_eq!(
+            legs,
+            [
+                ("portal", "create"),
+                ("portal", "set_plugged"),
+                ("portal", "set_label"),
+            ]
+        );
+        assert_eq!(mc.drain_captures(), []);
     }
 }
