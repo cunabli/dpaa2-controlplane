@@ -423,7 +423,8 @@ pub struct ObserveEvidence {
     /// production path consumes no observation.
     pub family: Vec<String>,
     /// The census columns, as `<kind> <field>`, that restool populates and the portal
-    /// leaves empty: gaps until their carry slices land, never compared.
+    /// leaves empty: gaps until their carry slices land, never compared. The gated
+    /// family's named projected-out readings follow them.
     pub gaps: Vec<String>,
 }
 
@@ -598,6 +599,10 @@ pub trait LegWire: WireControl + CaptureSource {}
 
 impl<T: WireControl + CaptureSource> LegWire for T {}
 
+/// A family leg's carried observes, each named with its typed reading rendered, and
+/// its named projected-out gaps.
+pub type FamilyReads = (Vec<(String, String)>, Vec<String>);
+
 /// The board seams one differential drives.
 pub struct Seams<'a> {
     /// Builds the wire port for a forcing.
@@ -608,8 +613,10 @@ pub struct Seams<'a> {
     /// portal (`Run::Candidate`).
     pub census: &'a mut dyn FnMut(Run) -> Result<Census, String>,
     /// The gated family's carried observes through either backend, each named with its
-    /// typed reading rendered; empty when the family's production path consumes none.
-    pub family: &'a mut dyn FnMut(Run) -> Result<Vec<(String, String)>, String>,
+    /// typed reading rendered (empty when the family's production path consumes none),
+    /// and the family's named projected-out gaps: readings its production path consumes
+    /// but the differential never compares, named in the evidence.
+    pub family: &'a mut dyn FnMut(Run) -> Result<FamilyReads, String>,
     /// Read-backs and sysfs.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
@@ -768,8 +775,9 @@ fn observe_differential(
         reads.push((census, family));
     }
     let (restool, portal) = (&reads[0], &reads[1]);
-    let (r, p, gaps) = shared(&restool.0, &portal.0);
-    let family = restool.1.iter().map(|(name, _)| name.clone()).collect();
+    let (r, p, mut gaps) = shared(&restool.0, &portal.0);
+    gaps.extend(restool.1.1.iter().cloned());
+    let family = restool.1.0.iter().map(|(name, _)| name.clone()).collect();
     let recorded = evidence.insert(ObserveEvidence { family, gaps });
     write_line(
         seams.transcript,
@@ -786,7 +794,7 @@ fn observe_differential(
             .collect()
     };
     Ok(Ok(first_delta(&r, &p)
-        .or_else(|| first_delta(&named(&restool.1), &named(&portal.1)))
+        .or_else(|| first_delta(&named(&restool.1.0), &named(&portal.1.0)))
         .map(Divergence::Observe)))
 }
 
@@ -1183,6 +1191,19 @@ mod tests {
         allowlist: &[(Family, bool)],
         look: Look,
     ) -> (Report, Vec<serde_json::Value>) {
+        differential_reading(trace, seed, allowlist, look, &mut |_| {
+            Ok((Vec::new(), Vec::new()))
+        })
+    }
+
+    /// [`differential_looking`], with the gated family's leg read through `family`.
+    fn differential_reading(
+        trace: &MbtTrace,
+        seed: Seed,
+        allowlist: &[(Family, bool)],
+        look: Look,
+        family: &mut dyn FnMut(Run) -> Result<FamilyReads, String>,
+    ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
         let w = Rc::clone(&world);
@@ -1199,7 +1220,6 @@ mod tests {
         let w = Rc::clone(&world);
         let mut observe_world = move || Ok(observe(&w));
         let mut census = move |run| Ok(boot(run, look));
-        let mut family = |_| Ok(Vec::new());
         let mut transcript = Vec::new();
         let d = Differential {
             trace,
@@ -1217,7 +1237,7 @@ mod tests {
                 build: &mut build,
                 observe: &mut observe_world,
                 census: &mut census,
-                family: &mut family,
+                family,
                 io: &mut Quiet,
                 transcript: &mut transcript,
                 recorder: None,
@@ -1395,6 +1415,45 @@ mod tests {
         let (report, _) = differential_looking(&trace, Seed::None, &UNCOUNTED, Look::Partial);
         assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
         assert_eq!(report.observe.unwrap().gaps, ["dpni mac"]);
+    }
+
+    /// The dpmac leg's counters are projected out (bead dpaa2-controlplane-lah.26 ruling):
+    /// legs whose readings differ only in counters pass with the gap named after the census
+    /// gaps; a stable field differing fails as an observe divergence.
+    #[test]
+    fn dpmac_counters_are_a_named_gap_and_stable_fields_diverge() {
+        let trace = create(Family::Dpni);
+        let gaps = || vec!["dpmac counters".to_owned()];
+        // The family seam renders stable fields only, so counter-only drift reads equal.
+        let mut equal = |_| {
+            Ok((
+                vec![("observe_dpmac(dpmac.5)".to_owned(), "Phy".to_owned())],
+                gaps(),
+            ))
+        };
+        let (report, _) =
+            differential_reading(&trace, Seed::None, &UNCOUNTED, Look::Partial, &mut equal);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let evidence = report.observe.unwrap();
+        assert_eq!(evidence.family, ["observe_dpmac(dpmac.5)"]);
+        assert_eq!(evidence.gaps, ["dpni mac", "dpmac counters"]);
+
+        let mut drifted = |run| {
+            let link = if run == Run::Baseline { "Phy" } else { "Fixed" };
+            Ok((
+                vec![("observe_dpmac(dpmac.5)".to_owned(), link.to_owned())],
+                gaps(),
+            ))
+        };
+        let (report, _) =
+            differential_reading(&trace, Seed::None, &UNCOUNTED, Look::Full, &mut drifted);
+        let Verdict::Diverged(Divergence::Observe(delta)) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(
+            (delta.object.as_str(), delta.field),
+            ("observe_dpmac(dpmac.5)", "reading")
+        );
     }
 
     /// The live byte-differential: a banked capture re-renders clean, and a flipped

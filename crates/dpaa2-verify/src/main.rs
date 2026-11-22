@@ -826,14 +826,15 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// The gated family's carried observes through `run`'s backend for the observe differential. dpio's
 /// readbacks have no production consumer (K1), so its leg is the recorded absence; dprc's
 /// are the reads production makes beyond the census: the inventory, each root dpni's far
-/// end, and the root rows `observe_pool` reads. A family whose observes are not wired here
-/// refuses loudly.
+/// end, and the root rows `observe_pool` reads. dpmac's are each census dpmac's
+/// `observe_dpmac` over its stable fields, its counters a named gap. A family whose
+/// observes are not wired here refuses loudly.
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
     restool: &dyn dpaa2_api::contract::McControl,
     portal: &dyn dpaa2_api::contract::McControl,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<dpaa2_verify::board::livediff::FamilyReads, String> {
     use dpaa2_api::core::family::Family;
     let mc = match run {
         dpaa2_verify::board::livediff::Run::Baseline => restool,
@@ -842,7 +843,7 @@ fn family_reads(
     let read =
         |reading: Result<String, dpaa2_api::core::error::Error>| reading.map_err(|e| e.to_string());
     match gated {
-        Family::Dpio => Ok(Vec::new()),
+        Family::Dpio => Ok((Vec::new(), Vec::new())),
         Family::Dprc => {
             let inventory = mc.read_inventory().map(|i| format!("{i:?}"));
             let mut reads = vec![("read_inventory".to_owned(), read(inventory)?)];
@@ -854,7 +855,20 @@ fn family_reads(
                 let rows = mc.observe_pool(None, family).map(|r| format!("{r:?}"));
                 reads.push((format!("observe_pool({family})"), read(rows)?));
             }
-            Ok(reads)
+            Ok((reads, Vec::new()))
+        }
+        // Counters flap between the two legs' reads, so only the stable fields compare;
+        // the banked V-DPMAC counter-vocabulary evidence covers their decode (bead
+        // dpaa2-controlplane-lah.26 ruling 2026-11-21).
+        Family::Dpmac => {
+            let mut reads = Vec::new();
+            for dpmac in mc.observe().map_err(|e| e.to_string())?.dpmacs {
+                let stable = mc
+                    .observe_dpmac(dpmac.id)
+                    .map(|o| format!("{:?} {:?} {} {}", o.eth_if, o.link_type, o.mac, o.max_rate));
+                reads.push((format!("observe_dpmac({})", dpmac.id), read(stable)?));
+            }
+            Ok((reads, vec!["dpmac counters".to_owned()]))
         }
         other => Err(format!("no observe differential is wired for {other}")),
     }
@@ -1542,6 +1556,7 @@ mod tests {
         let reads = |family| family_reads(family, run, &mc, &mc);
         let names: Vec<String> = reads(dpaa2_api::core::family::Family::Dprc)
             .unwrap()
+            .0
             .into_iter()
             .map(|(name, _)| name)
             .collect();
@@ -1549,6 +1564,43 @@ mod tests {
         expected.extend(POOL_READS.iter().map(|f| format!("observe_pool({f})")));
         assert_eq!(names, expected);
         assert!(reads(dpaa2_api::core::family::Family::Dpsw).is_err());
+        assert_eq!(
+            reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
+            (Vec::new(), Vec::new())
+        );
+    }
+
+    /// The dpmac leg reads every census dpmac's stable fields; its counters never reach
+    /// a reading and are named as the one gap (bead dpaa2-controlplane-lah.26 ruling).
+    #[test]
+    fn dpmac_family_reads_compare_stable_fields_and_name_the_counters() {
+        use dpaa2_api::core::model::{DpmacId, LinkType, MacAddr};
+        use dpaa2_api::families::dpmac::{CounterRead, CounterReadout};
+        let mac = MacAddr::new([2, 0, 0, 0, 0, 5]);
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_dpmac(DpmacId::new(5), LinkType::Phy, mac)
+            .with_dpmac(DpmacId::new(11), LinkType::Fixed, mac);
+        mc.set_counters(
+            DpmacId::new(5),
+            CounterReadout::Vocabulary(vec![("rx".to_owned(), CounterRead::Known(987_654))]),
+        );
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpmac, run, &mc, &mc).unwrap();
+        // One reading per census dpmac, in the census order.
+        let mut names: Vec<&str> = reads.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["observe_dpmac(dpmac.11)", "observe_dpmac(dpmac.5)"]);
+        let five = reads
+            .iter()
+            .find(|(n, _)| n == "observe_dpmac(dpmac.5)")
+            .unwrap();
+        assert_eq!(
+            five.1,
+            format!("OtherSerdesProtocol PhyManaged {mac} 10000")
+        );
+        assert!(reads.iter().all(|(_, r)| !r.contains("987654")));
+        assert_eq!(gaps, ["dpmac counters"]);
     }
 
     /// The kernel-log window keeps everything from the marker on when it
