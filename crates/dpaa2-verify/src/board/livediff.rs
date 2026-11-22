@@ -1108,6 +1108,8 @@ mod tests {
         Partial,
         /// [`Look::Partial`], with a dpni label restool does not read.
         Relabelled,
+        /// [`Look::Full`], with the child container's resident unplugged.
+        Unplugged,
     }
 
     /// The boot root census as `run`'s backend reads it under `look`.
@@ -1140,7 +1142,26 @@ mod tests {
                     mac: mac(9),
                 }],
             },
-            containers: BTreeMap::new(),
+            containers: BTreeMap::from([(
+                DprcId::new(2),
+                child(!(portal && look == Look::Unplugged)),
+            )]),
+        }
+    }
+
+    /// The boot child container dprc.2, its one resident dpbp.4 plugged or not.
+    fn child(plugged: bool) -> ObservedContainer {
+        use dpaa2_api::families::dprc::{ContainerState, ObservedResident, Options};
+        let resident = ObservedResident {
+            origin: None,
+            plugged,
+        };
+        ObservedContainer {
+            state: ContainerState::Populated,
+            options: Options::DEFAULT,
+            label: ConstructName::from("vpp"),
+            placement: dpaa2_api::intent::compiled::Container::Root,
+            residents: BTreeMap::from([(ObjectRef::new(Family::Dpbp, 4), resident)]),
         }
     }
 
@@ -1352,6 +1373,18 @@ mod tests {
         };
         assert_eq!((delta.object.as_str(), delta.field), ("dpni.0", "label"));
         assert!(!report.verdict.pass());
+    }
+
+    /// The child-container columns compare once the portal carries the census walk
+    /// (portal-carried-surface task 3.7): a resident's plug state diverging fails, naming it.
+    #[test]
+    fn a_child_container_divergence_fails_the_observe_differential() {
+        let trace = create(Family::Dpni);
+        let (report, _) = differential_looking(&trace, Seed::None, &UNCOUNTED, Look::Unplugged);
+        let Verdict::Diverged(Divergence::Observe(delta)) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!((delta.object.as_str(), delta.field), ("dpbp.4", "plugged"));
     }
 
     /// A field only restool reads is a named gap, never a divergence.

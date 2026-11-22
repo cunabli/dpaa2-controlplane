@@ -707,7 +707,7 @@ fn run_livediff(
         livediff::Run::Baseline => read_census(&instrument),
         livediff::Run::Candidate => read_census(&portal),
     };
-    let mut family = |_: livediff::Run| family_reads(gated);
+    let mut family = |run| family_reads(gated, run, &instrument, &portal);
     let report = livediff::run(
         &livediff::Differential {
             trace: &parsed,
@@ -802,27 +802,57 @@ fn leg_wire(
     )))
 }
 
-/// One census through `mc`; a census the portal does not carry yet reads empty and lands
-/// in the observe differential's gaps.
+/// One census through `mc`: the root's dpnis and dpmacs and every child container, which
+/// both backends carry (portal-carried-surface task 3.7).
 fn read_census(
     mc: &dyn dpaa2_api::contract::McControl,
 ) -> Result<dpaa2_verify::board::livediff::Census, String> {
-    let containers = match mc.observe_containers() {
-        Err(dpaa2_api::core::error::Error::NotCarried { .. }) => std::collections::BTreeMap::new(),
-        other => other.map_err(|e| e.to_string())?,
-    };
     Ok(dpaa2_verify::board::livediff::Census {
         topology: mc.observe().map_err(|e| e.to_string())?,
-        containers,
+        containers: mc.observe_containers().map_err(|e| e.to_string())?,
     })
 }
 
-/// The gated family's carried observes for the observe differential. dpio's readbacks
-/// have no production consumer (K1), so its leg is the recorded absence; a family whose
-/// observes are not wired here refuses loudly.
-fn family_reads(gated: dpaa2_api::core::family::Family) -> Result<Vec<(String, String)>, String> {
+/// The families production reads with `observe_pool`: the pool families (pool.rs), the
+/// typestate families' status reads (dpaa2-tools status.rs), and dpni (populate.rs).
+const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
+    use dpaa2_api::core::family::Family::{Dpbp, Dpcon, Dpdmux, Dpio, Dpmcp, Dpni, Dpseci, Dpsw};
+    [Dpbp, Dpcon, Dpio, Dpmcp, Dpni, Dpseci, Dpsw, Dpdmux]
+};
+
+/// The gated family's carried observes through `run`'s backend for the observe differential. dpio's
+/// readbacks have no production consumer (K1), so its leg is the recorded absence; dprc's
+/// are the reads production makes beyond the census: the inventory, each root dpni's far
+/// end, and the root rows `observe_pool` reads. A family whose observes are not wired here
+/// refuses loudly.
+fn family_reads(
+    gated: dpaa2_api::core::family::Family,
+    run: dpaa2_verify::board::livediff::Run,
+    restool: &dyn dpaa2_api::contract::McControl,
+    portal: &dyn dpaa2_api::contract::McControl,
+) -> Result<Vec<(String, String)>, String> {
+    use dpaa2_api::core::family::Family;
+    let mc = match run {
+        dpaa2_verify::board::livediff::Run::Baseline => restool,
+        dpaa2_verify::board::livediff::Run::Candidate => portal,
+    };
+    let read =
+        |reading: Result<String, dpaa2_api::core::error::Error>| reading.map_err(|e| e.to_string());
     match gated {
-        dpaa2_api::core::family::Family::Dpio => Ok(Vec::new()),
+        Family::Dpio => Ok(Vec::new()),
+        Family::Dprc => {
+            let inventory = mc.read_inventory().map(|i| format!("{i:?}"));
+            let mut reads = vec![("read_inventory".to_owned(), read(inventory)?)];
+            for dpni in mc.observe().map_err(|e| e.to_string())?.dpnis {
+                let peer = mc.dprc_get_connection(dpni.id).map(|p| format!("{p:?}"));
+                reads.push((format!("dprc_get_connection({})", dpni.id), read(peer)?));
+            }
+            for family in POOL_READS {
+                let rows = mc.observe_pool(None, family).map(|r| format!("{r:?}"));
+                reads.push((format!("observe_pool({family})"), read(rows)?));
+            }
+            Ok(reads)
+        }
         other => Err(format!("no observe differential is wired for {other}")),
     }
 }
@@ -1445,6 +1475,30 @@ mod tests {
                 .collect();
             assert!(Cli::try_parse_from(partial).is_err());
         }
+    }
+
+    /// dprc's observe-differential leg names the inventory, each root dpni's far end, and
+    /// each production `observe_pool` family; a family not wired refuses.
+    #[test]
+    fn dprc_family_reads_name_the_production_reads() {
+        struct Empty;
+        impl dpaa2_mc::runner::Runner for Empty {
+            fn run(&self, _: &[&str]) -> Result<String, dpaa2_api::core::error::Error> {
+                Ok(String::new())
+            }
+        }
+        let mc = dpaa2_mc::RestoolMc::with_runner(Empty, "dprc.1");
+        let run = dpaa2_verify::board::livediff::Run::Baseline;
+        let reads = |family| family_reads(family, run, &mc, &mc);
+        let names: Vec<String> = reads(dpaa2_api::core::family::Family::Dprc)
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        let mut expected = vec!["read_inventory".to_owned()];
+        expected.extend(POOL_READS.iter().map(|f| format!("observe_pool({f})")));
+        assert_eq!(names, expected);
+        assert!(reads(dpaa2_api::core::family::Family::Dpsw).is_err());
     }
 
     /// The kernel-log window keeps everything from the marker on when it
