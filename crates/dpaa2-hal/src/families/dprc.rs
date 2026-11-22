@@ -751,6 +751,29 @@ family_verbs! {
         decode |_response| {}
     }
 
+    /// `DPMAC_CMDID_CREATE`: `struct dpmac_cmd_create` mac id
+    /// (`fsl_dpmac_cmd.h`); reads back the new id. No banked board capture
+    /// of a dpmac create exists, since the DPL instantiates every
+    /// DPC-enabled MAC; the fixture bytes are authored from the cited source
+    /// layout, and the first live witness is the V-FLIP-DPMAC-1 sitting's
+    /// restool leg (mc-portal-backend design D8).
+    CreateDpmac(pub u32) as "create" of "dpmac" = CommandId::v1(0x90c), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpmac(mac_id), frame| {
+            frame.set_param_u32(0, *mac_id);
+        }
+        decode_operands |frame| { Some(CreateDpmac(frame.param_u32(0))) }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPMAC_CMDID_DESTROY`: `struct dpmac_cmd_destroy` object id (`fsl_dpmac_cmd.h`).
+    DestroyDpmac(pub u32) as "destroy" of "dpmac" = CommandId::v1(0x98c), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpmac(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpmac(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
     /// `DPNI_CMDID_CREATE` (`DPNI_CMD_V7`): `struct dpni_cmd_create`
     /// (`fsl_dpni_cmd.h`); reads back the new id.
     CreateDpni(pub DpniCreate) as "create" of "dpni" = CommandId::versioned(0x901, 7), Capabilities::NET_ADMIN => u32 {
@@ -2035,6 +2058,54 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert_eq!(sent(token_of(&layout), SetLocked(2, true)).0, layout);
+    }
+
+    #[test]
+    fn dpmac_create_and_destroy_match_the_source_layout() {
+        // Authored from source, no banked capture (the DPL instantiates every MAC).
+        let fixtures: [(&str, [u8; 64], Send); 3] = [
+            (
+                "restool d9fbfc6 mc_v10/fsl_dpmac_cmd.h:38-48,70-72 create mac_id 5",
+                [
+                    0x00, 0x00, 0x01, 0x00, 0x2c, 0x03, 0xc1, 0x90, 0x05, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                |t| sent(t, CreateDpmac(5)),
+            ),
+            (
+                "restool d9fbfc6 mc_v10/fsl_dpmac_cmd.h:38-48,70-72 create mac_id 11",
+                [
+                    0x00, 0x00, 0x01, 0x00, 0xdc, 0x00, 0xc1, 0x90, 0x0b, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                |t| sent(t, CreateDpmac(11)),
+            ),
+            (
+                "restool d9fbfc6 mc_v10/fsl_dpmac_cmd.h:38-48,74-76 destroy id 17",
+                [
+                    0x00, 0x00, 0x01, 0x00, 0x48, 0x00, 0xc1, 0x98, 0x11, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+                |t| sent(t, DestroyDpmac(17)),
+            ),
+        ];
+        for (at, layout, send) in fixtures {
+            assert_eq!(send(token_of(&layout)).0, layout, "{at}");
+        }
+        // restool d9fbfc6 mc_v10/dpmac.c:126-155: the answer carries the new id.
+        assert_eq!(
+            CreateDpmac::decode(&answer_with(0, &[0x11, 0x00, 0x00, 0x00])),
+            17
+        );
     }
 
     // Under the label-field mask the empty label is the all-zero field `None` encodes (0gc).

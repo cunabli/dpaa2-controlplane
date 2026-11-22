@@ -60,11 +60,18 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 
 /// Compiled verbs with no banked instance, named so a new gap fails until
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
-/// One entry: dprc `set_locked` has no banked capture yet; it goes stale at
-/// the sitting that runs `dprc set-locked` under the tap. The vum gaps (dpio,
-/// dpcon, dpmcp `GET_API_VERSION`) are not compiled verbs, so they cannot
-/// appear here.
-const UNCOVERED: &[(&str, &str)] = &[("dprc", "set_locked")];
+/// dprc `set_locked` has no banked capture yet; it goes stale at the sitting
+/// that runs `dprc set-locked` under the tap. dpmac `create` and `destroy` have
+/// none because the DPL instantiates every DPC-enabled MAC (corpus-coverage
+/// scoping, mc-portal-backend design D8); the V-FLIP-DPMAC-1 sitting's restool
+/// leg destroys then recreates a dpmac, so both captures bank there and both
+/// entries go stale together. The vum gaps (dpio, dpcon, dpmcp
+/// `GET_API_VERSION`) are not compiled verbs, so they cannot appear here.
+const UNCOVERED: &[(&str, &str)] = &[
+    ("dprc", "set_locked"),
+    ("dpmac", "create"),
+    ("dpmac", "destroy"),
+];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -180,6 +187,8 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let named = [
         ("dpni", "set_prim_mac"),
         ("dprc", "set_locked"),
+        ("dpmac", "create"),
+        ("dpmac", "destroy"),
         ("dprc", "get_obj"),
     ];
     let stale = check_uncovered(&run.covered, &named).unwrap_err();
