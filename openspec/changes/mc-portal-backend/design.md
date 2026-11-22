@@ -112,9 +112,15 @@ will expose — a pre-settle delta is a settle-window finding, not a
 divergence).
 
 **D8 — Campaign: one family at a time, calibration first, then
-risk-descending, dprc last.** Each step gates exactly one family against
-an otherwise-restool baseline so a divergence attributes to the newest
-encoders. The first family calibrates the gate instrument itself: the
+risk-descending, dprc last.** Each step gates exactly one family: the
+differential's baseline leg runs the ledger (production truth, all
+restool on the campaign's first day), and the candidate leg runs the
+ledger with exactly one family routed to an explicitly named backend, so
+a divergence attributes to the newest encoders. The one-family delta is
+a mechanical check, not a convention: the candidate's projection differs
+from the ledger's on exactly the routed family. A route names its target
+rather than toggling, so a family the ledger already routes there is a
+fixpoint (the candidate equals the ledger), never a silent un-flip. The first family calibrates the gate instrument itself: the
 family fully sayable at the wire goes first — portal encoders landed,
 its create and destroy frames banked in the corpus, a lifecycle trace on
 disk (dpio) — because a first-sitting failure must attribute to the gate
@@ -293,7 +299,7 @@ driver actuates the primitive port, never the intent port, through a
 harness-level strategy with two live implementations: the
 backend-routed actuator carrying a forcing projection (whole run or
 one family onto either backend — the campaign shape is the ledger
-default with one family flipped; the run flag takes the 5.5
+default with one family routed to a named backend (D8); the run flag takes the 5.5
 `--southbound` naming and is named in the transcript, suites naming
 actions never transports), and the fake-backed actuator offline suites
 plug in. The portal implementation is the macro-generated skeleton

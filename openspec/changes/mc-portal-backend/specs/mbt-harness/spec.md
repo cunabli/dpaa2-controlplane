@@ -94,14 +94,22 @@ record neither backend owns; no new capture machinery is introduced.
   that step
 
 ### Requirement: The campaign migrates one family at a time
-The migration campaign SHALL gate exactly one family per step against an
-otherwise-restool baseline, in ledger order (leaf families before dprc),
-so any divergence attributes to the newest family's encoders.
+The migration campaign SHALL gate exactly one family per step, in ledger
+order (leaf families before dprc): the baseline leg runs the ledger
+default and the candidate leg routes exactly one named family to an
+explicitly named backend (design D8), so any divergence attributes to the
+newest family's encoders.
 
 #### Scenario: Divergence attributes to the family under gate
 - **WHEN** a divergence appears during a campaign step
-- **THEN** exactly one family rides the portal in that run and the finding
-  names it
+- **THEN** the candidate's projection differs from the ledger's on exactly
+  the routed family and the finding names it
+
+#### Scenario: A route to the ledger's own backend is a fixpoint
+- **WHEN** the candidate routes a family to the backend the ledger already
+  gives it
+- **THEN** the candidate's projection equals the ledger's, and the family
+  is never silently routed back to the other backend
 
 ### Requirement: The portal's named board unknowns carry rows
 The suite catalog SHALL carry: the re-armed mid-run overcommit witness on
