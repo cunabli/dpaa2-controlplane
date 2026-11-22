@@ -76,6 +76,14 @@ pub(crate) fn foreign_shape(family: Family) -> Error {
     ))
 }
 
+/// The typed refusal of a dpmac create whose flags are not exactly `--mac-id=<id>`
+/// (`restool/dpmac_commands.c`:79-110).
+pub(crate) fn dpmac_create_flags(got: &[String]) -> Error {
+    Error::Config(format!(
+        "a dpmac create carries exactly --mac-id=<id>; got {got:?}"
+    ))
+}
+
 /// Splits a restool error into the nested outcome: spawn, signal, and portal-busy
 /// failures decided nothing and ride the outer `Err`; everything else is a refusal.
 pub(crate) fn nest(r: Result<Applied, Error>) -> Result<Result<Applied, Error>, Error> {
@@ -573,6 +581,28 @@ mod tests {
             assert!(matches!(a.outcome, Ok(Err(Error::Config(_)))), "{step:?}");
         }
         assert_eq!(mc.runner().take(), Vec::<Vec<String>>::new());
+    }
+
+    // A dpmac create's mac id rides restool's own flag, before the container.
+    #[test]
+    fn a_dpmac_create_renders_its_mac_id_flag() {
+        let mc = mc(Echo::ok());
+        mc.actuate(&Primitive::Create {
+            family: Family::Dpmac,
+            container: DprcId::ROOT,
+            flags: Some(RestoolCreateFlags::new(vec!["--mac-id=5".to_owned()])),
+            shape: None,
+        });
+        assert_eq!(
+            mc.runner().take(),
+            vec![vec![
+                "--script",
+                "dpmac",
+                "create",
+                "--mac-id=5",
+                "--container=dprc.1",
+            ]]
+        );
     }
 
     /// A kernel-bindable two-port dpsw block, as the planner compiles one.

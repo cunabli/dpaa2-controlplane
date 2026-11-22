@@ -38,10 +38,10 @@ use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
-    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon,
-    DestroyDpdmux, DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
-    GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
-    GetResCount, SetLocked, SetObjLabel, Unassign,
+    CreateDpmac, CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp,
+    DestroyDpcon, DestroyDpdmux, DestroyDpio, DestroyDpmac, DestroyDpmcp, DestroyDpni,
+    DestroyDpseci, DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes, GetConnection,
+    GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
     Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
@@ -722,11 +722,13 @@ macro_rules! child_lifecycle {
         }
 
         impl<C: Carrier> PortalMc<C> {
-            /// The container listing `family.id`, `None` outside the table and dprc.
+            /// The container listing `family.id`, `None` outside the table, dprc, and dpmac.
             fn child_parent(&self, family: Family, id: u32) -> Option<Result<Option<u32>, Error>> {
                 match family {
                     $( Family::$family => Some(self.parent_of::<$hal>(id)), )+
                     Family::Dprc => Some(self.parent_of::<Dprc>(id)),
+                    // No row: a dpmac destroys but has no flag-less create.
+                    Family::Dpmac => Some(self.parent_of::<dpaa2_hal::Dpmac>(id)),
                     _ => None,
                 }
             }
@@ -793,6 +795,26 @@ impl<C: Carrier> PortalMc<C> {
                 shape: Some(_),
                 ..
             } => Err(crate::wire::both_flags_and_shape()),
+            // A dpmac create states its mac id as restool's one flag; the container rides
+            // the step typed (`restool/dpmac_commands.c`:79-110).
+            Primitive::Create {
+                family: Family::Dpmac,
+                container,
+                flags: Some(flags),
+                shape: None,
+            } => {
+                let mac_id = match flags.as_slice() {
+                    [only] => only
+                        .strip_prefix("--mac-id=")
+                        .and_then(|id| id.parse::<u32>().ok()),
+                    _ => None,
+                }
+                .ok_or_else(|| crate::wire::dpmac_create_flags(flags.as_slice()))?;
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDpmac(mac_id))
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpmac, id)))
+            }
             Primitive::CreateContainer { flags: Some(_), .. }
             | Primitive::Create { flags: Some(_), .. } => {
                 Err(not_carried("create with restool create flags"))
@@ -1018,10 +1040,10 @@ impl<C: Carrier> PortalMc<C> {
     /// the parent (`restool/dpni_commands.c`:1955-1975, `find_obj` at `restool/restool.c`:473).
     fn wire_destroy(&self, object: ObjectRef) -> Result<(), Error> {
         let family = object.family();
+        in_use_guard(&self.bus, &object.to_string(), "destroyed")?;
         let Some(parent) = self.child_parent(family, object.ordinal()) else {
             return Err(not_carried("wire destroy"));
         };
-        in_use_guard(&self.bus, &object.to_string(), "destroyed")?;
         let Some(parent) = parent? else {
             return Err(Error::RestoolGuard {
                 detail: format!("{object} does not exist"),
@@ -1031,6 +1053,9 @@ impl<C: Carrier> PortalMc<C> {
         self.in_dprc(parent, |dprc, carrier| {
             if family == Family::Dprc {
                 return send(dprc, carrier, caps, DestroyContainer(id)).map(Some);
+            }
+            if family == Family::Dpmac {
+                return send(dprc, carrier, caps, DestroyDpmac(id)).map(Some);
             }
             destroy_child(dprc, carrier, caps, family, id).transpose()
         })?
@@ -2377,9 +2402,10 @@ mod tests {
         }
     }
 
-    /// Every child-create word the table sends.
-    const CREATES: [CommandId; 8] = [
+    /// Every child-create word the table sends, and the dpmac create.
+    const CREATES: [CommandId; 9] = [
         CreateDpbp::ID,
+        CreateDpmac::ID,
         CreateDpmcp::ID,
         CreateDpcon::ID,
         CreateDpio::ID,
@@ -2521,6 +2547,104 @@ mod tests {
             panic!("a dpdmux create");
         };
         assert_eq!((dpdmux.method, dpdmux.num_ifs), (DpdmuxMethod::CVlanMac, 1));
+    }
+
+    // A dpmac create carries exactly `--mac-id=<id>` in the portal's dprc session; any
+    // other flags, and the flag-less create, refuse typed before any frame
+    // (`restool/dpmac_commands.c`:79-110).
+    #[test]
+    fn a_dpmac_create_sends_its_mac_id_and_refuses_anything_else() {
+        let backend = echo_portal(vec![]);
+        let create = |flags: Option<&[&str]>| Primitive::Create {
+            family: Family::Dpmac,
+            container: DprcId::ROOT,
+            flags: flags.map(|f| {
+                dpaa2_api::contract::RestoolCreateFlags::new(
+                    f.iter().map(|s| (*s).to_owned()).collect(),
+                )
+            }),
+            shape: None,
+        };
+        let a = backend.actuate(&create(Some(&["--mac-id=5"])));
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpmac, CREATED))
+        );
+        let sent = backend.carrier().sent.clone();
+        assert_eq!(sent.len(), 3, "open, create, close");
+        assert_eq!(sent[0].command_id(), Dprc::OPEN);
+        assert_eq!(&sent[1].bytes()[6..9], &[0xc1, 0x90, 0x05]);
+        assert_eq!(sent[2].command_id(), CommandId::v1(0x800));
+        for flags in [
+            &["--mac-id=5", "--container=dprc.1"][..],
+            &["--num-queues=2"][..],
+            &["--mac-id=banana"][..],
+        ] {
+            let a = backend.actuate(&create(Some(flags)));
+            assert!(
+                matches!(&a.outcome, Ok(Err(Error::Config(m))) if m.contains(flags[flags.len() - 1])),
+                "{flags:?}: {:?}",
+                a.outcome
+            );
+        }
+        let a = backend.actuate(&create(None));
+        assert!(
+            matches!(
+                a.outcome,
+                Ok(Err(Error::NotCarried {
+                    method: "wire create"
+                }))
+            ),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(backend.carrier().sent.len(), 3, "no refusal sends a frame");
+    }
+
+    // A dpmac destroy finds the parent, then sends the destroy on its dprc; a dpmac a
+    // driver holds refuses client-side before any destroy frame.
+    #[test]
+    fn a_dpmac_destroy_rides_the_parent_and_the_driver_guard() {
+        let backend = echo_portal(vec![("dpmac", 17)]);
+        let a = backend.actuate(&Primitive::Destroy {
+            object: ObjectRef::new(Family::Dpmac, 17),
+        });
+        assert!(
+            matches!(a.outcome, Ok(Ok(Applied::Done))),
+            "{:?}",
+            a.outcome
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(verbs.len(), 1);
+        assert_eq!(&verbs[0].bytes()[6..9], &[0xc1, 0x98, 0x11]);
+
+        let root = std::env::temp_dir().join("dpaa2-mc-dpmac-bound-test");
+        let _ = std::fs::remove_dir_all(&root);
+        let dev = root.join("dprc.1/dpmac.17");
+        std::fs::create_dir_all(&dev).unwrap();
+        let driver = root.join("drivers/fsl_dpaa2_mac");
+        std::fs::create_dir_all(&driver).unwrap();
+        std::os::unix::fs::symlink(&driver, dev.join("driver")).unwrap();
+        let bound = PortalMc::new(
+            EchoMc::new(vec![("dpmac", 17)]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1").with_devices_root(&root),
+        );
+        let a = bound.actuate(&Primitive::Destroy {
+            object: ObjectRef::new(Family::Dpmac, 17),
+        });
+        assert!(
+            matches!(&a.outcome, Ok(Err(Error::RestoolGuard { detail })) if detail.contains("fsl_dpaa2_mac")),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(
+            bound.carrier().sent.len(),
+            0,
+            "the guard runs before the walk"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A kernel-bindable two-port dpsw block with `options` and `component_type`.
