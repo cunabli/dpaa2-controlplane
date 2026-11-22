@@ -80,13 +80,15 @@ pub enum ObjectType {
     Dpni,
     /// `"dprc"`.
     Dprc,
+    /// `"dpseci"`.
+    Dpseci,
     /// `"dpsw"`.
     Dpsw,
 }
 
 impl ObjectType {
     /// Every object type, for the name-to-type operand decode.
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Dpbp,
         Self::Dpcon,
         Self::Dpdmux,
@@ -95,6 +97,7 @@ impl ObjectType {
         Self::Dpmcp,
         Self::Dpni,
         Self::Dprc,
+        Self::Dpseci,
         Self::Dpsw,
     ];
 
@@ -108,6 +111,7 @@ impl ObjectType {
             Self::Dpmcp => "dpmcp",
             Self::Dpni => "dpni",
             Self::Dprc => "dprc",
+            Self::Dpseci => "dpseci",
             Self::Dpsw => "dpsw",
         }
     }
@@ -2438,7 +2442,7 @@ mod tests {
         };
         // A name outside the closed object vocabulary.
         let mut frame = encoded(&Disconnect(dpni), 0);
-        set_bytes(&mut frame, 8, b"dpseci");
+        set_bytes(&mut frame, 8, b"dpci");
         assert_eq!(Disconnect::decode_operands(&frame), None);
         // A wire interface id past u16.
         let mut frame = encoded(&Disconnect(dpni), 0);
