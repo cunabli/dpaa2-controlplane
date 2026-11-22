@@ -762,13 +762,7 @@ fn run_livediff(
         .into_iter()
         .zip(&report.attempts)
     {
-        let line = referee_leg(&results, forcing, attempts);
-        if let Some(e) = line["error"].as_str() {
-            refereed = false;
-            eprintln!("referee ({forcing}): {e}");
-        }
-        std::io::Write::write_all(&mut out, format!("{line}\n").as_bytes())
-            .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
+        refereed &= write_leg(&mut out, transcript, &results, forcing, attempts)?;
     }
     // The portal's observe frames re-render byte-identical (mc-portal-backend design D15, D19).
     if report.observe.is_some() {
@@ -891,6 +885,53 @@ fn observe_bytes(results: &Path) -> serde_json::Value {
         }),
         Err(e) => serde_json::json!({"kind": "observe-bytes", "error": e}),
     }
+}
+
+/// Writes one completed leg's referee line, then its journaled attempts beside it so a
+/// verdict re-judges offline; true when the referee is clean.
+fn write_leg(
+    out: &mut std::fs::File,
+    transcript: &Path,
+    results: &Path,
+    forcing: Southbound,
+    attempts: &[dpaa2_trace::Attempt],
+) -> Result<bool, String> {
+    let referee = referee_leg(results, forcing, attempts);
+    let clean = referee["error"].is_null();
+    if let Some(e) = referee["error"].as_str() {
+        eprintln!("referee ({forcing}): {e}");
+    }
+    let lines = std::iter::once(referee).chain(attempts.iter().map(|a| attempt_line(forcing, a)));
+    for line in lines {
+        std::io::Write::write_all(out, format!("{line}\n").as_bytes())
+            .map_err(|e| format!("writing {}: {e}", transcript.display()))?;
+    }
+    Ok(clean)
+}
+
+/// One journaled attempt of a leg as a transcript line: its frame and outcome as
+/// lowercase hex.
+fn attempt_line(forcing: Southbound, a: &dpaa2_trace::Attempt) -> serde_json::Value {
+    let hex = |f: &[u8; 64]| {
+        f.iter().fold(String::with_capacity(128), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+    };
+    let (response, errno) = match &a.outcome {
+        dpaa2_trace::Outcome::Answered(rsp) => (Some(hex(rsp)), None),
+        dpaa2_trace::Outcome::Refused { errno } => (None, Some(*errno)),
+    };
+    serde_json::json!({
+        "kind": "attempt",
+        "southbound": forcing.to_string(),
+        "seq": a.seq,
+        "family": a.family,
+        "verb": a.verb,
+        "command": hex(&a.command),
+        "response": response,
+        "errno": errno,
+    })
 }
 
 /// Referees one completed leg: its tap capture beside the transcript against the

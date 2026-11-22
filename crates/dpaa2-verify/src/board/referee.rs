@@ -3,8 +3,9 @@
 //! the kernel boundary saw X, and restool sent Y.
 //!
 //! Attribution is the offline differential's walk (mc-portal-backend design D15): each
-//! tap frame is attributed to a family and verb, and compared token-canonical against
-//! the journal frame it pairs with. The verdict is a partition over the sitting's tap
+//! tap frame is attributed to a family and verb. A harness frame is compared raw, byte
+//! for byte, against the journal frame it pairs with; without a harness pid the pairing
+//! compares token-canonical forms. The verdict is a partition over the sitting's tap
 //! frames with laws over its sums: every frame lands in exactly one bucket, and residue
 //! fails even when every matched frame agrees.
 //!
@@ -32,7 +33,8 @@ use super::differential::{self, Outcome};
 /// Where one tap frame landed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bucket {
-    /// Paired with the journal frame of this seq, byte-equal token-canonical.
+    /// Paired with the journal frame of this seq, byte-equal (raw for a harness
+    /// frame, token-canonical otherwise).
     Agreed {
         /// The journal capture's seq.
         seq: u64,
@@ -170,10 +172,16 @@ pub fn referee(tap: &Corpus, journal: &[Attempt], harness: Option<u32>) -> Resul
         let bucket = match journal.get(cursor) {
             Some(j) if j.command[6..8] == cmd[6..8] => {
                 cursor += 1;
-                let (seen, sent) = (
-                    canonical(report.family, cmd),
-                    canonical(Some(j.family), &j.command),
-                );
+                // A harness frame pairs raw, token included
+                // (mc-portal-backend design D10); a pid-less pairing compares canonical forms.
+                let (seen, sent) = if harness.is_some() {
+                    (*cmd, j.command)
+                } else {
+                    (
+                        canonical(report.family, cmd),
+                        canonical(Some(j.family), &j.command),
+                    )
+                };
                 let mismatch = |field| Bucket::Mismatched {
                     seq: j.seq,
                     family: j.family,
@@ -628,6 +636,86 @@ mod tests {
         assert_eq!(refereed.sums().residue, 2);
         assert_eq!(refereed.sums().foreign, 0);
         assert!(refereed.check(9).is_err());
+    }
+
+    /// The V-FLIP-DPIO-1 rev2 shape: a dprc OPEN, a dprc-word child create (0x903,
+    /// token 934) journaled under its ledger subject dpio, and a dprc CLOSE, all
+    /// sent by the harness pid 7, with the journal the portal keeps for it.
+    fn cross_family() -> (Corpus, Vec<Attempt>) {
+        let open = frame(&[0, 0, 1, 0, 0, 0, 0x51, 0x80, 0x01]);
+        let create = frame(&[0, 0, 1, 0, 0xa6, 0x03, 0x31, 0x90, 0, 0, 0, 0, 0x02]);
+        let close = frame(&[0, 0, 1, 0, 0xa6, 0x03, 0x01, 0x80]);
+        let text = [
+            pair_by(
+                7,
+                &open,
+                0,
+                &frame(&[0xd1, 0, 0, 0, 0xa6, 0x03, 0x51, 0x80, 0x01]),
+            ),
+            pair_by(
+                7,
+                &create,
+                0,
+                &frame(&[0xd1, 0, 0, 0, 0xa6, 0x03, 0x31, 0x90, 5]),
+            ),
+            pair_by(
+                7,
+                &close,
+                0,
+                &frame(&[0xd1, 0, 0, 0, 0xa6, 0x03, 0x01, 0x80]),
+            ),
+        ]
+        .concat();
+        let tap = Corpus::parse(&text).unwrap();
+        let journal = portal_journal(&tap);
+        (tap, journal)
+    }
+
+    /// The journal the portal keeps for a [`cross_family`] tap: byte-identical frames,
+    /// the session under dprc, the create under dpio.
+    fn portal_journal(tap: &Corpus) -> Vec<Attempt> {
+        [("dprc", "open"), ("dpio", "create"), ("dprc", "close")]
+            .into_iter()
+            .zip(&tap.steps)
+            .enumerate()
+            .map(|(seq, ((family, verb), step))| Attempt {
+                seq: seq as u64,
+                command: step.cmd.as_slice().try_into().unwrap(),
+                outcome: Sent::Answered(step.rsp.as_slice().try_into().unwrap()),
+                family,
+                verb,
+            })
+            .collect()
+    }
+
+    /// A harness frame pairs raw: the create whose journal family (dpio) is not
+    /// the frame's decoding family (dprc) still agrees, token intact.
+    #[test]
+    fn a_cross_family_harness_create_referees_clean() {
+        let (tap, journal) = cross_family();
+        let refereed = referee(&tap, &journal, Some(7)).unwrap();
+        refereed.check(3).unwrap();
+        assert_eq!(refereed.sums().agreed, 3);
+        assert_eq!(refereed.sums().mismatched, 0);
+        // The pre-fix trigger is present: the walk decodes the create as dprc.
+        assert_eq!(refereed.rows[1].family, Some("dprc"));
+        assert_ne!(refereed.rows[1].family, Some(journal[1].family));
+    }
+
+    /// Negative control: one flipped payload byte in the journaled create fails
+    /// naming the journal's seq, family, and verb.
+    #[test]
+    fn a_cross_family_harness_create_with_a_flipped_byte_fails() {
+        let (tap, mut journal) = cross_family();
+        journal[1].command[12] ^= 0x01;
+        let err = referee(&tap, &journal, Some(7))
+            .unwrap()
+            .check(3)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "journal seq 1 (dpio.create): the tap saw a different frame, first at byte 12"
+        );
     }
 
     /// A harness pid with a frame that carries none is a named error, never a

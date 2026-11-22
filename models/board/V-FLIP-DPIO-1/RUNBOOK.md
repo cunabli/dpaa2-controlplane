@@ -93,9 +93,9 @@ its own tap bracket (`capture-observe-restool.mc`,
 the shared projection: every census column the portal populates. A column
 restool populates and the portal leaves empty is a named gap, never
 compared. Today's gaps are the dpni MAC and attribute block (until the dpni
-observer plug, portal-carried-surface task 3.2) and the child containers
-(until the dprc slice, portal-carried-surface task 3.7). The operator checks
-that the gaps named are exactly these.
+observer plug, portal-carried-surface task 3.2), reported as exactly
+`["dpni cfg", "dpni mac"]`. The operator checks that the gaps named are
+exactly these.
 
 dpio's production path consumes no observation (its readbacks have no
 consumer), so its family leg is the recorded absence: an empty `family`
@@ -112,20 +112,14 @@ The V-HARVEST-1 corpus holds no GET_API_VERSION frame for dpio, dpcon, or
 dpmcp (DPIO_CMD 0xa03, DPCON_CMD 0xa08, DPMCP_CMD 0xa0b). In restool at
 d9fbfc6, the `info` verb of each family reads the api version
 (`print_dpio_attr_v10`, `print_dpcon_attr_v10`, `print_dpmcp_attr_v10`), so
-read-only `info` invocations close the gap. The operator brackets them with
-the tap the way `models/board/V-HARVEST-1/V-HARVEST-1.sh` brackets a phase
-(its `cap_start` and `cap_stop`, same bpftrace program), one capture file
-`capture-phase-vum-api-version.mc` in the results directory:
-
-```sh
-for f in dpio dpcon dpmcp; do
-  o="$(restool dprc show dprc.1 | grep -oE "^$f\.[0-9]+" | head -n 1)"
-  [ -n "$o" ] && restool "$f" info "$o"
-done
-```
+read-only `info` invocations close the gap. The operator runs
+`models/board/V-FLIP-DPIO-1/V-FLIP-DPIO-1-vum.sh <results-dir>` as root. It
+brackets the three reads with the V-HARVEST-1 tap (same bpftrace program) and
+writes one capture file, `capture-phase-vum-api-version.mc`, in the results
+directory.
 
 Each family's first resident object answers; `info` mutates nothing. A
-family with no resident object is recorded as such, not a failure.
+family with no resident object is recorded in `vum.log`, not a failure.
 
 ### Step 5 — bring-home artifacts
 
