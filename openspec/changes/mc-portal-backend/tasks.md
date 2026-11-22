@@ -168,7 +168,7 @@
 
 ## 7. Migration campaign (D8)
 
-- [ ] 7.1 Gate dpio first — the instrument-calibration family: fully
+- [x] 7.1 Gate dpio first — the instrument-calibration family: fully
       sayable at the wire (portal encoders landed, create/destroy
       captures banked, lifecycle trace on disk), so a first-sitting
       failure attributes to the gate machinery, not the family — through

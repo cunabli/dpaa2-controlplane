@@ -9,6 +9,24 @@ import "cunabli.dev/dpaa2/dpaa2"
 _ledger: dpaa2.#Ledger & {"verbs": dpaa2.verbs, "rows": _ledger_rows}
 ledger: _ledger.rows
 
+// The V-FLIP-DPIO-1 rev3 sitting's candidate-leg attempt line: the portal
+// sent dpio.create live and the referee paired it byte-equal with the tap.
+_dpio_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPIO-1/rev3-transcript@L46"
+	file:       "models/board/V-FLIP-DPIO-1/verdicts/rev3-transcript.jsonl"
+	line:       46
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpio on the portal,
+// the board confirmation every dpio row links.
+_dpio_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPIO-1/rev3-transcript@L42"
+	file:       "models/board/V-FLIP-DPIO-1/verdicts/rev3-transcript.jsonl"
+	line:       42
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -60,12 +78,12 @@ _ledger_rows: {
 	"dpdmux.get_max_frame_length": {backend: "restool"}
 	"dpdmux.if_get_counter": {backend: "restool"}
 	"dpdmux.open": {backend: "restool"}
-	"dpio.close": {backend: "restool"}
-	"dpio.create": {backend: "restool"}
-	"dpio.destroy": {backend: "restool"}
-	"dpio.get_api_version": {backend: "restool"}
-	"dpio.get_attr": {backend: "restool"}
-	"dpio.open": {backend: "restool"}
+	"dpio.close": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L304"], _dpio_verdict]}
+	"dpio.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15644"], _dpio_sitting, _dpio_verdict]}
+	"dpio.destroy": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L342"], _dpio_verdict]}
+	"dpio.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L346"], _dpio_verdict]}
+	"dpio.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L302"], _dpio_verdict]}
+	"dpio.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L300"], _dpio_verdict]}
 	"dpmac.close": {backend: "restool"}
 	"dpmac.create": {backend: "restool"}
 	"dpmac.destroy": {backend: "restool"}

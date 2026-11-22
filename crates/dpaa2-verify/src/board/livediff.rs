@@ -1,5 +1,5 @@
 //! The live differential (mc-portal-backend design D7, D8): one plan runs twice, the
-//! restool baseline first and the caller's candidate forcing second, and the two
+//! ledger baseline first and the caller's candidate forcing second, and the two
 //! settled censuses and refusal surfaces are diffed.
 //!
 //! The walk is fully automated: no operator prompt is ever answered but with abort,
@@ -268,7 +268,7 @@ fn first_delta(a: &Rows, b: &Rows) -> Option<RowDelta> {
 /// Which leg of the differential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Run {
-    /// The restool-forced baseline, always first.
+    /// The ledger baseline, always first.
     Baseline,
     /// The caller's candidate forcing, always second.
     Candidate,
@@ -625,7 +625,7 @@ pub struct Differential<'a> {
     pub trace: &'a MbtTrace,
     /// The run's declared traffic class.
     pub run: RunClass,
-    /// The candidate leg's forcing (`Flip(family)` for a campaign step).
+    /// The candidate leg's forcing (`Route { family, backend }` for a campaign step).
     pub candidate: Southbound,
     /// The settle budget for every observation point.
     pub budget: SettleBudget,
@@ -679,7 +679,7 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
     };
     let mut legs = Vec::new();
     for (run, forcing) in [
-        (Run::Baseline, Southbound::Restool),
+        (Run::Baseline, Southbound::Ledger),
         (Run::Candidate, d.candidate),
     ] {
         let leg = match leg(d, seams, run, forcing)? {
@@ -933,6 +933,7 @@ mod tests {
         DpmacId, DpniId, LinkType, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni,
     };
     use dpaa2_api::core::types::ConstructName;
+    use dpaa2_mc::Backend;
 
     use super::*;
     use crate::board::adapter::{BindView, MbtStep, ObjRef, ObjView};
@@ -1183,7 +1184,7 @@ mod tests {
         look: Look,
     ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
-        let candidate = Southbound::flip(Family::Dpni).unwrap();
+        let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
         let w = Rc::clone(&world);
         let mut build = move |forcing: Southbound| -> Result<Box<dyn LegWire>, String> {
             Ok(Box::new(FakeMc {

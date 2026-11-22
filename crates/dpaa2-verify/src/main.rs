@@ -191,22 +191,22 @@ enum Command {
         /// transcript line. Suites never name a transport.
         #[arg(long, value_enum, default_value_t = SouthboundArg::Ledger)]
         southbound: SouthboundArg,
-        /// Flip one ledger family off its ledger backend, the rest on the
-        /// ledger default (the migration campaign shape).
+        /// Route one ledger family to a named backend as `<family>=<backend>`,
+        /// the rest on the ledger default (the migration campaign shape).
         #[arg(long, conflicts_with = "southbound")]
-        southbound_flip: Option<String>,
+        southbound_route: Option<String>,
     },
     /// Run the live differential (mc-portal-backend design D7, D8): one trace
-    /// runs over restool, then again with one family flipped, both legs under
+    /// runs over the ledger, then again with one family routed, both legs under
     /// the capture tap. Unattended; run this on the board, as the operator
     /// (ADR-0003).
     Livediff {
         /// The `--mbt` ITF trace both legs run.
         #[arg(long)]
         trace: PathBuf,
-        /// The ledger family the candidate leg flips.
+        /// The candidate leg's route, `<family>=<backend>`.
         #[arg(long)]
-        flip: String,
+        route: String,
         /// Declared traffic class.
         #[arg(long, value_enum, default_value = "lifecycle")]
         class: ClassArg,
@@ -527,15 +527,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             promoted,
             transcript,
             southbound,
-            southbound_flip,
+            southbound_route,
         } => {
-            let southbound = match (southbound_flip, southbound) {
-                (Some(name), _) => Southbound::flip(
-                    dpaa2_api::core::family::ALL_FAMILIES
-                        .into_iter()
-                        .find(|f| f.as_str() == name)
-                        .ok_or_else(|| format!("unknown family `{name}`"))?,
-                )?,
+            let southbound = match (southbound_route, southbound) {
+                (Some(spec), _) => {
+                    let (family, backend) = Southbound::parse_route(&spec)?;
+                    Southbound::route(family, backend)?
+                }
                 (None, SouthboundArg::Ledger) => Southbound::Ledger,
                 (None, SouthboundArg::Restool) => Southbound::Restool,
                 (None, SouthboundArg::Portal) => Southbound::Portal,
@@ -648,13 +646,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Command::Livediff {
             trace,
-            flip,
+            route,
             class,
             flagged,
             transcript,
         } => run_livediff(
             &trace,
-            &flip,
+            &route,
             RunClass {
                 class: class.into(),
                 flagged,
@@ -679,22 +677,19 @@ fn stamp_kmsg(marker: &str) {
     }
 }
 
-/// Runs the live differential with `flip` riding its other backend on the
+/// Runs the live differential with `route` moving one family on the
 /// candidate leg, writes the report and the kernel log window beside the
 /// transcript, and exits nonzero unless the candidate passed.
 fn run_livediff(
     trace: &Path,
-    flip: &str,
+    route: &str,
     run: RunClass,
     transcript: &Path,
 ) -> Result<ExitCode, String> {
     use dpaa2_verify::board::livediff;
 
-    let gated = dpaa2_api::core::family::ALL_FAMILIES
-        .into_iter()
-        .find(|f| f.as_str() == flip)
-        .ok_or_else(|| format!("unknown family `{flip}`"))?;
-    let candidate = Southbound::flip(gated)?;
+    let (gated, backend) = Southbound::parse_route(route)?;
+    let candidate = Southbound::route(gated, backend)?;
     let json =
         std::fs::read_to_string(trace).map_err(|e| format!("reading {}: {e}", trace.display()))?;
     let parsed = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?;
@@ -758,7 +753,7 @@ fn run_livediff(
     // Each completed leg's tap corpus is refereed against the attempts its wire
     // journaled; restool frames are foreign-writer (mc-portal-backend design D10).
     let mut refereed = true;
-    for (forcing, attempts) in [Southbound::Restool, candidate]
+    for (forcing, attempts) in [Southbound::Ledger, candidate]
         .into_iter()
         .zip(&report.attempts)
     {
@@ -1506,17 +1501,17 @@ mod tests {
         assert!(Cli::try_parse_from(["v", "drive", "--transcript", "r"]).is_err());
     }
 
-    /// A livediff run names its trace, its flipped family, and its
-    /// transcript; none is optional.
+    /// A livediff run names its trace, its route, and its transcript; none is
+    /// optional.
     #[test]
-    fn livediff_requires_a_trace_a_flip_and_a_transcript() {
+    fn livediff_requires_a_trace_a_route_and_a_transcript() {
         let full = [
             "v",
             "livediff",
             "--trace",
             "t.json",
-            "--flip",
-            "dpio",
+            "--route",
+            "dpio=portal",
             "--transcript",
             "r",
         ];

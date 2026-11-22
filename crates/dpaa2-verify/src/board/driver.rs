@@ -107,26 +107,54 @@ pub enum Southbound {
     Restool,
     /// Every ledger family rides the portal.
     Portal,
-    /// The ledger default with this one family flipped: the campaign shape.
-    /// Built through [`Southbound::flip`], which admits ledger families only.
-    Flip(Family),
+    /// The ledger default with this one family routed to the named backend: the
+    /// campaign shape (mc-portal-backend design D8). Built through
+    /// [`Southbound::route`], which admits ledger families only.
+    Route {
+        /// The family the route moves.
+        family: Family,
+        /// The backend it rides.
+        backend: Backend,
+    },
 }
 
 impl Southbound {
-    /// The ledger default with `family` flipped to the other backend.
+    /// The ledger default with `family` routed to `backend`.
     ///
     /// # Errors
     ///
     /// Fails for a family outside the migration ledger: it has no portal
-    /// leg to flip onto.
-    pub fn flip(family: Family) -> Result<Self, String> {
+    /// leg to route onto.
+    pub fn route(family: Family, backend: Backend) -> Result<Self, String> {
         if LEDGER_PROJECTION.iter().any(|(f, _)| *f == family) {
-            Ok(Self::Flip(family))
+            Ok(Self::Route { family, backend })
         } else {
             Err(format!(
-                "{family} is not a migration-ledger family; only ledger families flip"
+                "{family} is not a migration-ledger family; only ledger families route"
             ))
         }
+    }
+
+    /// Parses a `<family>=<backend>` route spec into the pair [`Southbound::route`]
+    /// takes, naming the half that does not parse.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a missing `=` or an unknown family or backend.
+    pub fn parse_route(spec: &str) -> Result<(Family, Backend), String> {
+        let (family, backend) = spec
+            .split_once('=')
+            .ok_or_else(|| format!("route `{spec}` is not <family>=<backend>"))?;
+        let family = dpaa2_api::core::family::ALL_FAMILIES
+            .into_iter()
+            .find(|f| f.as_str() == family)
+            .ok_or_else(|| format!("unknown family `{family}` in route `{spec}`"))?;
+        let backend = match backend {
+            "restool" => Backend::Restool,
+            "portal" => Backend::Portal,
+            other => return Err(format!("unknown backend `{other}` in route `{spec}`")),
+        };
+        Ok((family, backend))
     }
 
     /// The per-family projection this forcing routes by.
@@ -138,11 +166,8 @@ impl Southbound {
                 let backend = match self {
                     Self::Restool => Backend::Restool,
                     Self::Portal => Backend::Portal,
-                    Self::Flip(flipped) if flipped == family => match ledger {
-                        Backend::Restool => Backend::Portal,
-                        Backend::Portal => Backend::Restool,
-                    },
-                    Self::Ledger | Self::Flip(_) => ledger,
+                    Self::Route { family: f, backend } if f == family => backend,
+                    Self::Ledger | Self::Route { .. } => ledger,
                 };
                 (family, backend)
             })
@@ -162,16 +187,12 @@ impl std::fmt::Display for Southbound {
             Self::Ledger => f.write_str("ledger"),
             Self::Restool => f.write_str("restool"),
             Self::Portal => f.write_str("portal"),
-            Self::Flip(family) => {
-                let to = self
-                    .projection()
-                    .iter()
-                    .find(|(fam, _)| fam == family)
-                    .map_or("restool", |(_, b)| match b {
-                        Backend::Restool => "restool",
-                        Backend::Portal => "portal",
-                    });
-                write!(f, "ledger, {family} flipped to {to}")
+            Self::Route { family, backend } => {
+                let to = match backend {
+                    Backend::Restool => "restool",
+                    Backend::Portal => "portal",
+                };
+                write!(f, "ledger, {family} routed to {to}")
             }
         }
     }

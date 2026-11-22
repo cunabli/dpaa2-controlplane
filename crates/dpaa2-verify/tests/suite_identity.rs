@@ -14,7 +14,7 @@ use dpaa2_hal::families::dprc::{CreateDpdmux, CreateDpni};
 use dpaa2_hal::{Capabilities, Carrier, Dprc, Frame, FslMcSysfs, ResponseFrame, TransportRefusal};
 use dpaa2_hal::{Family as _, Verb as _};
 use dpaa2_mc::portal_judgment::HeldCapabilities;
-use dpaa2_mc::{DispatchMc, PortalMc, RestoolMc, RunOutcome, Runner};
+use dpaa2_mc::{Backend, DispatchMc, PortalMc, RestoolMc, RunOutcome, Runner};
 use dpaa2_verify::board::adapter::parse_mbt_trace;
 use dpaa2_verify::board::driver::{
     BoardIo, Decision, DriveConfig, Outcome, Prompt, RestoolRun, Southbound, StepRecord,
@@ -285,13 +285,14 @@ fn one_frozen_suite_walks_unedited_under_both_forced_backends() {
     assert!(portal.restool_calls.is_empty() && !portal.portal_words.is_empty());
 }
 
-/// The campaign shape: one family flipped onto the portal, the rest on the ledger
+/// The campaign shape: one family routed onto the portal, the rest on the ledger
 /// default. The dpdmux create rides the portal, the dpni create stays on restool, and
-/// the transcript names the flip.
+/// the transcript names the route.
 #[test]
-fn one_flipped_family_rides_the_portal_while_the_rest_stay_on_restool() {
-    let flip = Southbound::flip(Family::Dpdmux).expect("dpdmux is a ledger family");
-    let run = walk("models/board/V-DPDMUX-2/vdpdmux2.itf.json", flip);
+fn one_routed_family_rides_the_portal_while_the_rest_stay_on_restool() {
+    let route =
+        Southbound::route(Family::Dpdmux, Backend::Portal).expect("dpdmux is a ledger family");
+    let run = walk("models/board/V-DPDMUX-2/vdpdmux2.itf.json", route);
 
     assert!(run.portal_words.contains(&CreateDpdmux::ID));
     assert!(!run.portal_words.contains(&CreateDpni::ID));
@@ -304,7 +305,7 @@ fn one_flipped_family_rides_the_portal_while_the_rest_stay_on_restool() {
     assert!(
         run.records
             .iter()
-            .all(|r| r.southbound == "ledger, dpdmux flipped to portal"),
+            .all(|r| r.southbound == "ledger, dpdmux routed to portal"),
         "{:?}",
         run.records
             .iter()
@@ -312,8 +313,8 @@ fn one_flipped_family_rides_the_portal_while_the_rest_stay_on_restool() {
             .collect::<Vec<_>>()
     );
 
-    // A family outside the ledger has no portal leg to flip onto.
-    assert!(Southbound::flip(Family::Dpci).is_err());
+    // A family outside the ledger has no portal leg to route onto.
+    assert!(Southbound::route(Family::Dpci, Backend::Portal).is_err());
 }
 
 /// Suites and plans carry no transport: a `southbound` or `backend` key refuses at

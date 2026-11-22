@@ -9,6 +9,7 @@ mod board_suites;
 
 use std::path::PathBuf;
 
+use dpaa2_api::core::family::Family;
 use dpaa2_verify::board::adapter::{
     Actuation, Binding, CreateArgs, MbtTrace, ModelAction, actuation, created_object,
     parse_mbt_trace,
@@ -730,26 +731,18 @@ impl dpaa2_api::contract::WireControl for Counting {
     }
 }
 
-/// The V-FLIP-DPIO-1 non-vacuity law (mc-portal-backend design D8): routed by
-/// the dispatcher's owning-family rule under `Flip(dpio)`, at least one of the
-/// V-LIFE-DPIO-1 trace's wire primitives rides the portal, so the candidate leg
-/// differs from the restool baseline.
-#[test]
-fn the_dpio_lifecycle_trace_gives_a_dpio_flip_a_portal_step() {
-    use dpaa2_verify::board::driver::Southbound;
-
+/// How many of the V-LIFE-DPIO-1 trace's wire primitives ride the portal under
+/// `projection`, routed by the dispatcher's owning-family rule.
+fn dpio_trace_portal_steps(projection: &[(Family, dpaa2_mc::Backend)]) -> usize {
     let path = board_suites::repo().join("models/board/V-LIFE-DPIO-1/vlife_dpio1.itf.json");
     let trace =
         parse_mbt_trace(&std::fs::read_to_string(path).expect("read trace")).expect("parse trace");
-    let projection = Southbound::flip(dpaa2_api::core::family::Family::Dpio)
-        .expect("dpio is a ledger family")
-        .projection();
     let portal = std::rc::Rc::new(std::cell::Cell::new(0));
     let wire = dpaa2_mc::DispatchMc::with_projection(
         Counting(std::rc::Rc::default()),
         Counting(std::rc::Rc::clone(&portal)),
         dpaa2_api::core::model::DprcId::ROOT,
-        &projection,
+        projection,
         false,
     );
     let mut names = Binding::seed(&trace.init);
@@ -768,8 +761,59 @@ fn the_dpio_lifecycle_trace_gives_a_dpio_flip_a_portal_step() {
             names.bind_symbolic(o, o.to_string());
         }
     }
-    assert!(
-        portal.get() >= 1,
-        "no V-LIFE-DPIO-1 step rides the portal under Flip(dpio)"
-    );
+    portal.get()
+}
+
+/// The V-FLIP-DPIO-1 non-vacuity law (mc-portal-backend design D8; ruling
+/// R-7.1-1). While the ledger still routes dpio to restool, the
+/// `dpio=portal` route moves at least one V-LIFE-DPIO-1 wire primitive onto the
+/// portal beyond the ledger baseline. Once the ledger routes dpio to the portal
+/// the route is a fixpoint: its projection is the ledger's, and the ledger
+/// itself carries at least one of the trace's primitives on the portal.
+#[test]
+fn the_dpio_lifecycle_trace_gives_a_dpio_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route = Southbound::route(Family::Dpio, Backend::Portal).expect("dpio is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpio, Backend::Portal));
+    let on_ledger = dpio_trace_portal_steps(&ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-LIFE-DPIO-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            dpio_trace_portal_steps(&route.projection()) > on_ledger,
+            "the dpio=portal route adds no V-LIFE-DPIO-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The one-family-delta law (mc-portal-backend design D8): a route's projection
+/// differs from the ledger's on exactly the routed family when the route names
+/// the other backend, and on none when it names the ledger's own.
+#[test]
+fn a_route_differs_from_the_ledger_on_exactly_the_routed_family() {
+    use dpaa2_mc::{Backend, LEDGER_PROJECTION};
+    use dpaa2_verify::board::driver::Southbound;
+
+    let ledger = Southbound::Ledger.projection();
+    for &(family, own) in &LEDGER_PROJECTION {
+        for backend in [Backend::Restool, Backend::Portal] {
+            let route = Southbound::route(family, backend).expect("a ledger family");
+            let moved: Vec<Family> = route
+                .projection()
+                .iter()
+                .zip(&ledger)
+                .filter(|(r, l)| r != l)
+                .map(|(r, _)| r.0)
+                .collect();
+            let want = if backend == own { vec![] } else { vec![family] };
+            assert_eq!(moved, want, "{route}");
+        }
+    }
 }
