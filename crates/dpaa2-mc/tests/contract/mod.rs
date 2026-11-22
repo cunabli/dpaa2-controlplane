@@ -71,6 +71,12 @@ macro_rules! mc_contract_suite {
             observe_pool_reads_the_family_rows,
             dprc_get_connection_reads_the_far_end,
             read_inventory_offers_the_dpmacs_labels_and_ceilings,
+            dprc_wiring_verbs_succeed,
+            set_label_stamps_the_dpni,
+            dprc_set_label_stamps_the_container,
+            dprc_assign_plugs_in_place,
+            dprc_assign_moves_and_unassign_returns,
+            dprc_set_locked_succeeds,
         );
     };
     // The dispatch-altitude composites: a backend runs them whole only when every leg
@@ -583,4 +589,77 @@ pub fn read_inventory_offers_the_dpmacs_labels_and_ceilings<M: McControl>(b: &Ba
         inventory.ceilings[&Family::Dpmcp],
         Ceiling::Observed { n: 203, .. }
     ));
+}
+
+/// Each wiring verb in the root: a dpni connect, a switch and a demux port connect, and a
+/// disconnect.
+pub fn dprc_wiring_verbs_succeed<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let (root, dpni7) = (DprcId::ROOT, ObjectRef::new(Family::Dpni, 7));
+    mc.dprc_connect(root, DpniId::new(7), ObjectRef::new(Family::Dpmac, 3))
+        .expect("dprc connect");
+    mc.connect_switch_port(root, ObjectRef::new(Family::Dpsw, 3), 1, dpni7)
+        .expect("switch port connect");
+    mc.connect_demux_port(root, ObjectRef::new(Family::Dpdmux, 2), 1, dpni7)
+        .expect("demux port connect");
+    mc.dprc_disconnect(root, DpniId::new(0))
+        .expect("disconnect");
+}
+
+/// A dpni relabel stamps exactly that dpni.
+pub fn set_label_stamps_the_dpni<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    mc.set_label(DpniId::new(7), &ConstructName::from("lan9"))
+        .expect("set label");
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        [("dpni.7".to_owned(), "lan9".to_owned())]
+    );
+}
+
+/// A container relabel stamps exactly that container.
+pub fn dprc_set_label_stamps_the_container<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    mc.dprc_set_label(DprcId::new(2), &ConstructName::from("edge"))
+        .expect("dprc set label");
+    assert_eq!(
+        (b.labels_stamped)(&mc),
+        [("dprc.2".to_owned(), "edge".to_owned())]
+    );
+}
+
+/// A plug-state change in place plugs exactly that object.
+pub fn dprc_assign_plugs_in_place<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    mc.dprc_assign(
+        DprcId::ROOT,
+        ObjectRef::new(Family::Dpbp, 0),
+        None,
+        Some(true),
+    )
+    .expect("plug");
+    assert_eq!((b.plugged)(&mc), ["dpbp.0"]);
+}
+
+/// An unplugged object moves into the child, and a child's unplugged resident moves back.
+pub fn dprc_assign_moves_and_unassign_returns<M: McControl>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    let child = DprcId::new(2);
+    mc.dprc_assign(
+        DprcId::ROOT,
+        ObjectRef::new(Family::Dpmac, 3),
+        Some(child),
+        None,
+    )
+    .expect("move");
+    mc.dprc_unassign(DprcId::ROOT, child, ObjectRef::new(Family::Dpni, 8))
+        .expect("unassign");
+    assert_eq!((b.plugged)(&mc), Vec::<String>::new());
+}
+
+/// A child container locks.
+pub fn dprc_set_locked_succeeds<M: McControl>(b: &Backend<M>) {
+    (b.build)(State::Populated)
+        .dprc_set_locked(DprcId::new(2), true)
+        .expect("set locked");
 }

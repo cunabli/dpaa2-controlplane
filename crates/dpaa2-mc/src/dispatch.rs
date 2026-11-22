@@ -1035,7 +1035,10 @@ mod tests {
             mc.dprc_create(rc, dprc::Options::DEFAULT, &label).err(),
         );
         each("dprc_destroy", mc.dprc_destroy(rc).err());
-        each("dprc_assign", mc.dprc_assign(rc, obj, None, None).err());
+        each(
+            "dprc_assign",
+            mc.dprc_assign(rc, obj, None, Some(true)).err(),
+        );
         each("dprc_unassign", mc.dprc_unassign(rc, rc, obj).err());
         each("dprc_set_label", mc.dprc_set_label(rc, &label).err());
         each("dprc_set_locked", mc.dprc_set_locked(rc, true).err());
@@ -1693,6 +1696,15 @@ mod tests {
             "dprc: observe_pool",
             "dprc: dprc_get_connection",
             "dprc: connect",
+            "dprc: dprc_connect",
+            "dprc: connect_switch_port",
+            "dprc: connect_demux_port",
+            "dprc: dprc_disconnect",
+            "dprc: set_label",
+            "dprc: dprc_set_label",
+            "dprc: dprc_assign",
+            "dprc: dprc_unassign",
+            "dprc: dprc_set_locked",
             "dprc: create_dpni",
             "dprc: create_dpni_in",
             "dprc: dpio_create",
@@ -1761,6 +1773,11 @@ mod tests {
         // dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
         assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
+        // The container create and destroy carry last (portal-carried-surface task 3.7).
+        assert_eq!(
+            flip(Family::Dprc),
+            ["dprc: dprc_create", "dprc: dprc_destroy"]
+        );
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");

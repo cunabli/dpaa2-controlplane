@@ -41,7 +41,7 @@ use dpaa2_hal::families::dprc::{
     CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpcon, DestroyDpdmux,
     DestroyDpio, DestroyDpmcp, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
     GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
-    GetResCount, SetObjLabel, Unassign,
+    GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
     Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
@@ -608,6 +608,20 @@ fn hal_endpoint(endpoint: dpaa2_api::core::model::Endpoint) -> Option<Endpoint> 
         id: endpoint.object().ordinal(),
         interface: u16::try_from(endpoint.interface().unwrap_or(0)).ok()?,
     })
+}
+
+/// A dpni as the object a dprc verb names.
+fn dpni_ref(dpni: DpniId) -> ObjectRef {
+    ObjectRef::new(Family::Dpni, dpni.into_inner())
+}
+
+/// A switch or demux port's connect: `object.ifx` to the bare `peer` (ADR-0022).
+fn port_connect(ancestor: DprcId, object: ObjectRef, ifx: u32, peer: ObjectRef) -> Primitive {
+    Primitive::Connect {
+        ancestor,
+        a: dpaa2_api::core::model::Endpoint::new(object, Some(ifx)),
+        b: dpaa2_api::core::model::Endpoint::new(peer, None),
+    }
 }
 
 /// restool refuses to destroy, re-plug, or move an object a driver holds
@@ -1279,6 +1293,49 @@ impl<C: Carrier> PortalMc<C> {
     }
 }
 
+// ---- dprc actuations (portal-carried-surface task 3.7) ----
+//
+// Each dprc actuation is one hal verb in its container's session, carried backend-local
+// (portal-carried-surface design D4). An intent verb that has a wire primitive runs that
+// primitive's arm, so the two ports share one encode path (bead dpaa2-controlplane-t4s).
+
+impl<C: Carrier> PortalMc<C> {
+    /// One wire step run for an intent verb, its outcome dropped.
+    fn step(&self, step: &Primitive) -> Result<(), Error> {
+        self.wire_step(step).map(|_| ())
+    }
+
+    /// The container listing `object` of hal family `F`, or restool's `find_obj` refusal
+    /// (`restool/restool.c`:473).
+    fn parent_or_guard<F: dpaa2_hal::Family>(&self, object: ObjectRef) -> Result<DprcId, Error> {
+        self.parent_of::<F>(object.ordinal())?
+            .map(DprcId::new)
+            .ok_or_else(|| Error::RestoolGuard {
+                detail: format!("{object} does not exist"),
+            })
+    }
+
+    /// restool's move guards, before any frame: a driver-bound object, then one `container`
+    /// lists plugged (`restool/dprc_commands.c`:1555-1587).
+    fn move_guard(&self, container: DprcId, object: ObjectRef) -> Result<(), Error> {
+        in_use_guard(&self.bus, &object.to_string(), "moved")?;
+        let held = self.rows(container.into_inner())?.iter().any(|row| {
+            family_of(&row.obj_type) == Some(object.family())
+                && row.id == object.ordinal()
+                && plugged(row)
+        });
+        if held {
+            return Err(Error::RestoolGuard {
+                detail: format!(
+                    "{object} cannot be moved because it is currently in plugged state; \
+                     unplug it first"
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
 impl<C: Carrier> WireRead for PortalMc<C> {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
         match probe {
@@ -1536,13 +1593,12 @@ impl<C: Carrier> McControl for PortalMc<C> {
         })
     }
 
-    fn dprc_connect(
-        &self,
-        _ancestor: DprcId,
-        _dpni: DpniId,
-        _peer: ObjectRef,
-    ) -> Result<(), Error> {
-        Err(not_carried("dprc_connect"))
+    fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
+        self.step(&Primitive::Connect {
+            ancestor,
+            a: dpaa2_api::core::model::Endpoint::new(dpni_ref(dpni), None),
+            b: dpaa2_api::core::model::Endpoint::new(peer, None),
+        })
     }
 
     // The far end on the root's session, read back through `dpni info`'s endpoint line.
@@ -1592,12 +1648,20 @@ impl<C: Carrier> McControl for PortalMc<C> {
         .map_err(api_error)
     }
 
-    fn set_label(&self, _dpni: DpniId, _label: &ConstructName) -> Result<(), Error> {
-        Err(not_carried("set_label"))
+    // The stamp on the dpni's parent, found as restool's `set-label` finds it.
+    fn set_label(&self, dpni: DpniId, label: &ConstructName) -> Result<(), Error> {
+        let object = dpni_ref(dpni);
+        let parent = self.parent_or_guard::<Dpni>(object)?;
+        self.wire_set_label(parent, object, label).map(|_| ())
     }
 
-    fn dprc_disconnect(&self, _ancestor: DprcId, _dpni: DpniId) -> Result<(), Error> {
-        Err(not_carried("dprc_disconnect"))
+    // No sync after, as the shim's disconnect (phylink churn window, bead
+    // dpaa2-controlplane-dbf.19).
+    fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
+        self.step(&Primitive::Disconnect {
+            ancestor,
+            endpoint: dpaa2_api::core::model::Endpoint::new(dpni_ref(dpni), None),
+        })
     }
 
     fn destroy(&self, dpni: DpniId) -> Result<(), Error> {
@@ -1648,31 +1712,60 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("dprc_destroy"))
     }
 
+    // `dprc assign` bears two faces: a move to `child`, or a plug-state change in place
+    // (`restool/dprc_commands.c`:1520-1590). restool's combined move-and-plug has no wire
+    // primitive, so it is not carried.
     fn dprc_assign(
         &self,
-        _container: DprcId,
-        _object: ObjectRef,
-        _child: Option<DprcId>,
-        _plugged: Option<bool>,
+        container: DprcId,
+        object: ObjectRef,
+        child: Option<DprcId>,
+        plugged: Option<bool>,
     ) -> Result<(), Error> {
-        Err(not_carried("dprc_assign"))
+        match (child, plugged) {
+            (Some(child), None) => {
+                self.move_guard(container, object)?;
+                self.step(&Primitive::Assign {
+                    parent: container,
+                    object,
+                    child,
+                })
+            }
+            (None, Some(plugged)) => self.step(&Primitive::SetPlugged {
+                container,
+                object,
+                plugged,
+            }),
+            (Some(_), Some(_)) => Err(not_carried("dprc_assign moving and plugging at once")),
+            (None, None) => Err(Error::RestoolGuard {
+                detail: "change plugged state? --plugged option required".to_owned(),
+            }),
+        }
     }
 
-    fn dprc_unassign(
-        &self,
-        _parent: DprcId,
-        _child: DprcId,
-        _object: ObjectRef,
-    ) -> Result<(), Error> {
-        Err(not_carried("dprc_unassign"))
+    fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
+        self.move_guard(child, object)?;
+        self.step(&Primitive::Unassign {
+            parent,
+            object,
+            child,
+        })
     }
 
-    fn dprc_set_label(&self, _container: DprcId, _label: &ConstructName) -> Result<(), Error> {
-        Err(not_carried("dprc_set_label"))
+    fn dprc_set_label(&self, container: DprcId, label: &ConstructName) -> Result<(), Error> {
+        let object = ObjectRef::new(Family::Dprc, container.into_inner());
+        let parent = self.parent_or_guard::<Dprc>(object)?;
+        self.wire_set_label(parent, object, label).map(|_| ())
     }
 
-    fn dprc_set_locked(&self, _child: DprcId, _locked: bool) -> Result<(), Error> {
-        Err(not_carried("dprc_set_locked"))
+    // On the child's parent, as restool's `set-locked` (`restool/dprc_commands.c`:1915-1945).
+    fn dprc_set_locked(&self, child: DprcId, locked: bool) -> Result<(), Error> {
+        let object = ObjectRef::new(Family::Dprc, child.into_inner());
+        let parent = self.parent_or_guard::<Dprc>(object)?;
+        let caps = self.caps;
+        self.in_dprc(parent.into_inner(), |dprc, carrier| {
+            send(dprc, carrier, caps, SetLocked(child.into_inner(), locked))
+        })
     }
 
     fn dpbp_create(
@@ -1821,22 +1914,22 @@ impl<C: Carrier> McControl for PortalMc<C> {
 
     fn connect_switch_port(
         &self,
-        _ancestor: DprcId,
-        _dpsw: ObjectRef,
-        _ifx: u32,
-        _peer: ObjectRef,
+        ancestor: DprcId,
+        dpsw: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
     ) -> Result<(), Error> {
-        Err(not_carried("connect_switch_port"))
+        self.step(&port_connect(ancestor, dpsw, ifx, peer))
     }
 
     fn connect_demux_port(
         &self,
-        _ancestor: DprcId,
-        _dpdmux: ObjectRef,
-        _ifx: u32,
-        _peer: ObjectRef,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
     ) -> Result<(), Error> {
-        Err(not_carried("connect_demux_port"))
+        self.step(&port_connect(ancestor, dpdmux, ifx, peer))
     }
 
     // One container's rows of `family`, dprc-credited (ruling R-3.7-1). Drawn-ness has no

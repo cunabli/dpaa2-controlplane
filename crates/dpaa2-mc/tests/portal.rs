@@ -24,8 +24,9 @@ use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter
 use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni,
-    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, GetAttributes as DprcGetAttributes,
-    GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetObjLabel,
+    CreateDpseci, CreateDpsw, DestroyDpbp, DestroyDpni, Disconnect,
+    GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
+    GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -493,7 +494,10 @@ impl FakeMc {
                 [
                     SetObjLabel::ID,
                     Assign::ID,
+                    Unassign::ID,
                     Connect::ID,
+                    Disconnect::ID,
+                    SetLocked::ID,
                     DestroyDpni::ID,
                     DestroyDpbp::ID,
                 ]
@@ -632,6 +636,88 @@ fn destroy_of_an_absent_dpni_is_refused_after_the_walk() {
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent_with(DestroyDpni::ID).count(), 0);
+}
+
+// Each dprc actuation sends its one verb on the right token: the wiring on the root's,
+// the move and return on the parent's, the lock on the child's parent's
+// (portal-carried-surface task 3.7).
+#[test]
+fn each_dprc_actuation_sends_its_one_verb() {
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    use dpaa2_hal::{Endpoint, ObjectType};
+    let mc = portal(FakeMc::new(State::Populated));
+    let (root, child) = (DprcId::ROOT, DprcId::new(2));
+    mc.connect_switch_port(
+        root,
+        ObjectRef::new(F::Dpsw, 3),
+        1,
+        ObjectRef::new(F::Dpni, 7),
+    )
+    .unwrap();
+    mc.dprc_disconnect(root, DpniId::new(0)).unwrap();
+    mc.dprc_assign(root, ObjectRef::new(F::Dpmac, 3), Some(child), None)
+        .unwrap();
+    mc.dprc_unassign(root, child, ObjectRef::new(F::Dpni, 8))
+        .unwrap();
+    mc.dprc_set_locked(child, true).unwrap();
+    let carrier = mc.carrier();
+    let end = |object, id, interface| Endpoint {
+        object,
+        id,
+        interface,
+    };
+    let on_root = |id| {
+        let frames: Vec<&Frame> = carrier.sent_with(id).collect();
+        assert_eq!(frames.len(), 1, "{id:?}");
+        assert_eq!(frames[0].token(), ROOT_TOKEN, "{id:?}");
+        *frames[0]
+    };
+    assert_eq!(
+        Connect::decode_operands(&on_root(Connect::ID)),
+        Some(Connect(
+            end(ObjectType::Dpsw, 3, 1),
+            end(ObjectType::Dpni, 7, 0)
+        ))
+    );
+    assert_eq!(
+        Disconnect::decode_operands(&on_root(Disconnect::ID)),
+        Some(Disconnect(end(ObjectType::Dpni, 0, 0)))
+    );
+    assert_eq!(
+        Assign::decode_operands(&on_root(Assign::ID)),
+        Some(Assign(2, ObjectType::Dpmac, 3, false))
+    );
+    assert_eq!(
+        Unassign::decode_operands(&on_root(Unassign::ID)),
+        Some(Unassign(2, ObjectType::Dpni, 8))
+    );
+    assert_eq!(
+        SetLocked::decode_operands(&on_root(SetLocked::ID)),
+        Some(SetLocked(2, true))
+    );
+}
+
+// restool's move guard: a plugged object refuses before any assign is sent
+// (`restool/dprc_commands.c`:1578-1587).
+#[test]
+fn moving_a_plugged_object_is_refused_before_the_assign() {
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    let mc = portal(FakeMc::new(State::Populated));
+    let err = mc
+        .dprc_assign(
+            DprcId::ROOT,
+            ObjectRef::new(F::Dpni, 7),
+            Some(DprcId::new(2)),
+            None,
+        )
+        .expect_err("guarded");
+    assert!(
+        matches!(&err, Error::RestoolGuard { detail } if detail.contains("currently in plugged state")),
+        "got {err:?}"
+    );
+    assert_eq!(mc.carrier().sent_with(Assign::ID).count(), 0);
 }
 
 #[test]
