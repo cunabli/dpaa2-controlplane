@@ -29,8 +29,8 @@ use dpaa2_mc::{Backend, LEDGER_PROJECTION};
 use dpaa2_trace::{Attempt, Capture, CaptureSource};
 
 use crate::board::adapter::{
-    Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, Observed, Probe,
-    StepVerdict, SysfsWrite, actuation, expect, readback,
+    Actuation, Binding, CreateArgs, ExitEvidence, Expected, Family, MbtTrace, ModelAction, ObjRef,
+    Observed, Probe, StepVerdict, SysfsWrite, actuation, dev_path, expect, readback, unbind_writes,
 };
 use crate::board::capture::Recorder;
 use crate::board::safety::{self, RunClass, TrafficClass};
@@ -213,6 +213,46 @@ pub struct DriveConfig {
     /// and a step that cannot be actuated is recorded and passed. Differential legs
     /// only (mc-portal-backend design D7); every other run keeps the stop rule.
     pub complete: bool,
+    /// The most settles a boot dpmac's bus-settle re-bind is polled for: a calibration
+    /// knob like livediff's settle budget (bead dpaa2-controlplane-lah.26.5).
+    pub rebind_settles: u32,
+}
+
+/// The standalone dpmac driver a binding bracket releases and awaits back.
+pub(crate) const DPMAC_DRIVER: &str = "fsl_dpaa2_mac";
+
+/// The bus-settle re-bind a binding bracket awaited after a step (bead
+/// dpaa2-controlplane-lah.26.5).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Rebound {
+    /// The board name awaited.
+    pub object: String,
+    /// CONFIRM: `fsl_dpaa2_mac` holds it again.
+    pub confirmed: bool,
+    /// The driver link last read, if any.
+    pub driver: Option<String>,
+    /// The settles taken.
+    pub settles: u32,
+}
+
+/// Polls `dev`'s driver link for `fsl_dpaa2_mac`, one settle before each read, at
+/// most `settles` times; the settles taken and the last link read. Bounded by count
+/// times the board's settle pause, not wall time: a re-bind slower than that reads as
+/// unconfirmed (V-FLIP-DPMAC-1 probe rev1 saw it within one bus settle).
+pub(crate) fn await_dpmac_driver(
+    io: &mut dyn BoardIo,
+    dev: &str,
+    settles: u32,
+) -> (u32, Option<String>) {
+    let mut link = None;
+    for taken in 1..=settles {
+        io.settle();
+        link = io.sysfs_read(&dev_path(dev, "driver"));
+        if link.as_deref().is_some_and(|l| l.ends_with(DPMAC_DRIVER)) {
+            return (taken, link);
+        }
+    }
+    (settles, link)
 }
 
 /// One transcript line: the action, what was driven, what the model
@@ -268,6 +308,13 @@ pub struct StepRecord {
     /// (mc-portal-backend design D18).
     #[serde(skip)]
     pub attempts: Vec<Attempt>,
+    /// The boot dpmac the binding bracket unbound before this step's destroy (bead
+    /// dpaa2-controlplane-lah.26.5).
+    #[serde(default)]
+    pub unbound: Option<String>,
+    /// The bus-settle re-bind the bracket awaited after this step.
+    #[serde(default)]
+    pub rebound: Option<Rebound>,
 }
 
 /// One raw backend run as the transcript keeps it: restool's own text, the
@@ -427,6 +474,30 @@ pub fn trace_tag(southbound: Southbound) -> String {
     format!("trace-{southbound}")
 }
 
+/// The binding bracket before a boot dpmac's destroy (ruling a, bead
+/// dpaa2-controlplane-lah.26.5): when `fsl_dpaa2_mac` holds `dev`, its unbind is
+/// written and `record` names it. Returns whether the destroy may go ahead, i.e. no
+/// driver link remains. A dpmac no driver holds, or another driver holds, is left as
+/// it is.
+fn unbind_bracket(
+    io: &mut dyn BoardIo,
+    run: RunClass,
+    dev: &str,
+    record: &mut StepRecord,
+) -> Result<bool, String> {
+    let link = io.sysfs_read(&dev_path(dev, "driver"));
+    if !link.as_deref().is_some_and(|l| l.ends_with(DPMAC_DRIVER)) {
+        return Ok(true);
+    }
+    for w in unbind_writes(dev) {
+        safety::check_sysfs(run, &w).map_err(|v| v.to_string())?;
+        record.commands.push(render(&w));
+        io.sysfs_write(&w.path, &w.value);
+    }
+    record.unbound = Some(dev.to_owned());
+    Ok(io.sysfs_read(&dev_path(dev, "driver")).is_none())
+}
+
 /// The trace walk itself.
 #[allow(clippy::too_many_lines)] // one linear walk, by design
 #[allow(clippy::too_many_arguments)] // one argument per seam the walk drives
@@ -460,6 +531,8 @@ fn walk(
 
     let mut names = Binding::seed(&trace.init);
     let mut pre = trace.init.clone();
+    // Boot dpmacs the binding bracket unbound, awaiting their bus-settle re-bind.
+    let mut unbound: Vec<ObjRef> = Vec::new();
 
     for (i, step) in trace.steps.iter().enumerate() {
         let title = format!("{:?}", step.action);
@@ -481,6 +554,8 @@ fn walk(
             actuated: None,
             captures: Vec::new(),
             attempts: Vec::new(),
+            unbound: None,
+            rebound: None,
         };
 
         if per_step && prompt.confirm(&format!("step {i}: {title}"), false) == Decision::Abort {
@@ -532,6 +607,26 @@ fn walk(
             Actuation::Wire(primitive) => {
                 safety::check_primitive(cfg.run, &primitive)
                     .map_err(|v| format!("step {i}: {v}"))?;
+                if let ModelAction::Destroy { obj } = &step.action
+                    && obj.fam == Family::Dpmac
+                    && trace.init.objs.contains_key(obj)
+                    && !unbind_bracket(io, cfg.run, names.name(*obj)?, &mut record)
+                        .map_err(|v| format!("step {i}: {v}"))?
+                {
+                    unbound.push(*obj);
+                    record.outcome = Some(format!(
+                        "withheld: {} still driver-bound after the bracket's unbind",
+                        names.name(*obj)?
+                    ));
+                    keep(&record)?;
+                    pre = step.post.clone();
+                    continue;
+                }
+                if record.unbound.is_some()
+                    && let ModelAction::Destroy { obj } = &step.action
+                {
+                    unbound.push(*obj);
+                }
                 record.commands.push(format!("{primitive:?}"));
                 let actuated = wire.actuate(&primitive);
                 exit_ok = matches!(actuated.outcome, Ok(Ok(_)));
@@ -597,14 +692,55 @@ fn walk(
             let object_name = names
                 .name(e.object)
                 .map_or_else(|_| e.object.to_string(), ToOwned::to_owned);
-            let observed = crate::board::adapter::observe(&probes, &outputs, &object_name)?;
-            let verdict =
-                crate::board::adapter::judge(e, &observed, &names, ExitEvidence { ok: exit_ok })?;
+            // A bracket's unbind reaches the records even on a failed read-back, so the
+            // teardown can re-bind it (bead dpaa2-controlplane-lah.26.5).
+            let observed = match crate::board::adapter::observe(&probes, &outputs, &object_name) {
+                Ok(observed) => observed,
+                Err(e) if record.unbound.is_some() => {
+                    keep(&record)?;
+                    return Err(e);
+                }
+                Err(e) => return Err(e),
+            };
+            let verdict = match crate::board::adapter::judge(
+                e,
+                &observed,
+                &names,
+                ExitEvidence { ok: exit_ok },
+            ) {
+                Ok(verdict) => verdict,
+                Err(e) if record.unbound.is_some() => {
+                    keep(&record)?;
+                    return Err(e);
+                }
+                Err(e) => return Err(e),
+            };
             diverged = !verdict.pass;
             record.observed = Some(observed);
             record.verdict = Some(verdict);
         }
         record.expected = expected;
+        // The bus-settle re-bind is awaited once the trace has plugged the unbound
+        // dpmac back and, when a rescan follows, after that rescan (ruling a, bead
+        // dpaa2-controlplane-lah.26.5).
+        let rescan_next = matches!(
+            trace.steps.get(i + 1).map(|s| &s.action),
+            Some(ModelAction::Rescan { .. })
+        );
+        if !rescan_next
+            && let Some(at) = unbound
+                .iter()
+                .position(|o| step.post.objs.get(o).is_some_and(|v| v.plugged))
+        {
+            let name = names.name(unbound.remove(at))?.to_owned();
+            let (settles, driver) = await_dpmac_driver(io, &name, cfg.rebind_settles);
+            record.rebound = Some(Rebound {
+                confirmed: driver.as_deref().is_some_and(|l| l.ends_with(DPMAC_DRIVER)),
+                object: name,
+                driver,
+                settles,
+            });
+        }
         keep(&record)?;
 
         // A complete walk records the verdict and goes on: unsettled read-backs are
@@ -1130,6 +1266,7 @@ mod tests {
         learning: true,
         southbound: Southbound::Restool,
         complete: false,
+        rebind_settles: 3,
     };
 
     /// Prompt double: scripted decisions, keeps every question asked and
@@ -2141,5 +2278,176 @@ mod tests {
         assert!(err.contains("bpftrace"), "{err}");
         assert!(board.ran.is_empty(), "no step runs when the tap is dead");
         assert_eq!(prompt.asked, 0);
+    }
+
+    /// Board double for the binding bracket: dpmac.5 starts held by `fsl_dpaa2_mac`;
+    /// an unbind write releases it unless `stuck`, and the next settle re-binds it the
+    /// way the bus settle did in V-FLIP-DPMAC-1 probe rev1.
+    struct MacBoard {
+        bound: bool,
+        stuck: bool,
+        writes: Vec<String>,
+        settles: u32,
+    }
+
+    impl BoardIo for MacBoard {
+        fn restool(&mut self, _argv: &[String]) -> RestoolRun {
+            RestoolRun::default()
+        }
+
+        fn exec(&mut self, _argv: &[String]) -> (Option<i32>, String) {
+            unreachable!("a trace-driven run executes no hand-authored command")
+        }
+
+        fn sysfs_write(&mut self, path: &str, value: &str) -> bool {
+            self.writes.push(format!("{value} > {path}"));
+            self.bound &= self.stuck;
+            true
+        }
+
+        fn sysfs_read(&mut self, path: &str) -> Option<String> {
+            (self.bound && path == dev_path("dpmac.5", "driver"))
+                .then(|| format!("../../../../bus/fsl-mc/drivers/{DPMAC_DRIVER}"))
+        }
+
+        fn settle(&mut self) {
+            self.settles += 1;
+            self.bound = true;
+        }
+    }
+
+    /// init: the root holding plugged boot dpmac.5; the witness destroys it,
+    /// recreates it unplugged, and plugs it back (ruling a: no bind steps in-trace).
+    fn destroy_recreate_plug() -> MbtTrace {
+        let mac = ObjRef {
+            fam: Family::Dpmac,
+            num: 5,
+        };
+        let mut init = MachineView::default();
+        init.objs.insert(ROOT_DPRC, obj(None, true));
+        init.objs.insert(mac, obj(Some(ROOT_DPRC), true));
+        let mut gone = init.clone();
+        gone.objs.remove(&mac);
+        let mut back = init.clone();
+        back.objs.insert(
+            mac,
+            ObjView {
+                bus_visible: false,
+                ..obj(Some(ROOT_DPRC), false)
+            },
+        );
+        let plugged = init.clone();
+        MbtTrace {
+            init,
+            steps: vec![
+                MbtStep {
+                    action: ModelAction::Destroy { obj: mac },
+                    post: gone,
+                },
+                MbtStep {
+                    action: ModelAction::RecreateBootDpmac { num: 5 },
+                    post: back,
+                },
+                MbtStep {
+                    action: ModelAction::Plug { obj: mac },
+                    post: plugged,
+                },
+            ],
+        }
+    }
+
+    const LEG: DriveConfig = DriveConfig {
+        learning: false,
+        complete: true,
+        ..LIFECYCLE
+    };
+
+    /// The bracket unbinds a driver-held boot dpmac before its destroy and, after the
+    /// trace's plug, awaits and confirms the bus-settle re-bind (bead
+    /// dpaa2-controlplane-lah.26.5).
+    #[test]
+    fn the_bracket_unbinds_before_destroy_and_awaits_the_rebind_after_plug() {
+        let wire = dpaa2_api::contract::fake::FakeWire::new(5);
+        let mut board = MacBoard {
+            bound: true,
+            stuck: false,
+            writes: Vec::new(),
+            settles: 0,
+        };
+        let mut records = Vec::new();
+        let outcome = drive_trace_records(
+            &destroy_recreate_plug(),
+            LEG,
+            &CreateArgs::default(),
+            &wire,
+            &mut board,
+            &mut Scripted::new(vec![]),
+            &mut Vec::new(),
+            Witness {
+                records: &mut records,
+                captures: &NoFrames,
+                recorder: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        assert_eq!(
+            board.writes,
+            ["dpmac.5 > /sys/bus/fsl-mc/devices/dpmac.5/driver/unbind"]
+        );
+        assert_eq!(records[0].unbound.as_deref(), Some("dpmac.5"));
+        assert!(records[0].commands[0].ends_with("driver/unbind"));
+        assert!(records[0].commands[1].starts_with("Destroy"));
+        assert_eq!(records[1].rebound, None, "the recreate lands unplugged");
+        let rebound = records[2].rebound.as_ref().expect("awaited after the plug");
+        assert!(rebound.confirmed);
+        assert_eq!((rebound.object.as_str(), rebound.settles), ("dpmac.5", 1));
+        assert!(matches!(
+            wire.steps()[0],
+            dpaa2_api::contract::Primitive::Destroy { .. }
+        ));
+    }
+
+    /// A driver that stays after the unbind write withholds the destroy: the safety law
+    /// of the typed teardown holds in the trace walk too.
+    #[test]
+    fn a_driver_that_stays_withholds_the_destroy() {
+        let wire = dpaa2_api::contract::fake::FakeWire::new(5);
+        let mut board = MacBoard {
+            bound: true,
+            stuck: true,
+            writes: Vec::new(),
+            settles: 0,
+        };
+        let mut records = Vec::new();
+        drive_trace_records(
+            &destroy_recreate_plug(),
+            LEG,
+            &CreateArgs::default(),
+            &wire,
+            &mut board,
+            &mut Scripted::new(vec![]),
+            &mut Vec::new(),
+            Witness {
+                records: &mut records,
+                captures: &NoFrames,
+                recorder: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            records[0]
+                .outcome
+                .as_deref()
+                .unwrap()
+                .starts_with("withheld")
+        );
+        assert_eq!(records[0].unbound.as_deref(), Some("dpmac.5"));
+        assert!(
+            !wire
+                .steps()
+                .iter()
+                .any(|p| matches!(p, dpaa2_api::contract::Primitive::Destroy { .. }))
+        );
     }
 }

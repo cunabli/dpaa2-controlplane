@@ -235,6 +235,7 @@ pub fn verbs_of(action: &ModelAction) -> Vec<String> {
         ModelAction::Rescan { .. } => vec!["dprc sync".into()],
         ModelAction::SetLocked { .. } => vec!["dprc set-locked".into()],
         ModelAction::Destroy { obj } => vec![format!("{} destroy", obj.fam.as_str())],
+        ModelAction::RecreateBootDpmac { .. } => vec!["dpmac create".into()],
         ModelAction::KernelBind { .. }
         | ModelAction::VfioBind { .. }
         | ModelAction::Unbind { .. }

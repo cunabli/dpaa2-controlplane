@@ -937,6 +937,7 @@ fn leg(
         learning: false,
         southbound: forcing,
         complete: true,
+        rebind_settles: d.budget.max_attempts,
     };
     let mut records = Vec::new();
     let walked = drive_trace_records(
@@ -974,7 +975,13 @@ fn leg(
     };
     // Teardown always runs, whatever the walk left.
     let torn = match teardown::plan(d.trace, &records) {
-        Ok(plan) => teardown::walk(&plan, &*wire, seams.io, seams.transcript)?,
+        Ok(plan) => teardown::walk(
+            &plan,
+            &*wire,
+            seams.io,
+            d.budget.max_attempts,
+            seams.transcript,
+        )?,
         Err(error) => {
             return Ok(Err(stop.unwrap_or(Incomplete::Failed { run, error })));
         }

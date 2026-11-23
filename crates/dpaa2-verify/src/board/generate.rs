@@ -195,6 +195,10 @@ fn drive_with(
         ModelAction::Destroy { obj } => {
             cmd(argv(&[obj.fam.as_str(), "destroy", names.name(*obj)?]))
         }
+        // It follows a boot destroy, which has no trap rendering either (bead lah.26.5).
+        ModelAction::RecreateBootDpmac { .. } => {
+            Err("a boot dpmac recreate has no batch rendering; drive it through livediff".into())
+        }
     }
 }
 
@@ -264,6 +268,8 @@ fn remap_action(a: &ModelAction, off: u32, init: &MachineView) -> ModelAction {
         },
         ModelAction::LinkChange { obj } => ModelAction::LinkChange { obj: o(*obj) },
         ModelAction::Destroy { obj } => ModelAction::Destroy { obj: o(*obj) },
+        // A boot id keeps its number across faces.
+        ModelAction::RecreateBootDpmac { num } => ModelAction::RecreateBootDpmac { num: *num },
     }
 }
 

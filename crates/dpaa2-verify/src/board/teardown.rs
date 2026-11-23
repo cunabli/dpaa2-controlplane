@@ -3,8 +3,8 @@
 //! [`plan`](crate::board::teardown::plan) is pure: from a trace and the transcript its
 //! run left, it derives the batch generator's trap order (ADR-0003 §6, ADR-0008 §8) —
 //! created objects newest first, each one's ladder (sever its dpmac edge, unbind,
-//! unplug, destroy), then the boot objects the run destroyed and the boot edges it
-//! severed, restored last.
+//! unplug, destroy), then the boot objects the run destroyed, the boot dpmacs its
+//! binding bracket left unbound, and the boot edges it severed, restored last.
 //! [`walk`](crate::board::teardown::walk) executes a plan over the wire-primitive port
 //! and the sysfs seam, transcribing every step. A destroy is only issued with an
 //! `Unbound` proof, which only a confirmed sysfs read mints (the finding-49 class,
@@ -14,10 +14,10 @@ use dpaa2_api::contract::{Actuated, Applied, Primitive, RestoolCreateFlags, Wire
 use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
 
 use crate::board::adapter::{
-    BindView, Binding, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
-    dev_path,
+    BindView, Binding, Family, MachineView, MbtTrace, ModelAction, ObjRef, ROOT_DPRC,
+    created_object, dev_path,
 };
-use crate::board::driver::{BoardIo, StepRecord, render_outcome};
+use crate::board::driver::{BoardIo, DPMAC_DRIVER, StepRecord, await_dpmac_driver, render_outcome};
 
 /// One created object's teardown ladder, in trap order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +44,20 @@ pub struct Rebuild {
     pub plug: bool,
     /// Rescan the bus after, as it booted bus-visible.
     pub rescan: bool,
+    /// Await it bound again: the run's binding bracket released its driver (bead
+    /// dpaa2-controlplane-lah.26.5).
+    pub rebind: bool,
+}
+
+/// A boot dpmac the binding bracket unbound that no rebuild covers and no record saw
+/// re-bound: the run died before the destroy, or after its own recreate (bead
+/// dpaa2-controlplane-lah.26.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rebind {
+    /// The boot dpmac, by its board name.
+    pub object: ObjectRef,
+    /// Plug it first in this container: the run recreated it and never plugged it.
+    pub plug_in: Option<DprcId>,
 }
 
 /// A run's whole teardown, in execution order.
@@ -55,7 +69,9 @@ pub struct Plan {
     pub ladders: Vec<Ladder>,
     /// Boot objects the run destroyed, recreated after every ladder.
     pub rebuilds: Vec<Rebuild>,
-    /// Boot edges the run severed, reconnected after every rebuild.
+    /// Boot dpmacs left unbound, re-bound after every rebuild.
+    pub rebinds: Vec<Rebind>,
+    /// Boot edges the run severed, reconnected after every rebind.
     pub restores: Vec<(Endpoint, Endpoint)>,
 }
 
@@ -64,8 +80,10 @@ pub struct Plan {
 /// Only creates that bound a board name are torn down, and only disconnects that
 /// applied are restored. A boot object whose destroy applied is recreated, unless a
 /// later create re-bound its board name: the run restored it itself, and that create is
-/// no scratch object to tear down. The model state the run reached (its last
-/// transcribed step's post-state) decides which dpni is severed.
+/// no scratch object to tear down. A boot dpmac the binding bracket unbound and no
+/// record saw re-bound is re-bound, by its rebuild or by a rebind of its own. The model
+/// state the run reached (its last transcribed step's post-state) decides which dpni is
+/// severed.
 ///
 /// # Errors
 ///
@@ -125,6 +143,7 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
                 container: names.container(container)?,
                 plug: boot.plugged,
                 rescan: boot.bus_visible,
+                rebind: false,
             });
         }
         if let ModelAction::DisconnectEdge { e } = &trace.steps[r.index].action
@@ -136,6 +155,7 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
             restores.push((names.wire_endpoint(*e)?, names.wire_endpoint(peer)?));
         }
     }
+    let rebinds = rebinds(trace, records, &names, &mut rebuilds)?;
     let mut ladders = Vec::new();
     for (c, parent) in created.into_iter().rev() {
         let parent = parent.filter(|_| c.fam != Family::Dprc);
@@ -162,8 +182,53 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
         root,
         ladders,
         rebuilds,
+        rebinds,
         restores,
     })
+}
+
+/// The re-binds the binding bracket's records leave owed: every boot dpmac it unbound
+/// that no record saw re-bound. One with a rebuild is flagged there; the rest become
+/// [`Rebind`]s, plugged first when the run recreated them and never plugged them.
+fn rebinds(
+    trace: &MbtTrace,
+    records: &[StepRecord],
+    names: &Binding,
+    rebuilds: &mut [Rebuild],
+) -> Result<Vec<Rebind>, String> {
+    // (model id, its board name, recreated by the run, plugged since)
+    let mut owed: Vec<(ObjRef, String, bool, bool)> = Vec::new();
+    for r in records {
+        let action = &trace.steps[r.index].action;
+        if let (Some(_), ModelAction::Destroy { obj }) = (&r.unbound, action) {
+            owed.push((*obj, names.object(*obj)?.to_string(), false, false));
+        }
+        let applied = r
+            .actuated
+            .as_ref()
+            .is_some_and(|a| matches!(a.outcome, Ok(Ok(_))));
+        for (obj, name, recreated, plugged) in &mut owed {
+            *recreated |= r.created.as_deref() == Some(name.as_str());
+            *plugged |= applied && *action == (ModelAction::Plug { obj: *obj });
+        }
+        if let Some(seen) = r.rebound.as_ref().filter(|b| b.confirmed) {
+            owed.retain(|(_, name, ..)| *name != seen.object);
+        }
+    }
+    let mut out = Vec::new();
+    for (obj, _, recreated, plugged) in owed {
+        let object = names.object(obj)?;
+        if let Some(b) = rebuilds.iter_mut().find(|b| b.object == object) {
+            b.rebind = true;
+            continue;
+        }
+        let plug_in = match trace.init.objs.get(&obj).and_then(|o| o.parent) {
+            Some(c) if recreated && !plugged => Some(names.container(c)?),
+            _ => None,
+        };
+        out.push(Rebind { object, plug_in });
+    }
+    Ok(out)
 }
 
 /// The teardown phase a transcript line records.
@@ -267,6 +332,29 @@ fn rebuild_steps(wire: &dyn WireControl, rebuild: &Rebuild) -> Vec<(String, bool
     steps
 }
 
+/// Brings `fsl_dpaa2_mac` back onto `object`: already bound, or bound by bus settle
+/// within `settles`, or by a bind write and a second settle. V-FLIP-DPMAC-1 probe rev1
+/// saw the direct bind write fail while bus settle re-bound the dpmac, so a settled
+/// driver link is success whatever the write said.
+fn rebind_steps(io: &mut dyn BoardIo, object: ObjectRef, settles: u32) -> (String, bool) {
+    let name = object.to_string();
+    let bound = |link: &Option<String>| link.as_deref().is_some_and(|l| l.ends_with(DPMAC_DRIVER));
+    if bound(&io.sysfs_read(&dev_path(&name, "driver"))) {
+        return ("rebind: already bound".to_owned(), true);
+    }
+    if bound(&await_dpmac_driver(io, &name, settles).1) {
+        return ("rebind: re-bound by bus settle".to_owned(), true);
+    }
+    let accepted = io.sysfs_write(
+        &format!("/sys/bus/fsl-mc/drivers/{DPMAC_DRIVER}/bind"),
+        &name,
+    );
+    let ok = bound(&await_dpmac_driver(io, &name, settles).1);
+    let said = if accepted { "ok" } else { "failed" };
+    let end = if ok { "re-bound" } else { "still unbound" };
+    (format!("rebind: bind write {said}; {end}"), ok)
+}
+
 /// Executes `plan`, appending one [`TeardownRecord`] per step to `transcript` (JSON
 /// lines). A failed unbind stops that object's ladder short of unplug and destroy; every
 /// other failure is recorded and the walk goes on.
@@ -274,10 +362,12 @@ fn rebuild_steps(wire: &dyn WireControl, rebuild: &Rebuild) -> Vec<(String, bool
 /// # Errors
 ///
 /// Fails only on a transcript write failure; board failures are [`Outcome`]s.
+#[allow(clippy::too_many_lines)] // one linear walk, by design
 pub fn walk(
     plan: &Plan,
     wire: &dyn WireControl,
     io: &mut dyn BoardIo,
+    rebind_settles: u32,
     transcript: &mut dyn std::io::Write,
 ) -> Result<Outcome, String> {
     let mut failed = Vec::new();
@@ -362,10 +452,33 @@ pub fn walk(
         io.settle();
     }
     for rebuild in &plan.rebuilds {
-        for (text, ok) in rebuild_steps(wire, rebuild) {
+        let steps = rebuild_steps(wire, rebuild);
+        let rebuilt = steps.iter().all(|(_, ok)| *ok);
+        for (text, ok) in steps {
             note(Phase::Restore, rebuild.object.to_string(), text, ok)?;
         }
         io.settle();
+        if rebuild.rebind && rebuilt {
+            let (text, ok) = rebind_steps(io, rebuild.object, rebind_settles);
+            note(Phase::Restore, rebuild.object.to_string(), text, ok)?;
+        }
+    }
+    for rebind in &plan.rebinds {
+        if let Some(container) = rebind.plug_in {
+            let (ok, text) = wired(Primitive::SetPlugged {
+                container,
+                object: rebind.object,
+                plugged: true,
+            });
+            note(
+                Phase::Restore,
+                rebind.object.to_string(),
+                format!("plug: {text}"),
+                ok,
+            )?;
+        }
+        let (text, ok) = rebind_steps(io, rebind.object, rebind_settles);
+        note(Phase::Restore, rebind.object.to_string(), text, ok)?;
     }
     for (a, b) in &plan.restores {
         let (ok, text) = wired(Primitive::Connect {
@@ -440,6 +553,8 @@ mod tests {
             })),
             captures: Vec::new(),
             attempts: Vec::new(),
+            unbound: None,
+            rebound: None,
         }
     }
 
@@ -711,6 +826,7 @@ mod tests {
                 container: DprcId::new(1),
                 plug: true,
                 rescan: true,
+                rebind: false,
             }]
         );
         let wire = FakeWire::new(7);
@@ -721,7 +837,7 @@ mod tests {
             settles: 0,
         };
         let mut transcript = Vec::new();
-        let outcome = walk(&plan, &wire, &mut board, &mut transcript).unwrap();
+        let outcome = walk(&plan, &wire, &mut board, 1, &mut transcript).unwrap();
         assert_eq!(outcome, Outcome::Clean);
         let dpbp = ObjectRef::new(Family::Dpbp, 101);
         assert_eq!(
@@ -785,6 +901,117 @@ mod tests {
         assert_eq!(plan.rebuilds, []);
         assert_eq!(plan.restores, []);
         assert_eq!(plan.ladders.len(), 1, "the scratch ladder, unchanged");
+    }
+
+    /// Board double for the re-bind: dpmac.7's `fsl_dpaa2_mac` link is `bound`; a settle
+    /// binds it once `settle_binds`; the bind write answers `write_ok` and arms the
+    /// settle, the V-FLIP-DPMAC-1 probe rev1 shape (write failed, bus settle bound it).
+    struct MacBoard {
+        bound: bool,
+        settle_binds: bool,
+        write_ok: bool,
+        writes: Vec<String>,
+    }
+
+    impl BoardIo for MacBoard {
+        fn restool(&mut self, _argv: &[String]) -> RestoolRun {
+            unreachable!("teardown reads no restool output")
+        }
+
+        fn exec(&mut self, _argv: &[String]) -> (Option<i32>, String) {
+            unreachable!("teardown runs no hand-authored command")
+        }
+
+        fn sysfs_write(&mut self, path: &str, value: &str) -> bool {
+            self.writes.push(format!("{value} > {path}"));
+            self.settle_binds = true;
+            self.write_ok
+        }
+
+        fn sysfs_read(&mut self, path: &str) -> Option<String> {
+            (self.bound && path == dev_path("dpmac.7", "driver"))
+                .then(|| format!("../../../../bus/fsl-mc/drivers/{DPMAC_DRIVER}"))
+        }
+
+        fn settle(&mut self) {
+            self.bound |= self.settle_binds;
+        }
+    }
+
+    /// A leg that died after the bracket's unbind and before its destroy applied leaves
+    /// a rebind entry, and the teardown re-binds: a failed bind write followed by a
+    /// settled driver link is success (bead dpaa2-controlplane-lah.26.5).
+    #[test]
+    fn a_leg_dead_after_the_unbind_is_rebound_by_the_teardown() {
+        let mut died = rec(0, None, "refused: 0x04");
+        died.unbound = Some("dpmac.7".to_owned());
+        let plan = plan(&boot_destroy(), &[died]).unwrap();
+        let dpmac = ObjectRef::new(Family::Dpmac, 7);
+        assert_eq!(plan.rebuilds, []);
+        assert_eq!(
+            plan.rebinds,
+            [Rebind {
+                object: dpmac,
+                plug_in: None
+            }]
+        );
+        let mut board = MacBoard {
+            bound: false,
+            settle_binds: false,
+            write_ok: false,
+            writes: Vec::new(),
+        };
+        let mut transcript = Vec::new();
+        let outcome = walk(&plan, &FakeWire::new(0), &mut board, 2, &mut transcript).unwrap();
+        assert_eq!(outcome, Outcome::Clean);
+        assert_eq!(
+            board.writes,
+            ["dpmac.7 > /sys/bus/fsl-mc/drivers/fsl_dpaa2_mac/bind"]
+        );
+        let last = lines_of(&transcript).pop().unwrap();
+        assert_eq!(
+            (last.phase, last.outcome.as_str()),
+            (Phase::Restore, "rebind: bind write failed; re-bound")
+        );
+    }
+
+    /// An applied destroy of a bracket-unbound boot dpmac is rebuilt and then ends bound;
+    /// a re-bind the walk already confirmed leaves nothing to restore.
+    #[test]
+    fn an_applied_destroy_rebuilds_then_rebinds() {
+        let mut destroyed = rec(0, None, "applied");
+        destroyed.unbound = Some("dpmac.7".to_owned());
+        let plan = plan(&boot_destroy(), std::slice::from_ref(&destroyed)).unwrap();
+        assert!(plan.rebuilds[0].rebind);
+        assert_eq!(plan.rebinds, []);
+        let wire = FakeWire::new(7);
+        let mut board = MacBoard {
+            bound: false,
+            settle_binds: true,
+            write_ok: true,
+            writes: Vec::new(),
+        };
+        let mut transcript = Vec::new();
+        let outcome = walk(&plan, &wire, &mut board, 2, &mut transcript).unwrap();
+        assert_eq!(outcome, Outcome::Clean);
+        assert_eq!(wire.steps().last(), Some(&Primitive::Rescan));
+        let last = lines_of(&transcript).pop().unwrap();
+        assert_eq!(
+            (last.phase, last.target.as_str()),
+            (Phase::Restore, "dpmac.7")
+        );
+        assert!(last.outcome.starts_with("rebind:"), "{}", last.outcome);
+        assert!(board.writes.is_empty(), "the bus settle bound it");
+
+        let mut recreated = rec(1, Some("dpmac.7"), "created dpmac.7");
+        recreated.rebound = Some(crate::board::driver::Rebound {
+            object: "dpmac.7".to_owned(),
+            confirmed: true,
+            driver: None,
+            settles: 1,
+        });
+        let settled = super::plan(&boot_destroy(), &[destroyed, recreated]).unwrap();
+        assert_eq!((settled.rebuilds, settled.rebinds), (vec![], vec![]));
     }
 
     /// A boot object whose hardware id no create restates fails the plan loudly.
@@ -883,6 +1110,7 @@ mod tests {
                 root_ladder(Family::Dpbp, 7),
             ],
             rebuilds: Vec::new(),
+            rebinds: Vec::new(),
             restores: Vec::new(),
         };
         let wire = FakeWire::new(0);
@@ -893,7 +1121,7 @@ mod tests {
             settles: 0,
         };
         let mut transcript = Vec::new();
-        let outcome = walk(&plan, &wire, &mut board, &mut transcript).unwrap();
+        let outcome = walk(&plan, &wire, &mut board, 1, &mut transcript).unwrap();
 
         let dpbp = ObjectRef::new(Family::Dpbp, 7);
         assert_eq!(
@@ -955,7 +1183,7 @@ mod tests {
             settles: 0,
         };
         let mut transcript = Vec::new();
-        let outcome = walk(&plan, &wire, &mut board, &mut transcript).unwrap();
+        let outcome = walk(&plan, &wire, &mut board, 1, &mut transcript).unwrap();
         assert_eq!(outcome, Outcome::Clean);
 
         let steps = wire.steps();

@@ -233,6 +233,8 @@ pub enum ModelAction {
     SetLocked { container: ObjRef, locked: bool },
     LinkChange { obj: ObjRef },
     Destroy { obj: ObjRef },
+    // The in-DPC recreate of boot dpmac `num` under its own id (V-FLIP-DPMAC-1 probe rev1).
+    RecreateBootDpmac { num: u32 },
 }
 
 impl ModelAction {
@@ -264,6 +266,10 @@ impl ModelAction {
             Self::DisconnectEdge { e } => vec![e.obj],
             Self::Allocate { consumer, pool } => vec![*consumer, *pool],
             Self::Free { pool } => vec![*pool],
+            Self::RecreateBootDpmac { num } => vec![ObjRef {
+                fam: Family::Dpmac,
+                num: *num,
+            }],
         }
     }
 }
@@ -377,6 +383,10 @@ fn action(taken: &str, picks: &Value) -> Result<ModelAction, String> {
         },
         "linkChange" => ModelAction::LinkChange { obj: obj("o")? },
         "destroy" => ModelAction::Destroy { obj: obj("o")? },
+        // By its own name, never as createObject (ruling R-7.2-2, bead lah.26.5).
+        "recreateBootDpmac" => ModelAction::RecreateBootDpmac {
+            num: num(pick(picks, "n")?)?,
+        },
         other => {
             return Err(format!(
                 "unknown action `{other}` (mbt traces come from `quint run --mbt`)"
@@ -878,6 +888,13 @@ pub fn actuation(
         ModelAction::Destroy { obj } => wire(Primitive::Destroy {
             object: names.object(*obj)?,
         }),
+        // The mac id is the boot id, as the typed teardown's rebuild restates it.
+        ModelAction::RecreateBootDpmac { num } => wire(Primitive::Create {
+            family: Family::Dpmac,
+            container: names.container(ROOT_DPRC)?,
+            flags: Some(RestoolCreateFlags::new(vec![format!("--mac-id={num}")])),
+            shape: None,
+        }),
     }
 }
 
@@ -977,6 +994,7 @@ pub fn readback(
     match action {
         ModelAction::CreateContainer { parent } => show(*parent),
         ModelAction::CreateObject { container, .. } => show(*container),
+        ModelAction::RecreateBootDpmac { .. } => show(ROOT_DPRC),
         ModelAction::AssignChild { dst, .. } => show(*dst),
         ModelAction::Plug { obj } => show(parent_of(post, *obj)?),
         // Unplug is also the kernel's unbind trigger (DPRC-I2), so the
@@ -1054,7 +1072,9 @@ pub fn expect(
             != BindView::Unbound)
     };
     Ok(match action {
-        ModelAction::CreateContainer { .. } | ModelAction::CreateObject { .. } => {
+        ModelAction::CreateContainer { .. }
+        | ModelAction::CreateObject { .. }
+        | ModelAction::RecreateBootDpmac { .. } => {
             let created =
                 created_object(pre, post).ok_or("create step added no object to the state")?;
             Some(Expected {
@@ -1490,7 +1510,8 @@ mod tests {
             | ModelAction::DisconnectEdge { .. }
             | ModelAction::Rescan { .. }
             | ModelAction::SetLocked { .. }
-            | ModelAction::Destroy { .. } => "wire",
+            | ModelAction::Destroy { .. }
+            | ModelAction::RecreateBootDpmac { .. } => "wire",
             ModelAction::VfioBind { .. } | ModelAction::Unbind { .. } => "sysfs",
             ModelAction::KernelBind { .. }
             | ModelAction::ChildIrqRefresh { .. }
@@ -1585,6 +1606,7 @@ mod tests {
                 locked: true,
             },
             ModelAction::LinkChange { obj: dpni(100) },
+            ModelAction::RecreateBootDpmac { num: 5 },
         ];
         let mut names = Binding::seed(&pre);
         for fam in dpaa2_api::core::family::ALL_FAMILIES {
@@ -1908,6 +1930,30 @@ mod tests {
         assert_eq!(expected.object, created);
         assert_eq!(expected.present, Some(true));
         assert_eq!(expected.plugged, Some(false));
+    }
+
+    /// The machine's boot dpmac recreate parses by its own name and actuates the dpmac
+    /// create under `--mac-id=<n>` in the root, never as a generic createObject
+    /// (ruling R-7.2-2, bead dpaa2-controlplane-lah.26.5).
+    #[test]
+    fn the_boot_dpmac_recreate_parses_by_name_and_carries_its_mac_id() {
+        let picks: Value =
+            serde_json::from_str(r##"{"n": {"tag": "Some", "value": {"#bigint": "5"}}}"##).unwrap();
+        let taken = action("recreateBootDpmac", &picks).unwrap();
+        assert_eq!(taken, ModelAction::RecreateBootDpmac { num: 5 });
+        let mut pre = MachineView::default();
+        pre.objs.insert(dprc1(), obj(None, true, BindView::Unbound));
+        let names = Binding::seed(&pre);
+        assert_eq!(
+            actuation(&taken, &pre, &names, &CreateArgs::default()).unwrap(),
+            Actuation::Wire(Primitive::Create {
+                family: Family::Dpmac,
+                container: DprcId::new(1),
+                flags: Some(RestoolCreateFlags::new(vec!["--mac-id=5".to_owned()])),
+                shape: None,
+            })
+        );
+        assert!(action("recreateBootDpmacAt", &picks).is_err());
     }
 
     /// dpsw and dpdmux answer per interface, so the same output means

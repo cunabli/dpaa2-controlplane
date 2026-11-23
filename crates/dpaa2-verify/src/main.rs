@@ -554,6 +554,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 learning: !promoted,
                 southbound,
                 complete: false,
+                rebind_settles: dpaa2_verify::board::livediff::SettleBudget::default().max_attempts,
             };
             let mut out = std::fs::OpenOptions::new()
                 .create(true)
