@@ -920,50 +920,364 @@
         "dpmac.close": {
             "id": "dpmac.close",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L282",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 282,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.create": {
             "id": "dpmac.create",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L256",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 256,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L134",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 134,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.destroy": {
             "id": "dpmac.destroy",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-FLIP-DPMAC-1/capture-probe-recreate@L248",
+                    "file": "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc",
+                    "line": 248,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L134",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 134,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.get_api_version": {
             "id": "dpmac.get_api_version",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L220",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 220,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.get_attr": {
             "id": "dpmac.get_attr",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L218",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 218,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.get_counter": {
             "id": "dpmac.get_counter",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L240",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 240,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.get_mac_addr": {
             "id": "dpmac.get_mac_addr",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L222",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 222,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmac.open": {
             "id": "dpmac.open",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-5/capture-02-step-1-flat-converge@L216",
+                    "file": "models/board/V-DPSW-5/corpus/capture-02-step-1-flat-converge.mc",
+                    "line": 216,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPMAC-1/rev2-transcript@L27",
+                    "file": "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl",
+                    "line": 27,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpmcp.close": {
             "id": "dpmcp.close",

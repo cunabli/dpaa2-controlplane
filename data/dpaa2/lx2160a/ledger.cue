@@ -27,6 +27,24 @@ _dpio_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPMAC-1 rev2 sitting's candidate-leg attempt line: the portal
+// sent dpmac.create live and the referee paired it byte-equal with the tap.
+_dpmac_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPMAC-1/rev2-transcript@L134"
+	file:       "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl"
+	line:       134
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpmac on the portal,
+// the board confirmation every dpmac row links.
+_dpmac_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPMAC-1/rev2-transcript@L27"
+	file:       "models/board/V-FLIP-DPMAC-1/verdicts/rev2-transcript.jsonl"
+	line:       27
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -84,14 +102,14 @@ _ledger_rows: {
 	"dpio.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L346"], _dpio_verdict]}
 	"dpio.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L302"], _dpio_verdict]}
 	"dpio.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L300"], _dpio_verdict]}
-	"dpmac.close": {backend: "restool"}
-	"dpmac.create": {backend: "restool"}
-	"dpmac.destroy": {backend: "restool"}
-	"dpmac.get_api_version": {backend: "restool"}
-	"dpmac.get_attr": {backend: "restool"}
-	"dpmac.get_counter": {backend: "restool"}
-	"dpmac.get_mac_addr": {backend: "restool"}
-	"dpmac.open": {backend: "restool"}
+	"dpmac.close": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L282"], _dpmac_verdict]}
+	"dpmac.create": {backend: "portal", evidence: [_evidence["V-FLIP-DPMAC-1/capture-probe-recreate@L256"], _dpmac_sitting, _dpmac_verdict]}
+	"dpmac.destroy": {backend: "portal", evidence: [_evidence["V-FLIP-DPMAC-1/capture-probe-recreate@L248"], _dpmac_sitting, _dpmac_verdict]}
+	"dpmac.get_api_version": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L220"], _dpmac_verdict]}
+	"dpmac.get_attr": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L218"], _dpmac_verdict]}
+	"dpmac.get_counter": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L240"], _dpmac_verdict]}
+	"dpmac.get_mac_addr": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L222"], _dpmac_verdict]}
+	"dpmac.open": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L216"], _dpmac_verdict]}
 	"dpmcp.close": {backend: "restool"}
 	"dpmcp.create": {backend: "restool"}
 	"dpmcp.destroy": {backend: "restool"}

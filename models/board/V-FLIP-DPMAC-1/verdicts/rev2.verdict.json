@@ -1,0 +1,153 @@
+{
+  "suite": "transcript",
+  "revision": 1,
+  "kind": "trace",
+  "source": "transcript.jsonl",
+  "source_hash": "fnv1a64:06e371812bcea942",
+  "reference": {
+    "mc_firmware": "10.39.0",
+    "kernel": "6.6.52",
+    "restool": "v2.4"
+  },
+  "date": "2026-11-23",
+  "pass": true,
+  "judged": 6,
+  "passed": 6,
+  "steps": [
+    {
+      "index": 0,
+      "title": "Destroy { obj: ObjRef { fam: Dpmac, num: 5 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": false,
+        "plugged": null,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 1,
+      "title": "RecreateBootDpmac { num: 5 }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 2,
+      "title": "Plug { obj: ObjRef { fam: Dpmac, num: 5 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 3,
+      "title": "Rescan { container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": null,
+      "exit_codes": [],
+      "observed": null,
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 0,
+      "title": "Destroy { obj: ObjRef { fam: Dpmac, num: 5 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": false,
+        "plugged": null,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 1,
+      "title": "RecreateBootDpmac { num: 5 }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 2,
+      "title": "Plug { obj: ObjRef { fam: Dpmac, num: 5 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 3,
+      "title": "Rescan { container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": null,
+      "exit_codes": [],
+      "observed": null,
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    }
+  ],
+  "created": [
+    [
+      "step-1",
+      "dpmac.5"
+    ],
+    [
+      "step-1",
+      "dpmac.5"
+    ]
+  ],
+  "hook": []
+}

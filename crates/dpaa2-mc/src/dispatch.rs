@@ -39,7 +39,7 @@ pub enum Backend {
 pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dprc, Backend::Restool),
     (Family::Dpni, Backend::Restool),
-    (Family::Dpmac, Backend::Restool),
+    (Family::Dpmac, Backend::Portal),
     (Family::Dpbp, Backend::Restool),
     (Family::Dpio, Backend::Portal),
     (Family::Dpcon, Backend::Restool),

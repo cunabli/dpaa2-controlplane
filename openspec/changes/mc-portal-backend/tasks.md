@@ -177,7 +177,7 @@
       wire differential + observe differential under the tap (D19),
       ledger flip with evidence); verify the ledger row flips green with
       all five linked.
-- [ ] 7.2 Gate dpmac second on the proven instrument: land its
+- [x] 7.2 Gate dpmac second on the proven instrument: land its
       create/destroy encoders as their own round (the corpus holds no
       dpmac create — fixtures cite restool source and the sitting's
       restool leg is the first live witness), then run the
