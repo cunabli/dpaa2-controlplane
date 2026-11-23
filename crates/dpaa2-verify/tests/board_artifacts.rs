@@ -731,10 +731,16 @@ impl dpaa2_api::contract::WireControl for Counting {
     }
 }
 
-/// How many of the V-LIFE-DPIO-1 trace's wire primitives ride the portal under
-/// `projection`, routed by the dispatcher's owning-family rule.
-fn dpio_trace_portal_steps(projection: &[(Family, dpaa2_mc::Backend)]) -> usize {
-    let path = board_suites::repo().join("models/board/V-LIFE-DPIO-1/vlife_dpio1.itf.json");
+/// The V-LIFE-DPIO-1 trace, the dpio sitting's witness.
+const DPIO_TRACE: &str = "models/board/V-LIFE-DPIO-1/vlife_dpio1.itf.json";
+
+/// The V-FLIP-DPMAC-1 trace, the dpmac sitting's destroy-recreate witness.
+const DPMAC_TRACE: &str = "models/board/V-FLIP-DPMAC-1/vlife_dpmac1.itf.json";
+
+/// How many of the wire primitives of the trace at `itf` (repo-relative) ride the
+/// portal under `projection`, routed by the dispatcher's owning-family rule.
+fn trace_portal_steps(itf: &str, projection: &[(Family, dpaa2_mc::Backend)]) -> usize {
+    let path = board_suites::repo().join(itf);
     let trace =
         parse_mbt_trace(&std::fs::read_to_string(path).expect("read trace")).expect("parse trace");
     let portal = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -778,7 +784,7 @@ fn the_dpio_lifecycle_trace_gives_a_dpio_route_a_portal_step() {
     let route = Southbound::route(Family::Dpio, Backend::Portal).expect("dpio is a ledger family");
     let ledger = Southbound::Ledger.projection();
     let sealed = ledger.contains(&(Family::Dpio, Backend::Portal));
-    let on_ledger = dpio_trace_portal_steps(&ledger);
+    let on_ledger = trace_portal_steps(DPIO_TRACE, &ledger);
     if sealed {
         assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
         assert!(
@@ -787,8 +793,36 @@ fn the_dpio_lifecycle_trace_gives_a_dpio_route_a_portal_step() {
         );
     } else {
         assert!(
-            dpio_trace_portal_steps(&route.projection()) > on_ledger,
+            trace_portal_steps(DPIO_TRACE, &route.projection()) > on_ledger,
             "the dpio=portal route adds no V-LIFE-DPIO-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The V-FLIP-DPMAC-1 non-vacuity law (mc-portal-backend design D8; bead
+/// dpaa2-controlplane-lah.26.5): the `dpmac=portal` route moves at least one
+/// destroy-recreate wire primitive onto the portal beyond the ledger baseline, and a
+/// sealed route is the ledger's fixpoint, as for dpio.
+#[test]
+fn the_dpmac_lifecycle_trace_gives_a_dpmac_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route =
+        Southbound::route(Family::Dpmac, Backend::Portal).expect("dpmac is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpmac, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPMAC_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-FLIP-DPMAC-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPMAC_TRACE, &route.projection()) > on_ledger,
+            "the dpmac=portal route adds no V-FLIP-DPMAC-1 portal step over the ledger"
         );
     }
 }

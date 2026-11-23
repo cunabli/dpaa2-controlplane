@@ -1014,6 +1014,38 @@ mod tests {
         assert_eq!((settled.rebuilds, settled.rebinds), (vec![], vec![]));
     }
 
+    /// The V-FLIP-DPMAC-1 self-restoring law (bead dpaa2-controlplane-lah.26.5): the
+    /// committed destroy-recreate trace, every step applied and the bracket's re-bind
+    /// confirmed where the walk awaits it (after the trailing rescan), owes no teardown.
+    #[test]
+    fn the_dpmac_flip_trace_applied_cleanly_owes_no_teardown() {
+        let trace = crate::board::adapter::parse_mbt_trace(include_str!(
+            "../../../../models/board/V-FLIP-DPMAC-1/vlife_dpmac1.itf.json"
+        ))
+        .unwrap();
+        assert_eq!(trace.steps.len(), 4);
+        let mut destroyed = rec(0, None, "applied");
+        destroyed.unbound = Some("dpmac.5".to_owned());
+        let mut rescanned = rec(3, None, "applied");
+        rescanned.rebound = Some(crate::board::driver::Rebound {
+            object: "dpmac.5".to_owned(),
+            confirmed: true,
+            driver: None,
+            settles: 1,
+        });
+        let records = [
+            destroyed,
+            rec(1, Some("dpmac.5"), "created dpmac.5"),
+            rec(2, None, "applied"),
+            rescanned,
+        ];
+        let plan = plan(&trace, &records).unwrap();
+        assert_eq!(plan.ladders, []);
+        assert_eq!(plan.rebuilds, []);
+        assert_eq!(plan.rebinds, []);
+        assert_eq!(plan.restores, []);
+    }
+
     /// A boot object whose hardware id no create restates fails the plan loudly.
     #[test]
     fn a_destroyed_boot_dpni_fails_the_plan() {

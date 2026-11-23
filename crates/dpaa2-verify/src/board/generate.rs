@@ -3235,7 +3235,8 @@ mod tests {
 
         use super::super::{Cmd, Drive, drive};
         use crate::board::adapter::{
-            Actuation, Binding, CreateArgs, MbtTrace, actuation, created_object, parse_mbt_trace,
+            Actuation, Binding, CreateArgs, MbtTrace, ModelAction, actuation, created_object,
+            parse_mbt_trace,
         };
 
         /// Answers every invocation with exit 0 and keeps each argv: the
@@ -3375,6 +3376,9 @@ mod tests {
                             wired += 1;
                         }
                         (Err(_), Err(_)) => {}
+                        // A boot dpmac recreate is livediff-only (ruling R-7.2-1).
+                        (Err(_), Ok(Actuation::Wire(_)))
+                            if matches!(step.action, ModelAction::RecreateBootDpmac { .. }) => {}
                         (batch, wire) => panic!("{at}: batch {batch:?} vs wire {wire:?}"),
                     }
                     if let Some(o) = created_object(pre, &step.post) {
