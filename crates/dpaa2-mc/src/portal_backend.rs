@@ -326,18 +326,7 @@ impl DpniActuator {
         "Cannot set MAC address when DPNI_OPT_NO_MAC_FILTER is set!";
 
     /// The create operands for `cfg`, with `queues` standing in for an unsized block.
-    /// The hal create carries no `mac_filter_entries`, `dist_key_size`, or `num_opr`
-    /// operand, so a block setting one is not carried rather than silently dropped.
     fn create(cfg: &DpniCfg, queues: u8) -> Result<CreateDpni, Error> {
-        if cfg.mac_filter_entries.get() != 0 {
-            return Err(not_carried("create_dpni with mac_filter_entries"));
-        }
-        if cfg.dist_key_size.get() != 0 {
-            return Err(not_carried("create_dpni with dist_key_size"));
-        }
-        if cfg.num_opr.get() != 0 {
-            return Err(not_carried("create_dpni with num_opr"));
-        }
         let narrow = |value: u16, field: &str| {
             u8::try_from(value)
                 .map_err(|_| Error::Config(format!("dpni {field} {value} exceeds one byte")))
@@ -350,11 +339,14 @@ impl DpniActuator {
             options: dpni_options_mask(&cfg.options),
             num_queues,
             num_tcs: narrow(cfg.num_tcs.get(), "num_tcs")?,
+            mac_filter_entries: narrow(cfg.mac_filter_entries.get(), "mac_filter_entries")?,
             num_ceetm_ch: narrow(cfg.num_ceetm_ch.get(), "num_ceetm_ch")?,
             vlan_filter_entries: narrow(cfg.vlan_filter_entries.get(), "vlan_filter_entries")?,
             qos_entries: narrow(cfg.qos_entries.get(), "qos_entries")?,
             fs_entries: cfg.fs_entries.get(),
             num_cgs: narrow(cfg.num_cgs.get(), "num_cgs")?,
+            num_opr: cfg.num_opr.get(),
+            dist_key_size: narrow(cfg.dist_key_size.get(), "dist_key_size")?,
         }))
     }
 
@@ -751,11 +743,14 @@ child_lifecycle! {
         options: 0,
         num_queues: 0,
         num_tcs: 0,
+        mac_filter_entries: 0,
         num_ceetm_ch: 0,
         vlan_filter_entries: 0,
         qos_entries: 0,
         fs_entries: 0,
         num_cgs: 0,
+        num_opr: 0,
+        dist_key_size: 0,
     }), DestroyDpni;
     // `--num-queues=2 --priorities=2,4`: restool sets both queue counts.
     Dpseci: dpaa2_hal::Dpseci, CreateDpseci(DpseciCreate {
@@ -2890,11 +2885,11 @@ mod tests {
     }
 
     // A dpni shape sends its typed block in the hal's create, an unsized queue count
-    // resolved from the portal's own default; the three fields the hal create has no slot
-    // for, and a shape beside restool flags, refuse typed before any frame (rulings R2,
-    // R5, R6 on bead dpaa2-controlplane-teb.8).
+    // resolved from the portal's own default, the filter, opr, and key operands included;
+    // a shape beside restool flags refuses typed before any frame (rulings R2, R5, R6 on
+    // bead dpaa2-controlplane-teb.8; bead dpaa2-controlplane-795).
     #[test]
-    fn a_dpni_shape_sends_its_block_and_refuses_the_slotless_fields() {
+    fn a_dpni_shape_sends_its_block_and_refuses_beside_flags() {
         let backend = echo_portal(vec![]).with_queues(3);
         let create = |cfg: DpniCfg, flags| Primitive::Create {
             family: Family::Dpni,
@@ -2923,29 +2918,34 @@ mod tests {
         drop(verbs);
 
         let ok = "in envelope";
-        let slotless = [
+        let a = backend.actuate(&create(
             DpniCfg {
                 mac_filter_entries: dpaa2_api::families::dpni::MacFilterEntries::new(16).expect(ok),
-                ..DpniCfg::defaults()
-            },
-            DpniCfg {
                 dist_key_size: dpaa2_api::families::dpni::DistKeySize::new(8).expect(ok),
-                ..DpniCfg::defaults()
-            },
-            DpniCfg {
                 num_opr: dpaa2_api::families::dpni::NumOpr::new(1).expect(ok),
                 ..DpniCfg::defaults()
             },
-        ];
+            None,
+        ));
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpni, CREATED))
+        );
+        let verbs = backend.carrier().verbs();
+        let Some(CreateDpni(carried)) = CreateDpni::decode_operands(&verbs[2]) else {
+            panic!("a dpni create");
+        };
+        assert_eq!(
+            (
+                carried.mac_filter_entries,
+                carried.dist_key_size,
+                carried.num_opr
+            ),
+            (16, 8, 1)
+        );
+        drop(verbs);
+
         let sent = backend.carrier().sent.len();
-        for cfg in slotless {
-            let a = backend.actuate(&create(cfg, None));
-            assert!(
-                matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
-                "{:?}",
-                a.outcome
-            );
-        }
         let flags = Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
             "--x".to_owned(),
         ]));

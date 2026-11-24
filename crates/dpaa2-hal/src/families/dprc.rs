@@ -177,8 +177,7 @@ pub struct DpioCreate {
 }
 
 /// dpni create config (`struct dpni_cmd_create`, `restool/mc_v10/fsl_dpni_cmd.h`).
-/// Omitted, encoded zero: `mac_filter_entries`, `num_rx_tcs`, `num_opr`,
-/// `dist_key_size`.
+/// Omitted, encoded zero: `num_rx_tcs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DpniCreate {
     /// The raw `DPNI_OPT_*` mask (`restool/mc_v10/fsl_dpni.h`).
@@ -187,6 +186,8 @@ pub struct DpniCreate {
     pub num_queues: u8,
     /// Traffic classes.
     pub num_tcs: u8,
+    /// MAC filter table entries.
+    pub mac_filter_entries: u8,
     /// CEETM channels.
     pub num_ceetm_ch: u8,
     /// VLAN filter table entries.
@@ -197,6 +198,10 @@ pub struct DpniCreate {
     pub fs_entries: u16,
     /// Congestion groups.
     pub num_cgs: u8,
+    /// Order point records.
+    pub num_opr: u16,
+    /// Distribution key size.
+    pub dist_key_size: u8,
 }
 
 /// `enum dpsw_flooding_cfg` (`restool/mc_v10/fsl_dpsw.h`).
@@ -779,22 +784,29 @@ family_verbs! {
             frame.set_param_u32(0, cfg.options);
             frame.set_param_u8(4, cfg.num_queues);
             frame.set_param_u8(5, cfg.num_tcs);
+            frame.set_param_u8(6, cfg.mac_filter_entries);
             frame.set_param_u8(7, cfg.num_ceetm_ch);
             frame.set_param_u8(8, cfg.vlan_filter_entries);
             frame.set_param_u8(10, cfg.qos_entries);
             frame.set_param_u16(12, cfg.fs_entries);
             frame.set_param_u8(16, cfg.num_cgs);
+            // Unaligned: the struct sits under `#pragma pack(push, 1)` (`fsl_dpni_cmd.h`:82).
+            frame.set_param_u16(17, cfg.num_opr);
+            frame.set_param_u8(19, cfg.dist_key_size);
         }
         decode_operands |frame| {
             Some(CreateDpni(DpniCreate {
                 options: frame.param_u32(0),
                 num_queues: frame.param_u8(4),
                 num_tcs: frame.param_u8(5),
+                mac_filter_entries: frame.param_u8(6),
                 num_ceetm_ch: frame.param_u8(7),
                 vlan_filter_entries: frame.param_u8(8),
                 qos_entries: frame.param_u8(10),
                 fs_entries: frame.param_u16(12),
                 num_cgs: frame.param_u8(16),
+                num_opr: frame.param_u16(17),
+                dist_key_size: frame.param_u8(19),
             }))
         }
         decode |response| { object_id(response) }
@@ -1621,11 +1633,14 @@ mod tests {
                             options: 0x8000_03d0,
                             num_queues: 1,
                             num_tcs: 16,
+                            mac_filter_entries: 0,
                             num_ceetm_ch: 1,
                             vlan_filter_entries: 16,
                             qos_entries: 64,
                             fs_entries: 1,
                             num_cgs: 9,
+                            num_opr: 0,
+                            dist_key_size: 0,
                         }),
                     )
                 },
@@ -1646,11 +1661,14 @@ mod tests {
                             options: 0x10,
                             num_queues: 16,
                             num_tcs: 1,
+                            mac_filter_entries: 0,
                             num_ceetm_ch: 0,
                             vlan_filter_entries: 0,
                             qos_entries: 0,
                             fs_entries: 0,
                             num_cgs: 0,
+                            num_opr: 0,
+                            dist_key_size: 0,
                         }),
                     )
                 },
@@ -2056,6 +2074,35 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         assert_eq!(sent(token_of(&layout), SetLocked(2, true)).0, layout);
+    }
+
+    #[test]
+    fn create_dpni_places_the_filter_opr_and_key_operands() {
+        // No banked capture sets these nonzero; offsets follow the packed
+        // `struct dpni_cmd_create` (`fsl_dpni_cmd.h`:82-107) until the dpni sitting banks one.
+        let frame = sent(
+            1,
+            CreateDpni(DpniCreate {
+                options: 0,
+                num_queues: 0,
+                num_tcs: 0,
+                mac_filter_entries: 16,
+                num_ceetm_ch: 0,
+                vlan_filter_entries: 0,
+                qos_entries: 0,
+                fs_entries: 0,
+                num_cgs: 0,
+                num_opr: 0x0102,
+                dist_key_size: 24,
+            }),
+        );
+        let params: Vec<u8> = (0..20).map(|at| frame.param_u8(at)).collect();
+        let mut expected = [0u8; 20];
+        expected[6] = 16;
+        expected[17] = 0x02;
+        expected[18] = 0x01;
+        expected[19] = 24;
+        assert_eq!(params, expected);
     }
 
     #[test]
