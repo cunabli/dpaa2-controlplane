@@ -94,7 +94,18 @@ pub fn rows(census: &Census) -> Rows {
 fn canonical(rows: &Rows, renames: &BTreeMap<String, String>) -> Rows {
     let rename = |name: &String| renames.get(name).unwrap_or(name).clone();
     rows.iter()
-        .map(|((object, field), value)| ((rename(object), *field), rename(value)))
+        .map(|((object, field), value)| {
+            // dpaa2-eth randomizes a zero-MAC dpni at every probe, so a run-created
+            // dpni's MAC value is per leg; its presence is what still compares. Only
+            // this column of created dpnis (bead dpaa2-controlplane-lah.27.3).
+            let value =
+                if *field == "mac" && object.starts_with("dpni.") && renames.contains_key(object) {
+                    if value == "None" { "None" } else { "Some" }.to_owned()
+                } else {
+                    rename(value)
+                };
+            ((rename(object), *field), value)
+        })
         .collect()
 }
 
@@ -1421,6 +1432,61 @@ mod tests {
                 .iter()
                 .all(|l| l["hash"].is_string() && l["elapsed_ms"].is_u64())
         );
+    }
+
+    /// One dpni row set with `mac`, created by the run when `created`, canonicalized
+    /// through that run's renames.
+    fn dpni_rows(board: u32, mac: Option<u8>, created: bool) -> Rows {
+        let census = Census {
+            topology: ObservedTopology {
+                dpnis: vec![ObservedDpni {
+                    id: DpniId::new(board),
+                    label: None,
+                    connected_to: None,
+                    mac: mac.map(|last| MacAddr::new([2, 0, 0, 0, 0, last])),
+                    netdev: None,
+                    attributes: BTreeMap::new(),
+                    cfg_observation: None,
+                }],
+                dpmacs: Vec::new(),
+            },
+            containers: BTreeMap::new(),
+        };
+        let renames = if created {
+            BTreeMap::from([(format!("dpni.{board}"), "dpni.100@model".to_owned())])
+        } else {
+            BTreeMap::new()
+        };
+        canonical(&rows(&census), &renames)
+    }
+
+    /// A run-created dpni's MAC is randomized per probe, so two legs' different MACs on
+    /// the model row agree (bead dpaa2-controlplane-lah.27.3).
+    #[test]
+    fn a_created_dpni_mac_value_is_not_compared() {
+        assert_eq!(
+            first_delta(&dpni_rows(1, Some(9), true), &dpni_rows(2, Some(7), true)),
+            None
+        );
+    }
+
+    /// The created dpni's MAC presence still compares.
+    #[test]
+    fn a_created_dpni_mac_presence_is_compared() {
+        let delta = first_delta(&dpni_rows(1, Some(9), true), &dpni_rows(2, None, true))
+            .expect("presence differs");
+        assert_eq!(
+            (delta.object.as_str(), delta.field),
+            ("dpni.100@model", "mac")
+        );
+    }
+
+    /// A boot-resident dpni's MAC keeps its full value compare.
+    #[test]
+    fn a_resident_dpni_mac_value_is_compared() {
+        let delta = first_delta(&dpni_rows(1, Some(9), false), &dpni_rows(1, Some(7), false))
+            .expect("values differ");
+        assert_eq!((delta.object.as_str(), delta.field), ("dpni.1", "mac"));
     }
 
     /// Positive control: a backend-dependent difference fails, naming the object and
