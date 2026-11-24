@@ -38,7 +38,7 @@ pub enum Backend {
 /// against it by a `cfg(test)` check (mc-portal-backend design D5).
 pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dprc, Backend::Restool),
-    (Family::Dpni, Backend::Restool),
+    (Family::Dpni, Backend::Portal),
     (Family::Dpmac, Backend::Portal),
     (Family::Dpbp, Backend::Restool),
     (Family::Dpio, Backend::Portal),

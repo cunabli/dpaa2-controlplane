@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_hal::families::dprc::{CreateDpdmux, CreateDpni};
+use dpaa2_hal::families::dprc::{Connect, CreateDpdmux, CreateDpni, Disconnect};
 use dpaa2_hal::{Capabilities, Carrier, Dprc, Frame, FslMcSysfs, ResponseFrame, TransportRefusal};
 use dpaa2_hal::{Family as _, Verb as _};
 use dpaa2_mc::portal_judgment::HeldCapabilities;
@@ -287,22 +287,19 @@ fn one_frozen_suite_walks_unedited_under_both_forced_backends() {
 }
 
 /// The campaign shape: one family routed onto the portal, the rest on the ledger
-/// default. The dpdmux create rides the portal, the dpni create stays on restool, and
-/// the transcript names the route.
+/// default. The dpdmux create rides the portal, every other step rides its ledger
+/// backend, and the transcript names the route.
 #[test]
-fn one_routed_family_rides_the_portal_while_the_rest_stay_on_restool() {
+fn one_routed_family_moves_and_the_rest_ride_the_ledger() {
     let route =
         Southbound::route(Family::Dpdmux, Backend::Portal).expect("dpdmux is a ledger family");
     let run = walk("models/board/V-DPDMUX-2/vdpdmux2.itf.json", route);
 
     assert!(run.portal_words.contains(&CreateDpdmux::ID));
-    assert!(!run.portal_words.contains(&CreateDpni::ID));
-    assert!(
-        run.restool_calls
-            .iter()
-            .any(|c| c.starts_with("--script dpni create"))
-    );
-    assert!(!run.restool_calls.iter().any(|c| c.contains("dpdmux")));
+    // dpni rides its ledger backend, the portal since the dpni flip (bead
+    // dpaa2-controlplane-lah.27.4).
+    assert!(run.portal_words.contains(&CreateDpni::ID));
+    assert!(run.restool_calls.is_empty(), "{:?}", run.restool_calls);
     assert!(
         run.records
             .iter()
@@ -316,6 +313,28 @@ fn one_routed_family_rides_the_portal_while_the_rest_stay_on_restool() {
 
     // A family outside the ledger has no portal leg to route onto.
     assert!(Southbound::route(Family::Dpci, Backend::Portal).is_err());
+}
+
+/// A route moves only its family: under `dpdmux=portal` the frozen suite's dprc
+/// connect and disconnect, dprc still on the ledger's restool, never reach the portal.
+/// This side left the V-DPDMUX-2 test when the dpni flip removed its last restool step;
+/// it retires with 7.4 when the ledger goes all-portal.
+#[test]
+fn a_ledger_restool_family_stays_off_the_portal_under_a_route() {
+    let route =
+        Southbound::route(Family::Dpdmux, Backend::Portal).expect("dpdmux is a ledger family");
+    let run = walk(SUITE, route);
+
+    assert!(
+        run.restool_calls
+            .iter()
+            .any(|c| c.starts_with("dprc connect")),
+        "{:?}",
+        run.restool_calls
+    );
+    assert!(!run.portal_words.contains(&Connect::ID));
+    assert!(!run.portal_words.contains(&Disconnect::ID));
+    assert!(run.portal_words.contains(&CreateDpni::ID));
 }
 
 /// Suites and plans carry no transport: a `southbound` or `backend` key refuses at

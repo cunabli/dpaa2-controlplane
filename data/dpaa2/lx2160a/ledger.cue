@@ -45,6 +45,24 @@ _dpmac_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPNI-1 rev2 sitting's candidate-leg attempt line: the portal
+// sent dpni.create live and the referee paired it byte-equal with the tap.
+_dpni_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPNI-1/rev2-transcript@L66"
+	file:       "models/board/V-FLIP-DPNI-1/verdicts/rev2-transcript.jsonl"
+	line:       66
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpni on the portal,
+// the board confirmation every dpni row links.
+_dpni_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPNI-1/rev2-transcript@L62"
+	file:       "models/board/V-FLIP-DPNI-1/verdicts/rev2-transcript.jsonl"
+	line:       62
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -117,17 +135,17 @@ _ledger_rows: {
 	"dpmcp.get_attr": {backend: "restool"}
 	"dpmcp.open": {backend: "restool"}
 	"dpmng.get_version": {backend: "restool"}
-	"dpni.close": {backend: "restool"}
-	"dpni.create": {backend: "restool"}
-	"dpni.destroy": {backend: "restool"}
-	"dpni.get_api_version": {backend: "restool"}
-	"dpni.get_attr": {backend: "restool"}
-	"dpni.get_link_state": {backend: "restool"}
-	"dpni.get_max_frame_length": {backend: "restool"}
-	"dpni.get_prim_mac": {backend: "restool"}
-	"dpni.get_statistics": {backend: "restool"}
-	"dpni.open": {backend: "restool"}
-	"dpni.set_prim_mac": {backend: "restool"}
+	"dpni.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376"], _dpni_verdict]}
+	"dpni.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990"], _dpni_sitting, _dpni_verdict]}
+	"dpni.destroy": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962"], _dpni_verdict]}
+	"dpni.get_api_version": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1352"], _dpni_verdict]}
+	"dpni.get_attr": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350"], _dpni_verdict]}
+	"dpni.get_link_state": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1354"], _dpni_verdict]}
+	"dpni.get_max_frame_length": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1360"], _dpni_verdict]}
+	"dpni.get_prim_mac": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1358"], _dpni_verdict]}
+	"dpni.get_statistics": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1362"], _dpni_verdict]}
+	"dpni.open": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1348"], _dpni_verdict]}
+	"dpni.set_prim_mac": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-2-set-prim-mac@L58"], _dpni_verdict]}
 	"dprc.assign": {backend: "restool"}
 	"dprc.close": {backend: "restool"}
 	"dprc.connect": {backend: "restool"}
