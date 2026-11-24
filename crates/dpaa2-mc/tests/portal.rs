@@ -21,7 +21,9 @@ use dpaa2_hal::families::dpdmux::{
     GetAttributes as DpdmuxGetAttributes, GetMaxFrameLength, IfGetCounter as DpdmuxIfGetCounter,
 };
 use dpaa2_hal::families::dpmac::{GetAttributes as DpmacGetAttributes, GetCounter, GetMacAddr};
-use dpaa2_hal::families::dpni::{GetAttributes as DpniGetAttributes, GetLinkState, SetPrimaryMac};
+use dpaa2_hal::families::dpni::{
+    GetAttributes as DpniGetAttributes, GetLinkState, GetPrimaryMac, SetPrimaryMac,
+};
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
     CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpni,
@@ -322,6 +324,10 @@ impl Carrier for FakeMc {
                 // `struct dpni_rsp_get_link_state` flags at params 4: dpni.7 up with the
                 // board's bit 1 beside it, every other dpni bit 1 alone, which reads down.
                 answer.set_param_u8(4, if dpni == 7 { 0x03 } else { 0x02 });
+            } else if word == GetPrimaryMac::ID {
+                // Reversed MAC at params 2; the shim fixture `dpni_info_connected.txt`
+                // prints the same address, all zeros ending 0x29.
+                answer.set_param_u8(2, 0x29);
             } else {
                 assert_eq!(word, SetPrimaryMac::ID, "unexpected dpni command");
             }

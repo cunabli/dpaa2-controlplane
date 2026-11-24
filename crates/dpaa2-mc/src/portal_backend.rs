@@ -61,6 +61,7 @@ use crate::restool::{
     classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
     decode_dpsw_connection, decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer,
     dpni_opt_bit, dpni_options_mask, dprc_options_mask, dpseci_options_mask, map_dpmac_eth_if,
+    map_dpni_attributes,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -1453,6 +1454,13 @@ impl<C: Carrier> McControl for PortalMc<C> {
             .containers
             .first()
             .map_or(&[][..], |root| &root.objects[..]);
+        let detail = |id: u32| {
+            census
+                .dpnis
+                .iter()
+                .find(|dpni| dpni.id == id)
+                .map(|dpni| dpni.detail)
+        };
         let dpnis = rows
             .iter()
             .filter(|row| names::<Dpni>(&row.obj_type))
@@ -1470,11 +1478,12 @@ impl<C: Carrier> McControl for PortalMc<C> {
                         })
                     })
                     .map(|dpmac| DpmacId::new(dpmac.id)),
-                // The dpni detail reads land with the dpni observer plug.
-                mac: None,
+                mac: detail(row.id).map(|dpni| MacAddr::new(dpni.mac)),
+                // netdev is a kernel concern, as on the restool path (`restool.rs` observe).
                 netdev: None,
                 attributes: BTreeMap::new(),
-                cfg_observation: None,
+                cfg_observation: detail(row.id)
+                    .and_then(|dpni| map_dpni_attributes(&dpni.attributes)),
             })
             .collect();
         let dpmacs = census
@@ -2331,11 +2340,13 @@ mod tests {
 
     /// An echo-seeding carrier: each answer starts from the request's params, as the
     /// uapi hands the caller's buffer back. Opens mint one token, `GET_OBJ` lists
-    /// `rows` in every container, creates read back [`CREATED`], and a command whose
-    /// word is `refuse` answers that firmware status.
+    /// `rows` in every container, creates read back [`CREATED`], a command whose
+    /// word is `refuse` answers that firmware status, and a `canned` word writes its
+    /// bytes at its params offset.
     struct EchoMc {
         rows: Vec<(&'static str, u32)>,
         refuse: Option<(CommandId, u8)>,
+        canned: Vec<(CommandId, usize, &'static [u8])>,
         sent: Vec<Frame>,
     }
 
@@ -2344,6 +2355,7 @@ mod tests {
             Self {
                 rows,
                 refuse: None,
+                canned: Vec::new(),
                 sent: Vec::new(),
             }
         }
@@ -2392,6 +2404,13 @@ mod tests {
                 }
             } else if CREATES.contains(&word) {
                 answer.set_param_u32(0, CREATED);
+            }
+            for (canned, at, bytes) in &self.canned {
+                if *canned == word {
+                    for (offset, byte) in bytes.iter().enumerate() {
+                        answer.set_param_u8(at + offset, *byte);
+                    }
+                }
             }
             Ok(answer)
         }
@@ -2462,6 +2481,54 @@ mod tests {
                 3,
                 "{family:?}: the destroy names the id"
             );
+        }
+    }
+
+    // A census dpni carries its primary MAC and its attributes under restool's
+    // honest-gap mapping: an out-of-envelope field leaves no observation, the MAC stays
+    // (mc-portal-backend design D19; bead dpaa2-controlplane-lah.27.1).
+    #[test]
+    fn an_observed_dpni_carries_its_mac_and_mapped_attributes() {
+        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351` and `@L1359`.
+        const ATTR: [u8; 21] = [
+            0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x10, 0x01, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00,
+            0x00, 0x00, 0x00, 0x38, 0x00, 0x0c, 0x01,
+        ];
+        // The same answer with num_queues 33, past the 1..=32 envelope.
+        const WIDE: [u8; 21] = [
+            0x00, 0x00, 0x00, 0x00, 0x21, 0x01, 0x10, 0x01, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00,
+            0x00, 0x00, 0x00, 0x38, 0x00, 0x0c, 0x01,
+        ];
+        const MAC: [u8; 6] = [0x2d, 0x96, 0x04, 0xb4, 0x63, 0xd0];
+        for (attributes, mapped) in [(&ATTR, true), (&WIDE, false)] {
+            let mut backend = echo_portal(vec![("dpni", 0)]);
+            backend.carrier.get_mut().inner.inner.canned = vec![
+                (dpaa2_hal::families::dpni::GetAttributes::ID, 0, attributes),
+                (dpaa2_hal::families::dpni::GetPrimaryMac::ID, 2, &MAC),
+            ];
+            let topology = backend.observe().unwrap();
+            let [dpni] = &topology.dpnis[..] else {
+                panic!("one dpni");
+            };
+            assert_eq!(
+                dpni.mac,
+                Some(MacAddr::new([0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d]))
+            );
+            let observation = dpni.cfg_observation.as_ref();
+            assert_eq!(observation.is_some(), mapped);
+            if let Some(observation) = observation {
+                assert_eq!(
+                    (
+                        observation.num_queues.get(),
+                        observation.num_tcs.get(),
+                        observation.mac_filter_entries.get(),
+                        observation.fs_entries.get(),
+                        observation.num_ceetm_ch.get(),
+                        observation.num_cgs.get(),
+                    ),
+                    (16, 1, 16, 64, 1, 1)
+                );
+            }
         }
     }
 

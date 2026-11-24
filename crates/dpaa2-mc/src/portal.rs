@@ -10,9 +10,11 @@
 //! plug still appears in the census as its object row.
 
 use dpaa2_hal::{
-    Capabilities, Carrier, Dpmac, DpmacAttributes, DpmacCounter, Dprc, DprcConnection, DprcObject,
-    Endpoint, Family, Handle, McStatus, ObjectType, SESSION_REQUIRES, TransportRefusal, Verb,
+    Capabilities, Carrier, Dpmac, DpmacAttributes, DpmacCounter, Dpni, DpniAttributes, Dprc,
+    DprcConnection, DprcObject, Endpoint, Family, Handle, McStatus, ObjectType, SESSION_REQUIRES,
+    TransportRefusal, Verb,
     families::dpmac::{GetAttributes, GetCounter, GetMacAddr},
+    families::dpni,
     families::dprc::{GetConnection, GetObj, GetObjCount},
 };
 
@@ -65,6 +67,8 @@ pub struct Census {
     pub containers: Vec<ContainerCensus>,
     /// Every dpmac, read by its plug.
     pub dpmacs: Vec<Observed<DpmacDetail>>,
+    /// Every dpni, read by its plug.
+    pub dpnis: Vec<Observed<DpniDetail>>,
 }
 
 impl Census {
@@ -112,13 +116,21 @@ pub(crate) fn observe(
     root: u32,
 ) -> Result<Census, PortalError> {
     let mut dpmacs = Vec::new();
+    let mut dpnis = Vec::new();
     let containers = walk(carrier, caps, root, |dprc, carrier, objects| {
         dpmacs.extend(observe_family::<DpmacObserver, _>(
             dprc, carrier, caps, objects,
         )?);
+        dpnis.extend(observe_family::<DpniObserver, _>(
+            dprc, carrier, caps, objects,
+        )?);
         Ok(())
     })?;
-    Ok(Census { containers, dpmacs })
+    Ok(Census {
+        containers,
+        dpmacs,
+        dpnis,
+    })
 }
 
 /// Walk the container tree from dprc `root`, reading each container's object rows in
@@ -236,6 +248,37 @@ impl FamilyObserver for DpmacObserver {
         Ok(DpmacDetail {
             attributes: send(handle, carrier, caps, GetAttributes)?,
             mac: send(handle, carrier, caps, GetMacAddr)?,
+        })
+    }
+}
+
+/// What the census reads from one dpni.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpniDetail {
+    /// The `GET_ATTR` readback.
+    pub attributes: DpniAttributes,
+    /// The primary MAC address in display order.
+    pub mac: [u8; 6],
+}
+
+/// The dpni plug: attributes and primary MAC. It reads no links: a dpni's far end is
+/// already the dpmac plug's link read, which `connected_to` joins on.
+enum DpniObserver {}
+
+impl FamilyObserver for DpniObserver {
+    type Family = Dpni;
+    type Detail = DpniDetail;
+    const OBJECT: ObjectType = ObjectType::Dpni;
+    const INTERFACES: u16 = 0;
+
+    fn read_detail<C: NamedCarrier>(
+        handle: &mut Handle<Dpni>,
+        carrier: &mut C,
+        caps: HeldCapabilities,
+    ) -> Result<DpniDetail, PortalError> {
+        Ok(DpniDetail {
+            attributes: send(handle, carrier, caps, dpni::GetAttributes)?,
+            mac: send(handle, carrier, caps, dpni::GetPrimaryMac)?,
         })
     }
 }
@@ -683,8 +726,30 @@ mod tests {
     /// The dprc.2 token, evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3447`.
     const CHILD: u16 = 0x0139;
 
+    /// The dpni.0 session token, evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1349`.
+    const DPNI_0: u16 = 0x03d5;
+    /// The dpni.1 session token, evidence
+    /// `V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26777`.
+    const DPNI_1: u16 = 0x0085;
+
+    /// A dpni session: open, attributes, primary MAC, close, all under `token`.
+    fn dpni_session(
+        token: u16,
+        attributes: &'static [u8],
+        mac: &'static [u8],
+    ) -> [Result<Reply, TransportRefusal>; 4] {
+        [
+            Ok(reply(token, 0, &[])),
+            Ok(reply(token, 0, attributes)),
+            Ok(reply(token, 2, mac)),
+            Ok(reply(token, 0, &[])),
+        ]
+    }
+
     /// A census of root dprc.1 listing dpmac.17, dprc.2, and dpni.0, then dprc.2's
-    /// seven objects. Every answer field is captured; only the root count is not.
+    /// seven objects. Every answer field is captured; only the root count is not. The
+    /// dpni sessions are restool's `dpni info` reads of the same dpnis, from the captures
+    /// cited at each.
     fn captured_census() -> Vec<Result<Reply, TransportRefusal>> {
         let mut script = vec![
             Ok(reply(ROOT, 0, &[])),
@@ -712,6 +777,18 @@ mod tests {
                     0x00, 0x00,
                 ],
             )),
+        ]);
+        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1349` (open), `@L1351`,
+        // `@L1359`, `@L1377` (close).
+        script.extend(dpni_session(
+            DPNI_0,
+            &[
+                0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x10, 0x01, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00,
+                0x00, 0x00, 0x00, 0x38, 0x00, 0x0c, 0x01,
+            ],
+            &[0x2d, 0x96, 0x04, 0xb4, 0x63, 0xd0],
+        ));
+        script.extend([
             // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L285`.
             Ok(reply(ROOT, 0, &[])),
             Ok(reply(CHILD, 0, &[])),
@@ -719,6 +796,16 @@ mod tests {
             Ok(reply(CHILD, 4, &[0x07, 0x00, 0x00, 0x00])),
         ]);
         script.extend(CHILD_ROWS.iter().map(|row| Ok(reply(CHILD, 4, row))));
+        // evidence `V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L26777` (open),
+        // `@L26779`, `@L26787`, `@L26835` (close).
+        script.extend(dpni_session(
+            DPNI_1,
+            &[
+                0xd8, 0x01, 0x00, 0x80, 0x01, 0x08, 0x10, 0x10, 0x10, 0x01, 0x40, 0x00, 0x01, 0x00,
+                0x08, 0x00, 0x18, 0x38, 0x00, 0x0c, 0x01,
+            ],
+            &[0x00; 6],
+        ));
         // evidence `V-DPDMUX-4/capture-03-step-5-status-detail@L3465`.
         script.push(Ok(reply(CHILD, 0, &[])));
         script
@@ -813,16 +900,50 @@ mod tests {
             CommandId::v1(0x0c5),
             close,
             CommandId::v1(0x16c),
-            close,
-            open_dprc,
-            CommandId::v1(0x159),
         ]);
+        let dpni_session = [
+            Dpni::OPEN,
+            dpni::GetAttributes::ID,
+            dpni::GetPrimaryMac::ID,
+            close,
+        ];
+        expected.extend(dpni_session);
+        expected.extend([close, open_dprc, CommandId::v1(0x159)]);
         expected.extend([get_obj; 7]);
+        expected.extend(dpni_session);
         expected.push(close);
         assert_eq!(mc.sent, expected);
-        for token in [ROOT, TOKEN, CHILD] {
+        for token in [ROOT, TOKEN, CHILD, DPNI_0, DPNI_1] {
             assert_eq!(leaks_of(token), []);
         }
+    }
+
+    // Each dpni's session reads its attributes and primary MAC and no links.
+    #[test]
+    fn a_census_dpni_carries_its_attributes_and_mac() {
+        let _draining = DRAINING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mc = FakeMc::new(captured_census());
+        let census = observe(&mut mc, HELD, 1).expect("the scripted census");
+        let dpnis: Vec<_> = census
+            .dpnis
+            .iter()
+            .map(|dpni| {
+                assert_eq!(dpni.links, [], "the dpni plug reads no links");
+                (
+                    dpni.id,
+                    dpni.detail.attributes.num_queues,
+                    dpni.detail.attributes.options,
+                    dpni.detail.mac,
+                )
+            })
+            .collect();
+        assert_eq!(
+            dpnis,
+            [
+                (0, 16, 0, [0xd0, 0x63, 0xb4, 0x04, 0x96, 0x2d]),
+                (1, 1, 0x8000_01d8, [0; 6]),
+            ]
+        );
     }
 
     #[test]

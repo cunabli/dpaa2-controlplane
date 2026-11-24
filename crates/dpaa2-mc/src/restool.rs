@@ -252,6 +252,27 @@ fn map_dpni_observation(attr: &RawDpniAttr) -> Option<DpniObservation> {
     })
 }
 
+/// The portal's [`map_dpni_observation`]: the typed `GET_ATTR` readback fills every field
+/// `dpni info` prints, so the same honest-gap rules apply (mc-portal-backend design D19).
+pub(crate) fn map_dpni_attributes(attr: &dpaa2_hal::DpniAttributes) -> Option<DpniObservation> {
+    map_dpni_observation(&RawDpniAttr {
+        options: attr.options,
+        num_queues: Some(attr.num_queues.into()),
+        num_cgs: Some(attr.num_cgs.into()),
+        num_rx_tcs: Some(attr.num_rx_tcs.into()),
+        num_tx_tcs: Some(attr.num_tx_tcs.into()),
+        mac_entries: Some(attr.mac_filter_entries.into()),
+        vlan_entries: Some(attr.vlan_filter_entries.into()),
+        qos_entries: Some(attr.qos_entries.into()),
+        fs_entries: Some(attr.fs_entries),
+        qos_key_size: Some(attr.qos_key_size.into()),
+        fs_key_size: Some(attr.fs_key_size.into()),
+        num_channels: Some(attr.num_ceetm_ch.into()),
+        num_opr: Some(attr.num_opr),
+        wriop_version: Some(attr.wriop_version),
+    })
+}
+
 /// Appends `flag=<v>` to `args` only when `v` is nonzero — 0 means "omit ⇒ MC default"
 /// (DPNI-I7, `docs/baseline/dpni.md` "Option inventory": an omitted flag sends literal 0
 /// and the MC applies its own default).

@@ -852,8 +852,10 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// readbacks have no production consumer (K1), so its leg is the recorded absence; dprc's
 /// are the reads production makes beyond the census: the inventory, each root dpni's far
 /// end, and the root rows `observe_pool` reads. dpmac's are each census dpmac's
-/// `observe_dpmac` over its stable fields, its counters a named gap. A family whose
-/// observes are not wired here refuses loudly.
+/// `observe_dpmac` over its stable fields, its counters a named gap. dpni's are each
+/// census dpni's link state, the one read production makes beyond the census (bead
+/// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). A family whose observes are not
+/// wired here refuses loudly.
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
@@ -894,6 +896,14 @@ fn family_reads(
                 reads.push((format!("observe_dpmac({})", dpmac.id), read(stable)?));
             }
             Ok((reads, vec!["dpmac counters".to_owned()]))
+        }
+        Family::Dpni => {
+            let mut reads = Vec::new();
+            for dpni in mc.observe().map_err(|e| e.to_string())?.dpnis {
+                let state = mc.dpni_get_link_state(dpni.id).map(|s| format!("{s:?}"));
+                reads.push((format!("dpni_get_link_state({})", dpni.id), read(state)?));
+            }
+            Ok((reads, Vec::new()))
         }
         other => Err(format!("no observe differential is wired for {other}")),
     }
@@ -1626,6 +1636,36 @@ mod tests {
         );
         assert!(reads.iter().all(|(_, r)| !r.contains("987654")));
         assert_eq!(gaps, ["dpmac counters"]);
+    }
+
+    /// The dpni leg reads every census dpni's link state and names no gap.
+    #[test]
+    fn dpni_family_reads_name_each_census_link_state() {
+        use dpaa2_api::core::model::{DpniId, ObservedDpni};
+        let dpni = |id| ObservedDpni {
+            id: DpniId::new(id),
+            label: None,
+            connected_to: None,
+            mac: None,
+            netdev: None,
+            attributes: std::collections::BTreeMap::new(),
+            cfg_observation: None,
+        };
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_dpni(dpni(0))
+            .with_dpni(dpni(7));
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (mut reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpni, run, &mc, &mc).unwrap();
+        reads.sort_unstable();
+        assert_eq!(
+            reads,
+            [
+                ("dpni_get_link_state(dpni.0)".to_owned(), "Down".to_owned()),
+                ("dpni_get_link_state(dpni.7)".to_owned(), "Down".to_owned()),
+            ]
+        );
+        assert_eq!(gaps, Vec::<String>::new());
     }
 
     /// The kernel-log window keeps everything from the marker on when it
