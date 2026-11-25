@@ -224,6 +224,11 @@ enum Command {
         /// probed once at sitting start.
         #[arg(long, value_name = "FAM=FLAGS")]
         probe: Option<String>,
+        /// The ruled destroyed-object probe (bead dpaa2-controlplane-teb.9, ruling R-3.3-2):
+        /// after each leg's teardown both legs must refuse one open of the dead gated-family
+        /// id; the tap banks the frames.
+        #[arg(long)]
+        dead_open: bool,
     },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
@@ -661,6 +666,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             transcript,
             create_args,
             probe,
+            dead_open,
         } => run_livediff(
             &trace,
             &route,
@@ -679,6 +685,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 .transpose()?
                 .as_ref()
                 .map(|(family, flags)| (*family, flags.as_slice())),
+            dead_open,
         ),
         Command::Snapshot { what } => run_snapshot(what),
     }
@@ -708,10 +715,16 @@ fn run_livediff(
     transcript: &Path,
     create_args: &dpaa2_verify::board::adapter::CreateArgs,
     probe: Option<(dpaa2_api::core::family::Family, &[String])>,
+    dead_open: bool,
 ) -> Result<ExitCode, String> {
+    use dpaa2_api::core::family::Family;
     use dpaa2_verify::board::livediff;
 
     let (gated, backend) = Southbound::parse_route(route)?;
+    // A refused open is the probe's pass, so an unwired family refuses before the board.
+    if dead_open && gated != Family::Dpsw {
+        return Err(format!("dead-open is not wired for {gated}"));
+    }
     let candidate = Southbound::route(gated, backend)?;
     let json =
         std::fs::read_to_string(trace).map_err(|e| format!("reading {}: {e}", trace.display()))?;
@@ -740,6 +753,7 @@ fn run_livediff(
         livediff::Run::Candidate => read_census(&portal),
     };
     let mut family = |run| family_reads(gated, run, &instrument, &portal);
+    let mut dead = |run, id| dead_read(run, id, &instrument, &portal);
     let report = livediff::run(
         &livediff::Differential {
             trace: &parsed,
@@ -749,12 +763,14 @@ fn run_livediff(
             uncounted: &livediff::UNCOUNTED,
             create_args,
             probe,
+            dead_open,
         },
         &mut livediff::Seams {
             build: &mut leg_wire,
             observe: &mut observe,
             census: &mut census,
             family: &mut family,
+            dead_open: &mut dead,
             io: &mut LiveBoard,
             transcript: &mut out,
             recorder: Some(&mut recorder),
@@ -839,6 +855,25 @@ fn read_census(
         topology: mc.observe().map_err(|e| e.to_string())?,
         containers: mc.observe_containers().map_err(|e| e.to_string())?,
     })
+}
+
+/// The dead-open probe's observe of the destroyed dpsw `id` through `run`'s backend (bead
+/// dpaa2-controlplane-teb.9, ruling R-3.3-2): `Ok` renders an accepted observe, `Err` the
+/// refusal. Only dpsw is wired; `run_livediff` refuses any other family up front.
+fn dead_read(
+    run: dpaa2_verify::board::livediff::Run,
+    id: u32,
+    restool: &dyn dpaa2_api::contract::McControl,
+    portal: &dyn dpaa2_api::contract::McControl,
+) -> Result<String, String> {
+    let mc = match run {
+        dpaa2_verify::board::livediff::Run::Baseline => restool,
+        dpaa2_verify::board::livediff::Run::Candidate => portal,
+    };
+    let object = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpsw, id);
+    mc.observe_dpsw(dpaa2_api::core::model::DprcId::ROOT, object)
+        .map(|d| format!("{d:?}"))
+        .map_err(|e| e.to_string())
 }
 
 /// The families production reads with `observe_pool`: the pool families (pool.rs), the

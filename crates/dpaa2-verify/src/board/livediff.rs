@@ -458,6 +458,15 @@ pub fn probe_tag(run: Run) -> String {
     }
 }
 
+/// The tap tag of a dead-open observe through `run`'s backend.
+#[must_use]
+pub fn dead_open_tag(run: Run) -> String {
+    match run {
+        Run::Baseline => "deadopen-restool".to_owned(),
+        Run::Candidate => "deadopen-portal".to_owned(),
+    }
+}
+
 /// The tap tag of an observe-differential read through `run`'s backend.
 #[must_use]
 pub fn observe_tag(run: Run) -> String {
@@ -647,6 +656,9 @@ pub struct Seams<'a> {
     /// and the family's named projected-out gaps: readings its production path consumes
     /// but the differential never compares, named in the evidence.
     pub family: &'a mut dyn FnMut(Run) -> Result<FamilyReads, String>,
+    /// One observe of the gated family's object with this board id through `run`'s
+    /// backend: `Ok` renders an accepted observe, `Err` the refusal, verbatim.
+    pub dead_open: &'a mut dyn FnMut(Run, u32) -> Result<String, String>,
     /// Read-backs and sysfs.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
@@ -672,6 +684,10 @@ pub struct Differential<'a> {
     pub create_args: &'a CreateArgs,
     /// A create both backends must refuse, `(family, flags)`, probed at sitting start.
     pub probe: Option<(Family, &'a [String])>,
+    /// The ruled destroyed-object probe (bead dpaa2-controlplane-teb.9, ruling R-3.3-2):
+    /// after each leg's teardown, one observe of the dead gated-family id through that
+    /// leg's own backend, which must refuse; the tap bracket banks the MC status frames.
+    pub dead_open: bool,
 }
 
 /// What one completed leg left.
@@ -985,18 +1001,19 @@ fn leg(
         None
     };
     // Teardown always runs, whatever the walk left.
-    let torn = match teardown::plan(d.trace, &records) {
-        Ok(plan) => teardown::walk(
-            &plan,
-            &*wire,
-            seams.io,
-            d.budget.max_attempts,
-            seams.transcript,
-        )?,
+    let plan = match teardown::plan(d.trace, &records) {
+        Ok(plan) => plan,
         Err(error) => {
             return Ok(Err(stop.unwrap_or(Incomplete::Failed { run, error })));
         }
     };
+    let torn = teardown::walk(
+        &plan,
+        &*wire,
+        seams.io,
+        d.budget.max_attempts,
+        seams.transcript,
+    )?;
     if let Some(why) = stop {
         return Ok(Err(why));
     }
@@ -1008,11 +1025,71 @@ fn leg(
         Ok(floor) => floor,
         Err(why) => return Ok(Err(why)),
     };
+    if d.dead_open
+        && let Err(why) = dead_open(seams, d.candidate, run, &plan)?
+    {
+        return Ok(Err(why));
+    }
     Ok(Ok(LegResult {
         records,
         observed: observed.unwrap_or_else(|| floor.clone()),
         floor,
     }))
+}
+
+/// The destroyed-object probe (bead dpaa2-controlplane-teb.9, ruling R-3.3-2): one observe
+/// of the leg's torn-down gated-family object through the leg's own backend, under its own
+/// tap bracket, which must refuse. One `dead-open` transcript line keeps the outcome
+/// verbatim. An accepted observe fails the leg, as does a trace that created no object of
+/// the gated family.
+fn dead_open(
+    seams: &mut Seams<'_>,
+    candidate: Southbound,
+    run: Run,
+    plan: &teardown::Plan,
+) -> Result<Result<(), Incomplete>, String> {
+    let Southbound::Route { family, .. } = candidate else {
+        let error = format!("dead-open needs a routed candidate, not {candidate}");
+        return Ok(Err(Incomplete::Failed { run, error }));
+    };
+    // Ladders run newest first, so this is the trace's last create of the family.
+    let Some(object) = plan
+        .ladders
+        .iter()
+        .map(|l| l.object)
+        .find(|o| o.family() == family)
+    else {
+        let error = format!("dead-open: the trace created no {family} to open after teardown");
+        return Ok(Err(Incomplete::Failed { run, error }));
+    };
+    let mut out = None;
+    let mut bracket = || out = Some((seams.dead_open)(run, object.ordinal()));
+    match seams.recorder.as_mut() {
+        Some(recorder) => {
+            if let Err(error) = recorder.step(&dead_open_tag(run), &mut bracket) {
+                return Ok(Err(Incomplete::Failed { run, error }));
+            }
+        }
+        None => bracket(),
+    }
+    let outcome = out.expect("the bracket ran the dead open");
+    let (Ok(text) | Err(text)) = &outcome;
+    write_line(
+        seams.transcript,
+        &serde_json::json!({
+            "kind": "dead-open",
+            "run": run.as_str(),
+            "object": object.to_string(),
+            "outcome": text,
+        }),
+    )?;
+    Ok(match outcome {
+        Ok(detail) => Err(Incomplete::Failed {
+            run,
+            error: format!("dead open of {object} accepted: {detail}"),
+        }),
+        Err(_) => Ok(()),
+    })
 }
 
 /// The first step whose refusal legs no equivalence class explains; explained
@@ -1352,10 +1429,18 @@ mod tests {
             &mut |_| Ok((Vec::new(), Vec::new())),
             &CreateArgs::default(),
             None,
+            None,
         )
     }
 
+    /// The dead-open seam and the tap that brackets it, when the probe runs.
+    type DeadOpen<'a> = (
+        &'a mut dyn FnMut(Run, u32) -> Result<String, String>,
+        &'a mut dyn Recorder,
+    );
+
     /// [`differential_looking`], with the gated family's leg read through `family`.
+    #[allow(clippy::too_many_arguments)] // one argument per seam the differential drives
     fn differential_reading(
         trace: &MbtTrace,
         seed: Seed,
@@ -1364,6 +1449,7 @@ mod tests {
         family: &mut dyn FnMut(Run) -> Result<FamilyReads, String>,
         create_args: &CreateArgs,
         probe: Option<(Family, &[String])>,
+        dead_open: Option<DeadOpen<'_>>,
     ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
@@ -1382,6 +1468,12 @@ mod tests {
         let mut observe_world = move || Ok(observe(&w));
         let mut census = move |run| Ok(boot(run, look));
         let mut transcript = Vec::new();
+        let mut off = |_, _| -> Result<String, String> { unreachable!("dead-open is off") };
+        let (seam, recorder): (&mut dyn FnMut(Run, u32) -> Result<String, String>, _) =
+            match dead_open {
+                Some((seam, recorder)) => (seam, Some(recorder as &mut dyn Recorder)),
+                None => (&mut off, None),
+            };
         let d = Differential {
             trace,
             run: RunClass {
@@ -1393,6 +1485,7 @@ mod tests {
             uncounted: allowlist,
             create_args,
             probe,
+            dead_open: recorder.is_some(),
         };
         let report = run(
             &d,
@@ -1401,9 +1494,10 @@ mod tests {
                 observe: &mut observe_world,
                 census: &mut census,
                 family,
+                dead_open: seam,
                 io: &mut Quiet,
                 transcript: &mut transcript,
-                recorder: None,
+                recorder,
             },
         )
         .unwrap();
@@ -1657,6 +1751,7 @@ mod tests {
             &mut equal,
             &CreateArgs::default(),
             None,
+            None,
         );
         assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
         let evidence = report.observe.unwrap();
@@ -1677,6 +1772,7 @@ mod tests {
             Look::Full,
             &mut drifted,
             &CreateArgs::default(),
+            None,
             None,
         );
         let Verdict::Diverged(Divergence::Observe(delta)) = &report.verdict else {
@@ -1702,6 +1798,7 @@ mod tests {
             &mut |_| Ok((Vec::new(), Vec::new())),
             create_args,
             probe,
+            None,
         )
     }
 
@@ -1805,6 +1902,106 @@ mod tests {
             .filter(|l| l["commands"].to_string().contains("--num-queues=2"))
             .count();
         assert_eq!(carried, 2, "one create per leg");
+    }
+
+    /// A tap that banks nothing and keeps every bracket's tag.
+    #[derive(Default)]
+    struct Tags(Vec<String>);
+
+    impl Recorder for Tags {
+        fn preamble(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn step(&mut self, tag: &str, run: &mut dyn FnMut()) -> Result<(), String> {
+            self.0.push(tag.to_owned());
+            run();
+            Ok(())
+        }
+    }
+
+    /// [`differential`] over `trace` with the dead-open probe answered by `seam`; returns
+    /// the tap's tags too.
+    fn dead_opened(
+        trace: &MbtTrace,
+        seam: &mut dyn FnMut(Run, u32) -> Result<String, String>,
+    ) -> (Report, Vec<serde_json::Value>, Vec<String>) {
+        let mut tags = Tags::default();
+        let (report, lines) = differential_reading(
+            trace,
+            Seed::None,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+            Some((seam, &mut tags)),
+        );
+        (report, lines, tags.0)
+    }
+
+    /// The dead-open probe is opt-in: off, no `dead-open` line lands.
+    #[test]
+    fn dead_open_off_journals_nothing() {
+        let (report, lines) = differential(&create(Family::Dpni), Seed::None, &UNCOUNTED);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert!(!lines.iter().any(|l| l["kind"] == "dead-open"));
+    }
+
+    /// Both legs refuse the dead open: the run passes, each leg journals its refusal
+    /// verbatim under its own tap bracket, after its teardown.
+    #[test]
+    fn a_dead_open_both_legs_refuse_passes_and_journals_both() {
+        let mut seen = Vec::new();
+        let mut seam = |run, id| {
+            seen.push((run, id));
+            Err(format!("refused: MC status 0x8 ({run:?})"))
+        };
+        let (report, lines, tags) = dead_opened(&create(Family::Dpni), &mut seam);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let dead: Vec<_> = lines.iter().filter(|l| l["kind"] == "dead-open").collect();
+        assert_eq!(dead.len(), 2);
+        for (line, run) in dead.iter().zip(["baseline", "candidate"]) {
+            assert_eq!(line["run"], run);
+            assert!(line["object"].as_str().unwrap().starts_with("dpni."));
+            assert!(line["outcome"].as_str().unwrap().starts_with("refused"));
+        }
+        // The probe opens the very id each leg created and tore down.
+        assert_eq!(seen.len(), 2);
+        assert_eq!(dead[0]["object"], format!("dpni.{}", seen[0].1));
+        let at = |tag: &str| tags.iter().position(|t| t == tag).unwrap();
+        assert!(at("deadopen-restool") < at("deadopen-portal"), "{tags:?}");
+        assert_eq!(tags.last().unwrap(), "deadopen-portal");
+    }
+
+    /// A leg whose backend accepts the dead open fails, naming the object.
+    #[test]
+    fn an_accepted_dead_open_fails_the_leg() {
+        let mut seam = |run, _| match run {
+            Run::Baseline => Err("refused".to_owned()),
+            Run::Candidate => Ok("DpswDetail { .. }".to_owned()),
+        };
+        let (report, lines, _) = dead_opened(&create(Family::Dpni), &mut seam);
+        let Verdict::Incomplete(Incomplete::Failed { run, error }) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Candidate);
+        assert!(error.contains("accepted"), "{error}");
+        assert!(!report.verdict.pass());
+        let dead = lines.iter().rfind(|l| l["kind"] == "dead-open").unwrap();
+        assert_eq!(dead["outcome"], "DpswDetail { .. }");
+    }
+
+    /// `--dead-open` over a trace that creates no gated-family object is operator error.
+    #[test]
+    fn a_dead_open_without_a_gated_create_fails_loudly() {
+        let mut seam = |_, _| -> Result<String, String> { unreachable!("nothing to open") };
+        let (report, _, _) = dead_opened(&create(Family::Dpbp), &mut seam);
+        let Verdict::Incomplete(Incomplete::Failed { run, error }) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Baseline);
+        assert!(error.contains("created no dpni"), "{error}");
     }
 
     /// The live byte-differential: a banked capture re-renders clean, and a flipped
