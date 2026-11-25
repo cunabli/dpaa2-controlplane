@@ -740,6 +740,9 @@ const DPMAC_TRACE: &str = "models/board/V-FLIP-DPMAC-1/vlife_dpmac1.itf.json";
 /// The V-LIFE-DPNI-1 trace, the dpni sitting's witness.
 const DPNI_TRACE: &str = "models/board/V-LIFE-DPNI-1/vlife_dpni1.itf.json";
 
+/// The V-DPSW-1 trace, the dpsw sitting's witness.
+const DPSW_TRACE: &str = "models/board/V-DPSW-1/vdpsw1.itf.json";
+
 /// How many of the wire primitives of the trace at `itf` (repo-relative) ride the
 /// portal under `projection`, routed by the dispatcher's owning-family rule.
 fn trace_portal_steps(itf: &str, projection: &[(Family, dpaa2_mc::Backend)]) -> usize {
@@ -853,6 +856,33 @@ fn the_dpni_lifecycle_trace_gives_a_dpni_route_a_portal_step() {
         assert!(
             trace_portal_steps(DPNI_TRACE, &route.projection()) > on_ledger,
             "the dpni=portal route adds no V-LIFE-DPNI-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The V-FLIP-DPSW non-vacuity law (mc-portal-backend design D8; bead
+/// dpaa2-controlplane-lah.27.7): the `dpsw=portal` route moves at least one V-DPSW-1
+/// wire primitive onto the portal beyond the ledger baseline, and a sealed route is the
+/// ledger's fixpoint, as for dpio.
+#[test]
+fn the_dpsw_lifecycle_trace_gives_a_dpsw_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route = Southbound::route(Family::Dpsw, Backend::Portal).expect("dpsw is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpsw, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPSW_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-DPSW-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPSW_TRACE, &route.projection()) > on_ledger,
+            "the dpsw=portal route adds no V-DPSW-1 portal step over the ledger"
         );
     }
 }
