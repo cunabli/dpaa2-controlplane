@@ -2013,56 +2013,405 @@
         "dpsw.close": {
             "id": "dpsw.close",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L292",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 292,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.create": {
             "id": "dpsw.create",
             "version": 3,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50",
+                    "file": "models/board/V-DPSW-2/corpus/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw.mc",
+                    "line": 50,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L60",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 60,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.destroy": {
             "id": "dpsw.destroy",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L258",
+                    "file": "models/board/V-DPSW-2/corpus/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu.mc",
+                    "line": 258,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.get_api_version": {
             "id": "dpsw.get_api_version",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L226",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 226,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.get_attr": {
             "id": "dpsw.get_attr",
             "version": 2,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L224",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 224,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.if_get_counter": {
             "id": "dpsw.if_get_counter",
             "version": 2,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L234",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 234,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.if_get_max_frame_length": {
             "id": "dpsw.if_get_max_frame_length",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L232",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 232,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.if_get_taildrop": {
             "id": "dpsw.if_get_taildrop",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L230",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 230,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.open": {
             "id": "dpsw.open",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L222",
+                    "file": "models/board/V-DPSW-2/corpus/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou.mc",
+                    "line": 222,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/capture-deadopen-portal@L3",
+                    "file": "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/rev1-transcript@L56",
+                    "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                    "line": 56,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         }
     },
     "whitelist": [

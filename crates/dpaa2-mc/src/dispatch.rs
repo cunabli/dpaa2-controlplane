@@ -45,7 +45,7 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dpcon, Backend::Restool),
     (Family::Dpmcp, Backend::Restool),
     (Family::Dpseci, Backend::Restool),
-    (Family::Dpsw, Backend::Restool),
+    (Family::Dpsw, Backend::Portal),
     (Family::Dpdmux, Backend::Restool),
 ];
 

@@ -63,6 +63,25 @@ _dpni_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPSW-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpsw.create live and the referee paired it byte-equal with the tap.
+_dpsw_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSW-1/rev1-transcript@L60"
+	file:       "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl"
+	line:       60
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpsw on the portal,
+// the board confirmation every dpsw row links. Its family observe ran with
+// no dpsw resident, so it confirms the create session, not the attributes.
+_dpsw_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSW-1/rev1-transcript@L56"
+	file:       "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl"
+	line:       56
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -177,13 +196,13 @@ _ledger_rows: {
 	"dpseci.get_attr": {backend: "restool"}
 	"dpseci.get_tx_queue": {backend: "restool"}
 	"dpseci.open": {backend: "restool"}
-	"dpsw.close": {backend: "restool"}
-	"dpsw.create": {backend: "restool"}
-	"dpsw.destroy": {backend: "restool"}
-	"dpsw.get_api_version": {backend: "restool"}
-	"dpsw.get_attr": {backend: "restool"}
-	"dpsw.if_get_counter": {backend: "restool"}
-	"dpsw.if_get_max_frame_length": {backend: "restool"}
-	"dpsw.if_get_taildrop": {backend: "restool"}
-	"dpsw.open": {backend: "restool"}
+	"dpsw.close": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L292"], _dpsw_verdict]}
+	"dpsw.create": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50"], _dpsw_sitting, _dpsw_verdict]}
+	"dpsw.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L258"], _dpsw_verdict]}
+	"dpsw.get_api_version": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L226"], _dpsw_verdict]}
+	"dpsw.get_attr": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L224"], _dpsw_verdict]}
+	"dpsw.if_get_counter": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L234"], _dpsw_verdict]}
+	"dpsw.if_get_max_frame_length": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L232"], _dpsw_verdict]}
+	"dpsw.if_get_taildrop": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L230"], _dpsw_verdict]}
+	"dpsw.open": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L222"], _deadopen_capture, _dpsw_verdict]}
 }
