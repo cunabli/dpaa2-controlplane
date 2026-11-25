@@ -225,14 +225,15 @@ pub enum DpswBroadcast {
 }
 
 /// dpsw create config (`struct dpsw_cmd_create`, `restool/mc_v10/fsl_dpsw_cmd.h`).
-/// Omitted, encoded zero: `max_meters_per_if`, `component_type`, `mem_size`,
-/// `options`.
+/// Omitted, encoded zero: `max_meters_per_if`, `mem_size`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DpswCreate {
     /// Number of interfaces.
     pub num_ifs: u16,
     /// Number of FDBs.
     pub max_fdbs: u8,
+    /// The raw `enum dpsw_component_type` value (low 4 bits).
+    pub component_type: u8,
     /// Flooding replicator allocation (`repl_cfg` bits 0..4).
     pub flooding: DpswFlooding,
     /// Broadcast replicator allocation (`repl_cfg` bits 4..8).
@@ -245,6 +246,8 @@ pub struct DpswCreate {
     pub fdb_aging_time: u16,
     /// Maximum multicast groups per FDB.
     pub max_fdb_mc_groups: u16,
+    /// The raw `DPSW_OPT_*` mask (`restool/mc_v10/fsl_dpsw.h`).
+    pub options: u64,
 }
 
 /// `enum dpdmux_method` (`restool/mc_v10/fsl_dpdmux.h`).
@@ -827,12 +830,17 @@ family_verbs! {
         encode |CreateDpsw(cfg), frame| {
             frame.set_param_u16(0, cfg.num_ifs);
             frame.set_param_u8(2, cfg.max_fdbs);
+            // DPSW_COMPONENT_TYPE_SIZE 4 (fsl_dpsw_cmd.h:85).
+            frame.set_param_u8(4, cfg.component_type & 0xf);
             // DPSW_FLOODING_CFG_SHIFT 0, DPSW_BROADCAST_CFG_SHIFT 4 (fsl_dpsw_cmd.h).
             frame.set_param_u8(5, cfg.flooding as u8 | (cfg.broadcast as u8) << 4);
             frame.set_param_u16(8, cfg.max_vlans);
             frame.set_param_u16(10, cfg.max_fdb_entries);
             frame.set_param_u16(12, cfg.fdb_aging_time);
             frame.set_param_u16(14, cfg.max_fdb_mc_groups);
+            for (at, byte) in cfg.options.to_le_bytes().into_iter().enumerate() {
+                frame.set_param_u8(16 + at, byte);
+            }
         }
         decode_operands |frame| {
             let repl_cfg = frame.param_u8(5);
@@ -849,12 +857,14 @@ family_verbs! {
             Some(CreateDpsw(DpswCreate {
                 num_ifs: frame.param_u16(0),
                 max_fdbs: frame.param_u8(2),
+                component_type: frame.param_u8(4) & 0xf,
                 flooding,
                 broadcast,
                 max_vlans: frame.param_u16(8),
                 max_fdb_entries: frame.param_u16(10),
                 fdb_aging_time: frame.param_u16(12),
                 max_fdb_mc_groups: frame.param_u16(14),
+                options: u64::from_le_bytes(std::array::from_fn(|at| frame.param_u8(16 + at))),
             }))
         }
         decode |response| { object_id(response) }
@@ -1699,12 +1709,14 @@ mod tests {
                         CreateDpsw(DpswCreate {
                             num_ifs: 2,
                             max_fdbs: 0,
+                            component_type: 0,
                             flooding: DpswFlooding::PerFdb,
                             broadcast: DpswBroadcast::PerFdb,
                             max_vlans: 0,
                             max_fdb_entries: 0,
                             fdb_aging_time: 0,
                             max_fdb_mc_groups: 0,
+                            options: 0,
                         }),
                     )
                 },
@@ -1724,12 +1736,14 @@ mod tests {
                         CreateDpsw(DpswCreate {
                             num_ifs: 4,
                             max_fdbs: 4,
+                            component_type: 0,
                             flooding: DpswFlooding::PerFdb,
                             broadcast: DpswBroadcast::PerFdb,
                             max_vlans: 0,
                             max_fdb_entries: 4,
                             fdb_aging_time: 0,
                             max_fdb_mc_groups: 0,
+                            options: 0,
                         }),
                     )
                 },
@@ -1749,12 +1763,14 @@ mod tests {
                         CreateDpsw(DpswCreate {
                             num_ifs: 4,
                             max_fdbs: 4,
+                            component_type: 0,
                             flooding: DpswFlooding::PerFdb,
                             broadcast: DpswBroadcast::PerFdb,
                             max_vlans: 0,
                             max_fdb_entries: 2,
                             fdb_aging_time: 0,
                             max_fdb_mc_groups: 0,
+                            options: 0,
                         }),
                     )
                 },
@@ -1774,12 +1790,14 @@ mod tests {
                         CreateDpsw(DpswCreate {
                             num_ifs: 2,
                             max_fdbs: 2,
+                            component_type: 0,
                             flooding: DpswFlooding::PerFdb,
                             broadcast: DpswBroadcast::PerFdb,
                             max_vlans: 16,
                             max_fdb_entries: 512,
                             fdb_aging_time: 300,
                             max_fdb_mc_groups: 32,
+                            options: 0,
                         }),
                     )
                 },
@@ -2102,6 +2120,32 @@ mod tests {
         expected[17] = 0x02;
         expected[18] = 0x01;
         expected[19] = 24;
+        assert_eq!(params, expected);
+    }
+
+    #[test]
+    fn create_dpsw_places_the_component_type_and_options() {
+        // The banked captures carry zeros here; offsets follow `struct dpsw_cmd_create`
+        // (`fsl_dpsw_cmd.h`:93-112), `component_type` its low nibble (`dpsw.c`:154-156).
+        let frame = sent(
+            1,
+            CreateDpsw(DpswCreate {
+                num_ifs: 0,
+                max_fdbs: 0,
+                component_type: 1,
+                flooding: DpswFlooding::PerVlan,
+                broadcast: DpswBroadcast::PerObject,
+                max_vlans: 0,
+                max_fdb_entries: 0,
+                fdb_aging_time: 0,
+                max_fdb_mc_groups: 0,
+                options: 0x0102_0304_0000_0180,
+            }),
+        );
+        let params: Vec<u8> = (0..24).map(|at| frame.param_u8(at)).collect();
+        let mut expected = [0u8; 24];
+        expected[4] = 0x01;
+        expected[16..].copy_from_slice(&[0x80, 0x01, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01]);
         assert_eq!(params, expected);
     }
 

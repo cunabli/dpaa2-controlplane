@@ -567,7 +567,7 @@ const fn dpsw_opt_bit(opt: DpswOpt) -> u32 {
 /// against the flag names first, then falls back to `strtoull`-of-hex for an unmatched token
 /// (`restool/restool.c:1598-1606`), so a computed hex mask is accepted verbatim — the form
 /// dpseci create already renders, kept identical here.
-fn dpsw_options_mask(opts: &BTreeSet<DpswOpt>) -> u32 {
+pub(crate) fn dpsw_options_mask(opts: &BTreeSet<DpswOpt>) -> u32 {
     opts.iter()
         .fold(0u32, |raw, &flag| raw | dpsw_opt_bit(flag))
 }

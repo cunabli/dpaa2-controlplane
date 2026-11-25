@@ -60,8 +60,8 @@ use crate::restool::{
     DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, ceiling_of,
     classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
     decode_dpsw_connection, decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer,
-    dpni_opt_bit, dpni_options_mask, dprc_options_mask, dpseci_options_mask, map_dpmac_eth_if,
-    map_dpni_attributes,
+    dpni_opt_bit, dpni_options_mask, dprc_options_mask, dpseci_options_mask, dpsw_options_mask,
+    map_dpmac_eth_if, map_dpni_attributes,
 };
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
@@ -203,25 +203,19 @@ impl FamilyActuator for DpswActuator {
 }
 
 impl DpswActuator {
-    /// The create operands for `cfg`. The hal create has no slot for options or the
-    /// component type, so a non-empty option set or a non-default (`C_VLAN`, the zero byte)
-    /// component type is not carried rather than silently dropped (ruling R5 on bead
-    /// dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
+    /// The create operands for `cfg`.
     fn create(cfg: &DpswCfg) -> Result<CreateDpsw, Error> {
-        if !cfg.options().is_empty() {
-            return Err(not_carried("create_dpsw_in with options"));
-        }
-        if cfg.component_type() != ComponentType::CVlan {
-            return Err(not_carried(
-                "create_dpsw_in with a non-default component_type",
-            ));
-        }
         let max_fdbs = u8::try_from(cfg.max_fdbs()).map_err(|_| {
             Error::Config(format!("dpsw max_fdbs {} exceeds one byte", cfg.max_fdbs()))
         })?;
         Ok(CreateDpsw(DpswCreate {
             num_ifs: cfg.num_ifs(),
             max_fdbs,
+            // `enum dpsw_component_type` (`restool/mc_v9/fsl_dpsw.h`:97-100, which mc_v10 includes).
+            component_type: match cfg.component_type() {
+                ComponentType::CVlan => 0,
+                ComponentType::SVlan => 1,
+            },
             flooding: match cfg.flooding_cfg() {
                 FloodingCfg::PerVlan => DpswFlooding::PerVlan,
                 FloodingCfg::PerFdb => DpswFlooding::PerFdb,
@@ -234,6 +228,7 @@ impl DpswActuator {
             max_fdb_entries: cfg.max_fdb_entries(),
             fdb_aging_time: cfg.fdb_aging_time(),
             max_fdb_mc_groups: cfg.max_fdb_mc_groups(),
+            options: u64::from(dpsw_options_mask(cfg.options())),
         }))
     }
 }
@@ -763,12 +758,14 @@ child_lifecycle! {
     Dpsw: dpaa2_hal::Dpsw, CreateDpsw(DpswCreate {
         num_ifs: 2,
         max_fdbs: 0,
+        component_type: 0,
         flooding: DpswFlooding::PerFdb,
         broadcast: DpswBroadcast::PerFdb,
         max_vlans: 0,
         max_fdb_entries: 0,
         fdb_aging_time: 0,
         max_fdb_mc_groups: 0,
+        options: 0,
     }), DestroyDpsw;
     // `--num-ifs=1`; restool defaults the method to C_VLAN_MAC.
     Dpdmux: dpaa2_hal::Dpdmux, CreateDpdmux(DpdmuxCreate {
@@ -2736,19 +2733,21 @@ mod tests {
         .expect("bindable")
     }
 
-    // A dpsw shape sends its typed block in the hal's create; options and a non-default
-    // component type, which the hal create has no slot for, refuse typed before any frame
-    // (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
+    // A dpsw shape sends its typed block in the hal's create, options and component type
+    // included (bead dpaa2-controlplane-lah.27.5 retires ruling R5's refusals).
     #[test]
-    fn a_dpsw_shape_sends_its_block_and_refuses_the_slotless_fields() {
+    fn a_dpsw_shape_sends_its_block_with_options_and_component_type() {
+        use dpaa2_api::families::dpsw::DpswOpt;
         let backend = echo_portal(vec![]);
-        let create = |cfg| Primitive::Create {
+        let a = backend.actuate(&Primitive::Create {
             family: Family::Dpsw,
             container: DprcId::ROOT,
             flags: None,
-            shape: Some(CreateShape::Dpsw(cfg)),
-        };
-        let a = backend.actuate(&create(dpsw_cfg(&[], ComponentType::CVlan)));
+            shape: Some(CreateShape::Dpsw(dpsw_cfg(
+                &[DpswOpt::BpPerIf, DpswOpt::LagDis],
+                ComponentType::SVlan,
+            ))),
+        });
         assert_eq!(
             a.outcome.unwrap().unwrap(),
             Applied::Created(ObjectRef::new(Family::Dpsw, CREATED))
@@ -2759,29 +2758,19 @@ mod tests {
             Some(CreateDpsw(DpswCreate {
                 num_ifs: 2,
                 max_fdbs: 2,
+                component_type: 1,
                 flooding: DpswFlooding::PerFdb,
                 broadcast: DpswBroadcast::PerFdb,
                 max_vlans: 16,
                 max_fdb_entries: 1024,
                 fdb_aging_time: 300,
                 max_fdb_mc_groups: 32,
+                options: 0x180,
             }))
         );
-        drop(verbs);
-        let sent = backend.carrier().sent.len();
-        let bp_per_if = dpaa2_api::families::dpsw::DpswOpt::BpPerIf;
-        for cfg in [
-            dpsw_cfg(&[bp_per_if], ComponentType::CVlan),
-            dpsw_cfg(&[], ComponentType::SVlan),
-        ] {
-            let a = backend.actuate(&create(cfg));
-            assert!(
-                matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
-                "{:?}",
-                a.outcome
-            );
-        }
-        assert_eq!(backend.carrier().sent.len(), sent);
+        let params: Vec<u8> = (0..24).map(|at| verbs[0].param_u8(at)).collect();
+        assert_eq!(params[4], 0x01);
+        assert_eq!(params[16..], [0x80, 0x01, 0, 0, 0, 0, 0, 0]);
     }
 
     // A far end reads as restool prints and parses it: none is disconnected with link n/a;
