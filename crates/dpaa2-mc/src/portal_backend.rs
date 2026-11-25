@@ -55,7 +55,9 @@ use crate::parse::dpmac_link_type;
 use crate::portal::{
     self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, settle, walk,
 };
-use crate::portal_judgment::{EBUSY, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of};
+use crate::portal_judgment::{
+    EBUSY, ENAVAIL, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of,
+};
 use crate::restool::{
     DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, ceiling_of,
     classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
@@ -1966,8 +1968,22 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("create_dpsw_in"))
     }
 
-    fn destroy_dpsw(&self, _container: Option<DprcId>, _dpsw: &ObjectRef) -> Result<(), Error> {
-        Err(not_carried("destroy_dpsw"))
+    // The wire destroy, then one own-family re-open as the absence witness (ruling R-3.3-2,
+    // bead dpaa2-controlplane-teb.9): a destroyed id's open refuses ENAVAIL, judged
+    // NO_RESOURCE (`models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc`, rev 1).
+    fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
+        self.wire_destroy(*dpsw)?;
+        match self.observe_dpsw(container.unwrap_or(DprcId::ROOT), *dpsw) {
+            Err(Error::PortalAmbiguous {
+                errno: ENAVAIL,
+                status,
+            }) if status == Some(McStatus::NoResource.code()) => Ok(()),
+            Ok(_) => Err(Error::Backend(format!(
+                "dpsw destroy reported success but {dpsw} is still present \
+                 (silent child-container destroy, docs/baseline/dpsw.md)"
+            ))),
+            Err(other) => Err(other),
+        }
     }
 
     fn create_dpdmux_in(

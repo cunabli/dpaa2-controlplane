@@ -27,8 +27,8 @@ use dpaa2_hal::families::dpni::{
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
     CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpni,
-    Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool,
-    GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
+    DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj,
+    GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -56,12 +56,15 @@ const ROOT_TOKEN: u16 = 0x0093;
 /// `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1373`).
 const ENXIO: i32 = 6;
 
+/// The `ENAVAIL` a destroyed id's open returns (V-FLIP-DPSW-1 rev 1 dead-open capture).
+const ENAVAIL: i32 = 119;
+
 /// One container row: type, id, label, and whether it is plugged.
 type Row = (&'static str, u32, &'static str, bool);
 
 /// The root container's rows. Mirrors `tests/fixtures/dprc_show.txt`, plus the contract's
-/// dpdmux.2.
-const ROOT_ROWS: [Row; 10] = [
+/// dpdmux.2 and dpsw.3.
+const ROOT_ROWS: [Row; 11] = [
     ("dpmac", 17, "", true),
     ("dpni", 0, "eth0", true),
     ("dpmac", 3, "", false),
@@ -69,6 +72,7 @@ const ROOT_ROWS: [Row; 10] = [
     ("dpni", 7, "wan0", true),
     ("dpbp", 0, "", true),
     ("dpdmux", 2, "mux", true),
+    ("dpsw", 3, "", true),
     ("dpcon", 0, "", true),
     ("dpmcp", 1, "", true),
     ("dprc", 2, "vpp", false),
@@ -189,6 +193,8 @@ struct FakeMc {
     wire: Rc<RefCell<Vec<(Frame, ResponseFrame)>>>,
     /// How many creates the firmware refuses with `NO_RESOURCE` before one succeeds.
     create_refusals: usize,
+    /// A dpsw destroy answers success yet leaves the dpsw openable.
+    silent_dpsw_destroy: bool,
 }
 
 impl FakeMc {
@@ -200,6 +206,7 @@ impl FakeMc {
             open: HashMap::new(),
             wire: Rc::default(),
             create_refusals: 0,
+            silent_dpsw_destroy: false,
         }
     }
 
@@ -241,6 +248,7 @@ fn name_at(frame: &Frame, at: usize) -> String {
 }
 
 impl Carrier for FakeMc {
+    #[allow(clippy::too_many_lines)] // one arm per command word, as the families grow
     fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
         self.sent.push(frame);
         let word = frame.command_id();
@@ -278,6 +286,14 @@ impl Carrier for FakeMc {
             self.open.insert(minted, Opened::Dpdmux);
             answer = ResponseFrame::new(0, minted);
         } else if word == Dpsw::OPEN {
+            let dead = self
+                .sent_with(DestroyDpsw::ID)
+                .any(|f| f.param_u32(0) == id);
+            if dead && !self.silent_dpsw_destroy {
+                return Err(TransportRefusal::Io(std::io::Error::from_raw_os_error(
+                    ENAVAIL,
+                )));
+            }
             let minted = 0x0400 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpsw);
             answer = ResponseFrame::new(0, minted);
@@ -510,6 +526,7 @@ impl FakeMc {
                     DestroyContainer::ID,
                     DestroyDpni::ID,
                     DestroyDpbp::ID,
+                    DestroyDpsw::ID,
                 ]
                 .contains(&word),
                 "unexpected dprc command {word:?}"
@@ -646,6 +663,24 @@ fn destroy_of_an_absent_dpni_is_refused_after_the_walk() {
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent_with(DestroyDpni::ID).count(), 0);
+}
+
+// The destroy answered success but the re-open still opens: no absence witness (R-3.3-2).
+#[test]
+fn a_dpsw_surviving_its_destroy_is_a_backend_failure() {
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    let mut mc = FakeMc::new(State::Populated);
+    mc.silent_dpsw_destroy = true;
+    let backend = portal(mc);
+    let err = backend
+        .destroy_dpsw(None, &ObjectRef::new(F::Dpsw, 3))
+        .expect_err("survived");
+    assert!(
+        matches!(&err, Error::Backend(detail) if detail.contains("still present")),
+        "got {err:?}"
+    );
+    assert_eq!(backend.carrier().sent_with(DestroyDpsw::ID).count(), 1);
 }
 
 // Each dprc actuation sends its one verb on the right token: the wiring on the root's,

@@ -59,6 +59,7 @@ macro_rules! mc_contract_suite {
             set_mac_succeeds,
             dpni_get_link_state_reads_the_link_up,
             observe_dpsw_reads_the_attributes,
+            destroy_dpsw_succeeds,
             observe_dpseci_reads_the_queues_and_priorities,
             connect_succeeds,
             destroy_succeeds,
@@ -189,6 +190,13 @@ pub fn observe_dpsw_reads_the_attributes<M: McControl>(b: &Backend<M>) {
     assert_eq!(d.broadcast_cfg, Some(BroadcastCfg::PerFdb));
     let opts = d.options.expect("options read");
     assert!(opts.named().is_empty() && opts.escapes().is_empty());
+}
+
+/// A destroy of the existing dpsw.3 succeeds once its absence is witnessed.
+pub fn destroy_dpsw_succeeds<M: McControl>(b: &Backend<M>) {
+    (b.build)(State::Populated)
+        .destroy_dpsw(None, &ObjectRef::new(Family::Dpsw, 3))
+        .expect("destroy");
 }
 
 /// A dpsw create returns the created ref, labelled and left unplugged.

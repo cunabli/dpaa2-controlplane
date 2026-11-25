@@ -1730,6 +1730,7 @@ mod tests {
             "dprc: create_dpsw_in",
             "dpsw: observe_dpsw",
             "dpsw: create_dpsw_in",
+            "dpsw: destroy_dpsw",
             "dprc: create_dpdmux_in",
             "dpdmux: create_dpdmux_in",
             "dpdmux: observe_dpdmux",
@@ -1774,16 +1775,12 @@ mod tests {
             Family::Dpcon,
             Family::Dpmcp,
             Family::Dprc,
+            Family::Dpsw,
         ];
         for family in flippable {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
-        // The re-open absence witness awaits its not-found status (bead
-        // dpaa2-controlplane-teb.9 parcel report).
-        let red = flip(Family::Dpsw);
-        assert!(red.iter().any(|r| r == "dpsw: destroy_dpsw"), "{red:?}");
-        // The destroy waits for its absence witness, as dpsw's does (bead
-        // dpaa2-controlplane-teb.9, option b).
+        // Each waits for its absence witness (bead dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
         assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
         for (family, _) in LEDGER_PROJECTION {

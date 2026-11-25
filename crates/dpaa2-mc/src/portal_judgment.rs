@@ -23,7 +23,7 @@ pub(crate) const EBUSY: i32 = 16;
 const ENODEV: i32 = 19;
 const ENOTTY: i32 = 25;
 pub(crate) const ETIMEDOUT: i32 = 110;
-const ENAVAIL: i32 = 119;
+pub(crate) const ENAVAIL: i32 = 119;
 const ENOTSUPP: i32 = 524;
 
 /// The capabilities this process holds, read once at startup and kept beside the
