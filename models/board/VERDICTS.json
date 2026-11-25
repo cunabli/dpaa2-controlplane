@@ -982,6 +982,19 @@
       "refusals": []
     }
   },
+  "V-FLIP-DPSW-1": {
+    "V-FLIP-DPSW-1/transcript": {
+      "pass": true,
+      "date": "2026-11-25",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "16/16",
+      "source_hash": "fnv1a64:a03fdf1afc4f4839",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-GENDPL-1": {
     "V-GENDPL-1-rev1": {
       "pass": true,
