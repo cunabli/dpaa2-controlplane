@@ -854,8 +854,9 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// end, and the root rows `observe_pool` reads. dpmac's are each census dpmac's
 /// `observe_dpmac` over its stable fields, its counters a named gap. dpni's are each
 /// census dpni's link state, the one read production makes beyond the census (bead
-/// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). A family whose observes are not
-/// wired here refuses loudly.
+/// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). dpsw's are each root pool dpsw's
+/// `observe_dpsw` over its stable fields, its interfaces a named gap. A family whose
+/// observes are not wired here refuses loudly.
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
@@ -904,6 +905,36 @@ fn family_reads(
                 reads.push((format!("dpni_get_link_state({})", dpni.id), read(state)?));
             }
             Ok((reads, Vec::new()))
+        }
+        // The portal reads no per-interface block (ruling R-3.3-1 on bead
+        // dpaa2-controlplane-teb.9), so only the attributes compare, the dpmac arm's idiom.
+        // mem_size compares although `docs/baseline/dpsw.md` says `info` never prints it:
+        // the V-DPSW-4 capture shows this firmware's restool does.
+        Family::Dpsw => {
+            let mut reads = Vec::new();
+            let rows = mc.observe_pool(None, Family::Dpsw);
+            for row in rows.map_err(|e| e.to_string())? {
+                let stable = mc
+                    .observe_dpsw(dpaa2_api::core::model::DprcId::ROOT, row.object)
+                    .map(|d| {
+                        format!(
+                            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                            d.num_ifs,
+                            d.max_vlans,
+                            d.max_fdbs,
+                            d.max_fdb_entries,
+                            d.max_fdb_mc_groups,
+                            d.fdb_aging_time,
+                            d.component_type,
+                            d.flooding_cfg,
+                            d.broadcast_cfg,
+                            d.options,
+                            d.mem_size
+                        )
+                    });
+                reads.push((format!("observe_dpsw({})", row.object), read(stable)?));
+            }
+            Ok((reads, vec!["dpsw ifaces".to_owned()]))
         }
         other => Err(format!("no observe differential is wired for {other}")),
     }
@@ -1598,7 +1629,7 @@ mod tests {
         let mut expected = vec!["read_inventory".to_owned()];
         expected.extend(POOL_READS.iter().map(|f| format!("observe_pool({f})")));
         assert_eq!(names, expected);
-        assert!(reads(dpaa2_api::core::family::Family::Dpsw).is_err());
+        assert!(reads(dpaa2_api::core::family::Family::Dpdmux).is_err());
         assert_eq!(
             reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
             (Vec::new(), Vec::new())
@@ -1636,6 +1667,67 @@ mod tests {
         );
         assert!(reads.iter().all(|(_, r)| !r.contains("987654")));
         assert_eq!(gaps, ["dpmac counters"]);
+    }
+
+    /// The dpsw leg reads every root pool dpsw's attributes; its interface block never
+    /// reaches a reading and is named as the one gap (ruling R-3.3-1).
+    #[test]
+    fn dpsw_family_reads_compare_stable_fields_and_name_the_ifaces() {
+        use dpaa2_api::contract::{DpswDetail, DpswIfDetail, DpswIfFace};
+        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::families::dpsw::{
+            ComponentType, CounterReadout, DpswCounterRead, IfLinkState, NumIfs, ObservedOpts,
+        };
+        use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+        let dpsw = ObjectRef::new(dpaa2_api::core::family::Family::Dpsw, 3);
+        let counters =
+            CounterReadout::new(vec![("rx".to_owned(), DpswCounterRead::Known(987_654))]);
+        let detail = DpswDetail {
+            num_ifs: NumIfs::new(2).ok(),
+            max_vlans: None,
+            max_fdbs: None,
+            max_fdb_entries: None,
+            fdb_aging_time: None,
+            max_fdb_mc_groups: None,
+            component_type: Some(ComponentType::CVlan),
+            flooding_cfg: None,
+            broadcast_cfg: None,
+            mem_size: Some(32),
+            options: Some(ObservedOpts::empty()),
+            ifaces: std::collections::BTreeMap::from([(
+                0,
+                DpswIfDetail {
+                    face: DpswIfFace::Disconnected,
+                    link: Some(IfLinkState::Up),
+                    taildrop: None,
+                    max_frame_length: Some(1536),
+                    counters,
+                },
+            )]),
+        };
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: dpsw,
+                    label: RawLabel::from(""),
+                    plugged: true,
+                    drawn: false,
+                },
+            )
+            .with_dpsw_detail(dpsw, detail);
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpsw, run, &mc, &mc).unwrap();
+        let [(name, reading)] = &reads[..] else {
+            panic!("one reading per pool dpsw: {reads:?}");
+        };
+        assert_eq!(name, "observe_dpsw(dpsw.3)");
+        assert!(reading.contains("Some(32)"), "mem_size compares: {reading}");
+        assert!(
+            !reading.contains("987654") && !reading.contains("1536") && !reading.contains("Up")
+        );
+        assert_eq!(gaps, ["dpsw ifaces"]);
     }
 
     /// The dpni leg reads every census dpni's link state and names no gap.
