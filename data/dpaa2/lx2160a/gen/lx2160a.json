@@ -162,7 +162,42 @@
                     "restool d9fbfc6 restool.c:298-326 (flib_error_to_mc_status)",
                     "restool d9fbfc6 restool.c:332-353 (mc_status_to_string), common/utils.h:50-57 (ERROR_PRINTF)"
                 ],
-                "evidence": []
+                "evidence": [
+                    {
+                        "id": "V-FLIP-DPSW-1/capture-deadopen-portal@L3",
+                        "file": "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc",
+                        "line": 3,
+                        "provenance": {
+                            "kernel": {
+                                "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                                "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                                "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                            },
+                            "restool": {
+                                "tag": "lf-6.6.52-2.2.0",
+                                "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                            },
+                            "mc_fw_version": "10.39.0"
+                        }
+                    },
+                    {
+                        "id": "V-FLIP-DPSW-1/rev1-transcript@L55",
+                        "file": "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl",
+                        "line": 55,
+                        "provenance": {
+                            "kernel": {
+                                "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                                "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                                "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                            },
+                            "restool": {
+                                "tag": "lf-6.6.52-2.2.0",
+                                "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                            },
+                            "mc_fw_version": "10.39.0"
+                        }
+                    }
+                ]
             },
             {
                 "case": "enomem",

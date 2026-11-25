@@ -17,6 +17,25 @@ _chain: [
 _no_guess: [for c in _chain {c}, "restool d9fbfc6 restool.c:328-329 (default arm returns the raw error)"]
 _fence: "no MC status converts to this errno, so the kernel refused before the firmware saw the command"
 
+// The V-FLIP-DPSW-1 rev1 dead-open probe: the portal's dpsw.open of the
+// destroyed id 0 came back ENAVAIL with the buffer echoed, no status copied
+// back, so the firmware answered NO_RESOURCE (0x8). restool refused the same
+// open client-side, so only the portal leg reached the firmware.
+_deadopen_capture: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSW-1/capture-deadopen-portal@L3"
+	file:       "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc"
+	line:       3
+	provenance: _pin
+}
+
+// The same sitting's candidate-leg dead-open transcript line.
+_deadopen_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSW-1/rev1-transcript@L55"
+	file:       "models/board/V-FLIP-DPSW-1/verdicts/rev1-transcript.jsonl"
+	line:       55
+	provenance: _pin
+}
+
 error_surface: dpaa2.#ErrorSurface & {
 	errno: [
 		{case: "eacces", errno: {name: "EACCES", number: 13}, restool: {guess: 0x3, message: "MC error: Authentication error (status 0x3)"}, verdict: "equal", provenance: _chain},
@@ -29,7 +48,9 @@ error_surface: dpaa2.#ErrorSurface & {
 		{case: "etimedout", errno: {name: "ETIMEDOUT", number: 110}, restool: {guess: 0x7, message: "MC error: Operation timed out (status 0x7)"}, verdict: "kernel-or-firmware-timeout", candidates: transport: "timed-out", provenance: _chain},
 		{case: "eio", errno: {name: "EIO", number: 5}, restool: {guess: 0x5, message: "MC error: DMA or I/O error (status 0x5)"}, verdict: "ambiguity-preserved", provenance: _chain},
 		{case: "enxio", errno: {name: "ENXIO", number: 6}, restool: {guess: 0x6, message: "MC error: Configuration error (status 0x6)"}, verdict: "ambiguity-preserved", provenance: _chain},
-		{case: "enavail", errno: {name: "ENAVAIL", number: 119}, restool: {guess: 0x8, message: "MC error: No resources (status 0x8)"}, verdict: "ambiguity-preserved", provenance: _chain},
+		{case: "enavail", errno: {name: "ENAVAIL", number: 119}, restool: {guess: 0x8, message: "MC error: No resources (status 0x8)"}, verdict: "ambiguity-preserved", provenance: _chain
+			evidence: [_deadopen_capture, _deadopen_sitting]
+		},
 		{case: "enomem", errno: {name: "ENOMEM", number: 12}, restool: {guess: 0x9, message: "MC error: No memory available (status 0x9)"}, verdict: "ambiguity-preserved", provenance: _chain},
 		{case: "enotsupp", errno: {name: "ENOTSUPP", number: 524}, restool: {guess: 0xb, message: "MC error: Unsupported operation (status 0xb)"}, verdict: "ambiguity-preserved", provenance: _chain},
 		{case: "enodev", errno: {name: "ENODEV", number: 19}, restool: {guess: 0xc, message: "MC error: Invalid state (status 0xc)"}, verdict: "ambiguity-preserved", provenance: _chain},

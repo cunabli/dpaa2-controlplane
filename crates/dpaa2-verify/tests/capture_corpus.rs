@@ -43,12 +43,15 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 36, "banked capture files");
-    assert_eq!(commands, 99_941, "banked MC commands");
+    assert_eq!(files.len(), 37, "banked capture files");
+    assert_eq!(commands, 99_942, "banked MC commands");
     // The refused pairs ride inside the total, every one ENXIO but the
-    // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11.
-    let mut expected = [6; 79];
+    // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11 and
+    // the ENAVAIL of the V-FLIP-DPSW-1 rev1 dpsw open of the destroyed id 0,
+    // both echoed without copy-back.
+    let mut expected = [6; 80];
     expected[76] = 19;
+    expected[77] = 119;
     assert_eq!(refused, expected, "banked refused pairs");
 }
 
@@ -128,12 +131,12 @@ fn the_banked_corpus_conserves_every_frame() {
             clean: 91_389,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_552,
+            chatter: 8_553,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(99_941).expect("conservation laws");
+    run.summary.check(99_942).expect("conservation laws");
     assert_eq!(run.verb_frames, 91_389);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
