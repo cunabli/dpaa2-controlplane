@@ -282,14 +282,14 @@ impl FamilyActuator for DpdmuxActuator {
 
 impl DpdmuxActuator {
     /// The create operands for `cfg`, as restool renders them: `BRIDGE_EN` always set, the
-    /// custom key size always dropped (`build_dpdmux_create_args`). The hal create has no
-    /// default-interface slot, so a non-zero `default_if` is not carried rather than silently
-    /// dropped (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
-    /// dpaa2-controlplane-teb.10).
+    /// custom key size always dropped (`build_dpdmux_create_args`).
     fn create(cfg: &DpdmuxCfg) -> Result<CreateDpdmux, Error> {
-        if cfg.default_if != 0 {
-            return Err(not_carried("create_dpdmux_in with default_if"));
-        }
+        let default_if = u16::try_from(cfg.default_if).map_err(|_| {
+            Error::Config(format!(
+                "dpdmux default_if {} exceeds 16 bits",
+                cfg.default_if
+            ))
+        })?;
         let num_ifs = u16::try_from(cfg.num_ifs).map_err(|_| {
             Error::Config(format!("dpdmux num_ifs {} exceeds 16 bits", cfg.num_ifs))
         })?;
@@ -302,6 +302,7 @@ impl DpdmuxActuator {
                 Method::Custom => DpdmuxMethod::Custom,
             },
             num_ifs,
+            default_if,
             max_dmat_entries: cfg.max_dmat_entries,
             max_mc_groups: cfg.max_mc_groups,
             options: dpdmux_opt_bit(DpdmuxOpt::BridgeEn),
@@ -773,6 +774,7 @@ child_lifecycle! {
     Dpdmux: dpaa2_hal::Dpdmux, CreateDpdmux(DpdmuxCreate {
         method: DpdmuxMethod::CVlanMac,
         num_ifs: 1,
+        default_if: 0,
         max_dmat_entries: 0,
         max_mc_groups: 0,
         options: 0,
@@ -2898,12 +2900,10 @@ mod tests {
         );
     }
 
-    // A dpdmux shape sends restool's operands: the block, `BRIDGE_EN`, no custom key size.
-    // A non-zero default interface, which the hal create has no slot for, refuses typed
-    // before any frame (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
-    // dpaa2-controlplane-teb.10).
+    // A dpdmux shape sends restool's operands, the default interface included; one past
+    // 16 bits refuses typed before any frame (bead dpaa2-controlplane-lah.27.12).
     #[test]
-    fn a_dpdmux_shape_sends_its_block_and_refuses_the_slotless_default_if() {
+    fn a_dpdmux_shape_sends_its_block_with_the_default_if() {
         use dpaa2_api::families::dpdmux::KERNEL_CFG;
         let backend = echo_portal(vec![]);
         let create = |cfg| Primitive::Create {
@@ -2915,6 +2915,7 @@ mod tests {
         let custom = DpdmuxCfg {
             method: Method::Custom,
             sends_custom_key_size: true,
+            default_if: 1,
             ..KERNEL_CFG
         };
         for cfg in [KERNEL_CFG, custom] {
@@ -2925,10 +2926,11 @@ mod tests {
             );
         }
         let verbs = backend.carrier().verbs();
-        let expect = |method| {
+        let expect = |method, default_if| {
             Some(CreateDpdmux(DpdmuxCreate {
                 method,
                 num_ifs: 1,
+                default_if,
                 max_dmat_entries: 64,
                 max_mc_groups: 32,
                 options: 0x2,
@@ -2936,20 +2938,21 @@ mod tests {
         };
         assert_eq!(
             CreateDpdmux::decode_operands(&verbs[0]),
-            expect(DpdmuxMethod::Mac)
+            expect(DpdmuxMethod::Mac, 0)
         );
         assert_eq!(
             CreateDpdmux::decode_operands(&verbs[1]),
-            expect(DpdmuxMethod::Custom)
+            expect(DpdmuxMethod::Custom, 1)
         );
+        assert_eq!(verbs[1].param_u16(4), 1);
         drop(verbs);
         let sent = backend.carrier().sent.len();
         let a = backend.actuate(&create(DpdmuxCfg {
-            default_if: 1,
+            default_if: 1 << 16,
             ..KERNEL_CFG
         }));
         assert!(
-            matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
+            matches!(a.outcome, Ok(Err(Error::Config(_)))),
             "{:?}",
             a.outcome
         );

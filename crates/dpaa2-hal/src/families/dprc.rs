@@ -269,14 +269,15 @@ pub enum DpdmuxMethod {
 }
 
 /// dpdmux create config (`struct dpdmux_cmd_create`, `restool/mc_v10/fsl_dpdmux_cmd.h`).
-/// Omitted, encoded zero: `manip`, `default_if`, `custom_key_size`,
-/// `adv_max_vlan_ids`, `mem_size`.
+/// Omitted, encoded zero: `manip`, `custom_key_size`, `adv_max_vlan_ids`, `mem_size`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DpdmuxCreate {
     /// The classification method.
     pub method: DpdmuxMethod,
     /// Number of interfaces, uplink excluded.
     pub num_ifs: u16,
+    /// The default interface (`fsl_dpdmux_cmd.h`:95).
+    pub default_if: u16,
     /// Maximum address table entries.
     pub max_dmat_entries: u16,
     /// Maximum multicast groups.
@@ -885,6 +886,7 @@ family_verbs! {
         encode |CreateDpdmux(cfg), frame| {
             frame.set_param_u8(0, cfg.method as u8);
             frame.set_param_u16(2, cfg.num_ifs);
+            frame.set_param_u16(4, cfg.default_if);
             frame.set_param_u16(8, cfg.max_dmat_entries);
             frame.set_param_u16(10, cfg.max_mc_groups);
             set_bytes(frame, 16, &cfg.options.to_le_bytes());
@@ -902,6 +904,7 @@ family_verbs! {
             Some(CreateDpdmux(DpdmuxCreate {
                 method,
                 num_ifs: frame.param_u16(2),
+                default_if: frame.param_u16(4),
                 max_dmat_entries: frame.param_u16(8),
                 max_mc_groups: frame.param_u16(10),
                 options: u64::from_le_bytes(core::array::from_fn(|at| frame.param_u8(16 + at))),
@@ -1839,6 +1842,7 @@ mod tests {
                         CreateDpdmux(DpdmuxCreate {
                             method: DpdmuxMethod::Mac,
                             num_ifs: 2,
+                            default_if: 0,
                             max_dmat_entries: 64,
                             max_mc_groups: 32,
                             options: 2,
@@ -2146,6 +2150,26 @@ mod tests {
         let mut expected = [0u8; 24];
         expected[4] = 0x01;
         expected[16..].copy_from_slice(&[0x80, 0x01, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01]);
+        assert_eq!(params, expected);
+    }
+
+    #[test]
+    fn create_dpdmux_places_the_default_if() {
+        // Banked captures carry zeros here; the offset follows `fsl_dpdmux_cmd.h`:95.
+        let frame = sent(
+            1,
+            CreateDpdmux(DpdmuxCreate {
+                method: DpdmuxMethod::None,
+                num_ifs: 0,
+                default_if: 0x0102,
+                max_dmat_entries: 0,
+                max_mc_groups: 0,
+                options: 0,
+            }),
+        );
+        let params: Vec<u8> = (0..24).map(|at| frame.param_u8(at)).collect();
+        let mut expected = [0u8; 24];
+        expected[4..6].copy_from_slice(&[0x02, 0x01]);
         assert_eq!(params, expected);
     }
 
