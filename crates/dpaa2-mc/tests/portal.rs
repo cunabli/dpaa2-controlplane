@@ -26,9 +26,10 @@ use dpaa2_hal::families::dpni::{
 };
 use dpaa2_hal::families::dprc::{
     Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
-    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp, DestroyDpni,
-    DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj,
-    GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
+    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp,
+    DestroyDpdmux, DestroyDpni, DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes,
+    GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel,
+    Unassign,
 };
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
@@ -58,6 +59,21 @@ const ENXIO: i32 = 6;
 
 /// The `ENAVAIL` a destroyed id's open returns (V-FLIP-DPSW-1 rev 1 dead-open capture).
 const ENAVAIL: i32 = 119;
+
+/// The dprc verbs the fake answers with a bare success.
+const BARE_DPRC_VERBS: [CommandId; 11] = [
+    SetObjLabel::ID,
+    Assign::ID,
+    Unassign::ID,
+    Connect::ID,
+    Disconnect::ID,
+    SetLocked::ID,
+    DestroyContainer::ID,
+    DestroyDpni::ID,
+    DestroyDpbp::ID,
+    DestroyDpsw::ID,
+    DestroyDpdmux::ID,
+];
 
 /// One container row: type, id, label, and whether it is plugged.
 type Row = (&'static str, u32, &'static str, bool);
@@ -195,6 +211,8 @@ struct FakeMc {
     create_refusals: usize,
     /// A dpsw destroy answers success yet leaves the dpsw openable.
     silent_dpsw_destroy: bool,
+    /// What a destroyed dpdmux's open answers: an errno, or `None` to open anyway.
+    dead_dpdmux_open: Option<i32>,
 }
 
 impl FakeMc {
@@ -207,6 +225,7 @@ impl FakeMc {
             wire: Rc::default(),
             create_refusals: 0,
             silent_dpsw_destroy: false,
+            dead_dpdmux_open: Some(ENAVAIL),
         }
     }
 
@@ -282,6 +301,14 @@ impl Carrier for FakeMc {
             // `struct dpseci_rsp_get_api_version`: 5.4, as `fixtures/dpseci_info.txt` prints.
             answer.set_param_u32(0, 5 | 4 << 16);
         } else if word == Dpdmux::OPEN {
+            let dead = self
+                .sent_with(DestroyDpdmux::ID)
+                .any(|f| f.param_u32(0) == id);
+            if let (true, Some(errno)) = (dead, self.dead_dpdmux_open) {
+                return Err(TransportRefusal::Io(std::io::Error::from_raw_os_error(
+                    errno,
+                )));
+            }
             let minted = 0x0500 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpdmux);
             answer = ResponseFrame::new(0, minted);
@@ -516,19 +543,7 @@ impl FakeMc {
             answer.set_param_u32(8, 3);
         } else {
             assert!(
-                [
-                    SetObjLabel::ID,
-                    Assign::ID,
-                    Unassign::ID,
-                    Connect::ID,
-                    Disconnect::ID,
-                    SetLocked::ID,
-                    DestroyContainer::ID,
-                    DestroyDpni::ID,
-                    DestroyDpbp::ID,
-                    DestroyDpsw::ID,
-                ]
-                .contains(&word),
+                BARE_DPRC_VERBS.contains(&word),
                 "unexpected dprc command {word:?}"
             );
         }
@@ -681,6 +696,34 @@ fn a_dpsw_surviving_its_destroy_is_a_backend_failure() {
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent_with(DestroyDpsw::ID).count(), 1);
+}
+
+// The dpdmux re-open that still opens is no absence witness; any other refusal propagates.
+#[test]
+fn a_dpdmux_destroy_without_its_absence_witness_fails() {
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    let dpdmux = ObjectRef::new(F::Dpdmux, 2);
+    let mut mc = FakeMc::new(State::Populated);
+    mc.dead_dpdmux_open = None;
+    let err = portal(mc)
+        .destroy_dpdmux(None, &dpdmux)
+        .expect_err("survived");
+    assert!(
+        matches!(&err, Error::Backend(detail) if detail.contains("still present")),
+        "got {err:?}"
+    );
+    let mut mc = FakeMc::new(State::Populated);
+    mc.dead_dpdmux_open = Some(ENXIO);
+    let backend = portal(mc);
+    let err = backend
+        .destroy_dpdmux(None, &dpdmux)
+        .expect_err("undecided");
+    assert!(
+        matches!(&err, Error::PortalAmbiguous { errno: ENXIO, .. }),
+        "got {err:?}"
+    );
+    assert_eq!(backend.carrier().sent_with(DestroyDpdmux::ID).count(), 1);
 }
 
 // Each dprc actuation sends its one verb on the right token: the wiring on the root's,

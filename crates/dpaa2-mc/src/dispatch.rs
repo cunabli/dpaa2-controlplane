@@ -1733,6 +1733,7 @@ mod tests {
             "dpsw: destroy_dpsw",
             "dprc: create_dpdmux_in",
             "dpdmux: create_dpdmux_in",
+            "dpdmux: destroy_dpdmux",
             "dpdmux: observe_dpdmux",
             "dprc: observe_dpdmux",
             "dprc: create_dpseci_in",
@@ -1776,12 +1777,12 @@ mod tests {
             Family::Dpmcp,
             Family::Dprc,
             Family::Dpsw,
+            Family::Dpdmux,
         ];
         for family in flippable {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
-        // Each waits for its absence witness (bead dpaa2-controlplane-teb.9, option b).
-        assert_eq!(flip(Family::Dpdmux), ["dpdmux: destroy_dpdmux"]);
+        // The destroy waits for its absence witness (bead dpaa2-controlplane-teb.9, option b).
         assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {

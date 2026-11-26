@@ -1997,8 +1997,21 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("create_dpdmux_in"))
     }
 
-    fn destroy_dpdmux(&self, _container: Option<DprcId>, _dpdmux: &ObjectRef) -> Result<(), Error> {
-        Err(not_carried("destroy_dpdmux"))
+    // The dpsw destroy's absence witness, the re-open through the attribute read: open of a
+    // destroyed id is generic (bead dpaa2-controlplane-teb.10.1, V-FLIP-DPSW-1 rev 1).
+    fn destroy_dpdmux(&self, _container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.wire_destroy(*dpdmux)?;
+        match self.read_dpdmux_attributes(*dpdmux) {
+            Err(Error::PortalAmbiguous {
+                errno: ENAVAIL,
+                status,
+            }) if status == Some(McStatus::NoResource.code()) => Ok(()),
+            Ok(_) => Err(Error::Backend(format!(
+                "dpdmux destroy reported success but {dpdmux} is still present \
+                 (silent child-container destroy, DPDMUX-I7, docs/baseline/dpdmux.md)"
+            ))),
+            Err(other) => Err(other),
+        }
     }
 
     fn observe_dpdmux(
