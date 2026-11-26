@@ -81,7 +81,7 @@ refusal; the lint resolves every citation to `models/board/VERDICTS.json`.
 | 0x8 | No resources | dpsw · open | Opening a just-destroyed dpsw id (the dead-open probe riding the flip sitting): restool refuses client-side before the wire, so the MC row is portal-witnessed; the kernel maps the status to ENAVAIL with no response copied back | MC | V-FLIP-DPSW-1 rev 1 |
 | — | — | dpseci · create | Priority 0, a priority above 8, or a priority-count that does not equal num-queues: restool's own parser refuses (exit 234, "Invalid priority value." / "Please set N priorities") before any MC command is built. The MC-layer validation is unreachable through restool | restool | V-DPSECI-1 rev 1 |
 | — | — | dpni · create `--max-senders` | A dead v9-era option: restool creates the dpni, prints its id, then exits 234 on the unconsumed option — the object stands and read-back is the only side-effect oracle | restool | V-DPNI-2 rev 1 |
-| 0xC | Invalid state | dpmac · create | A create for a mac-id the DPC never declared (no `mac@11` entry; issued in a labelled scratch child, settling baseline unknown #1 as DPC-gated) | MC | V-DPMAC-2 rev 1 |
+| 0xC | Invalid state | dpmac · create | A create for a mac-id the DPC never declared (no `mac@11` entry; refused in a labelled scratch child and in the root, settling baseline unknown #1 as DPC-gated) | MC | V-DPMAC-2 rev 1; V-FLIP-DPMAC-1 rev 2 |
 
 ## What the register does not hold yet
 
@@ -115,8 +115,8 @@ refusal; the lint resolves every citation to `models/board/VERDICTS.json`.
   registered above (a `kernel` row); DPRC-I1's `-ENXIO "No more
   resources"` at probe still lands here once a suite scores it from
   `dmesg.txt`.
-- Statuses 0x3, 0x5, 0x7, 0x9–0xC have never been seen on this board;
-  0x4, 0x6 and 0x8 have.
+- Statuses 0x3, 0x5, 0x7, 0x9–0xB have never been seen on this board;
+  0x4, 0x6, 0x8 and 0xC have.
 
 ## How a suite expects a refusal
 
