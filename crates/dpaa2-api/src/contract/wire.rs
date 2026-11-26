@@ -50,11 +50,11 @@ pub enum CreateShape {
     /// A dpsw's create block; the portal refuses the fields its create has no slot for
     /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.9).
     Dpsw(DpswCfg),
-    /// A dpdmux's create block; the portal refuses the fields its create has no slot for
-    /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.10).
+    /// A dpdmux's create block; the hal create carries its default interface
+    /// (`fsl_dpdmux_cmd.h`:95).
     Dpdmux(DpdmuxCfg),
-    /// A dpseci's create block; the portal refuses the fields its create has no slot for
-    /// (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead dpaa2-controlplane-teb.11).
+    /// A dpseci's create block; the hal create carries its options and the priorities of
+    /// queues 9 to 16 (`fsl_dpseci_cmd.h`:75-83, bead dpaa2-controlplane-x4h).
     Dpseci(DpseciCfg),
     /// A dpbp's create, which takes no operands (ruling R-3.6-1 on bead
     /// dpaa2-controlplane-teb.12).

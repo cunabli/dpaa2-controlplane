@@ -286,8 +286,7 @@ pub struct DpdmuxCreate {
     pub options: u64,
 }
 
-/// dpseci create config (`struct dpseci_cmd_create`, `restool/mc_v10/fsl_dpseci_cmd.h`).
-/// Omitted, encoded zero: `options`, `priorities2` (tx queues 8 to 15).
+/// dpseci create config (`struct dpseci_cmd_create`, `restool/mc_v10/fsl_dpseci_cmd.h`:75).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DpseciCreate {
     /// Priority 1 to 8 of each of the first eight tx queues; 0 leaves one unused.
@@ -296,6 +295,10 @@ pub struct DpseciCreate {
     pub num_tx_queues: u8,
     /// Queues back from the SEC.
     pub num_rx_queues: u8,
+    /// The raw `DPSECI_OPT_*` mask (`fsl_dpseci_cmd.h`:80).
+    pub options: u32,
+    /// Priority of each of tx queues 9 to 16, zero when eight or fewer (`fsl_dpseci_cmd.h`:82).
+    pub priorities2: [u8; 8],
 }
 
 /// `struct dprc_rsp_get_attributes` (`restool/mc_v10/fsl_dprc_cmd.h`:116), each
@@ -929,12 +932,16 @@ family_verbs! {
             set_bytes(frame, 0, &cfg.priorities);
             frame.set_param_u8(8, cfg.num_tx_queues);
             frame.set_param_u8(9, cfg.num_rx_queues);
+            frame.set_param_u32(16, cfg.options);
+            set_bytes(frame, 24, &cfg.priorities2);
         }
         decode_operands |frame| {
             Some(CreateDpseci(DpseciCreate {
                 priorities: core::array::from_fn(|at| frame.param_u8(at)),
                 num_tx_queues: frame.param_u8(8),
                 num_rx_queues: frame.param_u8(9),
+                options: frame.param_u32(16),
+                priorities2: core::array::from_fn(|at| frame.param_u8(24 + at)),
             }))
         }
         decode |response| { object_id(response) }
@@ -1943,6 +1950,8 @@ mod tests {
                             priorities: [2, 4, 0, 0, 0, 0, 0, 0],
                             num_tx_queues: 2,
                             num_rx_queues: 2,
+                            options: 0,
+                            priorities2: [0; 8],
                         }),
                     )
                 },
@@ -1963,6 +1972,8 @@ mod tests {
                             priorities: [2, 4, 0, 0, 0, 0, 0, 0],
                             num_tx_queues: 2,
                             num_rx_queues: 2,
+                            options: 0,
+                            priorities2: [0; 8],
                         }),
                     )
                 },
@@ -1983,6 +1994,8 @@ mod tests {
                             priorities: [2, 4, 0, 0, 0, 0, 0, 0],
                             num_tx_queues: 2,
                             num_rx_queues: 2,
+                            options: 0,
+                            priorities2: [0; 8],
                         }),
                     )
                 },
@@ -2150,6 +2163,26 @@ mod tests {
         let mut expected = [0u8; 24];
         expected[4] = 0x01;
         expected[16..].copy_from_slice(&[0x80, 0x01, 0x00, 0x00, 0x04, 0x03, 0x02, 0x01]);
+        assert_eq!(params, expected);
+    }
+
+    #[test]
+    fn create_dpseci_places_the_options_and_priorities2() {
+        // Banked captures carry zeros here; the offsets follow `fsl_dpseci_cmd.h`:80-82.
+        let frame = sent(
+            1,
+            CreateDpseci(DpseciCreate {
+                priorities: [0; 8],
+                num_tx_queues: 0,
+                num_rx_queues: 0,
+                options: 0x0403_0201,
+                priorities2: [1, 2, 3, 4, 5, 6, 7, 8],
+            }),
+        );
+        let params: Vec<u8> = (0..32).map(|at| frame.param_u8(at)).collect();
+        let mut expected = [0u8; 32];
+        expected[16..20].copy_from_slice(&[0x01, 0x02, 0x03, 0x04]);
+        expected[24..32].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(params, expected);
     }
 

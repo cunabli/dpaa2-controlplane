@@ -245,19 +245,19 @@ impl FamilyActuator for DpseciActuator {
 
 impl DpseciActuator {
     /// The create operands for `cfg`, both queue counts the one `num_queues` as restool sets
-    /// them. The hal create has no options slot and no slot for the priorities of queues 8 to
-    /// 15, so a block setting options or more than eight queues is not carried rather than
-    /// silently dropped (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
-    /// dpaa2-controlplane-teb.11).
+    /// them. Priorities fill queues 1 to 8, then queues 9 to 16 in `priorities2`; the options
+    /// ride at params byte 16 (`fsl_dpseci_cmd.h`:75-83, bead dpaa2-controlplane-x4h).
     fn create(cfg: &DpseciCfg) -> Result<CreateDpseci, Error> {
-        if dpseci_options_mask(cfg.options()) != 0 {
-            return Err(not_carried("create_dpseci_in with options"));
-        }
-        let mut priorities = [0u8; 8];
-        if cfg.priorities().len() > priorities.len() {
-            return Err(not_carried("create_dpseci_in with more than eight queues"));
-        }
-        priorities[..cfg.priorities().len()].copy_from_slice(cfg.priorities());
+        let mut slots = [0u8; 16];
+        slots
+            .get_mut(..cfg.priorities().len())
+            .ok_or_else(|| {
+                Error::Config(format!(
+                    "dpseci {} priorities exceed sixteen slots",
+                    cfg.priorities().len()
+                ))
+            })?
+            .copy_from_slice(cfg.priorities());
         let queues = u8::try_from(cfg.num_queues()).map_err(|_| {
             Error::Config(format!(
                 "dpseci num_queues {} exceeds one byte",
@@ -265,9 +265,11 @@ impl DpseciActuator {
             ))
         })?;
         Ok(CreateDpseci(DpseciCreate {
-            priorities,
+            priorities: core::array::from_fn(|at| slots[at]),
             num_tx_queues: queues,
             num_rx_queues: queues,
+            options: dpseci_options_mask(cfg.options()),
+            priorities2: core::array::from_fn(|at| slots[8 + at]),
         }))
     }
 }
@@ -756,6 +758,8 @@ child_lifecycle! {
         priorities: [2, 4, 0, 0, 0, 0, 0, 0],
         num_tx_queues: 2,
         num_rx_queues: 2,
+        options: 0,
+        priorities2: [0; 8],
     }), DestroyDpseci;
     // `--num-ifs=2 --flooding-cfg=DPSW_FLOODING_PER_FDB --broadcast-cfg=DPSW_BROADCAST_PER_FDB`.
     Dpsw: dpaa2_hal::Dpsw, CreateDpsw(DpswCreate {
@@ -2846,12 +2850,10 @@ mod tests {
         );
     }
 
-    // A dpseci shape sends its queue count as both counts and its priorities in the first
-    // slots; options and a ninth queue, which the hal create has no slot for, refuse typed
-    // before any frame (ruling R5 on bead dpaa2-controlplane-teb.8, applied on bead
-    // dpaa2-controlplane-teb.11).
+    // A dpseci shape sends its queue count as both counts, its options mask, and its
+    // priorities split across the two slot arrays (bead dpaa2-controlplane-x4h).
     #[test]
-    fn a_dpseci_shape_sends_its_block_and_refuses_the_slotless_fields() {
+    fn a_dpseci_shape_sends_its_block_with_options_and_priorities2() {
         use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
         let backend = echo_portal(vec![]);
         let create = |cfg| Primitive::Create {
@@ -2860,12 +2862,20 @@ mod tests {
             flags: None,
             shape: Some(CreateShape::Dpseci(cfg)),
         };
-        let cfg = |options, n: usize| DpseciCfg::new(options, n, vec![2; n]).expect("envelope");
-        let a = backend.actuate(&create(cfg(OptionMask::empty(), 3)));
-        assert_eq!(
-            a.outcome.unwrap().unwrap(),
-            Applied::Created(ObjectRef::new(Family::Dpseci, CREATED))
-        );
+        let cfg = |options, priorities: Vec<u8>| {
+            DpseciCfg::new(options, priorities.len(), priorities).expect("envelope")
+        };
+        let all: Vec<u8> = (0..16).map(|at| at % 8 + 1).collect();
+        for cfg in [
+            cfg(OptionMask::empty(), vec![2; 3]),
+            cfg(OptionMask::empty().with_flag(DpseciOpt::HasCg), all),
+        ] {
+            let a = backend.actuate(&create(cfg));
+            assert_eq!(
+                a.outcome.unwrap().unwrap(),
+                Applied::Created(ObjectRef::new(Family::Dpseci, CREATED))
+            );
+        }
         let verbs = backend.carrier().verbs();
         assert_eq!(
             CreateDpseci::decode_operands(&verbs[0]),
@@ -2873,22 +2883,21 @@ mod tests {
                 priorities: [2, 2, 2, 0, 0, 0, 0, 0],
                 num_tx_queues: 3,
                 num_rx_queues: 3,
+                options: 0,
+                priorities2: [0; 8],
             }))
         );
-        drop(verbs);
-        let sent = backend.carrier().sent.len();
-        for cfg in [
-            cfg(OptionMask::empty().with_flag(DpseciOpt::HasCg), 3),
-            cfg(OptionMask::empty(), 9),
-        ] {
-            let a = backend.actuate(&create(cfg));
-            assert!(
-                matches!(a.outcome, Ok(Err(Error::NotCarried { .. }))),
-                "{:?}",
-                a.outcome
-            );
-        }
-        assert_eq!(backend.carrier().sent.len(), sent);
+        // `DPSECI_OPT_HAS_CG` is 0x20 (`fsl_dpseci.h`).
+        assert_eq!(
+            CreateDpseci::decode_operands(&verbs[1]),
+            Some(CreateDpseci(DpseciCreate {
+                priorities: [1, 2, 3, 4, 5, 6, 7, 8],
+                num_tx_queues: 16,
+                num_rx_queues: 16,
+                options: 0x20,
+                priorities2: [1, 2, 3, 4, 5, 6, 7, 8],
+            }))
+        );
     }
 
     // A dpcon shape sends its priority count whole, a non-default count included (ruling
