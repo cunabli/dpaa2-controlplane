@@ -982,6 +982,19 @@
       "refusals": []
     }
   },
+  "V-FLIP-DPDMUX-1": {
+    "V-FLIP-DPDMUX-1/transcript": {
+      "pass": true,
+      "date": "2026-11-26",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "12/12",
+      "source_hash": "fnv1a64:2990022654d56ea8",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-FLIP-DPIO-1": {
     "V-FLIP-DPIO-1/transcript": {
       "pass": true,
