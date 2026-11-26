@@ -891,7 +891,8 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// census dpni's link state, the one read production makes beyond the census (bead
 /// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). dpsw's are each root pool dpsw's
 /// `observe_dpsw` over its stable fields, its interfaces a named gap. A family whose
-/// observes are not wired here refuses loudly.
+/// observes are not wired here refuses loudly. dpdmux's are each root pool dpdmux's
+/// `observe_dpdmux` with its ports, its counters a named gap.
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
@@ -970,6 +971,40 @@ fn family_reads(
                 reads.push((format!("observe_dpsw({})", row.object), read(stable)?));
             }
             Ok((reads, vec!["dpsw ifaces".to_owned()]))
+        }
+        // Faces and link ride dprc's backend, each port's frame length dpdmux's (the teb.10
+        // composition, bead dpaa2-controlplane-teb.10), so the ports compare; counters flap.
+        Family::Dpdmux => {
+            let mut reads = Vec::new();
+            let rows = mc.observe_pool(None, Family::Dpdmux);
+            for row in rows.map_err(|e| e.to_string())? {
+                let stable = mc
+                    .observe_dpdmux(dpaa2_api::core::model::DprcId::ROOT, row.object)
+                    .map(|d| {
+                        let ports: Vec<_> = d
+                            .ifaces
+                            .iter()
+                            .map(|(k, i)| (k, &i.face, &i.link, i.max_frame_length))
+                            .collect();
+                        format!(
+                            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {ports:?}",
+                            d.id,
+                            d.plugged,
+                            d.options,
+                            d.method,
+                            d.manip,
+                            d.num_ifs,
+                            d.default_if,
+                            d.mem_size,
+                            d.max_dmat_entries,
+                            d.max_mc_groups,
+                            d.max_vlan_ids,
+                            d.custom_key_size
+                        )
+                    });
+                reads.push((format!("observe_dpdmux({})", row.object), read(stable)?));
+            }
+            Ok((reads, vec!["dpdmux counters".to_owned()]))
         }
         other => Err(format!("no observe differential is wired for {other}")),
     }
@@ -1664,7 +1699,11 @@ mod tests {
         let mut expected = vec!["read_inventory".to_owned()];
         expected.extend(POOL_READS.iter().map(|f| format!("observe_pool({f})")));
         assert_eq!(names, expected);
-        assert!(reads(dpaa2_api::core::family::Family::Dpdmux).is_err());
+        assert_eq!(
+            reads(dpaa2_api::core::family::Family::Dpdmux).unwrap(),
+            (Vec::new(), vec!["dpdmux counters".to_owned()])
+        );
+        assert!(reads(dpaa2_api::core::family::Family::Dpseci).is_err());
         assert_eq!(
             reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
             (Vec::new(), Vec::new())
@@ -1763,6 +1802,66 @@ mod tests {
             !reading.contains("987654") && !reading.contains("1536") && !reading.contains("Up")
         );
         assert_eq!(gaps, ["dpsw ifaces"]);
+    }
+
+    #[test]
+    fn dpdmux_family_reads_compare_attributes_and_ports_and_name_the_counters() {
+        use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace};
+        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::families::dpdmux::{Method, ObservedOpts};
+        use dpaa2_api::families::dpsw::{CounterReadout, DpswCounterRead, IfLinkState};
+        use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+        let dpdmux = ObjectRef::new(dpaa2_api::core::family::Family::Dpdmux, 0);
+        let dpmac = ObjectRef::new(dpaa2_api::core::family::Family::Dpmac, 17);
+        let counters =
+            CounterReadout::new(vec![("rx".to_owned(), DpswCounterRead::Known(987_654))]);
+        let detail = DpdmuxDetail {
+            id: Some(0),
+            plugged: Some(true),
+            options: Some(ObservedOpts::empty()),
+            method: Some(Method::Mac),
+            manip: None,
+            num_ifs: Some(1),
+            default_if: Some(1),
+            mem_size: Some(0),
+            max_dmat_entries: None,
+            max_mc_groups: None,
+            max_vlan_ids: None,
+            custom_key_size: None,
+            ifaces: std::collections::BTreeMap::from([(
+                0,
+                DpdmuxIfDetail {
+                    face: DpswIfFace::Connected(dpmac),
+                    link: Some(IfLinkState::Up),
+                    max_frame_length: Some(1536),
+                    counters,
+                },
+            )]),
+        };
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: dpdmux,
+                    label: RawLabel::from(""),
+                    plugged: true,
+                    drawn: false,
+                },
+            )
+            .with_dpdmux_detail(dpdmux, detail);
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpdmux, run, &mc, &mc).unwrap();
+        let [(name, reading)] = &reads[..] else {
+            panic!("one reading per pool dpdmux: {reads:?}");
+        };
+        assert_eq!(name, "observe_dpdmux(dpdmux.0)");
+        assert!(
+            reading.contains("dpmac.17") && reading.contains("Up") && reading.contains("1536"),
+            "ports compare: {reading}"
+        );
+        assert!(!reading.contains("987654"), "counters stay out: {reading}");
+        assert_eq!(gaps, ["dpdmux counters"]);
     }
 
     /// The dpni leg reads every census dpni's link state and names no gap.
