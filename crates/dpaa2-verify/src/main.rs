@@ -892,7 +892,9 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). dpsw's are each root pool dpsw's
 /// `observe_dpsw` over its stable fields, its interfaces a named gap. A family whose
 /// observes are not wired here refuses loudly. dpdmux's are each root pool dpdmux's
-/// `observe_dpdmux` with its ports, its counters a named gap.
+/// `observe_dpdmux` with its ports, its counters a named gap. dpseci's are each root pool
+/// dpseci's `observe_dpseci` whole, no gap named.
+#[allow(clippy::too_many_lines)] // one arm per gated family, as the flips grow
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
@@ -1005,6 +1007,25 @@ fn family_reads(
                 reads.push((format!("observe_dpdmux({})", row.object), read(stable)?));
             }
             Ok((reads, vec!["dpdmux counters".to_owned()]))
+        }
+        // dpseci.0 is boot-resident (`docs/baseline/reference-environment.md`:41), so this
+        // compares live state before any leg runs. No gap is named: the detail carries no
+        // flapping reads (bead dpaa2-controlplane-lah.27.18).
+        Family::Dpseci => {
+            let mut reads = Vec::new();
+            let rows = mc.observe_pool(None, Family::Dpseci);
+            for row in rows.map_err(|e| e.to_string())? {
+                let stable = mc
+                    .observe_dpseci(dpaa2_api::core::model::DprcId::ROOT, row.object)
+                    .map(|d| {
+                        format!(
+                            "{:?} {:?} {:?} {:?}",
+                            d.num_tx_queues, d.num_rx_queues, d.tx_priorities, d.portal
+                        )
+                    });
+                reads.push((format!("observe_dpseci({})", row.object), read(stable)?));
+            }
+            Ok((reads, Vec::new()))
         }
         other => Err(format!("no observe differential is wired for {other}")),
     }
@@ -1703,7 +1724,11 @@ mod tests {
             reads(dpaa2_api::core::family::Family::Dpdmux).unwrap(),
             (Vec::new(), vec!["dpdmux counters".to_owned()])
         );
-        assert!(reads(dpaa2_api::core::family::Family::Dpseci).is_err());
+        assert_eq!(
+            reads(dpaa2_api::core::family::Family::Dpseci).unwrap(),
+            (Vec::new(), Vec::new())
+        );
+        assert!(reads(dpaa2_api::core::family::Family::Dpmcp).is_err());
         assert_eq!(
             reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
             (Vec::new(), Vec::new())
@@ -1862,6 +1887,53 @@ mod tests {
         );
         assert!(!reading.contains("987654"), "counters stay out: {reading}");
         assert_eq!(gaps, ["dpdmux counters"]);
+    }
+
+    /// The dpseci leg reads every root pool dpseci's detail whole, the portal readout
+    /// included, and names no gap (bead dpaa2-controlplane-lah.27.18).
+    #[test]
+    fn dpseci_family_reads_compare_the_whole_detail_and_name_no_gap() {
+        use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout};
+        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
+        use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+        let dpseci = ObjectRef::new(dpaa2_api::core::family::Family::Dpseci, 0);
+        let detail = DpseciDetail {
+            num_tx_queues: Some(2),
+            num_rx_queues: Some(2),
+            tx_priorities: vec![2, 4],
+            portal: DpseciPortalReadout::Observed {
+                options: OptionMask::empty().with_flag(DpseciOpt::HasCg),
+                api_major: 5,
+                api_minor: 3,
+            },
+        };
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: dpseci,
+                    label: RawLabel::from(""),
+                    plugged: true,
+                    drawn: false,
+                },
+            )
+            .with_dpseci_detail(dpseci, detail);
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpseci, run, &mc, &mc).unwrap();
+        let [(name, reading)] = &reads[..] else {
+            panic!("one reading per pool dpseci: {reads:?}");
+        };
+        assert_eq!(name, "observe_dpseci(dpseci.0)");
+        assert!(
+            reading.starts_with("Some(2) Some(2) [2, 4] Observed")
+                && reading.contains("HasCg")
+                && reading.contains("api_major: 5")
+                && reading.contains("api_minor: 3"),
+            "the whole detail compares: {reading}"
+        );
+        assert_eq!(gaps, Vec::<String>::new());
     }
 
     /// The dpni leg reads every census dpni's link state and names no gap.
