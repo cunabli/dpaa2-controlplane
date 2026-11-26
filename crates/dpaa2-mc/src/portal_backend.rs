@@ -1908,8 +1908,21 @@ impl<C: Carrier> McControl for PortalMc<C> {
         Err(not_carried("create_dpseci_in"))
     }
 
-    fn destroy_dpseci(&self, _container: Option<DprcId>, _dpseci: &ObjectRef) -> Result<(), Error> {
-        Err(not_carried("destroy_dpseci"))
+    // The dpsw destroy's absence witness, the re-open through the attribute read: open of a
+    // destroyed id is generic (bead dpaa2-controlplane-teb.11.1, V-FLIP-DPSW-1 rev 1).
+    fn destroy_dpseci(&self, _container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
+        self.wire_destroy(*dpseci)?;
+        match self.observe_dpseci(DprcId::ROOT, *dpseci) {
+            Err(Error::PortalAmbiguous {
+                errno: ENAVAIL,
+                status,
+            }) if status == Some(McStatus::NoResource.code()) => Ok(()),
+            Ok(_) => Err(Error::Backend(format!(
+                "dpseci destroy reported success but {dpseci} is still present \
+                 (silent child-container destroy, DPSECI-I8, docs/baseline/dpseci.md)"
+            ))),
+            Err(other) => Err(other),
+        }
     }
 
     // A single-family read of the attributes, carried backend-local; the per-interface

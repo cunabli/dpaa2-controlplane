@@ -1738,6 +1738,7 @@ mod tests {
             "dprc: observe_dpdmux",
             "dprc: create_dpseci_in",
             "dpseci: create_dpseci_in",
+            "dpseci: destroy_dpseci",
             "dpseci: observe_dpseci",
             "dpio: dpio_create",
             "dpio: pool_destroy(dpio)",
@@ -1778,12 +1779,11 @@ mod tests {
             Family::Dprc,
             Family::Dpsw,
             Family::Dpdmux,
+            Family::Dpseci,
         ];
         for family in flippable {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
-        // The destroy waits for its absence witness (bead dpaa2-controlplane-teb.9, option b).
-        assert_eq!(flip(Family::Dpseci), ["dpseci: destroy_dpseci"]);
         for (family, _) in LEDGER_PROJECTION {
             if !flippable.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");

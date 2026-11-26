@@ -61,6 +61,7 @@ macro_rules! mc_contract_suite {
             observe_dpsw_reads_the_attributes,
             destroy_dpsw_succeeds,
             destroy_dpdmux_succeeds,
+            destroy_dpseci_succeeds,
             observe_dpseci_reads_the_queues_and_priorities,
             connect_succeeds,
             destroy_succeeds,
@@ -204,6 +205,13 @@ pub fn destroy_dpsw_succeeds<M: McControl>(b: &Backend<M>) {
 pub fn destroy_dpdmux_succeeds<M: McControl>(b: &Backend<M>) {
     (b.build)(State::Populated)
         .destroy_dpdmux(None, &ObjectRef::new(Family::Dpdmux, 2))
+        .expect("destroy");
+}
+
+/// A destroy of the existing dpseci.0 succeeds once its absence is witnessed.
+pub fn destroy_dpseci_succeeds<M: McControl>(b: &Backend<M>) {
+    (b.build)(State::Populated)
+        .destroy_dpseci(None, &ObjectRef::new(Family::Dpseci, 0))
         .expect("destroy");
 }
 
