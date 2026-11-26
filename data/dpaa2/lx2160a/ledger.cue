@@ -82,6 +82,25 @@ _dpsw_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPDMUX-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpdmux.create live and the referee paired it byte-equal with the tap.
+_dpdmux_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPDMUX-1/rev1-transcript@L48"
+	file:       "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl"
+	line:       48
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpdmux on the portal,
+// the board confirmation every dpdmux row links. Its family observe ran with
+// no dpdmux resident, so it confirms the create session, not the attributes.
+_dpdmux_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPDMUX-1/rev1-transcript@L44"
+	file:       "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl"
+	line:       44
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -125,14 +144,14 @@ _ledger_rows: {
 	"dpdmai.get_api_version": {backend: "restool"}
 	"dpdmai.get_attr": {backend: "restool"}
 	"dpdmai.open": {backend: "restool"}
-	"dpdmux.close": {backend: "restool"}
-	"dpdmux.create": {backend: "restool"}
-	"dpdmux.destroy": {backend: "restool"}
-	"dpdmux.get_api_version": {backend: "restool"}
-	"dpdmux.get_attr": {backend: "restool"}
-	"dpdmux.get_max_frame_length": {backend: "restool"}
-	"dpdmux.if_get_counter": {backend: "restool"}
-	"dpdmux.open": {backend: "restool"}
+	"dpdmux.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2876"], _dpdmux_verdict]}
+	"dpdmux.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680"], _dpdmux_sitting, _dpdmux_verdict]}
+	"dpdmux.destroy": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916"], _dpdmux_verdict]}
+	"dpdmux.get_api_version": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2790"], _dpdmux_verdict]}
+	"dpdmux.get_attr": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2788"], _dpdmux_verdict]}
+	"dpdmux.get_max_frame_length": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2794"], _dpdmux_verdict]}
+	"dpdmux.if_get_counter": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2796"], _dpdmux_verdict]}
+	"dpdmux.open": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2786"], _dpdmux_verdict]}
 	"dpio.close": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L304"], _dpio_verdict]}
 	"dpio.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L15644"], _dpio_sitting, _dpio_verdict]}
 	"dpio.destroy": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L342"], _dpio_verdict]}

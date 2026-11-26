@@ -644,50 +644,347 @@
         "dpdmux.close": {
             "id": "dpdmux.close",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2876",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2876,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.create": {
             "id": "dpdmux.create",
             "version": 4,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc",
+                    "line": 18680,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L48",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 48,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.destroy": {
             "id": "dpdmux.destroy",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-06-step-7-typed-teardown.mc",
+                    "line": 10916,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.get_api_version": {
             "id": "dpdmux.get_api_version",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2790",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2790,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.get_attr": {
             "id": "dpdmux.get_attr",
             "version": 2,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2788",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2788,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.get_max_frame_length": {
             "id": "dpdmux.get_max_frame_length",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2794",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2794,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.if_get_counter": {
             "id": "dpdmux.if_get_counter",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2796",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2796,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpdmux.open": {
             "id": "dpdmux.open",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2786",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 2786,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPDMUX-1/rev1-transcript@L44",
+                    "file": "models/board/V-FLIP-DPDMUX-1/verdicts/rev1-transcript.jsonl",
+                    "line": 44,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpio.close": {
             "id": "dpio.close",

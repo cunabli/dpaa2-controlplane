@@ -46,7 +46,7 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dpmcp, Backend::Restool),
     (Family::Dpseci, Backend::Restool),
     (Family::Dpsw, Backend::Portal),
-    (Family::Dpdmux, Backend::Restool),
+    (Family::Dpdmux, Backend::Portal),
 ];
 
 /// A dprc leg that follows a composed create (portal-carried-surface design D4). Each
