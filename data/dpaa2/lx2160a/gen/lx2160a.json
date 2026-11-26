@@ -2268,44 +2268,306 @@
         "dpseci.close": {
             "id": "dpseci.close",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3846",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3846,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.create": {
             "id": "dpseci.create",
             "version": 3,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-HARVEST-1/capture-phase-4-dpio-dpseci@L14",
+                    "file": "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc",
+                    "line": 14,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L46",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 46,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.destroy": {
             "id": "dpseci.destroy",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-HARVEST-1/capture-phase-4-dpio-dpseci@L410",
+                    "file": "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc",
+                    "line": 410,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.get_api_version": {
             "id": "dpseci.get_api_version",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3812",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3812,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.get_attr": {
             "id": "dpseci.get_attr",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3810",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3810,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.get_tx_queue": {
             "id": "dpseci.get_tx_queue",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3814",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3814,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpseci.open": {
             "id": "dpseci.open",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3808",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3808,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSECI-1/rev1-transcript@L42",
+                    "file": "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl",
+                    "line": 42,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpsw.close": {
             "id": "dpsw.close",

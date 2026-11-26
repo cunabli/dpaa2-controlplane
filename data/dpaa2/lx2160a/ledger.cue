@@ -101,6 +101,25 @@ _dpdmux_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPSECI-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpseci.create live and the referee paired it byte-equal with the tap.
+_dpseci_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSECI-1/rev1-transcript@L46"
+	file:       "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl"
+	line:       46
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpseci on the portal,
+// the board confirmation every dpseci row links. Its family observe read the
+// boot-resident dpseci.0 live, so it confirms the attributes too.
+_dpseci_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPSECI-1/rev1-transcript@L42"
+	file:       "models/board/V-FLIP-DPSECI-1/verdicts/rev1-transcript.jsonl"
+	line:       42
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -208,13 +227,13 @@ _ledger_rows: {
 	"dprtc.get_api_version": {backend: "restool"}
 	"dprtc.get_attr": {backend: "restool"}
 	"dprtc.open": {backend: "restool"}
-	"dpseci.close": {backend: "restool"}
-	"dpseci.create": {backend: "restool"}
-	"dpseci.destroy": {backend: "restool"}
-	"dpseci.get_api_version": {backend: "restool"}
-	"dpseci.get_attr": {backend: "restool"}
-	"dpseci.get_tx_queue": {backend: "restool"}
-	"dpseci.open": {backend: "restool"}
+	"dpseci.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3846"], _dpseci_verdict]}
+	"dpseci.create": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L14"], _dpseci_sitting, _dpseci_verdict]}
+	"dpseci.destroy": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L410"], _dpseci_verdict]}
+	"dpseci.get_api_version": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3812"], _dpseci_verdict]}
+	"dpseci.get_attr": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3810"], _dpseci_verdict]}
+	"dpseci.get_tx_queue": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3814"], _dpseci_verdict]}
+	"dpseci.open": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3808"], _dpseci_verdict]}
 	"dpsw.close": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L292"], _dpsw_verdict]}
 	"dpsw.create": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-02-DPSW-I3-I9-defer-face--create-the-bindable-reference-dpsw@L50"], _dpsw_sitting, _dpsw_verdict]}
 	"dpsw.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L258"], _dpsw_verdict]}
