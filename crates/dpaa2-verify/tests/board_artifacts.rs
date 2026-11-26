@@ -743,6 +743,9 @@ const DPNI_TRACE: &str = "models/board/V-LIFE-DPNI-1/vlife_dpni1.itf.json";
 /// The V-DPSW-1 trace, the dpsw sitting's witness.
 const DPSW_TRACE: &str = "models/board/V-DPSW-1/vdpsw1.itf.json";
 
+/// The V-DPDMUX-1 trace, the dpdmux sitting's witness.
+const DPDMUX_TRACE: &str = "models/board/V-DPDMUX-1/vdpdmux1.itf.json";
+
 /// How many of the wire primitives of the trace at `itf` (repo-relative) ride the
 /// portal under `projection`, routed by the dispatcher's owning-family rule.
 fn trace_portal_steps(itf: &str, projection: &[(Family, dpaa2_mc::Backend)]) -> usize {
@@ -883,6 +886,32 @@ fn the_dpsw_lifecycle_trace_gives_a_dpsw_route_a_portal_step() {
         assert!(
             trace_portal_steps(DPSW_TRACE, &route.projection()) > on_ledger,
             "the dpsw=portal route adds no V-DPSW-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The V-FLIP-DPDMUX non-vacuity law (mc-portal-backend design D8; bead
+/// dpaa2-controlplane-lah.27.14), the dpsw law over V-DPDMUX-1.
+#[test]
+fn the_dpdmux_trace_gives_a_dpdmux_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route =
+        Southbound::route(Family::Dpdmux, Backend::Portal).expect("dpdmux is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpdmux, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPDMUX_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-DPDMUX-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPDMUX_TRACE, &route.projection()) > on_ledger,
+            "the dpdmux=portal route adds no V-DPDMUX-1 portal step over the ledger"
         );
     }
 }
