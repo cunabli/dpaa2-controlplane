@@ -1034,6 +1034,19 @@
       "refusals": []
     }
   },
+  "V-FLIP-DPSECI-1": {
+    "V-FLIP-DPSECI-1/transcript": {
+      "pass": true,
+      "date": "2026-11-26",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "10/10",
+      "source_hash": "fnv1a64:6f99a6760b9ea647",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-FLIP-DPSW-1": {
     "V-FLIP-DPSW-1/transcript": {
       "pass": true,

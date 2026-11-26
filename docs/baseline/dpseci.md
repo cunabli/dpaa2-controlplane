@@ -172,7 +172,11 @@ in the target container with queues+priorities+options →
 binding with the rest of the child dprc; the PMD probes it as one
 cryptodev with `num-queues` queue pairs [verified]. Kernel path: object
 in the kernel container, `dpaa2_caam` binds on plug, draws its dpmcp,
-steers rx queues to per-CPU DPIOs [read].
+steers rx queues to per-CPU DPIOs [read] — but binds only while no other
+dpseci holds the caam alg registrations: a second dpseci's probe fails
+EEXIST (-17) on every alg name and the object stays unbound; the
+VFIO/PMD path is unaffected [verified, V-FLIP-DPSECI-1 rev 1 dmesg
+(`results/V-FLIP-DPSECI-1-rev1/dmesg.txt`), bead dpaa2-controlplane-cwn].
 
 Consumer sizing rule [verified, vpp crypto baseline]: one queue pair per
 crypto worker; 8 queues cover the 2-worker async + offload split with
