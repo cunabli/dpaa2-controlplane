@@ -68,7 +68,8 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
 /// dprc `set_locked` has no banked capture yet; it goes stale at the sitting
 /// that runs `dprc set-locked` under the tap. The vum gaps (dpio, dpcon, dpmcp
-/// `GET_API_VERSION`) are not compiled verbs, so they cannot appear here. The
+/// `GET_API_VERSION`) are closed: V-FLIP-DPIO-1 banked all three, dpio
+/// compiled first, and dpcon and dpmcp followed. The
 /// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
 /// probe rev1 banked the first dpmac destroy and recreate (bead
 /// dpaa2-controlplane-lah.26.7).

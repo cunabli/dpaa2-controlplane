@@ -220,6 +220,10 @@ _evidence: {
 	"V-DPSW-5/capture-06-step-5-idempotence@L6999": {file: "models/board/V-DPSW-5/corpus/capture-06-step-5-idempotence.mc", line: 6999}
 	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L346": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 346}
 	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L347": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 347}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L728": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 728}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L729": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 729}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L972": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 972}
+	"V-FLIP-DPIO-1/capture-phase-vum-api-version@L973": {file: "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc", line: 973}
 	"V-FLIP-DPMAC-1/capture-probe-recreate@L248": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 248}
 	"V-FLIP-DPMAC-1/capture-probe-recreate@L256": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 256}
 	"V-FLIP-DPMAC-1/capture-probe-recreate@L257": {file: "models/board/V-FLIP-DPMAC-1/corpus/capture-probe-recreate.mc", line: 257}
@@ -547,7 +551,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L262",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L768",
 	]
-	// DPBP GET_API_VERSION: 3, DPDMUX GET_API_VERSION: 3, DPIO GET_API_VERSION: 1, DPMAC GET_API_VERSION: 558, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
+	// DPBP GET_API_VERSION: 3, DPCON GET_API_VERSION: 1, DPDMUX GET_API_VERSION: 3, DPIO GET_API_VERSION: 1, DPMAC GET_API_VERSION: 558, DPMCP GET_API_VERSION: 1, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
 	"GET_API_VERSION": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1352",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1353",
@@ -568,6 +572,10 @@ _armed: {
 		"V-DPSW-5/capture-02-step-1-flat-converge@L221",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L346",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L347",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L728",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L729",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L972",
+		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L973",
 	]
 	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 17, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 17, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 53, DPNI GET_ATTR: 49, DPRC GET_ATTR: 61, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
 	"GET_ATTR": [

@@ -1,11 +1,11 @@
-//! The dpmcp family: its handle marker and its token-scoped verbs
-//! (mc-portal-backend design D1, D3, D12). Ids and operand layouts mirror
-//! `restool/mc_v10/fsl_dpmcp_cmd.h`; create and destroy ride the dprc token, so
-//! they live in [`crate::families::dprc`]. `GET_API_VERSION` has no capture yet,
-//! so it stays out.
+//! The dpmcp family: its handle marker, its token-scoped verbs, and its
+//! token-0 API-version query (mc-portal-backend design D1, D3, D12). Ids and
+//! operand layouts mirror `restool/mc_v10/fsl_dpmcp_cmd.h`; create and destroy
+//! ride the dprc token, so they live in [`crate::families::dprc`].
 
-use crate::core::frame::CommandId;
-use crate::core::handle::{Family, sealed};
+use crate::core::frame::{CommandId, Frame, McStatus};
+use crate::core::handle::{Carrier, Family, answer, sealed};
+use crate::core::portal::{ApiVersion, TransportRefusal};
 use crate::core::verb::{Capabilities, family_verbs};
 
 /// The dpmcp family marker.
@@ -18,6 +18,29 @@ impl Family for Dpmcp {
     /// `DPMCP_CMDID_OPEN` (`restool/mc_v10/fsl_dpmcp_cmd.h`).
     const OPEN: CommandId = CommandId::v1(0x80b);
     const NAME: &'static str = "dpmcp";
+}
+
+/// `DPMCP_CMDID_GET_API_VERSION` (`restool/mc_v10/fsl_dpmcp_cmd.h`).
+const COMMAND_ID_GET_API_VERSION: CommandId = CommandId::v1(0xa0b);
+
+impl Dpmcp {
+    /// Send `GET_API_VERSION` (token 0, no params, as `dpmcp_get_api_version`
+    /// in `restool/mc_v10/dpmcp.c` sends it) and decode `struct
+    /// dpmcp_rsp_get_api_version`: le16 major at params byte 0, minor at 2.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`TransportRefusal`] when the ioctl fails; a non-OK MC
+    /// status rides back as the inner `Err`.
+    pub fn api_version(
+        carrier: &mut impl Carrier,
+    ) -> Result<Result<ApiVersion, McStatus>, TransportRefusal> {
+        let response = carrier.carry(Frame::command(COMMAND_ID_GET_API_VERSION, 0))?;
+        Ok(answer(response).map(|frame| ApiVersion {
+            major: frame.param_u16(0),
+            minor: frame.param_u16(2),
+        }))
+    }
 }
 
 // The allowlisted, board-captured token-scoped dpmcp verbs (descriptor IR
@@ -38,9 +61,8 @@ family_verbs! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::frame::{Frame, ResponseFrame, STATUS_OK};
-    use crate::core::handle::{Carrier, Handle};
-    use crate::core::portal::TransportRefusal;
+    use crate::core::frame::{ResponseFrame, STATUS_OK};
+    use crate::core::handle::Handle;
     use crate::core::verb::Verb;
 
     /// Records every sent frame and answers each one OK under `token`.
@@ -210,5 +232,53 @@ mod tests {
         for (at, captured) in fixtures {
             assert_eq!(sent(token_of(&captured), GetAttributes).0, captured, "{at}");
         }
+    }
+
+    #[test]
+    fn api_version_matches_the_captured_frames() {
+        let fixtures: [(&str, [u8; 64]); 1] = [(
+            "V-FLIP-DPIO-1/capture-phase-vum-api-version@L972",
+            [
+                0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xb1, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            ],
+        )];
+        for (at, captured) in fixtures {
+            let mut recorder = Recorder {
+                token: 0,
+                sent: Vec::new(),
+            };
+            Dpmcp::api_version(&mut recorder).unwrap().unwrap();
+            assert_eq!(recorder.sent, [Frame(captured)], "{at}");
+        }
+    }
+
+    /// evidence `V-FLIP-DPIO-1/capture-phase-vum-api-version@L973`.
+    const GET_API_VERSION_ANSWER: [u8; 64] = [
+        0xd9, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb1, 0xa0, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00,
+    ];
+
+    /// Answers every frame with the captured `GET_API_VERSION` response.
+    struct CapturedAnswer;
+
+    impl Carrier for CapturedAnswer {
+        fn carry(&mut self, _frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            Ok(ResponseFrame(GET_API_VERSION_ANSWER))
+        }
+    }
+
+    #[test]
+    fn api_version_decodes_the_captured_answer() {
+        assert_eq!(
+            Dpmcp::api_version(&mut CapturedAnswer).unwrap().unwrap(),
+            ApiVersion { major: 4, minor: 1 }
+        );
     }
 }
