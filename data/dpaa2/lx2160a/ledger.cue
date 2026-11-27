@@ -158,6 +158,25 @@ _dpmcp_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPBP-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpbp.create live and the referee paired it byte-equal with the tap.
+_dpbp_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPBP-1/rev1-transcript@L69"
+	file:       "models/board/V-FLIP-DPBP-1/verdicts/rev1-transcript.jsonl"
+	line:       69
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpbp on the portal,
+// the board confirmation every dpbp row links. Its family observe read the
+// boot-resident dpbp root rows live, so it confirms the attributes too.
+_dpbp_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPBP-1/rev1-transcript@L62"
+	file:       "models/board/V-FLIP-DPBP-1/verdicts/rev1-transcript.jsonl"
+	line:       62
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -167,12 +186,12 @@ _ledger_rows: {
 	"dpaiop.get_sl_version": {backend: "restool"}
 	"dpaiop.get_state": {backend: "restool"}
 	"dpaiop.open": {backend: "restool"}
-	"dpbp.close": {backend: "restool"}
-	"dpbp.create": {backend: "restool"}
-	"dpbp.destroy": {backend: "restool"}
-	"dpbp.get_api_version": {backend: "restool"}
-	"dpbp.get_attr": {backend: "restool"}
-	"dpbp.open": {backend: "restool"}
+	"dpbp.close": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L228"], _dpbp_verdict]}
+	"dpbp.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6608"], _dpbp_sitting, _dpbp_verdict]}
+	"dpbp.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L756"], _dpbp_verdict]}
+	"dpbp.get_api_version": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L226"], _dpbp_verdict]}
+	"dpbp.get_attr": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L224"], _dpbp_verdict]}
+	"dpbp.open": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L222"], _dpbp_verdict]}
 	"dpci.close": {backend: "restool"}
 	"dpci.create": {backend: "restool"}
 	"dpci.destroy": {backend: "restool"}

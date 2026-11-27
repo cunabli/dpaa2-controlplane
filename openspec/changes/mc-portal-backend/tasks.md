@@ -184,7 +184,7 @@
       destroy-recreate witness of a lifecycle-only dpmac plus the
       refusal probe on a non-DPC mac-id; verify its rows flip with
       evidence.
-- [ ] 7.3 Gate the high-risk wiring families risk-descending — dpni,
+- [x] 7.3 Gate the high-risk wiring families risk-descending — dpni,
       dpsw, dpdmux — then the remaining leaves dpseci/dpcon/dpmcp/dpbp,
       one family per step against an otherwise-restool baseline, board
       confirmations batched per sitting; verify each family's ledger row

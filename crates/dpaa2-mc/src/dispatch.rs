@@ -40,7 +40,7 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dprc, Backend::Restool),
     (Family::Dpni, Backend::Portal),
     (Family::Dpmac, Backend::Portal),
-    (Family::Dpbp, Backend::Restool),
+    (Family::Dpbp, Backend::Portal),
     (Family::Dpio, Backend::Portal),
     (Family::Dpcon, Backend::Portal),
     (Family::Dpmcp, Backend::Portal),
@@ -1250,12 +1250,6 @@ mod tests {
             assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
         }
         let on_restool = [
-            Primitive::Create {
-                family: Family::Dpbp,
-                container: DprcId::ROOT,
-                flags: None,
-                shape: None,
-            },
             Primitive::SetPlugged {
                 container: DprcId::ROOT,
                 object: dpni,
