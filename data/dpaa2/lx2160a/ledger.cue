@@ -120,6 +120,25 @@ _dpseci_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPCON-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpcon.create live and the referee paired it byte-equal with the tap.
+_dpcon_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPCON-1/rev1-transcript@L69"
+	file:       "models/board/V-FLIP-DPCON-1/verdicts/rev1-transcript.jsonl"
+	line:       69
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpcon on the portal,
+// the board confirmation every dpcon row links. Its family observe read the
+// 16 boot-resident dpcon root rows live, so it confirms the attributes too.
+_dpcon_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPCON-1/rev1-transcript@L62"
+	file:       "models/board/V-FLIP-DPCON-1/verdicts/rev1-transcript.jsonl"
+	line:       62
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -143,12 +162,12 @@ _ledger_rows: {
 	"dpci.get_link_state": {backend: "restool"}
 	"dpci.get_peer_attr": {backend: "restool"}
 	"dpci.open": {backend: "restool"}
-	"dpcon.close": {backend: "restool"}
-	"dpcon.create": {backend: "restool"}
-	"dpcon.destroy": {backend: "restool"}
-	"dpcon.get_api_version": {backend: "restool"}
-	"dpcon.get_attr": {backend: "restool"}
-	"dpcon.open": {backend: "restool"}
+	"dpcon.close": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L208"], _dpcon_verdict]}
+	"dpcon.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6878"], _dpcon_sitting, _dpcon_verdict]}
+	"dpcon.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-04-step-3-switched-converge@L10102"], _dpcon_verdict]}
+	"dpcon.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L728"], _dpcon_verdict]}
+	"dpcon.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L206"], _dpcon_verdict]}
+	"dpcon.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L204"], _dpcon_verdict]}
 	"dpdbg.create": {backend: "restool"}
 	"dpdbg.destroy": {backend: "restool"}
 	"dpdcei.close": {backend: "restool"}
