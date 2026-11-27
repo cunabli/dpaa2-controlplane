@@ -743,6 +743,12 @@ const DPNI_TRACE: &str = "models/board/V-LIFE-DPNI-1/vlife_dpni1.itf.json";
 /// The V-DPSW-1 trace, the dpsw sitting's witness.
 const DPSW_TRACE: &str = "models/board/V-DPSW-1/vdpsw1.itf.json";
 
+/// The V-DPRC-1 trace, the dprc sitting's container-lifecycle witness.
+const DPRC_TRACE: &str = "models/board/V-DPRC-1/vdprc1.itf.json";
+
+/// The V-TRAF-1 face-2 trace, the dprc sitting's connect-bearing witness.
+const DPRC_LINK_TRACE: &str = "models/board/V-TRAF-1/vtraf1.face2.itf.json";
+
 /// The V-DPDMUX-1 trace, the dpdmux sitting's witness.
 const DPDMUX_TRACE: &str = "models/board/V-DPDMUX-1/vdpdmux1.itf.json";
 
@@ -1021,6 +1027,58 @@ fn the_dpni_lifecycle_trace_gives_a_dpbp_route_a_portal_step() {
         assert!(
             trace_portal_steps(DPNI_TRACE, &route.projection()) > on_ledger,
             "the dpbp=portal route adds no V-LIFE-DPNI-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The dprc non-vacuity law (mc-portal-backend design D8; bead dpaa2-controlplane-lah.28.2),
+/// the dpsw law over V-DPRC-1, which carries the dprc container creates, assigns and destroys the dprc flip sitting routes to the
+/// portal.
+#[test]
+fn the_dprc_lifecycle_trace_gives_a_dprc_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route = Southbound::route(Family::Dprc, Backend::Portal).expect("dprc is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dprc, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPRC_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-DPRC-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPRC_TRACE, &route.projection()) > on_ledger,
+            "the dprc=portal route adds no V-DPRC-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The dprc non-vacuity law (mc-portal-backend design D8; bead dpaa2-controlplane-lah.28.2),
+/// the dpsw law over V-TRAF-1 face 2, which carries the dprc creates, assigns and connects the dprc flip sitting routes to the
+/// portal.
+#[test]
+fn the_dprc_link_trace_gives_a_dprc_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route = Southbound::route(Family::Dprc, Backend::Portal).expect("dprc is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dprc, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPRC_LINK_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-TRAF-1 face 2 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPRC_LINK_TRACE, &route.projection()) > on_ledger,
+            "the dprc=portal route adds no V-TRAF-1 face 2 portal step over the ledger"
         );
     }
 }
