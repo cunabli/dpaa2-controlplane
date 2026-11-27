@@ -945,6 +945,86 @@ fn the_dpseci_trace_gives_a_dpseci_route_a_portal_step() {
     }
 }
 
+/// The dpcon non-vacuity law (mc-portal-backend design D8; bead dpaa2-controlplane-lah.27.25),
+/// the dpsw law over V-LIFE-DPNI-1, which carries the dpcon creates under the three-leaf batch
+/// ruling (dpmcp, dpbp, dpcon).
+#[test]
+fn the_dpni_lifecycle_trace_gives_a_dpcon_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route =
+        Southbound::route(Family::Dpcon, Backend::Portal).expect("dpcon is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpcon, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPNI_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-LIFE-DPNI-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPNI_TRACE, &route.projection()) > on_ledger,
+            "the dpcon=portal route adds no V-LIFE-DPNI-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The dpmcp non-vacuity law (mc-portal-backend design D8; bead dpaa2-controlplane-lah.27.25),
+/// the dpsw law over V-LIFE-DPNI-1, which carries the dpmcp creates under the three-leaf batch
+/// ruling (dpmcp, dpbp, dpcon).
+#[test]
+fn the_dpni_lifecycle_trace_gives_a_dpmcp_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route =
+        Southbound::route(Family::Dpmcp, Backend::Portal).expect("dpmcp is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpmcp, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPNI_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-LIFE-DPNI-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPNI_TRACE, &route.projection()) > on_ledger,
+            "the dpmcp=portal route adds no V-LIFE-DPNI-1 portal step over the ledger"
+        );
+    }
+}
+
+/// The dpbp non-vacuity law (mc-portal-backend design D8; bead dpaa2-controlplane-lah.27.25),
+/// the dpsw law over V-LIFE-DPNI-1, which carries the dpbp creates under the three-leaf batch
+/// ruling (dpmcp, dpbp, dpcon).
+#[test]
+fn the_dpni_lifecycle_trace_gives_a_dpbp_route_a_portal_step() {
+    use dpaa2_mc::Backend;
+    use dpaa2_verify::board::driver::Southbound;
+
+    let route = Southbound::route(Family::Dpbp, Backend::Portal).expect("dpbp is a ledger family");
+    let ledger = Southbound::Ledger.projection();
+    let sealed = ledger.contains(&(Family::Dpbp, Backend::Portal));
+    let on_ledger = trace_portal_steps(DPNI_TRACE, &ledger);
+    if sealed {
+        assert_eq!(route.projection(), ledger, "a sealed route is a fixpoint");
+        assert!(
+            on_ledger >= 1,
+            "no V-LIFE-DPNI-1 step rides the portal under the ledger"
+        );
+    } else {
+        assert!(
+            trace_portal_steps(DPNI_TRACE, &route.projection()) > on_ledger,
+            "the dpbp=portal route adds no V-LIFE-DPNI-1 portal step over the ledger"
+        );
+    }
+}
+
 /// The one-family-delta law (mc-portal-backend design D8): a route's projection
 /// differs from the ledger's on exactly the routed family when the route names
 /// the other backend, and on none when it names the ledger's own.
