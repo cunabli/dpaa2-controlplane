@@ -951,7 +951,7 @@ impl<C: Carrier> PortalMc<C> {
                 child,
             } => {
                 let ty = object_type(object.family()).ok_or_else(|| not_carried("wire assign"))?;
-                in_use_guard(&self.bus, &object.to_string(), "moved")?;
+                self.move_guard(*parent, *object)?;
                 self.in_dprc(parent.into_inner(), |dprc, carrier| {
                     send(
                         dprc,
@@ -969,7 +969,7 @@ impl<C: Carrier> PortalMc<C> {
             } => {
                 let ty =
                     object_type(object.family()).ok_or_else(|| not_carried("wire unassign"))?;
-                in_use_guard(&self.bus, &object.to_string(), "moved")?;
+                self.move_guard(*child, *object)?;
                 self.in_dprc(parent.into_inner(), |dprc, carrier| {
                     send(
                         dprc,
@@ -1002,15 +1002,24 @@ impl<C: Carrier> PortalMc<C> {
                 })
                 .map(|()| Applied::Done)
             }
-            // The hal's container create needs a label and restool's flag-less create
-            // sends none; the rescan is a bus write, never an MC command; the portal
-            // does not carry set-locked yet; the other families have no create verb.
-            Primitive::CreateContainer { flags: None, .. } => {
-                Err(not_carried("wire create container"))
+            // restool's flag-less `dprc create` sends its default options and no label.
+            Primitive::CreateContainer {
+                parent,
+                flags: None,
+            } => {
+                let mask = dprc_options_mask(dprc::Options::DEFAULT);
+                let id = self.in_dprc(parent.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateContainer(mask, None))
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dprc, id)))
             }
+            Primitive::SetLocked { container, locked } => {
+                McControl::dprc_set_locked(self, *container, *locked).map(|()| Applied::Done)
+            }
+            // The rescan is a bus write, never an MC command; the other families have no
+            // create verb.
             Primitive::Create { .. } => Err(not_carried("wire create")),
             Primitive::Rescan => Err(not_carried("wire rescan")),
-            Primitive::SetLocked { .. } => Err(not_carried("wire set locked")),
         }
     }
 
@@ -3230,13 +3239,6 @@ mod tests {
             (
                 Primitive::CreateContainer {
                     parent: DprcId::ROOT,
-                    flags: None,
-                },
-                "wire create container",
-            ),
-            (
-                Primitive::CreateContainer {
-                    parent: DprcId::ROOT,
                     flags: flags(),
                 },
                 "create with restool create flags",
@@ -3251,13 +3253,6 @@ mod tests {
                 "create with restool create flags",
             ),
             (Primitive::Rescan, "wire rescan"),
-            (
-                Primitive::SetLocked {
-                    container: DprcId::new(2),
-                    locked: true,
-                },
-                "wire set locked",
-            ),
             (
                 Primitive::Connect {
                     ancestor: DprcId::ROOT,
@@ -3287,6 +3282,84 @@ mod tests {
             backend.carrier().sent.is_empty(),
             "no refused step reaches the carrier"
         );
+    }
+
+    // A flag-less container create sends restool's default options and an all-zero
+    // label, and reads back the created id.
+    #[test]
+    fn a_flagless_container_create_sends_the_restool_default_mask() {
+        const ID: [u8; 4] = CREATED.to_le_bytes();
+        let mut backend = echo_portal(vec![]);
+        backend.carrier.get_mut().inner.inner.canned = vec![(CreateContainer::ID, 8, &ID)];
+        let created = backend.actuate(&Primitive::CreateContainer {
+            parent: DprcId::ROOT,
+            flags: None,
+        });
+        assert!(
+            matches!(created.outcome, Ok(Ok(Applied::Created(o))) if o == ObjectRef::new(Family::Dprc, CREATED)),
+            "{:?}",
+            created.outcome
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(verbs.len(), 1);
+        assert_eq!(
+            CreateContainer::decode_operands(&verbs[0]),
+            Some(CreateContainer(
+                dprc_options_mask(dprc::Options::DEFAULT),
+                None
+            ))
+        );
+    }
+
+    // A wire set-locked finds the container's parent and sends the verb there.
+    #[test]
+    fn a_wire_set_locked_rides_the_parent() {
+        let backend = echo_portal(vec![("dprc", 2)]);
+        let a = backend.actuate(&Primitive::SetLocked {
+            container: DprcId::new(2),
+            locked: true,
+        });
+        assert!(
+            matches!(a.outcome, Ok(Ok(Applied::Done))),
+            "{:?}",
+            a.outcome
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(verbs.len(), 1);
+        assert_eq!(
+            SetLocked::decode_operands(&verbs[0]),
+            Some(SetLocked(2, true))
+        );
+    }
+
+    // The wire move arms keep restool's plugged-state guard and send nothing
+    // (`restool/dprc_commands.c`:1555-1587).
+    #[test]
+    fn wire_moves_refuse_a_plugged_object() {
+        let object = ObjectRef::new(Family::Dpbp, 3);
+        for step in [
+            Primitive::Assign {
+                parent: DprcId::ROOT,
+                object,
+                child: DprcId::new(2),
+            },
+            Primitive::Unassign {
+                parent: DprcId::ROOT,
+                object,
+                child: DprcId::new(2),
+            },
+        ] {
+            let mut backend = echo_portal(vec![("dpbp", 3)]);
+            backend.carrier.get_mut().inner.inner.canned = vec![(GetObj::ID, 12, &[2, 0, 0, 0])];
+            let a = backend.actuate(&step);
+            assert!(
+                matches!(&a.outcome, Ok(Err(Error::RestoolGuard { detail }))
+                    if detail.contains("cannot be moved because it is currently in plugged state")),
+                "{step:?}: {:?}",
+                a.outcome
+            );
+            assert_eq!(backend.carrier().verbs(), [], "{step:?}");
+        }
     }
 
     // A firmware refusal stays the typed inner status; an absent object is restool's
