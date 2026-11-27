@@ -893,7 +893,8 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// `observe_dpsw` over its stable fields, its interfaces a named gap. A family whose
 /// observes are not wired here refuses loudly. dpdmux's are each root pool dpdmux's
 /// `observe_dpdmux` with its ports, its counters a named gap. dpseci's are each root pool
-/// dpseci's `observe_dpseci` whole, no gap named.
+/// dpseci's `observe_dpseci` whole, no gap named. dpcon's and dpmcp's are their root pool
+/// rows, no gap named.
 #[allow(clippy::too_many_lines)] // one arm per gated family, as the flips grow
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
@@ -1025,6 +1026,17 @@ fn family_reads(
                     });
                 reads.push((format!("observe_dpseci({})", row.object), read(stable)?));
             }
+            Ok((reads, Vec::new()))
+        }
+        // Both families boot resident (`docs/baseline/reference-environment.md`:41-42) and
+        // have no detail read, so the root rows compare without the discovery-side `drawn`.
+        // No gap is named (bead dpaa2-controlplane-lah.27.23).
+        Family::Dpcon | Family::Dpmcp => {
+            let rows = mc.observe_pool(None, gated).map(|r| {
+                let facts: Vec<_> = r.iter().map(|o| (o.object, &o.label, o.plugged)).collect();
+                format!("{facts:?}")
+            });
+            let reads = vec![(format!("observe_pool({gated})"), read(rows)?)];
             Ok((reads, Vec::new()))
         }
         other => Err(format!("no observe differential is wired for {other}")),
@@ -1728,7 +1740,7 @@ mod tests {
             reads(dpaa2_api::core::family::Family::Dpseci).unwrap(),
             (Vec::new(), Vec::new())
         );
-        assert!(reads(dpaa2_api::core::family::Family::Dpmcp).is_err());
+        assert!(reads(dpaa2_api::core::family::Family::Dpbp).is_err());
         assert_eq!(
             reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
             (Vec::new(), Vec::new())
@@ -1933,6 +1945,36 @@ mod tests {
                 && reading.contains("api_minor: 3"),
             "the whole detail compares: {reading}"
         );
+        assert_eq!(gaps, Vec::<String>::new());
+    }
+
+    /// The dpcon leg reads the root pool rows without `drawn` and names no gap (bead
+    /// dpaa2-controlplane-lah.27.23).
+    #[test]
+    fn dpcon_family_reads_compare_the_root_rows_and_name_no_gap() {
+        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+        let row = |id, drawn| ObservedPoolObject {
+            object: ObjectRef::new(dpaa2_api::core::family::Family::Dpcon, id),
+            label: RawLabel::from(""),
+            plugged: true,
+            drawn,
+        };
+        let mc = dpaa2_api::contract::fake::FakeBackend::new()
+            .with_pool_object(DprcId::ROOT, row(0, false))
+            .with_pool_object(DprcId::ROOT, row(1, true));
+        let run = dpaa2_verify::board::livediff::Run::Candidate;
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dpcon, run, &mc, &mc).unwrap();
+        let [(name, reading)] = &reads[..] else {
+            panic!("one reading of the root rows: {reads:?}");
+        };
+        assert_eq!(name, "observe_pool(dpcon)");
+        assert!(
+            reading.contains("dpcon.0") && reading.contains("dpcon.1"),
+            "{reading}"
+        );
+        assert!(!reading.contains("false"), "drawn stays out: {reading}");
         assert_eq!(gaps, Vec::<String>::new());
     }
 
