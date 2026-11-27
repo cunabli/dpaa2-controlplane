@@ -177,6 +177,89 @@ _dpbp_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPRC-1 rev2 sitting's candidate-leg attempt line: the portal
+// sent dprc.create_cont live and the referee paired it byte-equal with the tap.
+_dprc_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPRC-1/rev2-transcript@L169"
+	file:       "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl"
+	line:       169
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dprc on the portal,
+// the board confirmation every dprc row links. Its observe ran the census and
+// the family reads, get_connection among them, on both backends with no gap.
+_dprc_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPRC-1/rev2-transcript@L46"
+	file:       "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl"
+	line:       46
+	provenance: _pin
+}
+
+// The same sitting's candidate lock probe: six steps ok on a scratch dprc
+// with dprc on the portal, the label read back.
+_dprc_lockprobe: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPRC-1/rev2-transcript@L45"
+	file:       "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl"
+	line:       45
+	provenance: _pin
+}
+
+// The V-FLIP-DPRC-2 rev1 livediff verdict line: Equal over the connect face
+// with dprc on the portal.
+_dprc_connect_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPRC-2/rev1-transcript@L52"
+	file:       "models/board/V-FLIP-DPRC-2/verdicts/rev1-transcript.jsonl"
+	line:       52
+	provenance: _pin
+}
+
+// The portal's own dprc frames on the candidate legs: transcript attempt
+// lines and lock-probe capture lines.
+_dprc_witness: [ID=string]: dpaa2.#Evidence & {id: ID, provenance: _pin}
+_dprc_witness: {
+	"V-FLIP-DPRC-1/rev2-transcript@L168": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 168}
+	"V-FLIP-DPRC-1/rev2-transcript@L170": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 170}
+	"V-FLIP-DPRC-1/rev2-transcript@L178": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 178}
+	"V-FLIP-DPRC-1/rev2-transcript@L179": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 179}
+	"V-FLIP-DPRC-1/rev2-transcript@L182": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 182}
+	"V-FLIP-DPRC-1/rev2-transcript@L288": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 288}
+	"V-FLIP-DPRC-1/rev2-transcript@L635": {file: "models/board/V-FLIP-DPRC-1/verdicts/rev2-transcript.jsonl", line: 635}
+	"V-FLIP-DPRC-2/rev1-transcript@L62": {file: "models/board/V-FLIP-DPRC-2/verdicts/rev1-transcript.jsonl", line: 62}
+	"V-FLIP-DPRC-2/rev1-transcript@L71": {file: "models/board/V-FLIP-DPRC-2/verdicts/rev1-transcript.jsonl", line: 71}
+	"V-FLIP-DPRC-2/rev1-transcript@L77": {file: "models/board/V-FLIP-DPRC-2/verdicts/rev1-transcript.jsonl", line: 77}
+	"V-FLIP-DPRC-2/rev1-transcript@L80": {file: "models/board/V-FLIP-DPRC-2/verdicts/rev1-transcript.jsonl", line: 80}
+	"V-FLIP-DPRC-1/capture-lockprobe-portal@L4": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 4}
+	"V-FLIP-DPRC-1/capture-lockprobe-portal@L218": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 218}
+	"V-FLIP-DPRC-1/capture-lockprobe-portal@L426": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 426}
+	"V-FLIP-DPRC-1/capture-lockprobe-portal@L642": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 642}
+	"V-FLIP-DPRC-1/capture-lockprobe-portal@L1070": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 1070}
+}
+
+// dprc.get_res_ids is encoded and gated, its instance owed: the verb is
+// harness-only, the encoder rests on its header-layout fixture, and the
+// corpus names the gap until a sitting banks a 0x15c frame.
+_dprc_res_ids_owed: [
+	dpaa2.#Evidence & {
+		id:         "findings/mc-response-surface@L174"
+		file:       "docs/findings/mc-response-surface.md"
+		line:       174
+		provenance: _pin
+	},
+	dpaa2.#Evidence & {
+		id:         "dpaa2-hal/get_res_ids_matches_the_header_layout@L2176"
+		file:       "crates/dpaa2-hal/src/families/dprc.rs"
+		line:       2176
+		provenance: _pin
+	},
+	dpaa2.#Evidence & {
+		id:         "dpaa2-verify/capture_corpus-UNCOVERED@L80"
+		file:       "crates/dpaa2-verify/tests/capture_corpus.rs"
+		line:       80
+		provenance: _pin
+	},
+]
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -260,24 +343,24 @@ _ledger_rows: {
 	"dpni.get_statistics": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1362"], _dpni_verdict]}
 	"dpni.open": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1348"], _dpni_verdict]}
 	"dpni.set_prim_mac": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-2-set-prim-mac@L58"], _dpni_verdict]}
-	"dprc.assign": {backend: "restool"}
-	"dprc.close": {backend: "restool"}
-	"dprc.connect": {backend: "restool"}
-	"dprc.create_cont": {backend: "restool"}
-	"dprc.destroy_cont": {backend: "restool"}
-	"dprc.disconnect": {backend: "restool"}
-	"dprc.get_attr": {backend: "restool"}
-	"dprc.get_connection": {backend: "restool"}
-	"dprc.get_obj": {backend: "restool"}
-	"dprc.get_obj_count": {backend: "restool"}
-	"dprc.get_pool": {backend: "restool"}
-	"dprc.get_pool_count": {backend: "restool"}
-	"dprc.get_res_count": {backend: "restool"}
-	"dprc.get_res_ids": {backend: "restool"}
-	"dprc.open": {backend: "restool"}
-	"dprc.set_locked": {backend: "restool"}
-	"dprc.set_obj_label": {backend: "restool"}
-	"dprc.unassign": {backend: "restool"}
+	"dprc.assign": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L14290"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L288"], _dprc_verdict]}
+	"dprc.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-00-selftest@L202"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L170"], _dprc_verdict]}
+	"dprc.connect": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18708"], _dprc_witness["V-FLIP-DPRC-2/rev1-transcript@L71"], _dprc_witness["V-FLIP-DPRC-2/rev1-transcript@L80"], _dprc_connect_verdict]}
+	"dprc.create_cont": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12210"], _dprc_sitting, _dprc_witness["V-FLIP-DPRC-2/rev1-transcript@L62"], _dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L4"], _dprc_verdict]}
+	"dprc.destroy_cont": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-06-step-7-typed-teardown@L10332"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L635"], _dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L1070"], _dprc_verdict]}
+	"dprc.disconnect": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-04-step-3-switched-converge@L21362"], _dprc_witness["V-FLIP-DPRC-2/rev1-transcript@L77"], _dprc_connect_verdict]}
+	"dprc.get_attr": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12762"], _dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L426"], _dprc_verdict]}
+	"dprc.get_connection": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1356"], _dprc_verdict]}
+	"dprc.get_obj": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-00-selftest@L8"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L179"], _dprc_verdict]}
+	"dprc.get_obj_count": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-00-selftest@L6"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L178"], _dprc_verdict]}
+	"dprc.get_pool": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1022"], _dprc_verdict]}
+	"dprc.get_pool_count": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1020"], _dprc_verdict]}
+	"dprc.get_res_count": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1024"], _dprc_verdict]}
+	"dprc.get_res_ids": {backend: "portal", evidence: _dprc_res_ids_owed}
+	"dprc.open": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-00-selftest@L4"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L168"], _dprc_verdict]}
+	"dprc.set_locked": {backend: "portal", evidence: [_dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L642"], _dprc_lockprobe, _dprc_verdict]}
+	"dprc.set_obj_label": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-01-create---label-scratch-child-dprc-as-vdpsw2@L212"], _dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L218"], _dprc_lockprobe, _dprc_verdict]}
+	"dprc.unassign": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-3-dprc-wiring@L72"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L182"], _dprc_verdict]}
 	"dprtc.close": {backend: "restool"}
 	"dprtc.create": {backend: "restool"}
 	"dprtc.destroy": {backend: "restool"}

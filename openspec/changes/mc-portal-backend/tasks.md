@@ -189,7 +189,7 @@
       one family per step against an otherwise-restool baseline, board
       confirmations batched per sitting; verify each family's ledger row
       flips with evidence before the next starts.
-- [ ] 7.4 Gate dprc last (create/destroy/assign/connect/label/observe —
+- [x] 7.4 Gate dprc last (create/destroy/assign/connect/label/observe —
       the verbs every family's wiring rides); verify the full-portal run
       of the frozen MVP suite matches the restool baseline settled state
       and the ledger shows no restool default remaining.

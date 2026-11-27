@@ -37,7 +37,7 @@ pub enum Backend {
 /// The ledger projected per family, transcribed from the exported ledger and re-derived
 /// against it by a `cfg(test)` check (mc-portal-backend design D5).
 pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
-    (Family::Dprc, Backend::Restool),
+    (Family::Dprc, Backend::Portal),
     (Family::Dpni, Backend::Portal),
     (Family::Dpmac, Backend::Portal),
     (Family::Dpbp, Backend::Portal),
@@ -1217,8 +1217,8 @@ mod tests {
     }
 
     // One family flipped onto the portal: its creates, destroys, and MAC writes ride the
-    // portal, while every dprc-owned step and every other family stays on restool
-    // (mc-portal-backend design D8, D16).
+    // portal, and so does every dprc-owned step since the dprc flip; the rescan and every
+    // family outside the ledger stay on restool (mc-portal-backend design D8, D16).
     #[test]
     fn primitives_route_by_the_owning_family() {
         let flipped = LEDGER_PROJECTION.map(|(family, backend)| {
@@ -1245,16 +1245,16 @@ mod tests {
                 dpni: DpniId::new(1),
                 mac: MacAddr::new([0; 6]),
             },
-        ];
-        for step in &on_portal {
-            assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
-        }
-        let on_restool = [
             Primitive::SetPlugged {
                 container: DprcId::ROOT,
                 object: dpni,
                 plugged: true,
             },
+        ];
+        for step in &on_portal {
+            assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
+        }
+        let on_restool = [
             Primitive::Rescan,
             Primitive::Create {
                 family: Family::Dpci,

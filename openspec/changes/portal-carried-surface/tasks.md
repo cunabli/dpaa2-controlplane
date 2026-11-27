@@ -44,13 +44,13 @@
       carried-surface probe found the latter uncarried — the re-derived
       surface, not the hand inventory, is the scope); verify contract
       suite and precondition green.
-- [ ] 3.3 dpsw: carry its observe/create/destroy trio; verify as 3.2.
+- [x] 3.3 dpsw: carry its observe/create/destroy trio; verify as 3.2.
       (observe and create sealed; the destroy waits on the shared
       open-a-destroyed-object board probe — bead teb.9, blocker lah.27)
-- [ ] 3.4 dpdmux: carry its trio; verify as 3.2.
+- [x] 3.4 dpdmux: carry its trio; verify as 3.2.
       (create and the composed observe sealed — the first dispatch-built
       read; destroy waits on the shared probe — bead teb.10)
-- [ ] 3.5 dpseci: carry its trio; verify as 3.2.
+- [x] 3.5 dpseci: carry its trio; verify as 3.2.
       (observe and create sealed, destroy row settled single-family;
       destroy waits on the shared probe — bead teb.11)
 - [x] 3.6 dpcon, dpmcp, dpbp: carry the remaining pool creates; verify
