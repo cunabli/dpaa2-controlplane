@@ -66,15 +66,18 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 
 /// Compiled verbs with no banked instance, named so a new gap fails until
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
-/// The list is empty. The dprc `set_locked` entry went stale when the
-/// V-FLIP-DPRC-1 rev2 lock probe banked the first `dprc set-locked` frames
-/// under the tap (bead dpaa2-controlplane-lah.28.4). The vum gaps (dpio,
-/// dpcon, dpmcp `GET_API_VERSION`) are closed: V-FLIP-DPIO-1 banked all
-/// three, dpio compiled first, and dpcon and dpmcp followed. The
+/// The dprc `get_res_ids` encoder landed capture-less by ruling (bead
+/// dpaa2-controlplane-lah.28.6), layout-backed from the header; its row
+/// retires when a sitting banks a 0x15c frame, a `restool dprc list` under
+/// the tap (the 8.2 sitting is the candidate). The dprc `set_locked` entry
+/// went stale when the V-FLIP-DPRC-1 rev2 lock probe banked the first `dprc
+/// set-locked` frames under the tap (bead dpaa2-controlplane-lah.28.4). The
+/// vum gaps (dpio, dpcon, dpmcp `GET_API_VERSION`) are closed: V-FLIP-DPIO-1
+/// banked all three, dpio compiled first, and dpcon and dpmcp followed. The
 /// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
 /// probe rev1 banked the first dpmac destroy and recreate (bead
 /// dpaa2-controlplane-lah.26.7).
-const UNCOVERED: &[(&str, &str)] = &[];
+const UNCOVERED: &[(&str, &str)] = &[("dprc", "get_res_ids")];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -187,7 +190,11 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let run = run(&corpora);
     let err = check_uncovered(&run.covered, UNCOVERED).unwrap_err();
     assert!(err.contains("set_prim_mac"), "{err}");
-    let named = [("dpni", "set_prim_mac"), ("dprc", "get_obj")];
+    let named = [
+        ("dpni", "set_prim_mac"),
+        ("dprc", "get_res_ids"),
+        ("dprc", "get_obj"),
+    ];
     let stale = check_uncovered(&run.covered, &named).unwrap_err();
     assert!(
         stale.contains("get_obj") && stale.contains("stale"),

@@ -31,8 +31,8 @@ pub use families::dpmcp::Dpmcp;
 pub use families::dpni::{Dpni, DpniAttributes, DpniLinkState};
 pub use families::dprc::{
     DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcAttributes,
-    DprcConnection, DprcObject, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint,
-    Label, NameRefusal, ObjectType, ResourceType,
+    DprcConnection, DprcObject, DprcResIdsRange, DpseciCreate, DpswBroadcast, DpswCreate,
+    DpswFlooding, Endpoint, Label, NameRefusal, ObjectType, ResourceType,
 };
 pub use families::dpseci::{Dpseci, DpseciAttributes, TxQueue};
 pub use families::dpsw::{Dpsw, DpswAttributes, DpswCounter, DpswTaildrop};

@@ -362,6 +362,30 @@ pub struct DprcConnection {
     pub state: i32,
 }
 
+/// The cursor `GET_RES_IDS` carries both ways: `struct dprc_res_ids_range_desc`
+/// (`restool/mc_v10/fsl_dprc.h`:317), the caller sending back the previous
+/// answer until the status reads last (`restool/dprc_commands.c`:629-652).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DprcResIdsRange {
+    /// `enum dprc_iter_status` (`restool/mc_v10/fsl_dprc.h`:302): 0 first,
+    /// 1 more, 2 last. The wire holds seven bits, six at params byte 5 bits
+    /// 2-7 and one at params byte 6 bit 0 (`restool/mc_v10/fsl_dprc_cmd.h`:185-189);
+    /// the encode writes the low seven.
+    pub iter_status: u8,
+    /// The range's first id, le32 at params byte 8.
+    pub base_id: u32,
+    /// The range's last id, le32 at params byte 12.
+    pub last_id: u32,
+}
+
+/// Write a [`DprcResIdsRange`] at its `struct dprc_cmd_get_res_ids` offsets.
+fn set_range(frame: &mut Frame, range: DprcResIdsRange) {
+    frame.set_param_u8(5, (range.iter_status & 0x3f) << 2);
+    frame.set_param_u8(6, (range.iter_status >> 6) & 0x1);
+    frame.set_param_u32(8, range.base_id);
+    frame.set_param_u32(12, range.last_id);
+}
+
 /// Write `bytes` from params offset `at`; a fresh frame's zeros pad the rest.
 fn set_bytes(frame: &mut Frame, at: usize, bytes: &[u8]) {
     for (offset, &byte) in bytes.iter().enumerate() {
@@ -517,6 +541,43 @@ family_verbs! {
             Some(GetResCount(ResourceType::try_from(field_text(&field)?).ok()?))
         }
         decode |response| { response.param_u32(0) }
+    }
+
+    /// `DPRC_CMDID_GET_RES_IDS`: the cursor and the type of `struct
+    /// dprc_cmd_get_res_ids` (`restool/mc_v10/fsl_dprc_cmd.h`:191), the type at
+    /// params 16 (`restool/mc_v10/dprc.c`:609-618). The readback is the next
+    /// cursor, `struct dprc_rsp_get_res_ids` at the same offsets
+    /// (`restool/mc_v10/fsl_dprc_cmd.h`:201; `restool/mc_v10/dprc.c`:627-631).
+    /// restool masks the high status bit with 0x40 before a one-bit shift-0
+    /// field, so it always sends 0 there; the encode places it as the decode
+    /// reads it, the same bytes for every enum value.
+    GetResIds(pub ResourceType, pub DprcResIdsRange) as "get_res_ids" = CommandId::v1(0x15c), Capabilities::NONE => DprcResIdsRange {
+        encode |GetResIds(ResourceType(name), range), frame| {
+            set_range(frame, *range);
+            set_bytes(frame, 16, name);
+        }
+        decode_operands |frame| {
+            // Status bits outside the seven-bit field are pad the encode never writes.
+            if frame.param_u8(5) & 0x3 != 0 || frame.param_u8(6) & !0x1 != 0 {
+                return None;
+            }
+            let field = field16(frame, 16);
+            Some(GetResIds(
+                ResourceType::try_from(field_text(&field)?).ok()?,
+                DprcResIdsRange {
+                    iter_status: (frame.param_u8(6) << 6) | (frame.param_u8(5) >> 2),
+                    base_id: frame.param_u32(8),
+                    last_id: frame.param_u32(12),
+                },
+            ))
+        }
+        decode |response| {
+            DprcResIdsRange {
+                iter_status: ((response.param_u8(6) & 0x1) << 6) | (response.param_u8(5) >> 2),
+                base_id: response.param_u32(8),
+                last_id: response.param_u32(12),
+            }
+        }
     }
 
     /// `DPRC_CMDID_GET_CONNECTION`: endpoint 1 in `struct
@@ -2112,6 +2173,52 @@ mod tests {
     }
 
     #[test]
+    fn get_res_ids_matches_the_header_layout() {
+        // No banked capture carries 0x15c1; layout-backed by ruling until a sitting
+        // banks one (bead dpaa2-controlplane-lah.28.6): status 1 at params byte 5 bits
+        // 2-7, base 0x10 at 8, last 0x1f at 12, type at 16 (`fsl_dprc_cmd.h`:191).
+        let layout: [u8; 64] = [
+            0x00, 0x00, 0x01, 0x00, 0x3a, 0x01, 0xc1, 0x15, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
+            0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00, 0x62, 0x70, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        let range = DprcResIdsRange {
+            iter_status: 1,
+            base_id: 0x10,
+            last_id: 0x1f,
+        };
+        let bp = ResourceType::try_from("bp").unwrap();
+        assert_eq!(sent(token_of(&layout), GetResIds(bp, range)).0, layout);
+        // The seventh status bit rides params byte 6 bit 0 (`fsl_dprc_cmd.h`:188-189).
+        let high = DprcResIdsRange {
+            iter_status: 0x41,
+            ..range
+        };
+        let frame = sent(token_of(&layout), GetResIds(bp, high));
+        assert_eq!((frame.param_u8(5), frame.param_u8(6)), (0x04, 0x01));
+    }
+
+    #[test]
+    fn get_res_ids_decodes_the_header_cursor() {
+        // `struct dprc_rsp_get_res_ids` (`restool/mc_v10/fsl_dprc_cmd.h`:201): status 2
+        // read over set pad bits in bytes 5-6, pad byte 7 left at the echo, base 0x20,
+        // last 0x3e.
+        let declared = [
+            0x0b, 0xfe, 0xa5, 0x20, 0x00, 0x00, 0x00, 0x3e, 0x00, 0x00, 0x00,
+        ];
+        assert_eq!(
+            GetResIds::decode(&answer_with(5, &declared)),
+            DprcResIdsRange {
+                iter_status: 2,
+                base_id: 0x20,
+                last_id: 0x3e,
+            }
+        );
+    }
+
+    #[test]
     fn create_dpni_places_the_filter_opr_and_key_operands() {
         // No banked capture sets these nonzero; offsets follow the packed
         // `struct dpni_cmd_create` (`fsl_dpni_cmd.h`:82-107) until the dpni sitting banks one.
@@ -2678,6 +2785,18 @@ mod tests {
         let mut frame = encoded(&SetLocked(2, true), 0);
         frame.set_param_u8(0, 2);
         assert_eq!(SetLocked::decode_operands(&frame), None);
+        // Status pad bits around the seven-bit cursor field.
+        let range = DprcResIdsRange {
+            iter_status: 0,
+            base_id: 0,
+            last_id: 0,
+        };
+        let bp = ResourceType::try_from("bp").unwrap();
+        for (at, pad) in [(5, 0x01), (6, 0x02)] {
+            let mut frame = encoded(&GetResIds(bp, range), 0);
+            frame.set_param_u8(at, pad);
+            assert_eq!(GetResIds::decode_operands(&frame), None);
+        }
         // A label field with no NUL.
         let mut frame = encoded(&CreateContainer(0, Label::try_from("x").ok()), 0);
         set_bytes(&mut frame, 16, &[b'x'; 16]);

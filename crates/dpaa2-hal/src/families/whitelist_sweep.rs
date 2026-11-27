@@ -220,7 +220,7 @@ fn every_verb_requires_what_its_row_states() {
         .map(|(label, id, requires)| format!("{label} = {:#06x}: declares {requires:?}", id.raw()))
         .collect();
     assert!(red.is_empty(), "capability drift: {red:#?}");
-    assert_eq!(checked.len(), 55 + 11);
+    assert_eq!(checked.len(), 56 + 11);
 }
 
 #[test]
@@ -237,8 +237,8 @@ fn the_sweep_covers_every_variant() {
         super::dpmcp::VERBS.len(),
         super::dpseci::VERBS.len(),
     ];
-    assert_eq!(counts, [33, 3, 6, 4, 3, 1, 1, 1, 1, 2]);
-    assert_eq!(every_word().len(), 55 + 11 + 9 + 1);
+    assert_eq!(counts, [34, 3, 6, 4, 3, 1, 1, 1, 1, 2]);
+    assert_eq!(every_word().len(), 56 + 11 + 9 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of
