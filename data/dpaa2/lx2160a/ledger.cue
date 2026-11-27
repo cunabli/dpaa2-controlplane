@@ -139,6 +139,25 @@ _dpcon_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-FLIP-DPMCP-1 rev1 sitting's candidate-leg attempt line: the portal
+// sent dpmcp.create live and the referee paired it byte-equal with the tap.
+_dpmcp_sitting: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPMCP-1/rev1-transcript@L69"
+	file:       "models/board/V-FLIP-DPMCP-1/verdicts/rev1-transcript.jsonl"
+	line:       69
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpmcp on the portal,
+// the board confirmation every dpmcp row links. Its family observe read the
+// 52 boot-resident dpmcp root rows live, so it confirms the attributes too.
+_dpmcp_verdict: dpaa2.#Evidence & {
+	id:         "V-FLIP-DPMCP-1/rev1-transcript@L62"
+	file:       "models/board/V-FLIP-DPMCP-1/verdicts/rev1-transcript.jsonl"
+	line:       62
+	provenance: _pin
+}
+
 _ledger_rows: {
 	"dpaiop.close": {backend: "restool"}
 	"dpaiop.create": {backend: "restool"}
@@ -204,12 +223,12 @@ _ledger_rows: {
 	"dpmac.get_counter": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L240"], _dpmac_verdict]}
 	"dpmac.get_mac_addr": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L222"], _dpmac_verdict]}
 	"dpmac.open": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-02-step-1-flat-converge@L216"], _dpmac_verdict]}
-	"dpmcp.close": {backend: "restool"}
-	"dpmcp.create": {backend: "restool"}
-	"dpmcp.destroy": {backend: "restool"}
-	"dpmcp.get_api_version": {backend: "restool"}
-	"dpmcp.get_attr": {backend: "restool"}
-	"dpmcp.open": {backend: "restool"}
+	"dpmcp.close": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L400"], _dpmcp_verdict]}
+	"dpmcp.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5434"], _dpmcp_sitting, _dpmcp_verdict]}
+	"dpmcp.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L1278"], _dpmcp_verdict]}
+	"dpmcp.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L972"], _dpmcp_verdict]}
+	"dpmcp.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L398"], _dpmcp_verdict]}
+	"dpmcp.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L396"], _dpmcp_verdict]}
 	"dpmng.get_version": {backend: "restool"}
 	"dpni.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376"], _dpni_verdict]}
 	"dpni.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990"], _dpni_sitting, _dpni_verdict]}
