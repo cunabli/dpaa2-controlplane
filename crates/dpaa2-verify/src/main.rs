@@ -229,6 +229,11 @@ enum Command {
         /// id; the tap banks the frames.
         #[arg(long)]
         dead_open: bool,
+        /// The lock probe (bead dpaa2-controlplane-lah.28.1): after each leg's teardown, a
+        /// scratch container is created, labelled, read back, locked, unlocked, and
+        /// destroyed through the leg's own backend; the tap banks the frames. dprc only.
+        #[arg(long)]
+        lock_probe: bool,
     },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
@@ -667,6 +672,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             create_args,
             probe,
             dead_open,
+            lock_probe,
         } => run_livediff(
             &trace,
             &route,
@@ -686,6 +692,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 .as_ref()
                 .map(|(family, flags)| (*family, flags.as_slice())),
             dead_open,
+            lock_probe,
         ),
         Command::Snapshot { what } => run_snapshot(what),
     }
@@ -708,6 +715,7 @@ fn stamp_kmsg(marker: &str) {
 /// Runs the live differential with `route` moving one family on the
 /// candidate leg, writes the report and the kernel log window beside the
 /// transcript, and exits nonzero unless the candidate passed.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one argument per livediff flag
 fn run_livediff(
     trace: &Path,
     route: &str,
@@ -716,6 +724,7 @@ fn run_livediff(
     create_args: &dpaa2_verify::board::adapter::CreateArgs,
     probe: Option<(dpaa2_api::core::family::Family, &[String])>,
     dead_open: bool,
+    lock_probe: bool,
 ) -> Result<ExitCode, String> {
     use dpaa2_api::core::family::Family;
     use dpaa2_verify::board::livediff;
@@ -724,6 +733,9 @@ fn run_livediff(
     // A refused open is the probe's pass, so an unwired family refuses before the board.
     if dead_open && gated != Family::Dpsw {
         return Err(format!("dead-open is not wired for {gated}"));
+    }
+    if lock_probe && gated != Family::Dprc {
+        return Err(format!("lock-probe is not wired for {gated}"));
     }
     let candidate = Southbound::route(gated, backend)?;
     let json =
@@ -754,6 +766,7 @@ fn run_livediff(
     };
     let mut family = |run| family_reads(gated, run, &instrument, &portal);
     let mut dead = |run, id| dead_read(run, id, &instrument, &portal);
+    let mut lock = |run, step| lock_step(run, step, &instrument, &portal);
     let report = livediff::run(
         &livediff::Differential {
             trace: &parsed,
@@ -764,6 +777,7 @@ fn run_livediff(
             create_args,
             probe,
             dead_open,
+            lock_probe,
         },
         &mut livediff::Seams {
             build: &mut leg_wire,
@@ -771,6 +785,7 @@ fn run_livediff(
             census: &mut census,
             family: &mut family,
             dead_open: &mut dead,
+            lock_probe: &mut lock,
             io: &mut LiveBoard,
             transcript: &mut out,
             recorder: Some(&mut recorder),
@@ -874,6 +889,44 @@ fn dead_read(
     mc.observe_dpsw(dpaa2_api::core::model::DprcId::ROOT, object)
         .map(|d| format!("{d:?}"))
         .map_err(|e| e.to_string())
+}
+
+/// One lock-probe step through `run`'s backend (bead dpaa2-controlplane-lah.28.1), by
+/// the intent verbs production drives containers with.
+fn lock_step(
+    run: dpaa2_verify::board::livediff::Run,
+    step: dpaa2_verify::board::livediff::LockStep,
+    restool: &dyn dpaa2_api::contract::McControl,
+    portal: &dyn dpaa2_api::contract::McControl,
+) -> Result<String, String> {
+    use dpaa2_api::core::model::DprcId;
+    use dpaa2_api::core::types::ConstructName;
+    use dpaa2_verify::board::livediff::{LOCK_PROBE_CREATE_LABEL, LOCK_PROBE_LABEL, LockStep};
+    let mc = match run {
+        dpaa2_verify::board::livediff::Run::Baseline => restool,
+        dpaa2_verify::board::livediff::Run::Candidate => portal,
+    };
+    let done = |()| String::new();
+    match step {
+        LockStep::Create => mc
+            .dprc_create(
+                DprcId::ROOT,
+                dpaa2_api::families::dprc::Options::DEFAULT,
+                &ConstructName::from(LOCK_PROBE_CREATE_LABEL),
+            )
+            .map(|id| id.into_inner().to_string()),
+        LockStep::Label(id) => mc
+            .dprc_set_label(id, &ConstructName::from(LOCK_PROBE_LABEL))
+            .map(done),
+        LockStep::ReadLabel(id) => mc.observe_container(id).and_then(|c| {
+            c.map(|c| c.label.as_str().to_owned())
+                .ok_or_else(|| dpaa2_api::core::error::Error::Backend(format!("{id} not found")))
+        }),
+        LockStep::Lock(id) => mc.dprc_set_locked(id, true).map(done),
+        LockStep::Unlock(id) => mc.dprc_set_locked(id, false).map(done),
+        LockStep::Destroy(id) => mc.dprc_destroy(id).map(done),
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// The families production reads with `observe_pool`: the pool families (pool.rs), the
@@ -1708,6 +1761,41 @@ mod tests {
                 .collect();
             assert!(Cli::try_parse_from(partial).is_err());
         }
+    }
+
+    /// `--lock-probe` refuses any route but dprc before the board is touched (bead
+    /// dpaa2-controlplane-lah.28.1).
+    #[test]
+    fn livediff_lock_probe_refuses_a_non_dprc_route() {
+        let run = RunClass {
+            class: TrafficClass::ObjectLifecycleOnly,
+            flagged: false,
+        };
+        let refused = run_livediff(
+            Path::new("unread.json"),
+            "dpni=portal",
+            run,
+            Path::new("unwritten"),
+            &dpaa2_verify::board::adapter::CreateArgs::default(),
+            None,
+            false,
+            true,
+        );
+        assert_eq!(refused, Err("lock-probe is not wired for dpni".to_owned()));
+        assert!(
+            Cli::try_parse_from([
+                "v",
+                "livediff",
+                "--trace",
+                "t.json",
+                "--route",
+                "dprc=portal",
+                "--transcript",
+                "r",
+                "--lock-probe",
+            ])
+            .is_ok()
+        );
     }
 
     /// dprc's observe-differential leg names the inventory, each root dpni's far end, and

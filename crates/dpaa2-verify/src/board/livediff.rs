@@ -467,6 +467,41 @@ pub fn dead_open_tag(run: Run) -> String {
     }
 }
 
+/// The tap tag of a lock-probe choreography through `run`'s backend.
+#[must_use]
+pub fn lock_probe_tag(run: Run) -> String {
+    match run {
+        Run::Baseline => "lockprobe-restool".to_owned(),
+        Run::Candidate => "lockprobe-portal".to_owned(),
+    }
+}
+
+/// The label the lock probe stamps on its scratch container.
+pub const LOCK_PROBE_LABEL: &str = "vlock";
+
+/// The label the lock probe creates its scratch container with, other than
+/// [`LOCK_PROBE_LABEL`] so the read-back witnesses the stamp, not the create.
+pub const LOCK_PROBE_CREATE_LABEL: &str = "vlock-new";
+
+/// One step of the lock probe's choreography on a scratch child of the root (bead
+/// dpaa2-controlplane-lah.28.1), in the order the probe runs them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockStep {
+    /// Creates the scratch container labelled [`LOCK_PROBE_CREATE_LABEL`]; `Ok` carries
+    /// its ordinal.
+    Create,
+    /// Stamps [`LOCK_PROBE_LABEL`] on the scratch container.
+    Label(DprcId),
+    /// Reads the scratch container's label back; `Ok` carries the label read.
+    ReadLabel(DprcId),
+    /// Locks the scratch container.
+    Lock(DprcId),
+    /// Unlocks the scratch container.
+    Unlock(DprcId),
+    /// Destroys the scratch container.
+    Destroy(DprcId),
+}
+
 /// The tap tag of an observe-differential read through `run`'s backend.
 #[must_use]
 pub fn observe_tag(run: Run) -> String {
@@ -659,6 +694,9 @@ pub struct Seams<'a> {
     /// One observe of the gated family's object with this board id through `run`'s
     /// backend: `Ok` renders an accepted observe, `Err` the refusal, verbatim.
     pub dead_open: &'a mut dyn FnMut(Run, u32) -> Result<String, String>,
+    /// One lock-probe step through `run`'s backend: `Ok` carries the step's reading (see
+    /// [`LockStep`]), `Err` the refusal, verbatim.
+    pub lock_probe: &'a mut dyn FnMut(Run, LockStep) -> Result<String, String>,
     /// Read-backs and sysfs.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
@@ -688,6 +726,10 @@ pub struct Differential<'a> {
     /// after each leg's teardown, one observe of the dead gated-family id through that
     /// leg's own backend, which must refuse; the tap bracket banks the MC status frames.
     pub dead_open: bool,
+    /// The lock probe (bead dpaa2-controlplane-lah.28.1): after each leg's teardown, a
+    /// scratch container created, labelled, read back, locked, unlocked, and destroyed
+    /// through that leg's own backend; the tap bracket banks the frames.
+    pub lock_probe: bool,
 }
 
 /// What one completed leg left.
@@ -1030,6 +1072,11 @@ fn leg(
     {
         return Ok(Err(why));
     }
+    if d.lock_probe
+        && let Err(why) = lock_probe(seams, run)?
+    {
+        return Ok(Err(why));
+    }
     Ok(Ok(LegResult {
         records,
         observed: observed.unwrap_or_else(|| floor.clone()),
@@ -1090,6 +1137,121 @@ fn dead_open(
         }),
         Err(_) => Ok(()),
     })
+}
+
+/// The lock probe (bead dpaa2-controlplane-lah.28.1): the six [`LockStep`]s on a scratch
+/// child of the root through the leg's own backend, under one tap bracket, and one
+/// `lock-probe` transcript line keeping every step's outcome verbatim. Unlike the dead
+/// open, no step outcome fails the leg: parity between the legs' lines is judged at
+/// banking, not here. A failed create skips the rest. A scratch container the probe
+/// could not destroy lands a `lock-probe-stranded` line naming it for the operator.
+fn lock_probe(seams: &mut Seams<'_>, run: Run) -> Result<Result<(), Incomplete>, String> {
+    let mut out = None;
+    let probe = &mut *seams.lock_probe;
+    let mut bracket = || out = Some(lock_choreography(&mut |step| probe(run, step)));
+    match seams.recorder.as_mut() {
+        Some(recorder) => {
+            if let Err(error) = recorder.step(&lock_probe_tag(run), &mut bracket) {
+                return Ok(Err(Incomplete::Failed { run, error }));
+            }
+        }
+        None => bracket(),
+    }
+    let probed = out.expect("the bracket ran the lock probe");
+    let scratch = probed.scratch.map(|id| id.to_string());
+    write_line(
+        seams.transcript,
+        &serde_json::json!({
+            "kind": "lock-probe",
+            "run": run.as_str(),
+            "scratch": scratch,
+            "steps": probed.steps,
+            "label_readback": probed.readback,
+        }),
+    )?;
+    if let (Some(scratch), Some(locked)) = (scratch, probed.stranded) {
+        let unlock = if locked {
+            format!("restool dprc set-locked {scratch} --locked=0; ")
+        } else {
+            String::new()
+        };
+        write_line(
+            seams.transcript,
+            &serde_json::json!({
+                "kind": "lock-probe-stranded",
+                "run": run.as_str(),
+                "scratch": scratch,
+                "locked": locked,
+                "cleanup": format!("{unlock}restool dprc destroy {scratch}"),
+            }),
+        )?;
+    }
+    Ok(Ok(()))
+}
+
+/// What one leg's lock probe left.
+struct LockProbed {
+    /// The scratch container, when the create took.
+    scratch: Option<DprcId>,
+    /// Each [`LockStep`]'s outcome in order: `ok`, the refusal, a label `mismatch`, or
+    /// `skipped`.
+    steps: Vec<String>,
+    /// The label the read-back returned.
+    readback: Option<String>,
+    /// `Some(locked)` when the scratch container survives the probe.
+    stranded: Option<bool>,
+}
+
+/// Runs the six [`LockStep`]s through `step`.
+fn lock_choreography(step: &mut dyn FnMut(LockStep) -> Result<String, String>) -> LockProbed {
+    let created = step(LockStep::Create).and_then(|ordinal| {
+        ordinal
+            .parse()
+            .map(DprcId::new)
+            .map_err(|e| format!("scratch ordinal `{ordinal}`: {e}"))
+    });
+    let id = match created {
+        Ok(id) => id,
+        Err(error) => {
+            let mut steps = vec![error];
+            steps.resize(6, "skipped".to_owned());
+            return LockProbed {
+                scratch: None,
+                steps,
+                readback: None,
+                stranded: None,
+            };
+        }
+    };
+    let render = |r: &Result<String, String>| match r {
+        Ok(_) => "ok".to_owned(),
+        Err(e) => e.clone(),
+    };
+    let label = step(LockStep::Label(id));
+    let read = step(LockStep::ReadLabel(id));
+    let lock = step(LockStep::Lock(id));
+    let unlock = step(LockStep::Unlock(id));
+    let destroy = step(LockStep::Destroy(id));
+    let read_outcome = match &read {
+        Ok(text) if text != LOCK_PROBE_LABEL => {
+            format!("mismatch: read `{text}`, stamped `{LOCK_PROBE_LABEL}`")
+        }
+        _ => render(&read),
+    };
+    let locked = lock.is_ok() && unlock.is_err();
+    LockProbed {
+        scratch: Some(id),
+        steps: vec![
+            "ok".to_owned(),
+            render(&label),
+            read_outcome,
+            render(&lock),
+            render(&unlock),
+            render(&destroy),
+        ],
+        readback: read.ok(),
+        stranded: (locked || destroy.is_err()).then_some(locked),
+    }
 }
 
 /// The first step whose refusal legs no equivalence class explains; explained
@@ -1433,11 +1595,16 @@ mod tests {
         )
     }
 
-    /// The dead-open seam and the tap that brackets it, when the probe runs.
-    type DeadOpen<'a> = (
-        &'a mut dyn FnMut(Run, u32) -> Result<String, String>,
-        &'a mut dyn Recorder,
-    );
+    /// The post-teardown probe a differential runs.
+    enum Probe<'a> {
+        /// The dead-open seam.
+        DeadOpen(&'a mut dyn FnMut(Run, u32) -> Result<String, String>),
+        /// The lock-probe seam.
+        Lock(&'a mut dyn FnMut(Run, LockStep) -> Result<String, String>),
+    }
+
+    /// A post-teardown probe and the tap that brackets it, when one runs.
+    type Tapped<'a> = (Probe<'a>, &'a mut dyn Recorder);
 
     /// [`differential_looking`], with the gated family's leg read through `family`.
     #[allow(clippy::too_many_arguments)] // one argument per seam the differential drives
@@ -1449,7 +1616,7 @@ mod tests {
         family: &mut dyn FnMut(Run) -> Result<FamilyReads, String>,
         create_args: &CreateArgs,
         probe: Option<(Family, &[String])>,
-        dead_open: Option<DeadOpen<'_>>,
+        tapped: Option<Tapped<'_>>,
     ) -> (Report, Vec<serde_json::Value>) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
@@ -1469,11 +1636,12 @@ mod tests {
         let mut census = move |run| Ok(boot(run, look));
         let mut transcript = Vec::new();
         let mut off = |_, _| -> Result<String, String> { unreachable!("dead-open is off") };
-        let (seam, recorder): (&mut dyn FnMut(Run, u32) -> Result<String, String>, _) =
-            match dead_open {
-                Some((seam, recorder)) => (seam, Some(recorder as &mut dyn Recorder)),
-                None => (&mut off, None),
-            };
+        let mut no_lock = |_, _| -> Result<String, String> { unreachable!("lock-probe is off") };
+        let (dead, locking, recorder) = match tapped {
+            Some((Probe::DeadOpen(seam), recorder)) => (Some(seam), None, Some(recorder)),
+            Some((Probe::Lock(seam), recorder)) => (None, Some(seam), Some(recorder)),
+            None => (None, None, None),
+        };
         let d = Differential {
             trace,
             run: RunClass {
@@ -1485,7 +1653,8 @@ mod tests {
             uncounted: allowlist,
             create_args,
             probe,
-            dead_open: recorder.is_some(),
+            dead_open: dead.is_some(),
+            lock_probe: locking.is_some(),
         };
         let report = run(
             &d,
@@ -1494,10 +1663,17 @@ mod tests {
                 observe: &mut observe_world,
                 census: &mut census,
                 family,
-                dead_open: seam,
+                dead_open: match dead {
+                    Some(seam) => seam,
+                    None => &mut off,
+                },
+                lock_probe: match locking {
+                    Some(seam) => seam,
+                    None => &mut no_lock,
+                },
                 io: &mut Quiet,
                 transcript: &mut transcript,
-                recorder,
+                recorder: recorder.map(|r| r as &mut dyn Recorder),
             },
         )
         .unwrap();
@@ -1935,7 +2111,7 @@ mod tests {
             &mut |_| Ok((Vec::new(), Vec::new())),
             &CreateArgs::default(),
             None,
-            Some((seam, &mut tags)),
+            Some((Probe::DeadOpen(seam), &mut tags)),
         );
         (report, lines, tags.0)
     }
@@ -2002,6 +2178,133 @@ mod tests {
         };
         assert_eq!(*run, Run::Baseline);
         assert!(error.contains("created no dpni"), "{error}");
+    }
+
+    /// [`differential`] over a dpni create with the lock probe answered by `seam`; returns
+    /// the tap's tags too.
+    fn lock_probed(
+        seam: &mut dyn FnMut(Run, LockStep) -> Result<String, String>,
+    ) -> (Report, Vec<serde_json::Value>, Vec<String>) {
+        let mut tags = Tags::default();
+        let (report, lines) = differential_reading(
+            &create(Family::Dpni),
+            Seed::None,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+            Some((Probe::Lock(seam), &mut tags)),
+        );
+        (report, lines, tags.0)
+    }
+
+    /// A lock-probe answer that takes every step, with `dprc.5` as the scratch.
+    fn lock_ok(step: LockStep) -> String {
+        match step {
+            LockStep::Create => "5".to_owned(),
+            LockStep::ReadLabel(_) => LOCK_PROBE_LABEL.to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// Every step taken on both legs: each leg journals six `ok` outcomes and the
+    /// read-back under its own tap bracket, after its teardown, and the run passes.
+    #[test]
+    fn a_lock_probe_journals_six_outcomes_per_leg() {
+        let mut seen = Vec::new();
+        let mut seam = |run, step| {
+            seen.push((run, step));
+            Ok(lock_ok(step))
+        };
+        let (report, lines, tags) = lock_probed(&mut seam);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probes: Vec<_> = lines.iter().filter(|l| l["kind"] == "lock-probe").collect();
+        assert_eq!(probes.len(), 2);
+        for (line, run) in probes.iter().zip(["baseline", "candidate"]) {
+            assert_eq!(line["run"], run);
+            assert_eq!(line["scratch"], "dprc.5");
+            assert_eq!(
+                line["steps"],
+                serde_json::json!(["ok", "ok", "ok", "ok", "ok", "ok"])
+            );
+            assert_eq!(line["label_readback"], LOCK_PROBE_LABEL);
+        }
+        assert!(!lines.iter().any(|l| l["kind"] == "lock-probe-stranded"));
+        let id = DprcId::new(5);
+        let order = [
+            LockStep::Create,
+            LockStep::Label(id),
+            LockStep::ReadLabel(id),
+            LockStep::Lock(id),
+            LockStep::Unlock(id),
+            LockStep::Destroy(id),
+        ];
+        let expected: Vec<_> = [Run::Baseline, Run::Candidate]
+            .into_iter()
+            .flat_map(|run| order.map(|step| (run, step)))
+            .collect();
+        assert_eq!(seen, expected);
+        let at = |tag: &str| tags.iter().position(|t| t == tag).unwrap();
+        assert!(at("lockprobe-restool") < at("lockprobe-portal"), "{tags:?}");
+        assert_eq!(tags.last().unwrap(), "lockprobe-portal");
+    }
+
+    /// A refused create skips the remaining steps, and the leg still passes: parity is
+    /// judged at banking.
+    #[test]
+    fn a_refused_lock_probe_create_skips_the_rest() {
+        let mut calls = 0;
+        let mut seam = |run, step| match (run, step) {
+            (Run::Candidate, LockStep::Create) => Err("MC status 0x6".to_owned()),
+            (Run::Candidate, _) => {
+                calls += 1;
+                Ok(String::new())
+            }
+            (Run::Baseline, step) => Ok(lock_ok(step)),
+        };
+        let (report, lines, _) = lock_probed(&mut seam);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(calls, 0);
+        let line = lines.iter().rfind(|l| l["kind"] == "lock-probe").unwrap();
+        assert_eq!(line["run"], "candidate");
+        assert!(line["scratch"].is_null());
+        assert!(line["label_readback"].is_null());
+        let mut steps = vec!["MC status 0x6"];
+        steps.extend(["skipped"; 5]);
+        assert_eq!(line["steps"], serde_json::json!(steps));
+    }
+
+    /// A label read back other than the stamp is a mismatch, not an error; a refused
+    /// unlock after a lock strands the scratch, and a loud line names its cleanup.
+    #[test]
+    fn a_stranded_lock_probe_names_its_cleanup() {
+        let mut seam = |run, step| match (run, step) {
+            (Run::Baseline, LockStep::ReadLabel(_)) => Ok(LOCK_PROBE_CREATE_LABEL.to_owned()),
+            (Run::Candidate, LockStep::Unlock(_) | LockStep::Destroy(_)) => {
+                Err("MC status 0x4".to_owned())
+            }
+            (_, step) => Ok(lock_ok(step)),
+        };
+        let (report, lines, _) = lock_probed(&mut seam);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probes: Vec<_> = lines.iter().filter(|l| l["kind"] == "lock-probe").collect();
+        let read = probes[0]["steps"][2].as_str().unwrap();
+        assert!(read.starts_with("mismatch"), "{read}");
+        assert_eq!(probes[0]["label_readback"], LOCK_PROBE_CREATE_LABEL);
+        assert_eq!(probes[1]["steps"][4], "MC status 0x4");
+        let stranded: Vec<_> = lines
+            .iter()
+            .filter(|l| l["kind"] == "lock-probe-stranded")
+            .collect();
+        assert_eq!(stranded.len(), 1);
+        assert_eq!(stranded[0]["run"], "candidate");
+        assert_eq!(stranded[0]["scratch"], "dprc.5");
+        assert_eq!(stranded[0]["locked"], true);
+        assert_eq!(
+            stranded[0]["cleanup"],
+            "restool dprc set-locked dprc.5 --locked=0; restool dprc destroy dprc.5"
+        );
     }
 
     /// The live byte-differential: a banked capture re-renders clean, and a flipped
