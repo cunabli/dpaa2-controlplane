@@ -79,6 +79,7 @@ refusal; the lint resolves every citation to `models/board/VERDICTS.json`.
 | 0x8 | No resources | dprc · disconnect | Disconnecting an unconnected dpdmux downlink interface (interface 1) from the demux end | MC | V-DPDMUX-2 rev 2 |
 | 0x8 | No resources | dprc · disconnect | The demux uplink end (bare name, interface 0) while nothing is connected there, even though the dpni sits on interface 1 | MC | V-DPDMUX-2 rev 5 |
 | 0x8 | No resources | dpsw · open | Opening a just-destroyed dpsw id (the dead-open probe riding the flip sitting): restool refuses client-side before the wire, so the MC row is portal-witnessed; the kernel maps the status to ENAVAIL with no response copied back | MC | V-FLIP-DPSW-1 rev 1 |
+| 0x8 | No resources | dprc · assign `--plugged=0` | Unplugging an object that no longer exists: the V-FLIP-DPRC-1 rev 1 teardown unplugged dpbp.1 (gone with its destroyed container) and dpni.1 (destroyed in-trace), and both drew the status; the destroys that followed met restool's client-side existence guard | MC | V-FLIP-DPRC-1 rev 1 (`V-FLIP-DPRC-1/verdicts/rev1-transcript.jsonl` lines 25, 28) |
 | — | — | dpseci · create | Priority 0, a priority above 8, or a priority-count that does not equal num-queues: restool's own parser refuses (exit 234, "Invalid priority value." / "Please set N priorities") before any MC command is built. The MC-layer validation is unreachable through restool | restool | V-DPSECI-1 rev 1 |
 | — | — | dpni · create `--max-senders` | A dead v9-era option: restool creates the dpni, prints its id, then exits 234 on the unconsumed option — the object stands and read-back is the only side-effect oracle | restool | V-DPNI-2 rev 1 |
 | 0xC | Invalid state | dpmac · create | A create for a mac-id the DPC never declared (no `mac@11` entry; refused in a labelled scratch child and in the root, settling baseline unknown #1 as DPC-gated) | MC | V-DPMAC-2 rev 1; V-FLIP-DPMAC-1 rev 2 |
@@ -108,8 +109,9 @@ refusal; the lint resolves every citation to `models/board/VERDICTS.json`.
   downlink-with-populated-uplink connect. Both are deferred to
   `dpdmux-typestate` (#12).
 - 0x8 No resources, first seen on `dprtc`/`dpdbg` create, has now also
-  been seen on `dprc disconnect` of an unconnected dpdmux interface and
-  on the portal's dpsw open of a destroyed id.
+  been seen on `dprc disconnect` of an unconnected dpdmux interface, on
+  the portal's dpsw open of a destroyed id, and on the unplug of an
+  absent object.
 - Kernel-side refusals are dmesg text, not an MC status. The dpsw probe
   refusal (−95 EOPNOTSUPP) is now scored from the kernel log and
   registered above (a `kernel` row); DPRC-I1's `-ENXIO "No more

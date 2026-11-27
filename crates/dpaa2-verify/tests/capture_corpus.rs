@@ -43,8 +43,8 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 37, "banked capture files");
-    assert_eq!(commands, 99_942, "banked MC commands");
+    assert_eq!(files.len(), 39, "banked capture files");
+    assert_eq!(commands, 101_107, "banked MC commands");
     // The refused pairs ride inside the total, every one ENXIO but the
     // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11 and
     // the ENAVAIL of the V-FLIP-DPSW-1 rev1 dpsw open of the destroyed id 0,
@@ -66,14 +66,15 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 
 /// Compiled verbs with no banked instance, named so a new gap fails until
 /// listed and a filled one fails as stale (mc-portal-backend design D15).
-/// dprc `set_locked` has no banked capture yet; it goes stale at the sitting
-/// that runs `dprc set-locked` under the tap. The vum gaps (dpio, dpcon, dpmcp
-/// `GET_API_VERSION`) are closed: V-FLIP-DPIO-1 banked all three, dpio
-/// compiled first, and dpcon and dpmcp followed. The
+/// The list is empty. The dprc `set_locked` entry went stale when the
+/// V-FLIP-DPRC-1 rev2 lock probe banked the first `dprc set-locked` frames
+/// under the tap (bead dpaa2-controlplane-lah.28.4). The vum gaps (dpio,
+/// dpcon, dpmcp `GET_API_VERSION`) are closed: V-FLIP-DPIO-1 banked all
+/// three, dpio compiled first, and dpcon and dpmcp followed. The
 /// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
 /// probe rev1 banked the first dpmac destroy and recreate (bead
 /// dpaa2-controlplane-lah.26.7).
-const UNCOVERED: &[(&str, &str)] = &[("dprc", "set_locked")];
+const UNCOVERED: &[(&str, &str)] = &[];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -129,16 +130,16 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 91_389,
+            clean: 92_496,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_553,
+            chatter: 8_611,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(99_942).expect("conservation laws");
-    assert_eq!(run.verb_frames, 91_389);
+    run.summary.check(101_107).expect("conservation laws");
+    assert_eq!(run.verb_frames, 92_496);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");
@@ -186,11 +187,7 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let run = run(&corpora);
     let err = check_uncovered(&run.covered, UNCOVERED).unwrap_err();
     assert!(err.contains("set_prim_mac"), "{err}");
-    let named = [
-        ("dpni", "set_prim_mac"),
-        ("dprc", "set_locked"),
-        ("dprc", "get_obj"),
-    ];
+    let named = [("dpni", "set_prim_mac"), ("dprc", "get_obj")];
     let stale = check_uncovered(&run.covered, &named).unwrap_err();
     assert!(
         stale.contains("get_obj") && stale.contains("stale"),
