@@ -350,7 +350,9 @@ the board names its creates bound) in the batch generator's trap order
 (ADR-0003 §6, ADR-0008 §8): created objects newest first, each one's
 ladder in turn — sever its dpmac edge, unbind its driver, unplug,
 destroy, settle — then every boot edge the run severed is restored,
-last. A walker executes the plan over the existing ports: sever,
+last. An object the trace itself removed needs no ladder: the planner
+nets its creates against the reached model state, as it nets a boot
+destroy against its recreate. A walker executes the plan over the existing ports: sever,
 unplug, destroy, and restore ride the wire-primitive port (D16), unbind
 and its confirmation ride the board's sysfs seam. The per-object safety
 law: destroy is never issued for an object whose unbound state did not

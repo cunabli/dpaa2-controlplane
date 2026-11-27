@@ -156,6 +156,10 @@ pub fn plan(trace: &MbtTrace, records: &[StepRecord]) -> Result<Plan, String> {
         }
     }
     let rebinds = rebinds(trace, records, &names, &mut rebuilds)?;
+    // The trace's own destroys need no ladder: the reached model state decides. A
+    // refused in-trace destroy fails its step verdict, and the floor census is the
+    // backstop (bead dpaa2-controlplane-lah.28.3).
+    created.retain(|(c, _)| reached.objs.contains_key(c));
     let mut ladders = Vec::new();
     for (c, parent) in created.into_iter().rev() {
         let parent = parent.filter(|_| c.fam != Family::Dprc);
@@ -872,10 +876,8 @@ mod tests {
         );
     }
 
-    /// A scratch object the run created and destroyed itself leaves no rebuild and no
-    /// ladder; only boot objects are rebuilt.
-    #[test]
-    fn a_created_then_destroyed_scratch_object_leaves_nothing() {
+    /// Boot: dprc.1 alone. The run creates scratch dpbp.100 in the root, then destroys it.
+    fn scratch_round_trip() -> MbtTrace {
         let mut init = MachineView::default();
         init.objs.insert(ROOT_DPRC, view(None));
         let scratch = o(Family::Dpbp, 100);
@@ -893,14 +895,31 @@ mod tests {
             action: ModelAction::Destroy { obj: scratch },
             post,
         });
+        MbtTrace { init, steps }
+    }
+
+    /// A scratch object the run created and destroyed itself leaves no rebuild and no
+    /// ladder: the reached model state no longer holds it (bead
+    /// dpaa2-controlplane-lah.28.3).
+    #[test]
+    fn a_created_then_destroyed_scratch_object_leaves_nothing() {
         let records = [
             rec(0, Some("dpbp.100"), "created dpbp.100"),
             rec(1, None, "applied"),
         ];
-        let plan = plan(&MbtTrace { init, steps }, &records).unwrap();
+        let plan = plan(&scratch_round_trip(), &records).unwrap();
         assert_eq!(plan.rebuilds, []);
         assert_eq!(plan.restores, []);
-        assert_eq!(plan.ladders.len(), 1, "the scratch ladder, unchanged");
+        assert_eq!(plan.ladders, []);
+    }
+
+    /// A run whose records stop before the in-trace destroy still ladders the scratch
+    /// object it created.
+    #[test]
+    fn a_run_stopped_before_its_destroy_keeps_the_ladder() {
+        let records = [rec(0, Some("dpbp.100"), "created dpbp.100")];
+        let plan = plan(&scratch_round_trip(), &records).unwrap();
+        assert_eq!(plan.ladders, [root_ladder(Family::Dpbp, 100)]);
     }
 
     /// Board double for the re-bind: dpmac.7's `fsl_dpaa2_mac` link is `bound`; a settle
