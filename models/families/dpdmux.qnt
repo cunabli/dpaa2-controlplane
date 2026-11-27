@@ -354,7 +354,7 @@ module dpdmux_lifecycle {
   // container it has no effect. Either way the exit is ExitOk and the belief
   // is cleared — only a read-back settles the outcome.
   action destroyAt(silentFail: bool): bool =
-    world.demux != Absent and match world.demux {
+    all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) =>
           world' = world
@@ -363,7 +363,7 @@ module dpdmux_lifecycle {
             .with("lastExit", ExitOk)
             .with("lastOutcome", Accepted)
             .with("lastStep", { executor: ExecRestool, kind: KDestroy })
-    }
+    } }
 
   // restool info / dprc show (DPDMUX-I7): the only step that sets belief.
   action readBack: bool = world' = world
@@ -378,7 +378,7 @@ module dpdmux_lifecycle {
   // a moved default_if is tolerated (the steering owner's attribute; our
   // tool issues no default_if setter, design non-goal).
   action judgeDriftAt(intent: CreateCfg): bool =
-    world.demux != Absent and match world.demux {
+    all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) =>
           world' = world
@@ -386,14 +386,14 @@ module dpdmux_lifecycle {
                   if (classifyDrift(intent, liveCfg(d)) == ImmutableDriftSeen) Refused(ImmutableDrift)
                   else Accepted)
             .with("lastStep", { executor: ExecRestool, kind: KObserve })
-    }
+    } }
 
   // The kernel evb bind (DPDMUX-I3): probe issues dpdmux_reset, composed
   // with the stored mask through the conservative facet. Only a kernel-evb
   // steered demux is bound by us (dpdmux-typestate design D2). Executed by the owner, never
   // restool.
   action evbBindAt: bool =
-    world.demux != Absent and match world.demux {
+    all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) => all {
           d.owner == KernelEvb,
@@ -404,13 +404,13 @@ module dpdmux_lifecycle {
             .with("belief", BeliefUnknown)
             .with("lastStep", { executor: ExecSteering(KernelEvb), kind: KBind }),
         }
-    }
+    } }
 
   // A prior DPDK owner stores a skip mask (set_resetable at its probe) before
   // our bind — the cross-regime case of unknown #2. Typed but unwitnessed:
   // not reachable on the restool transport (dpdmux-typestate design D8).
   action priorOwnerWritesSkipMask(mask: Set[SkipFlag]): bool =
-    world.demux != Absent and match world.demux {
+    all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) => all {
           d.phase == PhaseCreated,
@@ -418,12 +418,12 @@ module dpdmux_lifecycle {
             .with("demux", Demux(d.with("skipMask", mask)))
             .with("lastStep", { executor: ExecSteering(DpdkFlow), kind: KWriteSkipMask }),
         }
-    }
+    } }
 
   // The steering owner moves default_if (dpdmux_if_set_default — the sole
   // runtime setter, unreachable from restool; DPDMUX-I4).
   action ownerSetsDefaultIf(i: int): bool =
-    world.demux != Absent and match world.demux {
+    all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) => all {
           i >= 0, i <= d.cfg.numIfs,
@@ -432,7 +432,7 @@ module dpdmux_lifecycle {
             .with("belief", BeliefUnknown)
             .with("lastStep", { executor: ExecSteering(d.owner), kind: KSetDefaultIf }),
         }
-    }
+    } }
 
   action stutter: bool = world' = world
 
