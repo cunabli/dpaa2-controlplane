@@ -982,6 +982,32 @@
       "refusals": []
     }
   },
+  "V-FLIP-DPBP-1": {
+    "V-FLIP-DPBP-1/transcript": {
+      "pass": true,
+      "date": "2026-11-27",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "18/18",
+      "source_hash": "fnv1a64:da15871b9f1cd6ec",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
+  "V-FLIP-DPCON-1": {
+    "V-FLIP-DPCON-1/transcript": {
+      "pass": true,
+      "date": "2026-11-27",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "18/18",
+      "source_hash": "fnv1a64:ceadeb2137e5521b",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-FLIP-DPDMUX-1": {
     "V-FLIP-DPDMUX-1/transcript": {
       "pass": true,
@@ -1016,6 +1042,19 @@
       "revision": 2,
       "steps": "6/6",
       "source_hash": "fnv1a64:06e371812bcea942",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
+  "V-FLIP-DPMCP-1": {
+    "V-FLIP-DPMCP-1/transcript": {
+      "pass": true,
+      "date": "2026-11-27",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "18/18",
+      "source_hash": "fnv1a64:f24c5049d148b6ca",
       "hook": null,
       "archive": null,
       "refusals": []
