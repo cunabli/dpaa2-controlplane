@@ -299,8 +299,9 @@ pub enum Refusal {
         /// One dpseci's queue-pair ceiling.
         max_flows: i64,
     },
-    /// The summed derived count for a family exceeds a Counted/Observed ceiling
-    /// (ADR-0011; design D2).
+    /// The summed derived count for a family exceeds a static Observed bracket
+    /// (ADR-0011; design D2). A Counted live free count never refuses here: it
+    /// shrinks as the plan converges, so it is admission's alone (V-CEIL-1).
     Infeasible {
         /// The family.
         family: Family,
@@ -703,7 +704,8 @@ fn feasibility_refusals(
     for fam in DERIVED_FAMILIES {
         let needed = counts[&fam];
         let available = match inv.ceilings.get(&fam) {
-            Some(Ceiling::Counted(n) | Ceiling::Observed { n, .. }) => Some(*n),
+            // Live free is admission's: plan total vs free breaks the fixpoint (V-CEIL-1).
+            Some(Ceiling::Observed { n, .. }) => Some(*n),
             _ => None,
         };
         if let Some(n) = available

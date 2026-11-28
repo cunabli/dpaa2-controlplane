@@ -143,7 +143,8 @@ pub(crate) fn dpmac_offer(
 /// static bracket; dpni's ceiling of 18 is measured but *unlisted* (decision 2); every other
 /// derived family was never measured and stays [`Ceiling::Unknown`]. This never invents a
 /// number — the two `Observed` values are the ones ADR-0011/`REF_INVENTORY` record.
-pub(crate) fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
+#[must_use]
+pub fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
     let counted = |row: &str| match pools.get(row) {
         Some(&n) => Ceiling::Counted(n),
         None if pools.is_empty() => Ceiling::Unknown,

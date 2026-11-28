@@ -402,22 +402,25 @@ fn the_compiled_plan_stages_the_kernel_companions_in_root_and_the_tenant_in_a_ch
     );
 }
 
+// The suite's grep strings, copied verbatim from models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh, so a
+// drift on EITHER the renderer side or the suite side breaks the tests that assert them.
+const DRY_RUN_POLICY: &str = "on failure: rollback";
+const OVERCOMMIT_CLASS: &str =
+    "refused: overcommit — admission passed, but the resource budget was exhausted mid-run";
+const UNWOUND_PREFIX: &str = "  unwound: ";
+const RESIDUE_PREFIX: &str = "  residue: ";
+const REAPPLY_CLOSE: &str = "re-apply refuses until headroom returns.";
+// Step 1 greps the admitted header (`admission (.*) \[admitted\]:`) and seds the census row.
+const ADMITTED_HEADER_TAIL: &str = "[admitted]:";
+const CENSUS_ROW_SHAPE: &str = "dpbp draw=";
+// Step 1 (rev 4) also parses the MC-global bp row; its sed keys on this shape.
+const GLOBAL_ROW_SHAPE: &str = "mc-global dpbp draw=";
+// Step 4 (rev 4) greps the global-budget planning-time refusal in this voice.
+const STEP4_GLOBAL_REFUSAL: &str =
+    "refused: mc-global pool dpbp draw 2 exceeds global free headroom 0";
+
 #[test]
 fn the_suite_grep_strings_re_derive_from_the_shipped_renderers() {
-    // The literals are copied verbatim from models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh, so a
-    // drift on EITHER the renderer side or the suite side breaks this assertion.
-    const DRY_RUN_POLICY: &str = "on failure: rollback";
-    const OVERCOMMIT_CLASS: &str =
-        "refused: overcommit — admission passed, but the resource budget was exhausted mid-run";
-    const UNWOUND_PREFIX: &str = "  unwound: ";
-    const RESIDUE_PREFIX: &str = "  residue: ";
-    const REAPPLY_CLOSE: &str = "re-apply refuses until headroom returns.";
-    // Step 1 (rev 4) also parses the MC-global bp row; its sed keys on this shape.
-    const GLOBAL_ROW_SHAPE: &str = "mc-global dpbp draw=";
-    // Step 4 (rev 4) greps the global-budget planning-time refusal in this voice.
-    const STEP4_GLOBAL_REFUSAL: &str =
-        "refused: mc-global pool dpbp draw 2 exceeds global free headroom 0";
-
     // Step 1 previews the default (rollback) policy; the dry-run greps this line.
     let policy = dpaa2_tools::render::render_failure_policy(FailurePolicy::Rollback);
     assert!(
@@ -561,4 +564,163 @@ fn an_aged_rev9_board_refuses_the_child_draw_on_the_drained_bp_row() {
         }),
         "{refusals:?}"
     );
+}
+
+/// A board fixture parsed verbatim from a rev-10 sitting capture pair: the MC-global listing
+/// decoded by the backends' own `ceiling_of`, and the root `dprc show` rows as the census
+/// (the shim never reads the draw, so every row is undrawn).
+fn rev10_board(show: &str, pools: &str) -> FakeBackend {
+    let listing = dpaa2_mc::parse::parse_resources(pools);
+    let mut inventory = ref_inventory(CPUS);
+    for (family, ceiling) in &mut inventory.ceilings {
+        *ceiling = dpaa2_mc::ceiling_of(*family, &listing);
+    }
+    let mut mc = FakeBackend::new().with_inventory(inventory);
+    for row in dpaa2_mc::parse::parse_dprc_rows(show) {
+        if matches!(
+            row.family,
+            Family::Dpbp | Family::Dpcon | Family::Dpmcp | Family::Dpio
+        ) {
+            mc = mc.with_pool_object(
+                DprcId::ROOT,
+                ObservedPoolObject {
+                    object: ObjectRef::new(row.family, row.num),
+                    label: RawLabel::from(row.label.as_str()),
+                    plugged: row.plugged,
+                    drawn: false,
+                },
+            );
+        }
+    }
+    mc
+}
+
+/// The committed operand, parsed but not compiled: the pipeline compiles it on the board.
+fn operand() -> Intent {
+    let toml = std::fs::read_to_string(format!(
+        "{}/../../models/board/V-ROLLBACK-1/intent-overcommit.toml",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("read the operand");
+    dpaa2_config::parse_str(&toml).expect("parse the operand")
+}
+
+/// Step-1 preflight through the CLI's own stages (compile on the live inventory, then
+/// admission): the rev-10 staged board admits and renders the rows the suite seds, with drain
+/// room on both ledgers (results/V-ROLLBACK-1-rev10 step-0-show-dprc1.txt, pool-baseline.txt).
+#[test]
+fn the_rev10_step1_dry_run_admits_with_drain_room_on_both_ledgers() {
+    let mc = rev10_board(
+        include_str!("../../../results/V-ROLLBACK-1-rev10/step-0-show-dprc1.txt"),
+        include_str!("../../../results/V-ROLLBACK-1-rev10/pool-baseline.txt"),
+    );
+    let (_intent, compiled) = dpaa2_tools::compile_on_board(&mc, operand())
+        .expect("the board reads")
+        .unwrap_or_else(|refusal| panic!("step 1 compiles on the staged board:\n{refusal}"));
+    let (admission, _drift, _switches) =
+        dpaa2_tools::engine::plan_admission(&compiled.plan, &mc).expect("admission judges");
+    let text = format!(
+        "{}{}",
+        dpaa2_tools::render::render_admission(&admission),
+        dpaa2_tools::render::render_failure_policy(FailurePolicy::Rollback)
+    );
+    assert!(text.contains(DRY_RUN_POLICY), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("admission (") && l.ends_with(ADMITTED_HEADER_TAIL)),
+        "{text}"
+    );
+    // The suite's seds: D and F from the first census row, G from the global row.
+    let numbers = |shape: &str| -> (i64, i64) {
+        let line = text
+            .lines()
+            .map(str::trim_start)
+            .find(|l| l.starts_with(shape))
+            .unwrap_or_else(|| panic!("a {shape:?} row:\n{text}"));
+        let field = |key: &str| -> i64 {
+            line.split_whitespace()
+                .find_map(|t| t.strip_prefix(key))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("{key} in {line:?}"))
+        };
+        (field("draw="), field("headroom="))
+    };
+    let (d, f) = numbers(CENSUS_ROW_SHAPE);
+    let (_, g) = numbers(GLOBAL_ROW_SHAPE);
+    assert_eq!(
+        (d, f, g),
+        (2, 59, 5),
+        "the rev-10 step-1 row values:\n{text}"
+    );
+}
+
+/// Step-4 preflight, the acceptance head: the drained board (pool-post.txt drops the `bp` row;
+/// step-3-show-dprc1.txt is the census) passes compile and refuses at admission in the suite's
+/// global-budget voice through `ensure`'s own gate (results/V-ROLLBACK-1-rev10 step-4-out.txt
+/// printed a compile refusal instead).
+#[test]
+fn the_rev10_step4_rerun_refuses_at_admission_in_the_global_voice() {
+    let mc = rev10_board(
+        include_str!("../../../results/V-ROLLBACK-1-rev10/step-3-show-dprc1.txt"),
+        include_str!("../../../results/V-ROLLBACK-1-rev10/pool-post.txt"),
+    );
+    let refusal = dpaa2_tools::ensure_gate(&mc, operand())
+        .expect("the board reads")
+        .expect_err("step 4 refuses before any verb");
+    assert!(!refusal.contains("compilation refused"), "{refusal}");
+    assert!(
+        refusal.lines().any(|l| l == STEP4_GLOBAL_REFUSAL),
+        "{refusal}"
+    );
+}
+
+/// Fixpoint (repo rule 6) on an aged board: every derived pool object of the operand already
+/// stands, while the live bp free reads 1 against a plan total of 4 dpbp — free != ceiling −
+/// population. Rule 10 checks static brackets only (V-CEIL-1), so the converged intent still
+/// compiles on the board and re-admits with nothing left to draw.
+#[test]
+fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
+    let mut inventory = ref_inventory(CPUS);
+    inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(1));
+    let compiled = compile_operand("intent-overcommit.toml");
+    let child = DprcId::new(2);
+    let mut mc = FakeBackend::new().with_inventory(inventory).with_container(
+        child,
+        ObservedContainer {
+            state: ContainerState::Created,
+            options: Options::DEFAULT,
+            label: ConstructName::from("remote"),
+            placement: Container::Child("remote".into()),
+            residents: BTreeMap::new(),
+        },
+    );
+    for (ordinal, o) in (0u32..).zip(compiled.plan.objects.iter()) {
+        let family = o.key().family;
+        if !matches!(
+            family,
+            Family::Dpbp | Family::Dpcon | Family::Dpmcp | Family::Dpio
+        ) {
+            continue;
+        }
+        let at = match o.container() {
+            Container::Child(_) => child,
+            Container::Root => DprcId::ROOT,
+        };
+        mc = mc.with_pool_object(
+            at,
+            ObservedPoolObject {
+                object: ObjectRef::new(family, ordinal),
+                label: RawLabel::from(o.key().tenant.as_str()),
+                plugged: true,
+                drawn: true,
+            },
+        );
+    }
+    let (_intent, recompiled) = dpaa2_tools::compile_on_board(&mc, operand())
+        .expect("the board reads")
+        .unwrap_or_else(|refusal| panic!("the converged intent compiles:\n{refusal}"));
+    let (admission, _drift, _switches) =
+        dpaa2_tools::engine::plan_admission(&recompiled.plan, &mc).expect("admission judges");
+    assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
+    assert_eq!(admission.draw, GrossDraw::default(), "nothing left to draw");
 }

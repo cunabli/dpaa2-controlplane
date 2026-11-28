@@ -377,7 +377,8 @@ fn intent_i7_feasible_against_ceilings(c: &Compiled, inv: &Inventory) -> bool {
             )
             .unwrap_or(i64::MAX);
             match inv.ceilings.get(&fam) {
-                Some(Ceiling::Counted(n) | Ceiling::Observed { n, .. }) => count <= *n,
+                Some(Ceiling::Observed { n, .. }) => count <= *n,
+                Some(Ceiling::Counted(_)) => true,
                 _ => {
                     count <= 0
                         || c.warnings.contains(
@@ -916,8 +917,8 @@ proptest! {
     // everything else identical. Dpbp is a companion (a legal extra family) with a
     // Counted ceiling, so — unlike an Unknown-ceiling family, whose `UnknownCeiling`
     // warning carries the very count being raised — raising it perturbs no warning.
-    // A raise that crosses the Dpbp ceiling refuses (Infeasible) rather than raising;
-    // that is a legal outcome, so the sample is skipped, not asserted.
+    // A raise that crosses an Observed Dpbp bracket refuses (Infeasible) rather than
+    // raising; that is a legal outcome, so the sample is skipped, not asserted.
     #[test]
     fn an_extra_only_raises_a_count(
         (intent, inv) in intent_and_inventory(),

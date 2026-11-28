@@ -11,7 +11,8 @@
 // request, a per-(tenant, family) extra adds its count on top (raise-only); an
 // extra on a non-companion family, or one whose count is below 1, refuses.
 // Ceilings follow ADR-0011's three values (design D2): feasibility refuses
-// against Counted and Observed and warns on Unknown, never inventing a number.
+// against a static Observed bracket and warns on Unknown, never inventing a
+// number; a Counted live free count is admission's alone (V-CEIL-1).
 //
 // DEVIATION (Quint QNT101): the spec names the reserved/foreign-anchor
 // refusals `Reserved` and `Foreign`, but those collide with the imported
@@ -81,7 +82,7 @@ module intent_refuse {
     | ExtraNotPositive({ tenant: str, family: Family, count: int }) // an extra whose count is below 1 (design D5; ADR-0003)
     | CryptoFlowsNotPositive({ tenant: str, ordinal: int, flows: int }) // a crypto block whose flows are below 1 (design D1; restool-baseline; dpseci.md); ordinal = the block's 1-based declaration position (task 2.6e)
     | CryptoFlowsOverDevice({ tenant: str, ordinal: int, flows: int, maxFlows: int }) // a crypto block whose flows exceed one dpseci's DPSECI_MAX_QUEUE_NUM queue pairs — one block is one device, so this cannot be realized; split into blocks (task 2.6e; dpseci.h)
-    | Infeasible({ family: Family, needed: int, available: int }) // sum of derived objs of a family > a Counted/Observed ceiling (ADR-0011; design D2)
+    | Infeasible({ family: Family, needed: int, available: int }) // sum of derived objs of a family > an Observed bracket (ADR-0011; design D2)
     | UnpricedDataplane({ tenant: str, dataplane: Dataplane }) // a tenant whose dataplane ADR-0012 does not price (today UserspaceEvent; design D3)
     | HolderNotPublic({ tenant: str, holder: str })           // a Restricted tenant's pool holder is not Public (task 2.6c)
     | PoolChain({ tenant: str, holder: str })                 // a Restricted tenant's pool holder itself has a pool — no chains (task 2.6c)
@@ -422,7 +423,8 @@ module intent_refuse {
     DERIVED_FAMILIES.fold(Set(), (acc, fam) =>
       val needed = plan.objs.filter(o => o.key.family == fam).size()
       match inv.ceilings.get(fam) {
-        | Counted(n) => if (needed > n) acc.union(Set(Infeasible({ family: fam, needed: needed, available: n }))) else acc
+        // Live free, not a bracket: plan total vs free breaks the fixpoint (V-CEIL-1).
+        | Counted(_) => acc
         | Observed(o) => if (needed > o.n) acc.union(Set(Infeasible({ family: fam, needed: needed, available: o.n }))) else acc
         | Unknown => acc
       })

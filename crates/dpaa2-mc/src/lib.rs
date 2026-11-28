@@ -48,5 +48,5 @@ pub use populate::{
 };
 pub use portal_backend::{PortalMc, ReopeningPortal};
 pub use probe::observe_bind_probe;
-pub use restool::{DEFAULT_CONTAINER, DpseciObservation, DpseciReadout, RestoolMc};
+pub use restool::{DEFAULT_CONTAINER, DpseciObservation, DpseciReadout, RestoolMc, ceiling_of};
 pub use runner::{RestoolRunner, RunOutcome, Runner};
