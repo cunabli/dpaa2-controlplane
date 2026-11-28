@@ -501,3 +501,64 @@ fn the_suite_grep_strings_re_derive_from_the_shipped_renderers() {
         "the global-budget refusal voice carries the suite's step-4 grep string {STEP4_GLOBAL_REFUSAL:?}:\n{refusal}"
     );
 }
+
+/// Rev-9 step-4 pins (results/V-ROLLBACK-1-rev9: pool-baseline.txt `bp: 5`, pool-post.txt
+/// no `bp:` row, pool-teardown.txt `bp: 3`; step-4-err.txt warned `UnknownCeiling` on Dpbp
+/// and dispatched). A drained row the listing drops decodes as global free 0 (ADR-0011
+/// decision 1), so the re-run refuses at admission on the bp row instead of dispatching.
+fn rev9_drained(mc: &FakeBackend) -> Vec<AdmissionRefusal> {
+    let compiled = compile_operand("intent-overcommit.toml");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, mc)
+        .expect("admission judges the operand");
+    admission.verdict.expect_err("the drained bp row refuses")
+}
+
+fn rev9_inventory() -> dpaa2_api::core::inventory::Inventory {
+    let mut inventory = ref_inventory(CPUS);
+    inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(0));
+    inventory
+}
+
+/// Fresh census: zero free caps the root grow at 0 (`pool_lifecycle` "zero free ⇒ create 0"),
+/// so the child's 2 creates are the draw the drained row refuses.
+#[test]
+fn the_rev9_rerun_refuses_on_the_drained_bp_row() {
+    let refusals = rev9_drained(&FakeBackend::new().with_inventory(rev9_inventory()));
+    assert!(
+        refusals.contains(&AdmissionRefusal::GlobalPool {
+            family: Family::Dpbp,
+            draw: 2,
+            headroom: 0,
+        }),
+        "{refusals:?}"
+    );
+}
+
+/// Aged board (bd aged-board-fixture-rule), the rev-9 step-4 root as step-3-show-dprc1.txt
+/// lists it: 59 DPL-born unplugged dpbp the census counts free and the two kernel dpbp the
+/// step-2 run left as residue, while the live global free is 0. Only the child's 2 remain.
+#[test]
+fn an_aged_rev9_board_refuses_the_child_draw_on_the_drained_bp_row() {
+    let mut mc = FakeBackend::new().with_inventory(rev9_inventory());
+    for ordinal in 0..61 {
+        let kernel = ordinal >= 59;
+        mc = mc.with_pool_object(
+            DprcId::ROOT,
+            ObservedPoolObject {
+                object: ObjectRef::new(Family::Dpbp, ordinal),
+                label: RawLabel::from(if kernel { "kernel" } else { "" }),
+                plugged: kernel,
+                drawn: kernel,
+            },
+        );
+    }
+    let refusals = rev9_drained(&mc);
+    assert!(
+        refusals.contains(&AdmissionRefusal::GlobalPool {
+            family: Family::Dpbp,
+            draw: 2,
+            headroom: 0,
+        }),
+        "{refusals:?}"
+    );
+}

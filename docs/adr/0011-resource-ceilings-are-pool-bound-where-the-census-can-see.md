@@ -53,7 +53,14 @@ dpni, with a cap of 64 per family.
    that a scratch container never meets them, and the model carries no
    number for them. The reconciler plans against the census's free
    counts and treats a refusal below the count as drift to report, not
-   a state to model.
+   a state to model. The listing drops a pool's row once its free count
+   reaches zero, so for a managed pool (`bp`, `swpch.2wq`) an absent row
+   in a non-empty listing is a decoded zero free count, not an unknown;
+   an empty listing stays unknown. Suite V-ROLLBACK-1 rev 9 witnessed
+   the encoding: the `bp` row read 5 before the drain
+   (`results/V-ROLLBACK-1-rev9/pool-baseline.txt`), was absent once the
+   pool was exhausted (`pool-post.txt`), and read 3 after teardown
+   returned units (`pool-teardown.txt`).
 
 2. **The dpni ceiling is an unlisted resource until named.** The
    working explanation is a fixed per-object table the firmware does

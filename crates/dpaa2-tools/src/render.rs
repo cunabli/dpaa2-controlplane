@@ -1519,8 +1519,8 @@ pub fn render_failure_policy(policy: FailurePolicy) -> String {
 /// the environment left unreversed), or — under abort — the executed prefix left standing for the next
 /// run. Every line is the operator's data vocabulary, never an internal type name or status code.
 ///
-/// Overcommit (the firmware's no-resources status `0x8`) is rendered distinct from a planning-time
-/// headroom refusal: admission passed, but the budget was exhausted at dispatch — the status does not
+/// Overcommit (the firmware's no-resources status `0x8`, or the portal errno that re-derives it)
+/// is rendered distinct from a planning-time headroom refusal: admission passed, but the budget was exhausted at dispatch — the status does not
 /// say by whom (plan-rollback review M6; bead dpaa2-controlplane-b2g) — and under rollback the report
 /// ends stating re-apply refuses until headroom returns (plan-rollback design D6).
 ///
@@ -1531,14 +1531,29 @@ pub fn render_failure_policy(policy: FailurePolicy) -> String {
 #[must_use]
 pub fn render_failure_disposition(failure: &Error, disposition: &FailureDisposition) -> String {
     // 0x8 is the only status classified here; the fuller attribution matrix stays core-side.
-    let overcommit = matches!(failure, Error::McStatus { status: 0x8 });
+    // The portal copies no status back, so its 0x8 is re-derived from the errno (mc-portal-backend design D9).
+    let rederived = match failure {
+        Error::PortalAmbiguous {
+            errno,
+            status: Some(0x8),
+        } => Some(*errno),
+        _ => None,
+    };
+    let overcommit = matches!(failure, Error::McStatus { status: 0x8 }) || rederived.is_some();
     let portal_busy = matches!(failure, Error::PortalBusy { .. });
     let mut out = String::new();
     if overcommit {
-        let _ = writeln!(
+        let _ = write!(
             out,
             "refused: overcommit — admission passed, but the resource budget was exhausted mid-run"
         );
+        if let Some(errno) = rederived {
+            let _ = write!(
+                out,
+                " (errno {errno}: the no-resources status is inferred, not copied back)"
+            );
+        }
+        out.push('\n');
     } else if portal_busy {
         // A busy portal never reached the MC: honest mid-run voice, not "refused" (bead dpaa2-controlplane-f59).
         let _ = writeln!(out, "mid-run failure: {failure}");
