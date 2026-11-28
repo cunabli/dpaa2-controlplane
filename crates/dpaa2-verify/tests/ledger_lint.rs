@@ -86,6 +86,22 @@ fn the_four_ledgers_agree() {
     );
 }
 
+/// The sustained root-portal contention row renders as a named unknown with
+/// its trigger stated, never a pass, until a sitting witnesses it
+/// (mc-portal-backend mbt-harness spec, "Contention stays an honest unknown
+/// until sat").
+#[test]
+fn the_contention_row_stays_an_honest_unknown_until_sat() {
+    let suites = parse_suite_ledger(&read(&repo_root(), "models/board/README.md"));
+    let (_, status) = suites
+        .iter()
+        .find(|(id, _)| id == "V-CONTENTION-1")
+        .expect("V-CONTENTION-1 suite ledger row");
+    assert!(status.contains("named unknown"), "{status}");
+    assert!(status.contains("trigger"), "{status}");
+    assert!(!status.contains("**passed**"), "{status}");
+}
+
 /// The intent-layer copies (design-D9 for `models/intent/`): the `refuse.qnt`
 /// refusal and warning vocabularies, the `invariants.qnt` plan invariants, the
 /// `match.qnt` identity-across-time laws, `intent_raw.qnt`'s `FAMILY_NAMES` and

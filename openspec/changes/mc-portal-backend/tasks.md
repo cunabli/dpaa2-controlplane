@@ -196,7 +196,7 @@
 
 ## 8. Carried board coverage and close-out
 
-- [ ] 8.1 Author the sustained root-portal contention row as a named
+- [x] 8.1 Author the sustained root-portal contention row as a named
       unknown with its trigger and sitting assumptions pinned offline;
       verify the catalog renders it unknown-with-trigger, not a pass.
 - [ ] 8.2 Re-arm the ADR-0024 mid-run overcommit witness on the portal
