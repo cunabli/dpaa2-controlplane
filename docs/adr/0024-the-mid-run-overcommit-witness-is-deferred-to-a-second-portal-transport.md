@@ -1,6 +1,8 @@
 # ADR-0024: The mid-run overcommit witness is deferred to a second portal transport
 
-Status: accepted
+Status: accepted; amended — the deferral is retired: the witness is reachable and
+witnessed on the ioctl-portal transport (Decision, "Witnessed on the ioctl-portal
+transport")
 
 ## Context
 
@@ -77,7 +79,26 @@ from it. Its **re-sit requirement is retired** (bead
 `dpaa2-controlplane-275`): no further sitting is required of it on the restool
 transport, because the witness it was staged to land is unreachable there.
 
+### Witnessed on the ioctl-portal transport
+
+The mid-run overcommit witness is reachable on the ioctl-portal transport and is
+witnessed there by suite V-ROLLBACK-1 rev 11 (evidence `results/V-ROLLBACK-1-rev11`;
+`mc-portal-backend` task 8.2; beads `dpaa2-controlplane-lah.30` and
+`dpaa2-controlplane-lah.30.1`). The engine reopens the portal per command, so the
+writer's collisions are benign retries and its drain is ordered by the
+`DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION` hold: admission passes, the child
+create meets the drained pool, the overcommit is named, the executed prefix unwinds
+in reverse with typed residue, and the re-run refuses at admission in the
+global-budget voice. The restool-transport record above stands as that transport's
+finding. The deferral and the revisit triggers below are retired; the
+one-rollback-per-drain bound for a hardware-side drain is live-witnessed on the
+portal transport.
+
 ## Revisit triggers
+
+Retired: trigger 1 fired and the witness landed (Decision, "Witnessed on the
+ioctl-portal transport"). The list stands as the record of what the deferral
+awaited.
 
 The expected remedy is a second MC transport, not a change to the rollback
 machinery.
@@ -120,4 +141,6 @@ machinery.
   V-ROLLBACK-1 re-sit requirement), bead `dpaa2-controlplane-3qv` (the shape
   question this record settles), bead `dpaa2-controlplane-b4c` (the adjacent
   ceiling conflation, resolved by the `plan-rollback` capacity-census delta)
-- suites V-ROLLBACK-1, V-ADMIT-1, V-CEIL-1, V-DPRC-7, V-DPCON-2
+- suites V-ROLLBACK-1 (rev 11 the portal-transport witness), V-ADMIT-1, V-CEIL-1,
+  V-DPRC-7, V-DPCON-2; openspec change `mc-portal-backend` task 8.2; beads
+  `dpaa2-controlplane-lah.30`, `dpaa2-controlplane-lah.30.1`

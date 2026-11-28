@@ -199,7 +199,7 @@
 - [x] 8.1 Author the sustained root-portal contention row as a named
       unknown with its trigger and sitting assumptions pinned offline;
       verify the catalog renders it unknown-with-trigger, not a pass.
-- [ ] 8.2 Re-arm the ADR-0024 mid-run overcommit witness on the portal
+- [x] 8.2 Re-arm the ADR-0024 mid-run overcommit witness on the portal
       transport (the named trigger fires) and run it at the first suitable
       sitting after 7.4; verify the V-ROLLBACK witness verdict is recorded
       and the ADR-0024 deferral retired.

@@ -1517,6 +1517,19 @@
       "refusals": []
     }
   },
+  "V-ROLLBACK-1": {
+    "V-ROLLBACK-1-rev11": {
+      "pass": true,
+      "date": "2026-11-28",
+      "kind": "batch",
+      "revision": 11,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:3a21267c06f94853",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-TRAF-0": {
     "V-TRAF-0-rev3": {
       "pass": true,
