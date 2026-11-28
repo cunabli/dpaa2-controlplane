@@ -2977,6 +2977,56 @@ pub fn wait_ready<M: McControl>(
     }
 }
 
+/// The test-only ordering hook's variable: integer seconds `ensure` pauses before the
+/// child-population leg (bead dpaa2-controlplane-lah.30).
+pub const TEST_HOLD_BEFORE_CHILD_POPULATION: &str = "DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION";
+
+/// Parses the test-only pre-child-population hold. A test-only ordering hook for the ADR-0024
+/// witness, which needs "a drainer whose draw is orderable relative to the engine's verbs": the
+/// V-ROLLBACK-1 drain writer lost the fair-start race three sittings running (revs 6/7/8, bead
+/// dpaa2-controlplane-lah.30), so the hold orders the drain instead of racing it. Unset or empty
+/// is inert; anything outside integer `1..=30` is refused naming the variable, never ignored.
+///
+/// # Errors
+/// Returns the refusal text when the value is set but not an integer in `1..=30`.
+pub fn parse_test_hold(raw: Option<&str>) -> Result<Option<Duration>, String> {
+    match raw {
+        None | Some("") => Ok(None),
+        Some(v) => match v.parse::<u64>() {
+            Ok(n @ 1..=30) => Ok(Some(Duration::from_secs(n))),
+            _ => Err(format!(
+                "{TEST_HOLD_BEFORE_CHILD_POPULATION}={v:?} is not an integer in 1..=30"
+            )),
+        },
+    }
+}
+
+/// Reads [`TEST_HOLD_BEFORE_CHILD_POPULATION`] from the environment through [`parse_test_hold`].
+///
+/// # Errors
+/// Returns the refusal text for a malformed or non-unicode value.
+pub fn test_hold_from_env() -> Result<Option<Duration>, String> {
+    match std::env::var(TEST_HOLD_BEFORE_CHILD_POPULATION) {
+        Ok(v) => parse_test_hold(Some(&v)),
+        Err(std::env::VarError::NotPresent) => parse_test_hold(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!(
+            "{TEST_HOLD_BEFORE_CHILD_POPULATION} is not valid unicode"
+        )),
+    }
+}
+
+/// Sleeps the parsed test hold between two loud stderr banners, so a run never carries it silently.
+pub fn run_test_hold(hold: Duration) {
+    let n = hold.as_secs();
+    eprintln!(
+        "TEST HOLD: pausing {n}s before the child-population leg ({TEST_HOLD_BEFORE_CHILD_POPULATION})"
+    );
+    sleep(hold);
+    eprintln!(
+        "TEST HOLD: resumed after {n}s; entering the child-population leg ({TEST_HOLD_BEFORE_CHILD_POPULATION})"
+    );
+}
+
 /// Drives the convergence loop to completion or deadline.
 ///
 /// # Errors
@@ -3150,6 +3200,18 @@ mod tests {
     use dpaa2_api::plan::dprc::{ConsumerContainer, ContainerPlan, ContainerVerdict};
 
     use super::*;
+
+    /// The test hold is inert unset or empty, accepts integer seconds in 1..=30, and refuses the rest naming the variable (bead dpaa2-controlplane-lah.30).
+    #[test]
+    fn parse_test_hold_is_strict() {
+        assert_eq!(parse_test_hold(None), Ok(None));
+        assert_eq!(parse_test_hold(Some("")), Ok(None));
+        assert_eq!(parse_test_hold(Some("3")), Ok(Some(Duration::from_secs(3))));
+        for bad in ["0", "31", "junk", "-1", " 3"] {
+            let err = parse_test_hold(Some(bad)).expect_err(bad);
+            assert!(err.contains(TEST_HOLD_BEFORE_CHILD_POPULATION), "{err}");
+        }
+    }
 
     /// A declared container with no matching convergence (count drift) is a loud
     /// `Error::Backend`, not a silent zip truncation (synthesis row 9).

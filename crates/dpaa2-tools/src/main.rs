@@ -458,6 +458,14 @@ fn ensure<M: McControl, K: KernelControl>(
     no_link: bool,
     link_dir: &std::path::Path,
 ) -> Result<ExitCode, Error> {
+    // The test-only pre-child-population hold is parsed at startup so a malformed value refuses before any verb (bead dpaa2-controlplane-lah.30).
+    let test_hold = match engine::test_hold_from_env() {
+        Ok(hold) => hold,
+        Err(refusal) => {
+            println!("refused: {refusal}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
     let Some((intent, compiled)) = compile_intent(mc, &cli.config)? else {
         return Ok(ExitCode::FAILURE);
     };
@@ -546,6 +554,10 @@ fn ensure<M: McControl, K: KernelControl>(
     // system-integration req 1): per-port child dpnis with plan-derived arity, their dpmac
     // connect, the derived companions and dpio seats, then the VFIO handoff. A drift inside a
     // bound child or an over-allow headline exits non-zero, changing nothing.
+    // The ADR-0024 witness's ordering hook holds here, after the root grow and kernel bind (bead dpaa2-controlplane-lah.30).
+    if let Some(hold) = test_hold {
+        engine::run_test_hold(hold);
+    }
     if let Some(code) = run_population(mc, kernel, &compiled.plan, cfg)? {
         return Ok(code);
     }

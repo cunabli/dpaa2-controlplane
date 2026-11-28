@@ -1,7 +1,12 @@
 #!/bin/sh
 # suite: V-ROLLBACK-1
 # class: mutating
-# rev: 6 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): rev 5 (2026-11-28)
+# rev: 9 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): revs 6/7/8
+# (2026-11-28) lost the writer-vs-engine race by 59-34, 1 and 2 units on a fair start;
+# rev 9 adds the deterministic pre-child-population hold
+# (DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=5 on the step-2 ensure only; user ruling on
+# lah.30, ADR-0024's orderable-drain requirement), writer trigger and grading unchanged.
+# rev 6 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): rev 5 (2026-11-28)
 # machinery PASS, witness short — the writer covered 34 of NEEDED=59 at the 10-try
 # collision cap with global bp unstaged (results/V-ROLLBACK-1-rev5); rev 6 pairs the
 # stage-admission global tightening (`global-dpbp=~2`, models/board/stage-admission.sh)
@@ -53,7 +58,9 @@
 # still LIVE: the intent binds a kernel dpni on dpmac.4, so the kernel side is
 # actively probing (the DPSW-I9 race class, the V-TRAF-1 census-competitor
 # class) while the overcommit fires. The two together give a decisive drain
-# under genuine live kernel probing.
+# under genuine live kernel probing. With the rev-9 hold the drain is ORDERED, not
+# raced: the writer drains NEEDED inside the hold window, and the engine's first
+# child create meets the refusal.
 #
 # WHY dpbp IS THE RACED FAMILY, AND THE OPERATOR PRECONDITION. Admission reads
 # the ROOT pool's free counts (crates/dpaa2-tools/src/engine.rs plan_admission,
@@ -376,7 +383,7 @@ fi
 # stdout carries the task-6.1 overcommit report.
 drain_writer &
 WRITER_PID=$!
-run 2 "$DPAA2CTL" --config "$OPERAND" ensure --allow disruptive
+run 2 env DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=5 "$DPAA2CTL" --config "$OPERAND" ensure --allow disruptive
 rc2="$(cat "$RESULTS/step-2-exit.txt")"
 wait "$WRITER_PID" 2>/dev/null || true
 WRITER_PID=""
