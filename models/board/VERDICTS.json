@@ -1334,6 +1334,19 @@
       "refusals": []
     }
   },
+  "V-MVP-1": {
+    "V-MVP-1-rev7": {
+      "pass": true,
+      "date": "2026-11-28",
+      "kind": "batch",
+      "revision": 7,
+      "steps": "41/41",
+      "source_hash": "fnv1a64:74989ba7926b4227",
+      "hook": null,
+      "archive": null,
+      "refusals": []
+    }
+  },
   "V-POOL-1": {
     "V-POOL-1-rev1": {
       "pass": true,
