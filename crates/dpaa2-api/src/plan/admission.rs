@@ -103,11 +103,30 @@ impl GrossDraw {
                     DrawKind::PlainCreate | DrawKind::NoCreate => {}
                 }
             }
-            if let Some(&(_, row)) = GLOBAL_ROW_OF.iter().find(|(f, _)| *f == family) {
-                *draw.global.entry(row).or_insert(0) += count;
-            }
+            draw.add_global(family, count);
         }
         draw
+    }
+
+    /// Adds the creates the child-population leg dispatches inside child containers to the
+    /// MC-global rows only: a create draws the global row wherever it lands, but never the
+    /// root census (plan-rollback design D2). Without it the stated bp draw undercounts the
+    /// live one (V-ROLLBACK-1 rev 6: stated 2, drawn 4). Non-positive counts are skipped.
+    #[must_use]
+    pub fn with_child_creates(mut self, pending: &BTreeMap<Family, i64>) -> Self {
+        for (&family, &count) in pending {
+            if count > 0 {
+                self.add_global(family, count);
+            }
+        }
+        self
+    }
+
+    /// Routes `count` creates of `family` onto the MC-global row it draws, if any (`GLOBAL_ROW_OF`).
+    fn add_global(&mut self, family: Family, count: i64) {
+        if let Some(&(_, row)) = GLOBAL_ROW_OF.iter().find(|(f, _)| *f == family) {
+            *self.global.entry(row).or_insert(0) += count;
+        }
     }
 }
 
@@ -468,6 +487,25 @@ mod tests {
                 family: Family::Dpbp,
                 draw: 2,
                 headroom: 1,
+            }]
+        );
+    }
+
+    #[test]
+    fn child_creates_draw_the_global_row_but_not_the_root_census() {
+        // V-ROLLBACK-1 rev 6: root grow 2 + child dpbp 2 draw 4 bp units; the census sees 2.
+        let draw =
+            draw(2, 0).with_child_creates(&BTreeMap::from([(Family::Dpbp, 2), (Family::Dpmcp, 3)]));
+        assert_eq!(draw.pool.get(&Family::Dpbp), Some(&2));
+        assert_eq!(draw.global.get(&Family::Dpbp), Some(&4));
+        assert!(!draw.global.contains_key(&Family::Dpmcp));
+        assert!(admit(&face_g(2, 4), &draw).is_ok());
+        assert_eq!(
+            admit(&face_g(2, 3), &draw).unwrap_err(),
+            vec![AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 4,
+                headroom: 3,
             }]
         );
     }

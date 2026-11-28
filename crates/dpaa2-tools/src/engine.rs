@@ -1706,6 +1706,48 @@ fn pending_demux_creates<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<i6
     Ok(pending)
 }
 
+/// The pool creates the child-population leg would dispatch, summed per family across children —
+/// the MC-global draw a root-only fold misses (plan-rollback design D2; V-ROLLBACK-1 rev 6). A
+/// read-only estimate like [`pending_demux_creates`]: an unobserved child creates its whole derived
+/// requirement, an observed one the [`drift_disposition`] grow its `plan_child_population` takes.
+fn pending_child_creates<M: McControl>(
+    plan: &CompiledPlan,
+    mc: &M,
+) -> Result<BTreeMap<Family, i64>, Error> {
+    let tenants = child_tenants(plan);
+    let mut pending = BTreeMap::new();
+    if tenants.is_empty() {
+        return Ok(pending);
+    }
+    let children = children_of(plan, &mc.observe_containers()?)?;
+    let declared = root_declared(plan);
+    for tenant in tenants {
+        let id = children.get(&ConstructName::from(&tenant)).copied();
+        let container = Container::Child(tenant);
+        for family in POOL_TRIO {
+            let required = derived_requirement(plan, &container, family);
+            let create = match id {
+                None => required,
+                Some(id) => {
+                    let rows = mc.observe_pool(Some(id), family.family())?;
+                    drift_disposition(
+                        family,
+                        census_of(&rows, &declared),
+                        required,
+                        &Ceiling::Unknown,
+                        CustodyScope::ChildScope,
+                    )
+                    .map_or(0, |d| d.create)
+                }
+            };
+            if create > 0 {
+                *pending.entry(family.family()).or_insert(0) += create;
+            }
+        }
+    }
+    Ok(pending)
+}
+
 /// The pre-dispatch admission judgment `dry-run` renders and `ensure` gates on (ADR-0023 design D5):
 /// the derived [`CapacityFace`], the plan's [`GrossDraw`], and the [`admit`] verdict over them,
 /// carried together so one read serves both the table and the refusal.
@@ -1725,7 +1767,8 @@ pub struct Admission {
 /// the creates this run's passes would dispatch, read from the convergence judgments already in
 /// hand — never a second judgment: the trio grow/create count ([`PoolDeltas::create`] from
 /// [`plan_pools`]), the dpio seat deficit, and each create/recreate switch verdict
-/// ([`plan_switches`]), and the demux creates `pending_demux_creates` estimates. An already-converged object contributes nothing, so admission admits
+/// ([`plan_switches`]), and the demux creates `pending_demux_creates` estimates; the child-population
+/// trio creates `pending_child_creates` estimates join the MC-global rows only. An already-converged object contributes nothing, so admission admits
 /// the fixpoint its own convergence produced. The FDB bracket is the inventory's lone
 /// dpsw-ceiling source, so admission sees the same unknown `compile`'s `Warning::UnknownCeiling`
 /// names (ADR-0011 admit-and-warn). Reads only and holds no reservation: a refused verdict
@@ -1814,7 +1857,8 @@ pub fn plan_admission<'a, M: McControl>(
     if demux_pending > 0 {
         pending.insert(Family::Dpdmux, demux_pending);
     }
-    let draw = GrossDraw::from_pending(&pending);
+    let draw =
+        GrossDraw::from_pending(&pending).with_child_creates(&pending_child_creates(plan, mc)?);
     let verdict = admit(&face, &draw);
     Ok((
         Admission {
@@ -5281,7 +5325,11 @@ mod tests {
             );
             let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
             let dpbp = admission.draw.pool.get(&Family::Dpbp).copied().unwrap_or(0);
-            assert_eq!(admission.draw.global.get(&Family::Dpbp), Some(&(dpbp + 1)));
+            // Root grow + the demux + the unobserved vpp child's 2 dpbp creates (V-ROLLBACK-1 rev 6).
+            assert_eq!(
+                admission.draw.global.get(&Family::Dpbp),
+                Some(&(dpbp + 1 + 2))
+            );
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
@@ -5299,7 +5347,7 @@ mod tests {
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
-        // The bp row at 1 cannot cover the dpbp grow plus the demux: refused naming the bp row with the summed draw.
+        // The bp row at 1 cannot cover the dpbp grow, the demux, and the vpp child's 2 dpbp creates: refused naming the bp row with the summed draw.
         #[test]
         fn an_exhausted_bp_row_refuses_the_fresh_board_demux_with_the_summed_draw() {
             let c = compiled_shared();
@@ -5308,19 +5356,19 @@ mod tests {
             assert_eq!(admission.draw.pool.get(&Family::Dpbp), Some(&1));
             let refused = AdmissionRefusal::GlobalPool {
                 family: Family::Dpbp,
-                draw: 2,
+                draw: 4,
                 headroom: 1,
             };
             assert!(admission.verdict.as_ref().unwrap_err().contains(&refused));
             let text = crate::render::render_admission(&admission);
             assert!(
-                text.contains("  mc-global dpbp draw=2 headroom=1 [refused]"),
+                text.contains("  mc-global dpbp draw=4 headroom=1 [refused]"),
                 "{text}"
             );
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
-        // A drained bp row leaves no dpbp grow, so the demux alone draws it: the global row still renders, refused.
+        // A drained bp row leaves no root dpbp grow, so the demux and the vpp child's 2 dpbp creates draw it: the global row still renders, refused.
         #[test]
         fn a_demux_only_bp_draw_renders_its_global_row_refused() {
             let c = compiled_shared();
@@ -5329,7 +5377,7 @@ mod tests {
             assert!(!admission.draw.pool.contains_key(&Family::Dpbp));
             let text = crate::render::render_admission(&admission);
             assert!(
-                text.contains("  mc-global dpbp draw=1 headroom=0 [refused]"),
+                text.contains("  mc-global dpbp draw=3 headroom=0 [refused]"),
                 "{text}"
             );
             assert!(!text.contains("  dpbp draw="), "{text}");

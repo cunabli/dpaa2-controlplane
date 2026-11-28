@@ -32,12 +32,15 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Ceiling;
 use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw};
 use dpaa2_api::plan::capacity::{CapacityFace, FdbBudget, GlobalBudget, PoolBudget, PoolHeadroom};
+use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::plan::rollback::{ActuationRecord, FailurePolicy, Residue};
 use dpaa2_api::plan::rollback_exec::{FailureDisposition, RollbackReport};
 use dpaa2_api::testkit::ref_inventory;
@@ -238,11 +241,133 @@ fn a_counted_dpcon_ceiling_joins_the_global_row_in_the_face() {
     );
     assert_eq!(admission.draw.pool.get(&Family::Dpcon), Some(&1));
     let table = dpaa2_tools::render::render_admission(&admission);
+    // Was draw=1 [admitted]: the global row now also prices the remote child's 6 dpcon creates
+    // beside the capped root grow 1 (results/V-ROLLBACK-1-rev6: a root-only draw undercounts).
     assert!(
         table
             .lines()
-            .any(|l| l.trim_start() == "mc-global dpcon draw=1 headroom=1 [admitted]"),
+            .any(|l| l.trim_start() == "mc-global dpcon draw=7 headroom=1 [refused]"),
         "the dpcon global row renders generically:\n{table}"
+    );
+}
+
+/// The MC-global bp draw sums every dpbp create leg (plan-rollback design D2: a create draws
+/// the global row wherever it lands). Evidence results/V-ROLLBACK-1-rev6: the dry-run rendered
+/// `mc-global dpbp draw=2 headroom=4 [admitted]`, yet the live ensure drew 4 units — the root
+/// grow (2) plus the child-population dpbp creates (2) — and zeroed the row. Fresh board: the
+/// child is not created yet, so its whole derived requirement is pending.
+#[test]
+fn the_global_bp_draw_sums_the_root_grow_and_the_child_population() {
+    let compiled = compile_operand("intent-overcommit.toml");
+    let child_dpbp = compiled
+        .plan
+        .objects
+        .iter()
+        .filter(|o| {
+            o.key().family == Family::Dpbp
+                && matches!(o.container(), Container::Child(t) if t.as_str() == "remote")
+        })
+        .count();
+    assert_eq!(child_dpbp, 2, "the remote child carries two dpbp creates");
+
+    let mut inventory = ref_inventory(CPUS);
+    inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(4));
+    let mc = FakeBackend::new().with_inventory(inventory.clone());
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
+        .expect("admission judges the operand");
+    assert_eq!(
+        admission.draw.pool.get(&Family::Dpbp),
+        Some(&2),
+        "root census draw is the root grow alone"
+    );
+    assert_eq!(
+        admission.draw.global.get(&Family::Dpbp),
+        Some(&4),
+        "global draw = root grow 2 + child 2"
+    );
+    let table = dpaa2_tools::render::render_admission(&admission);
+    assert!(
+        table
+            .lines()
+            .any(|l| l.trim_start() == "mc-global dpbp draw=4 headroom=4 [admitted]"),
+        "the rev-6 row now states the real draw:\n{table}"
+    );
+
+    // One unit short of the summed draw refuses on the global row (it admitted at draw 2 before).
+    inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(3));
+    let mc = FakeBackend::new().with_inventory(inventory);
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
+        .expect("admission judges the operand");
+    assert!(
+        admission
+            .verdict
+            .as_ref()
+            .expect_err("global free 3 cannot cover the summed draw 4")
+            .contains(&AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 4,
+                headroom: 3,
+            }),
+        "{:?}",
+        admission.verdict
+    );
+}
+
+/// Aged board (bd aged-board-fixture-rule): root already holds 60 standing dpbp and the child
+/// exists holding one of its two, while the live bp free reads 2 — free != ceiling - population.
+/// The global draw is root grow 2 + the child's remaining 1 = 3, refused at the live free 2.
+#[test]
+fn an_aged_board_sums_the_child_remainder_against_the_live_global_free() {
+    let compiled = compile_operand("intent-overcommit.toml");
+    let mut inventory = ref_inventory(CPUS);
+    inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(2));
+    let child = DprcId::new(2);
+    let mut mc = FakeBackend::new().with_inventory(inventory).with_container(
+        child,
+        ObservedContainer {
+            state: ContainerState::Created,
+            options: Options::DEFAULT,
+            label: ConstructName::from("remote"),
+            placement: Container::Child("remote".into()),
+            residents: BTreeMap::new(),
+        },
+    );
+    // 60 foreign standing dpbp in root (drawn, not free) and one managed dpbp in the child.
+    for ordinal in 0..60 {
+        mc = mc.with_pool_object(
+            DprcId::ROOT,
+            ObservedPoolObject {
+                object: ObjectRef::new(Family::Dpbp, ordinal),
+                label: RawLabel::from("foreign"),
+                plugged: true,
+                drawn: true,
+            },
+        );
+    }
+    mc = mc.with_pool_object(
+        child,
+        ObservedPoolObject {
+            object: ObjectRef::new(Family::Dpbp, 100),
+            label: RawLabel::from("remote"),
+            plugged: true,
+            drawn: false,
+        },
+    );
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
+        .expect("admission judges the operand");
+    assert_eq!(admission.draw.global.get(&Family::Dpbp), Some(&3));
+    assert!(
+        admission
+            .verdict
+            .as_ref()
+            .expect_err("summed draw 3 exceeds the live global free 2")
+            .contains(&AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 3,
+                headroom: 2,
+            }),
+        "{:?}",
+        admission.verdict
     );
 }
 
