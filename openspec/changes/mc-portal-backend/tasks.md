@@ -203,7 +203,7 @@
       transport (the named trigger fires) and run it at the first suitable
       sitting after 7.4; verify the V-ROLLBACK witness verdict is recorded
       and the ADR-0024 deferral retired.
-- [ ] 8.3 Update `docs/ROADMAP.md` row #10 and the COVERAGE rows this
+- [x] 8.3 Update `docs/ROADMAP.md` row #10 and the COVERAGE rows this
       change settles; verify `scripts/checks/quality-floor.sh` passes
       workspace-wide.
 
