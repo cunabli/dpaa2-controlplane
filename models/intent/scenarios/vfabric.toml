@@ -7,7 +7,7 @@
 # or worker count appears either: every object and count is derived
 # (ADR-0005). Pairing with vfabric.qnt is enforced by dpaa2-verify's
 # `tests/intent_pairing.rs` (task 3.4). The twin — a third tenant routerC, model-only,
-# with no operator file — overdraws the dpbp ceiling and is refused Infeasible.
+# with no operator file — overdraws a static dpbp bracket and is refused Infeasible.
 
 [intent]
 schema = 1

@@ -422,6 +422,24 @@ fn refusal_shared_uplink_structure() {
     insta::assert_snapshot!(render_refusals(&refusals));
 }
 
+/// The feasibility refusal renders in operator terms, never the raw struct the rev-10 step-4
+/// run printed (results/V-ROLLBACK-1-rev10/step-4-out.txt).
+#[test]
+fn the_infeasible_refusal_speaks_operator_terms() {
+    let refusals =
+        std::collections::BTreeSet::from([dpaa2_api::intent::refuse::Refusal::Infeasible {
+            family: Family::Dpbp,
+            needed: 4,
+            available: 0,
+        }]);
+    let text = render_refusals(&refusals);
+    assert!(
+        text.contains("  dpbp: the intent needs 4 object(s), above the ceiling of 0"),
+        "{text}"
+    );
+    assert!(!text.contains('{'), "no raw struct: {text}");
+}
+
 /// The shared-uplink tenancy and `num_ifs` envelope refusals render in operator terms:
 /// the owners and the remedy, the count and the 16-bit envelope, no process identifiers
 /// (design D5 (dpdmux-typestate)).

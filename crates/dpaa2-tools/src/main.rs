@@ -18,7 +18,7 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::dpio::SeatDisposition;
 use dpaa2_api::families::pool_lifecycle::PoolDisposition;
 use dpaa2_api::intent::Intent;
-use dpaa2_api::intent::refuse::{Compiled, compile};
+use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
@@ -28,7 +28,7 @@ use dpaa2_tools::engine::{
     self, ContainerOutcome, ConvergeConfig, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
-use dpaa2_tools::{StatusReport, complete_kernel, link, render, status};
+use dpaa2_tools::{StatusReport, link, render, status};
 use dpaa2_trace::CaptureSource;
 
 /// Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
@@ -466,26 +466,17 @@ fn ensure<M: McControl, K: KernelControl>(
             return Ok(ExitCode::FAILURE);
         }
     };
-    let Some((intent, compiled)) = compile_intent(mc, &cli.config)? else {
-        return Ok(ExitCode::FAILURE);
+    // Compile, the completeness guard (ADR-0023 "no dead family": a construct no pass reifies
+    // is refused, never dropped), then admission (ADR-0023 design D5) — all before any verb.
+    // Admission is advisory: the firmware's dispatch-time budget stays the truth (ADR-0023 design D7).
+    let intent = dpaa2_config::load(&cli.config)?;
+    let (intent, compiled) = match dpaa2_tools::ensure_gate(mc, intent)? {
+        Ok(admitted) => admitted,
+        Err(refusal) => {
+            print!("{refusal}");
+            return Ok(ExitCode::FAILURE);
+        }
     };
-    // Completeness guard (ADR-0023 "no dead family"): every compiled construct maps to a pass
-    // that reifies it, else the run is refused here — before any dispatch — rather than
-    // dropping the construct silently. A dpseci construct has no ensure executor today, so an
-    // intent naming one is refused typed (the gap the dpsw-typestate change surfaced).
-    if let Err(refusal) = engine::reify_guard(&compiled.plan) {
-        println!("refused: {refusal}");
-        return Ok(ExitCode::FAILURE);
-    }
-    // Admission judges the intent's gross draw against the observed budgets BEFORE any verb
-    // (ADR-0023 design D5): an over-budget intent is refused pre-dispatch in the refusal voice,
-    // changing nothing. Advisory only — the firmware's dispatch-time budget stays the truth and a
-    // race resolves level-triggered on the next loop's census (ADR-0023 design D7).
-    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, mc)?;
-    if let Err(refusals) = admission.verdict {
-        print!("{}", render::render_admission_refusal(&refusals));
-        return Ok(ExitCode::FAILURE);
-    }
     // Warnings are named on stderr so the executed plan on stdout stays clean; the
     // dry-run text carries the same set inline (design D2/D3; ADR-0002).
     let warnings = render::render_warnings(&compiled.warnings);
@@ -963,13 +954,10 @@ fn compile_intent<M: McControl>(
     mc: &M,
     path: &std::path::Path,
 ) -> Result<Option<(Intent, Compiled)>, Error> {
-    let mut intent = dpaa2_config::load(path)?;
-    let inventory = mc.read_inventory()?;
-    complete_kernel(&mut intent, inventory.cpus);
-    match compile(&intent, &inventory) {
-        Ok(compiled) => Ok(Some((intent, compiled))),
-        Err(refusals) => {
-            print!("{}", render::render_refusals(&refusals));
+    match dpaa2_tools::compile_on_board(mc, dpaa2_config::load(path)?)? {
+        Ok(compiled) => Ok(Some(compiled)),
+        Err(refusal) => {
+            print!("{refusal}");
             Ok(None)
         }
     }

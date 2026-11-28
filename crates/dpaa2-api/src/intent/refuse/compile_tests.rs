@@ -795,7 +795,13 @@ fn refuse_crypto_flows_over_device() {
 #[test]
 fn refuse_infeasible() {
     let mut inv = ref_inv();
-    inv.ceilings.insert(Family::Dpni, Ceiling::Counted(0));
+    inv.ceilings.insert(
+        Family::Dpni,
+        Ceiling::Observed {
+            n: 0,
+            provenance: "a static dpni bracket of 0".to_owned(),
+        },
+    );
     let intent = Intent {
         tenants: vec![knl("t")],
         ports: vec![port("wan0", 7, 10_000, "t")],

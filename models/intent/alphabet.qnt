@@ -59,9 +59,10 @@
 //     directed unanchoredForeignTest (intent/main.qnt, invWithForeignDpmac7).
 //   wInfeasible — unreachable against REF_INVENTORY: intents of <=3 tenants,
 //     <=3 ports, one link and one fabric never sum past a checkable ceiling
-//     (Dpni Observed 18, Dpbp Counted 63, Dpmcp Observed 203). The ceiling
-//     refuses, not the shape: covered by the vfabric overdrawn-pool twin
-//     (scenarios/vfabric.qnt twinInfeasibleTest, Counted(5)) and the directed
+//     (Dpni Observed 18, Dpmcp Observed 203; Dpbp's Counted live free is
+//     admission's, V-CEIL-1). The ceiling refuses, not the shape: covered by
+//     the vfabric overdrawn-bracket twin (scenarios/vfabric.qnt
+//     twinInfeasibleTest, Observed(5)) and the directed
 //     infeasibleTest (intent/main.qnt).
 //   wUnmeasuredCombination — reachable but not hit in 3000 samples: the
 //     warning needs an *accepted* poll tenant terminating both seeded classes,

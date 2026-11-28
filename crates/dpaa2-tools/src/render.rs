@@ -1087,6 +1087,17 @@ pub fn render_refusals(refusals: &BTreeSet<Refusal>) -> String {
                     "  shared uplink '{shared_uplink}': uplink port '{port}' belongs to '{tenant}' but the demux is steered by '{steered_by}': declare the port under the steering tenant or change the steering owner"
                 );
             }
+            Refusal::Infeasible {
+                family,
+                needed,
+                available,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "  {}: the intent needs {needed} object(s), above the ceiling of {available}",
+                    family.as_str()
+                );
+            }
             _ => {
                 let _ = writeln!(out, "  {r:?}");
             }

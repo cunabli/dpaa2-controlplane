@@ -11,15 +11,14 @@
 //!
 //! Why dpcon, not dpbp — the ceiling-vs-headroom distinction this suite turns on.
 //! `compile`'s feasibility check (ADR-0011) refuses a plan whose family count
-//! exceeds a *known* ceiling. In `ref_inventory` dpbp carries `Ceiling::Counted(63)`,
-//! so a ~200-unit raise on dpbp is refused by compile as `Refusal::Infeasible`
-//! before admission ever runs — compile preempts the admission witness. dpcon
+//! exceeds a static `Ceiling::Observed` bracket only; a `Ceiling::Counted` live free
+//! count (dpbp's in `ref_inventory`) is admission's alone (V-CEIL-1). dpcon
 //! carries `Ceiling::Unknown`, so feasibility skips it (emitting the
 //! `Warning::UnknownCeiling` this test asserts) and the plan compiles clean; the
 //! ~200-unit dpcon draw is then refused *purely* by `plan_admission` against the
 //! observed free headroom, which is a separate judgment from the ceiling. That
-//! admission refusal — not compile's — is the ADR-0023 witness the suite exists
-//! for, so the over-budget family must be dpcon.
+//! admission refusal is the ADR-0023 witness the suite exists for; dpcon keeps
+//! the over-budget family on the census pool row, the shape the suite banked.
 //!
 //! Acceptance (provisioning-cli spec "Ensure refuses before dispatch";
 //! ADR-0023 design D5/D7/D8): the gross draw of the pending creates exceeds the

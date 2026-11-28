@@ -42,6 +42,8 @@ module intent_main {
   // Inventory variants: one ceiling replaced, or dpmac.7 made DPL-foreign.
   pure def invWithCeiling(fam: Family, ceil: Ceiling): Inventory =
     REF_INVENTORY.with("ceilings", REF_INVENTORY.ceilings.put(fam, ceil))
+  // A static dpbp bracket below a 6-dpbp draw; rule 10 reads brackets only (V-CEIL-1).
+  pure val dpbpBracket5: Ceiling = Observed({ n: 5, provenance: "model-only: a static dpbp bracket of 5" })
   pure val invWithForeignDpmac7: Inventory =
     REF_INVENTORY.with("dpmacs", REF_INVENTORY.dpmacs.put(7, REF_INVENTORY.dpmacs.get(7).with("avail", Foreign("dpl"))))
   // dpmac.4 bumped to 40G so a 40G port refuses on the unseeded rate class
@@ -475,10 +477,10 @@ module intent_main {
       refusalSet(c).size() == 2,
     }
 
-  // Three portless poll-mode tenants draw 6 dpbps against a listed pool of
+  // Three portless poll-mode tenants draw 6 dpbps against a static bracket of
   // 5: cross-plan infeasibility named to the family and the headroom (ADR-0011).
   run infeasibleTest =
-    refusalSet(compile(infeasibleIntent, invWithCeiling(Dpbp, Counted(5)))) ==
+    refusalSet(compile(infeasibleIntent, invWithCeiling(Dpbp, dpbpBracket5))) ==
       Set(Infeasible({ family: Dpbp, needed: 6, available: 5 }))
 
   // A dpmac claimed by two ports, and a port switched into two fabrics.
@@ -824,7 +826,7 @@ module intent_main {
     compileInvariants(hwInHwIntent, REF_INVENTORY),
     compileInvariants(linkIntent, REF_INVENTORY),
     compileInvariants(coreBudgetIntent, REF_INVENTORY),
-    compileInvariants(infeasibleIntent, invWithCeiling(Dpbp, Counted(5))),
+    compileInvariants(infeasibleIntent, invWithCeiling(Dpbp, dpbpBracket5)),
     compileInvariants(allViolationsIntent, REF_INVENTORY),
     compileInvariants(nsIntent, REF_INVENTORY),
     compileInvariants(pooledIntent, REF_INVENTORY),

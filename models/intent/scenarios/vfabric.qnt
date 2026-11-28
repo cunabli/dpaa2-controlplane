@@ -10,12 +10,13 @@
 //
 // The twin (model-only, no operator file): the same intent plus a third
 // child dprc routerC. Each portless userspace-poll child draws 2 dpbps (ADR-0012),
-// so three of them need 6; the twin's inventory lowers the dpbp ceiling to
-// Counted(5) and the plan is refused Infeasible naming the family and the
-// headroom (ADR-0011, decision 1). The same twin against the reference
+// so three of them need 6; the twin's inventory sets a static dpbp bracket of
+// Observed(5) and the plan is refused Infeasible naming the family and the
+// headroom (ADR-0011). Rule 10 checks static brackets only; a live Counted free
+// count is admission's (V-CEIL-1). The same twin against the reference
 // pool fits — the ceiling refuses, not the shape (design D8/D2; restool-baseline, ADR-0002).
 //
-// Anchors: ADR-0011 the Counted dpbp ceiling (decision 1); ADR-0012 dpbp =
+// Anchors: ADR-0011 the static ceiling bracket; ADR-0012 dpbp =
 // 2 per poll-mode child and T = main + workers, portless ⇒ 1; object-model.md
 // §2 / DPNI-I9 the dpni↔dpni pseudo-wire.
 //
@@ -50,9 +51,10 @@ module vfabric {
       { name: "routerC", dataplane: UserspacePoll, maxCores: 8, isolation: Isolated, from: NotRenamed }))
 
   // The twin's inventory lowers the dpbp ceiling below the cross-plan draw:
-  // three portless poll-mode children need 6 dpbps against a listed pool of 5.
+  // three portless poll-mode children need 6 dpbps against a static bracket of 5.
   pure val twinInventory: Inventory =
-    REF_INVENTORY.with("ceilings", REF_INVENTORY.ceilings.put(Dpbp, Counted(5)))
+    REF_INVENTORY.with("ceilings", REF_INVENTORY.ceilings.put(Dpbp,
+      Observed({ n: 5, provenance: "model-only twin: a static dpbp bracket below the cross-plan draw" })))
 
   // The expected plan shape (design D6/D8; ADR-0004, restool-baseline): two child DPRCs, each tenant at
   // T = 1 (portless, main-only) with one dpni and the ADR-0012 poll-mode

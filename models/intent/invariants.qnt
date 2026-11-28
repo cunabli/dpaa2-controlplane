@@ -218,7 +218,7 @@ module intent_invariants {
 
   // ---- feasibleAgainstCeilings (INTENT_I7): feasibility ----
   // ADR-0011 (the three-valued ceiling); design D2. A compile is either a
-  // plan within every checkable ceiling (Counted/Observed) with an
+  // plan within every static bracket (Observed) with an
   // UnknownCeiling warning for every non-zero Unknown family, or a non-empty
   // refusal set — never an empty refusal. The Rust `compile` returns a total
   // Result whose error branch is never empty.
@@ -227,7 +227,7 @@ module intent_invariants {
       | Ok(r) => DERIVED_FAMILIES.forall(fam =>
           val count = r.plan.objs.filter(o => o.key.family == fam).size()
           match inv.ceilings.get(fam) {
-            | Counted(n) => count <= n
+            | Counted(_) => true
             | Observed(o) => count <= o.n
             | Unknown => (count > 0) implies r.warnings.contains(UnknownCeiling({ family: fam, needed: count }))
           })

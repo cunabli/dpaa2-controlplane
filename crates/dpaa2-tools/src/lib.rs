@@ -11,7 +11,10 @@ pub mod link;
 pub mod render;
 pub mod status;
 
+use dpaa2_api::contract::McControl;
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::types::TenantName;
+use dpaa2_api::intent::refuse::{Compiled, compile};
 use dpaa2_api::intent::{Intent, kernel_tenant};
 
 pub use engine::{
@@ -42,4 +45,44 @@ pub fn complete_kernel(intent: &mut Intent, cpus: u32) {
     if names_kernel && !declared {
         intent.tenants.insert(0, kernel_tenant(i64::from(cpus)));
     }
+}
+
+/// The CLI's compile stage: completes the reserved kernel and compiles against the board's
+/// LIVE inventory, so an operand preflight shares the binary's stage order. A refusal comes
+/// back rendered in the operator voice ([`render::render_refusals`]).
+///
+/// # Errors
+/// Propagates a backend read failure.
+pub fn compile_on_board<M: McControl>(
+    mc: &M,
+    mut intent: Intent,
+) -> Result<Result<(Intent, Compiled), String>, Error> {
+    let inventory = mc.read_inventory()?;
+    complete_kernel(&mut intent, inventory.cpus);
+    Ok(compile(&intent, &inventory)
+        .map(|compiled| (intent, compiled))
+        .map_err(|refusals| render::render_refusals(&refusals)))
+}
+
+/// `ensure`'s pre-dispatch gate in CLI order: compile on the board, the completeness guard,
+/// then admission (ADR-0023 design D5/D7). A refusal comes back rendered before any verb runs.
+///
+/// # Errors
+/// Propagates a backend read failure.
+pub fn ensure_gate<M: McControl>(
+    mc: &M,
+    intent: Intent,
+) -> Result<Result<(Intent, Compiled), String>, Error> {
+    let (intent, compiled) = match compile_on_board(mc, intent)? {
+        Ok(compiled) => compiled,
+        Err(text) => return Ok(Err(text)),
+    };
+    if let Err(refusal) = engine::reify_guard(&compiled.plan) {
+        return Ok(Err(format!("refused: {refusal}\n")));
+    }
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, mc)?;
+    if let Err(refusals) = admission.verdict {
+        return Ok(Err(render::render_admission_refusal(&refusals)));
+    }
+    Ok(Ok((intent, compiled)))
 }

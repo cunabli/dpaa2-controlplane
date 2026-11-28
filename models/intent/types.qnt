@@ -291,8 +291,9 @@ module intent_types {
   // is the ceiling (dpbp, decision 1); Observed — an unlisted ceiling the
   // board measured, carried with its provenance (dpni at 18, decision 2);
   // Unknown — the cap ended without a refusal, or the family was never
-  // measured. Feasibility (task 1.3) refuses against Counted and Observed
-  // and warns on Unknown; nothing here invents a number.
+  // measured. Feasibility (refuse.qnt rule 10) refuses against Observed, leaves the
+  // live Counted free to admission (V-CEIL-1), and warns on Unknown; nothing
+  // here invents a number.
   type Ceiling = Counted(int) | Observed({ n: int, provenance: str }) | Unknown
 
   type Inventory = {
