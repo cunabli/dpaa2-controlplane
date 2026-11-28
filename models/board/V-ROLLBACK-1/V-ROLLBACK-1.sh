@@ -1,7 +1,10 @@
 #!/bin/sh
 # suite: V-ROLLBACK-1
 # class: mutating
-# rev: 4 (plan-rollback design D12). The step-1 precondition now also gates on the
+# rev: 5 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): re-armed on the
+# portal transport; the drain writer retries the single-opener collision and stops only on
+# genuine pool exhaustion (writer_call below). Staging is rev 4's, unchanged.
+# rev 4 (plan-rollback design D12): the step-1 precondition now also gates on the
 # MC-global bp row (G > D) with every count runtime-derived from the dry-run global
 # row; the drain writer drains the runtime-derived post-grow remainder (NEEDED =
 # G - D) to zero within the ~5s kernel-bind window, so the run's next (child-
@@ -35,6 +38,8 @@
 # [SUPERSEDED IN PART by bead dpaa2-controlplane-f59: V-CONC-1's single-opener law means the writer and engine collide on the root portal, so the dpaa2-mc shim now retries portal-open EINVAL and a lost race is a benign skip, not a false failure; decisiveness of shape (a) remains open on bead dpaa2-controlplane-3qv.]
 # [SETTLED by ADR-0024: the shape question is decided — the mid-run witness is not reachable on the restool transport and is deferred to the ioctl-portal trigger; this suite keeps its machinery verdict and its re-sit requirement is retired (bead dpaa2-controlplane-275).]
 # [RETRACTED by ADR-0024: the paragraph below is the pre-ADR-0024 staging rationale. The writer's draw cannot be placed deterministically between two engine verbs on the restool transport, so the drain is NOT decisive; the machinery is board-proven (rev 3), the live mid-run witness is deferred per ADR-0024, and the aged-board ceiling conflation (bead dpaa2-controlplane-b4c) is resolved by the plan-rollback capacity-census delta (task 12.2).]
+# [RE-ARMED 2026-11-28 as rev 5: ADR-0024 revisit trigger 1 fired — the portal transport landed and all ten families ride it (LEDGER_PROJECTION, crates/dpaa2-mc/src/dispatch.rs:39), so `dpaa2ctl ensure` drives the portal (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30). The re-sit is re-armed and the staging rationale below is live again for rev 5, its "decisive" read per the opener derivation next: the writer fires on a deterministic signal but its draws race the engine's commands.]
+# [OPENER DERIVATION (code-level, rev 5): V-CONC-1's law stands — /dev/dprc.1 admits one opener and a second fails open() EINVAL before any command reaches the MC (ADR-0006). The engine opens the portal per command and closes it after (ReopeningPortal, crates/dpaa2-mc/src/portal_backend.rs:455), retrying an EINVAL/EBUSY collision PORTAL_OPEN_ATTEMPTS times with PORTAL_OPEN_BACKOFF (open_retrying, portal_backend.rs:469; bounds crates/dpaa2-mc/src/restool.rs:66,71) both per frame and at the startup probe (PortalMc::open, portal_backend.rs:526). The writer retries the same collision in-suite (writer_call), each retry logged to writer.log; only MC status 0x8 ends its drain. So rev4g's failure mode (the engine dying on open() EINVAL) is benign on both sides, and the engine releases the portal at every command boundary, giving the writer a drain window per engine command. The drain is still a race, not a deterministic ordering; rev 4's tight bp staging keeps the needed drain small.]
 # This suite takes (a) for the DRAIN because it is decisive — the writer drains
 # a runtime-derived handful of the root dpbp pool on a deterministic signal, so the run's next
 # dpbp create provably refuses — where the kernel probe's draw is asynchronous
@@ -225,9 +230,48 @@ eth_count() {
 # race). Every object it makes is reclaimed by the EXIT trap. The scratch child's
 # dpbp are off the fsl-mc bus (DPRC-I6), so no allocator unbind is needed before
 # the cascade destroy. The loop is still hard-capped at the dpbp ceiling (63,
-# V-CEIL-1) so a mis-staged NEEDED cannot spin forever.
+# V-CEIL-1) so a mis-staged NEEDED cannot spin forever. Each restool call rides
+# writer_call (rev 5), so an opener collision with the engine retries instead of
+# ending the drain short.
+#
+# writer_call cmd...: run one writer restool call. A failure is classified by its stderr:
+# MC status 0x8 ("No resources") is genuine pool exhaustion and stops; the single-opener
+# collision ("open() failed" / "Invalid argument", V-CONC-1) retries after a short sleep,
+# capped at 10 tries so the suite never hangs; anything else is logged verbatim and stops.
+# Every retry is logged so the sitting banks the collision count. Stdout lands in $WOUT.
+WOUT="$RESULTS/writer-call-out.txt"
+WERR="$RESULTS/writer-call-err.txt"
+writer_call() {
+  tries=0
+  while :; do
+    if "$@" >"$WOUT" 2>"$WERR"; then
+      cat "$WOUT" >> "$RESULTS/writer.log"
+      return 0
+    fi
+    cat "$WOUT" "$WERR" >> "$RESULTS/writer.log"
+    if grep -qF 'No resources' "$WERR"; then
+      echo "writer: pool exhausted (No resources) on: $*" >> "$RESULTS/writer.log"
+      return 1
+    fi
+    if grep -qF -e 'open() failed' -e 'Invalid argument' "$WERR"; then
+      tries=$((tries + 1))
+      if [ "$tries" -ge 10 ]; then
+        echo "writer: opener collision persisted for $tries tries on: $*; stopping" >> "$RESULTS/writer.log"
+        return 1
+      fi
+      echo "writer: opener collision, retry $tries on: $*" >> "$RESULTS/writer.log"
+      sleep 0.1
+      continue
+    fi
+    echo "writer: unclassified failure on: $*; stopping" >> "$RESULTS/writer.log"
+    return 1
+  done
+}
 drain_writer() {
-  child="$(restool dprc create dprc.1 2>>"$RESULTS/writer.log" | grep -oE 'dprc\.[0-9]+' | head -1)"
+  child=""
+  if writer_call restool dprc create dprc.1; then
+    child="$(grep -oE 'dprc\.[0-9]+' "$WOUT" | head -1)"
+  fi
   if [ -z "$child" ]; then
     echo "writer: could not create scratch child" >> "$RESULTS/writer.log"
     return 0
@@ -256,7 +300,7 @@ drain_writer() {
   [ "$target" -le "$cap" ] || target="$cap"
   drained=0
   while [ "$drained" -lt "$target" ]; do
-    if restool dpbp create --container="$child" >>"$RESULTS/writer.log" 2>&1; then
+    if writer_call restool dpbp create --container="$child"; then
       drained=$((drained + 1))
     else
       break
