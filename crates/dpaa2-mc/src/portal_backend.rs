@@ -521,7 +521,16 @@ impl PortalMc<ReopeningPortal> {
             .and_then(|(_, n)| n.parse::<u32>().ok())
             .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
         let device = format!("/dev/{container}");
-        McPortal::open(&device).map_err(|e| format!("opening {device} failed: {e}"))?;
+        // The probe retries a collision like every command (bead dpaa2-controlplane-f59).
+        open_retrying(|| McPortal::open(&device), PORTAL_OPEN_BACKOFF).map_err(|refusal| {
+            match refusal {
+                TransportRefusal::Busy => format!(
+                    "opening {device} failed: the portal stayed busy for {PORTAL_OPEN_ATTEMPTS} attempts"
+                ),
+                TransportRefusal::Io(e) => format!("opening {device} failed: {e}"),
+                other => format!("opening {device} failed: {other}"),
+            }
+        })?;
         let capabilities = HeldCapabilities::read()
             .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
         Ok(Self::new(
@@ -2138,6 +2147,22 @@ mod tests {
         assert!(
             matches!(outcome, Err(TransportRefusal::Io(e)) if e.raw_os_error() == Some(ENOENT))
         );
+    }
+
+    // The startup probe fails fast on a missing node with the io error verbatim: only a
+    // collision retries (bead dpaa2-controlplane-f59).
+    #[test]
+    fn a_missing_portal_node_refuses_the_open_at_once() {
+        let started = std::time::Instant::now();
+        let Err(why) = PortalMc::open("dprc.4294967295") else {
+            panic!("a missing portal node opened");
+        };
+        assert!(
+            why.starts_with("opening /dev/dprc.4294967295 failed: "),
+            "{why}"
+        );
+        assert!(why.contains("No such file"), "{why}");
+        assert!(started.elapsed() < PORTAL_OPEN_BACKOFF, "the open retried");
     }
 
     // A far end reads as restool prints and parses it: no link and a switch peer (printed
