@@ -93,7 +93,14 @@ when every one of its rows says portal, a mixed family is refused by the
 compiled check, and the projection is a transcribed const re-derived
 from the exported ledger by a `cfg(test)` check — no IR text ships in a
 binary. An uncarried method surfaces one typed not-carried refusal
-(`Error::NotCarried`, campaign-scoped: it retires when restool demotes).
+(`Error::NotCarried`). The variant outlives this campaign: with every
+gated family on the portal it remains the honest refusal for the bare
+`PortalMc` intent-port surface that dispatch composition bypasses (the
+composites move into core choreography under bead
+dpaa2-controlplane-t4s), for the fixed-path rescan (a kernel bus write,
+no MC frame), and for the tier-C families restool still carries
+(roadmap #13). It retires when the last of those producers goes, not at
+this change's close.
 
 **D6 — Selection is an invocation concern.** CLI/harness flag, never
 topology.toml: intent is transport-neutral by the hexagonal seam
