@@ -31,19 +31,31 @@
 # draw+N, refused row or not, because V-ROLLBACK-1's drain writer needs free headroom
 # strictly above the draw (the OPERATOR PREREQUISITE in V-ROLLBACK-1.sh's header).
 #
+# Global tightening (optional `global-dpbp=~N`, N in 1..8, "tighten to") brings the
+# MC-global bp row DOWN to just above the draw. V-ROLLBACK-1's writer must drain
+# NEEDED = global free - draw inside the run window, so that row has to sit only a
+# handful above the draw; rev 5 proved 34 drains coverable and 59 not
+# (results/V-ROLLBACK-1-rev5, bead dpaa2-controlplane-lah.30). After the census staging
+# and margins, a mid dry-run reads `mc-global dpbp draw=D headroom=H` and the script
+# creates H-(D+N) more bare root dpbp spares; each draws one global bp unit (V-CEIL-1,
+# V-DPRC-7). The final dry-run must read the global headroom in draw+1..draw+N. These
+# spares lift the census dpbp row far above its draw, which is harmless: admission
+# refuses a shortfall, never a surplus. Only `global-dpbp` is supported.
+#
 # OPERATOR, READ FIRST:
 #   - Run as root (restool and dpaa2ctl both need the MC portal; docs/baseline/mc-ioctl-policy.md).
-#   - Usage: stage-admission.sh <results-dir> <intent.toml> [family=+N ...]
-#     e.g.   stage-admission.sh results/stage-vrollback intent-overcommit.toml dpbp=+1
+#   - Usage: stage-admission.sh <results-dir> <intent.toml> [family=+N ...] [global-dpbp=~N]
+#     e.g.   stage-admission.sh results/stage-vrollback intent-overcommit.toml dpbp=+1 global-dpbp=~2
 #   - Run it from the checkout root so target/{release,debug}/dpaa2ctl resolves, or
 #     pre-set DPAA2CTL.
 #   - Exit 0: admission admits every drawn budget and every margin target is met
-#     (already, or after staging). Exit 1: an unstageable refused row or margin, a margin
-#     family with no admission row, or a shortfall that survives staging.
+#     (already, or after staging), and a requested tightening reads in range. Exit 1: an
+#     unstageable refused row or margin, a margin family with no admission row, a
+#     shortfall that survives staging, or a global row outside draw+1..draw+N.
 #   - Board validation is pending: the script was checked offline only (sh -n and
 #     the shellcheck lint, plus the parse against results/V-MVP-1-rev6/step-1-out.txt).
 set -eu
-USAGE="usage: $0 <results-dir> <intent.toml> [family=+N ...]"
+USAGE="usage: $0 <results-dir> <intent.toml> [family=+N ...] [global-dpbp=~N]"
 RESULTS="${1:?$USAGE}"
 INTENT="${2:?$USAGE}"
 shift 2
@@ -57,7 +69,15 @@ CAP=64
 
 # Margins: validated before anything touches the board.
 MARGINS=""
+TIGHT=""
 for arg in "$@"; do
+  case "$arg" in
+    global-dpbp=~*)
+      TIGHT=${arg#global-dpbp=~}
+      case "$TIGHT" in ''|*[!0-9]*) echo "cannot stage this margin: $arg" | tee -a "$LOG" >&2; exit 1 ;; esac
+      [ "$TIGHT" -ge 1 ] && [ "$TIGHT" -le 8 ] || { echo "cannot stage this margin: $arg" | tee -a "$LOG" >&2; exit 1; }
+      continue ;;
+  esac
   n=${arg#*=+}
   case "$arg" in dpbp=+*|dpcon=+*|dpmcp=+*) ;; *) n="" ;; esac
   case "$n" in ''|*[!0-9]*) echo "cannot stage this margin: $arg" | tee -a "$LOG" >&2; exit 1 ;; esac
@@ -106,6 +126,12 @@ row_of() {
   awk -v f="$2" '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && $1 == f { print; exit }' "$1"
 }
 
+# global_row <file>: the `mc-global dpbp ...` admission row, its leading word dropped
+# so fields() parses it like a census row.
+global_row() {
+  awk '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && $1 == "mc-global" && $2 == "dpbp" { $1 = ""; sub(/^ /, ""); print; exit }' "$1"
+}
+
 # fields <row>: set fam/draw/head from a `<family> draw=N headroom=M ...` row, or fail.
 fields() {
   # shellcheck disable=SC2086 # split the row into its fields
@@ -148,7 +174,7 @@ for f in dpbp dpcon dpmcp; do
   PLAN="$PLAN $f:$need:$head:$target"
 done
 
-if [ -z "$PLAN" ]; then
+if [ -z "$PLAN" ] && [ -z "$TIGHT" ]; then
   echo "already staged: admission admits every drawn budget${MARGINS:+ and every margin target is met}" | tee -a "$LOG"
   exit 0
 fi
@@ -170,6 +196,25 @@ EOF
   SUMMARY="${SUMMARY:+$SUMMARY, }$fam +$need ($head->$target)"
 done
 
+# Global tightening, read from the mid render so the census creates above are counted.
+if [ -n "$TIGHT" ]; then
+  dry_run mid
+  row="$(global_row "$RESULTS/dry-run-mid.out")"
+  fields "$row" || { echo "refusing: no parsable mc-global dpbp row in dry-run-mid.out: $row" | tee -a "$LOG" >&2; exit 1; }
+  MID_HEAD=$head
+  need=$((head - draw - TIGHT))
+  echo "tighten target: mc-global dpbp draw=$draw +$TIGHT -> $((draw + TIGHT)) (headroom=$head)" >> "$LOG"
+  if [ "$need" -gt 0 ]; then
+    [ "$need" -le "$CAP" ] || { echo "refusing: mc-global dpbp needs $need spares, above the cap of $CAP: $row" | tee -a "$LOG" >&2; exit 1; }
+    i=0
+    while [ "$i" -lt "$need" ]; do
+      echo "+ restool dpbp create" >> "$LOG"
+      restool dpbp create >> "$LOG" 2>&1 || { echo "refusing: restool dpbp create failed (see $LOG)" >&2; exit 1; }
+      i=$((i + 1))
+    done
+  fi
+fi
+
 dry_run after
 LEFT="$(refused "$RESULTS/dry-run-after.out")"
 if [ -n "$LEFT" ]; then
@@ -183,4 +228,13 @@ for kv in $MARGINS; do
   fields "$row" || { echo "refusing: margin family $f row unparsable: $row" | tee -a "$LOG" >&2; exit 1; }
   [ "$head" -ge $((draw + m)) ] || { echo "staging incomplete: $f headroom=$head below draw+$m=$((draw + m))" | tee -a "$LOG" >&2; exit 1; }
 done
-echo "staged: $SUMMARY" | tee -a "$LOG"
+VERDICT="${SUMMARY:+staged: $SUMMARY}"
+if [ -n "$TIGHT" ]; then
+  row="$(global_row "$RESULTS/dry-run-after.out")"
+  fields "$row" || { echo "refusing: no parsable mc-global dpbp row in dry-run-after.out: $row" | tee -a "$LOG" >&2; exit 1; }
+  # Strictly above the draw: the writer must still have something to take. Nothing is destroyed.
+  [ "$head" -ge $((draw + 1)) ] || { echo "REFUSING: mc-global dpbp headroom=$head not above draw=$draw; the writer has nothing to take (spares left standing)" | tee -a "$LOG" >&2; exit 1; }
+  [ "$head" -le $((draw + TIGHT)) ] || { echo "staging incomplete: mc-global dpbp headroom=$head above draw+$TIGHT=$((draw + TIGHT))" | tee -a "$LOG" >&2; exit 1; }
+  VERDICT="${VERDICT:+$VERDICT; }tightened: mc-global dpbp $MID_HEAD->$head (draw=$draw +$TIGHT)"
+fi
+echo "$VERDICT" | tee -a "$LOG"

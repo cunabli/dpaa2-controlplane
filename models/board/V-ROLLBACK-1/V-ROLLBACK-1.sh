@@ -1,7 +1,12 @@
 #!/bin/sh
 # suite: V-ROLLBACK-1
 # class: mutating
-# rev: 5 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): re-armed on the
+# rev: 6 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): rev 5 (2026-11-28)
+# machinery PASS, witness short — the writer covered 34 of NEEDED=59 at the 10-try
+# collision cap with global bp unstaged (results/V-ROLLBACK-1-rev5); rev 6 pairs the
+# stage-admission global tightening (`global-dpbp=~2`, models/board/stage-admission.sh)
+# with a 30-try writer collision cap (writer_call below).
+# rev 5 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): re-armed on the
 # portal transport; the drain writer retries the single-opener collision and stops only on
 # genuine pool exhaustion (writer_call below). Staging is rev 4's, unchanged.
 # rev 4 (plan-rollback design D12): the step-1 precondition now also gates on the
@@ -237,7 +242,8 @@ eth_count() {
 # writer_call cmd...: run one writer restool call. A failure is classified by its stderr:
 # MC status 0x8 ("No resources") is genuine pool exhaustion and stops; the single-opener
 # collision ("open() failed" / "Invalid argument", V-CONC-1) retries after a short sleep,
-# capped at 10 tries so the suite never hangs; anything else is logged verbatim and stops.
+# capped at 30 tries (rev 6; at most ~3s per call) so the suite never hangs; anything else
+# is logged verbatim and stops.
 # Every retry is logged so the sitting banks the collision count. Stdout lands in $WOUT.
 WOUT="$RESULTS/writer-call-out.txt"
 WERR="$RESULTS/writer-call-err.txt"
@@ -255,7 +261,7 @@ writer_call() {
     fi
     if grep -qF -e 'open() failed' -e 'Invalid argument' "$WERR"; then
       tries=$((tries + 1))
-      if [ "$tries" -ge 10 ]; then
+      if [ "$tries" -ge 30 ]; then
         echo "writer: opener collision persisted for $tries tries on: $*; stopping" >> "$RESULTS/writer.log"
         return 1
       fi
