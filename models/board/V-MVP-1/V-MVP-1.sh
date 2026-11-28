@@ -1,6 +1,10 @@
 #!/bin/sh
 # suite: V-MVP-1
 # class: link-signaling  (explicitly flagged run — the kernel port takes wired dpmac.7)
+# rev: 7 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): step 1 gains an
+# admission precondition gate that skips (exit 2) when the dry-run refuses a drawn budget.
+# rev 6 (2026-11-28) burned pre-dispatch on the unstaged reference board's admission
+# refusal (dpbp 2>1, dpcon 32>16) — the first run since admission landed.
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
 # invocations (dry-run -> ensure -> probe), not model-trace restool verbs, so
 # there is no generator to regenerate from. Edit directly.
@@ -40,6 +44,17 @@
 #     LAST in a sitting and REBOOT after (ADR-0003 §7 recovery guarantee is the
 #     backstop). The post-suite census will show the leaked dpio seats until
 #     that reboot.
+#
+# OPERATOR PREREQUISITE (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30):
+# before the sitting, the ROOT census free headroom must cover every budget the
+# intent draws, or admission refuses the whole intent at planning time. On this
+# board that means dpbp free >= 2 and dpcon free >= 32. Stage the shortfall as
+# bare, unlabeled root spares (`restool dpbp create`; `restool dpcon create
+# --num-priorities=2`, since a bare dpcon create refuses — the V-CEIL-1
+# invocation). Bare foreigns are prune-exempt under the one-label law, so the
+# suite's prune legs ignore them and they ride the step-0 baseline. Step 1 reads
+# the dry-run's admission block and REFUSES TO PROCEED (a PRECONDITION skip,
+# exit 2, distinct from a witness FAIL) when any drawn budget is refused.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac
@@ -147,6 +162,19 @@ run 1 "$DPAA2CTL" --config "$INTENT" dry-run
 expect_zero 1 "dry-run headlines the MVP convergence"
 expect_out 1 "root pool convergence" "dry-run prints the root pool convergence block"
 expect_out 1 "child population" "dry-run prints the router child population block"
+# The PRECONDITION gate: any `[refused]` row inside the dry-run's `admission (` block
+# (header, then two-space-indented rows) means the board is unstaged. Only rows end in
+# a bare `[refused]`; the header ends in `:`. No admission block means no opinion.
+REFUSED="$(awk '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && /\[refused\]$/' "$RESULTS/step-1-out.txt")"
+if [ -n "$REFUSED" ]; then
+  {
+    echo "PRECONDITION NOT MET: admission refuses a drawn budget on this board:"
+    echo "$REFUSED"
+    echo "Stage the refused budgets as bare root spares ('restool dpbp create'; 'restool dpcon create --num-priorities=2') before this sitting (see the OPERATOR PREREQUISITE in this header and in V-ROLLBACK-1.sh's)."
+    echo "suite V-MVP-1 not run: operator prerequisite unmet"
+  } | tee "$RESULTS/step-1-precondition.txt"
+  exit 2
+fi
 
 # step 2: hitless-refusal leg — ensure WITHOUT --allow. Growing the root pool is
 # Class::Disruptive, so the grow half refuses and changes nothing (exit FAILURE).
