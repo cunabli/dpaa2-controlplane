@@ -136,19 +136,22 @@ pub(crate) fn dpmac_offer(
 /// reports, a shrinking headroom, not a static cap (bead dpaa2-controlplane-b4c; the
 /// V-CEIL-1 law), so
 /// [`Ceiling::Counted`] carries free units the admission/grow paths read as headroom
-/// directly, never compared to population. dpmcp's `mcp` pool is a per-boot budget the
+/// directly, never compared to population. The listing drops a drained pool's row, so an
+/// absent `bp`/`swpch.2wq` row in a non-empty listing decodes as `Counted(0)`; an empty
+/// listing stays [`Ceiling::Unknown`] (ADR-0011 decision 1; V-ROLLBACK-1 rev 9). dpmcp's `mcp` pool is a per-boot budget the
 /// listing reports but destroy never returns, so it is [`Ceiling::Observed`] (decision 3), a
 /// static bracket; dpni's ceiling of 18 is measured but *unlisted* (decision 2); every other
 /// derived family was never measured and stays [`Ceiling::Unknown`]. This never invents a
 /// number — the two `Observed` values are the ones ADR-0011/`REF_INVENTORY` record.
 pub(crate) fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
+    let counted = |row: &str| match pools.get(row) {
+        Some(&n) => Ceiling::Counted(n),
+        None if pools.is_empty() => Ceiling::Unknown,
+        None => Ceiling::Counted(0),
+    };
     match family {
-        Family::Dpbp => pools
-            .get("bp")
-            .map_or(Ceiling::Unknown, |&n| Ceiling::Counted(n)),
-        Family::Dpcon => pools
-            .get("swpch.2wq")
-            .map_or(Ceiling::Unknown, |&n| Ceiling::Counted(n)),
+        Family::Dpbp => counted("bp"),
+        Family::Dpcon => counted("swpch.2wq"),
         Family::Dpmcp => pools
             .get("mcp")
             .map_or(Ceiling::Unknown, |&n| Ceiling::Observed {
@@ -3326,7 +3329,7 @@ mod tests {
         ));
         assert_eq!(inv.ceilings[&Family::Dpio], Ceiling::Unknown);
         assert_eq!(inv.ceilings[&Family::Dpcon], Ceiling::Counted(48));
-        // An absent listing key mints nothing.
+        // An empty listing mints nothing (an absent row in a listed one reads zero, below).
         assert_eq!(
             ceiling_of(Family::Dpcon, &BTreeMap::new()),
             Ceiling::Unknown
@@ -3334,6 +3337,20 @@ mod tests {
 
         // ADR-0010 §4: the unlabelled dpni.0 reports an empty label verbatim.
         assert_eq!(inv.labels.get(&(Family::Dpni, 0)), Some(&String::new()));
+    }
+
+    #[test]
+    fn a_drained_row_absent_from_a_listed_pool_set_reads_zero() {
+        // ADR-0011 decision 1: the V-ROLLBACK-1 rev-9 pool-post capture lists no `bp:` row.
+        let drained = parse::parse_resources(include_str!(
+            "../tests/fixtures/mc_global_resources_drained.txt"
+        ));
+        assert_eq!(ceiling_of(Family::Dpbp, &drained), Ceiling::Counted(0));
+        assert_eq!(ceiling_of(Family::Dpcon, &drained), Ceiling::Counted(64));
+        // The dpcon arm decodes the same way.
+        let drained = parse::parse_resources("bp: 3\nmcp: 182\nswp: 49\n");
+        assert_eq!(ceiling_of(Family::Dpcon, &drained), Ceiling::Counted(0));
+        assert_eq!(ceiling_of(Family::Dpbp, &drained), Ceiling::Counted(3));
     }
 
     #[test]

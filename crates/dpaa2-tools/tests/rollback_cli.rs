@@ -92,6 +92,45 @@ fn portal_busy_renders_honest_not_refused() {
     assert!(!text.contains("::"), "no internal type names: {text}");
 }
 
+/// The portal carries no status back; its errno 119 re-derives no-resources, so the rev-9 mid-run
+/// refusal (results/V-ROLLBACK-1-rev9/step-2-out.txt:16) must still name the overcommit, while any
+/// other re-derived or absent status stays a plain mid-run failure (mc-portal-backend design D9).
+#[test]
+fn the_portal_overcommit_names_itself() {
+    let report = || RollbackReport {
+        unwound: vec![ActuationRecord::DpniCreated {
+            dpni: DpniId::new(7),
+            container: None,
+        }],
+        residue: vec![],
+        unreversed: vec![],
+    };
+    let portal = Error::PortalAmbiguous {
+        errno: 119,
+        status: Some(0x8),
+    };
+    let text = render_failure_disposition(&portal, &FailureDisposition::RolledBack(report()));
+    assert!(
+        text.contains(
+            "refused: overcommit — admission passed, but the resource budget was exhausted mid-run"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("errno 119"), "{text}");
+    assert!(
+        text.contains("re-apply refuses until headroom returns."),
+        "{text}"
+    );
+    assert!(!text.contains("ADR"), "no process anchors: {text}");
+    assert!(!text.contains("::"), "no internal type names: {text}");
+    for status in [Some(0x4), None] {
+        let other = Error::PortalAmbiguous { errno: 22, status };
+        let text = render_failure_disposition(&other, &FailureDisposition::RolledBack(report()));
+        assert!(!text.contains("overcommit"), "{text}");
+        assert!(!text.contains("re-apply refuses"), "{text}");
+    }
+}
+
 /// A non-overcommit failure under abort, with a two-record executed prefix: the plain refusal line
 /// and the standing prefix in observed terms, no drained-budget framing (plan-rollback design D6).
 #[test]
