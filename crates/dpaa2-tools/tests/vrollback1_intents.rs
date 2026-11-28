@@ -410,12 +410,14 @@ const OVERCOMMIT_CLASS: &str =
 const UNWOUND_PREFIX: &str = "  unwound: ";
 const RESIDUE_PREFIX: &str = "  residue: ";
 const REAPPLY_CLOSE: &str = "re-apply refuses until headroom returns.";
-// Step 1 greps the admitted header (`admission (.*) \[admitted\]:`) and seds the census row.
-const ADMITTED_HEADER_TAIL: &str = "[admitted]:";
+// Step 1 greps the admitted header and seds the census row.
+const STEP1_ADMITTED_GREP: &str = r"admission (.*) \[admitted\]:";
 const CENSUS_ROW_SHAPE: &str = "dpbp draw=";
 // Step 1 (rev 4) also parses the MC-global bp row; its sed keys on this shape.
 const GLOBAL_ROW_SHAPE: &str = "mc-global dpbp draw=";
 // Step 4 (rev 4) greps the global-budget planning-time refusal in this voice.
+const STEP4_GLOBAL_GREP: &str =
+    "refused: mc-global pool dpbp draw [0-9]+ exceeds global free headroom [0-9]+";
 const STEP4_GLOBAL_REFUSAL: &str =
     "refused: mc-global pool dpbp draw 2 exceeds global free headroom 0";
 
@@ -624,12 +626,7 @@ fn the_rev10_step1_dry_run_admits_with_drain_room_on_both_ledgers() {
         dpaa2_tools::render::render_admission(&admission),
         dpaa2_tools::render::render_failure_policy(FailurePolicy::Rollback)
     );
-    assert!(text.contains(DRY_RUN_POLICY), "{text}");
-    assert!(
-        text.lines()
-            .any(|l| l.starts_with("admission (") && l.ends_with(ADMITTED_HEADER_TAIL)),
-        "{text}"
-    );
+    assert_step_greps(1, &text);
     // The suite's seds: D and F from the first census row, G from the global row.
     let numbers = |shape: &str| -> (i64, i64) {
         let line = text
@@ -672,6 +669,7 @@ fn the_rev10_step4_rerun_refuses_at_admission_in_the_global_voice() {
         refusal.lines().any(|l| l == STEP4_GLOBAL_REFUSAL),
         "{refusal}"
     );
+    assert_step_greps(4, &refusal);
 }
 
 /// Fixpoint (repo rule 6) on an aged board: every derived pool object of the operand already
@@ -723,4 +721,160 @@ fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
         dpaa2_tools::engine::plan_admission(&recompiled.plan, &mc).expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
     assert_eq!(admission.draw, GrossDraw::default(), "nothing left to draw");
+}
+
+// ---- sitting vacuity: every suite PASS grep is preflighted or named live-only ----
+
+/// The suite's PASS greps a preflight replays, keyed by step: each step's preflight runs
+/// [`assert_step_greps`] over its rendered output, so an entry here is consumed structurally.
+const PREFLIGHT_GREPS: [(u32, &str); 3] = [
+    (1, DRY_RUN_POLICY),
+    (1, STEP1_ADMITTED_GREP),
+    (4, STEP4_GLOBAL_GREP),
+];
+
+/// The suite's PASS greps no offline fixture can witness, each with its reason.
+const LIVE_ONLY: [(u32, &str, &str); 4] = [
+    (
+        2,
+        OVERCOMMIT_CLASS,
+        "the mid-run refusal needs the writer to win the drain race live",
+    ),
+    (
+        2,
+        "^  unwound: ",
+        "the unwind follows the live mid-run refusal",
+    ),
+    (
+        2,
+        REAPPLY_CLOSE,
+        "the closing sentence follows the live mid-run refusal",
+    ),
+    (
+        2,
+        "^  residue: ",
+        "residue is the live run's plugged root grow",
+    ),
+];
+
+/// Asserts every preflighted suite grep of `step` matches a line of `text`.
+fn assert_step_greps(step: u32, text: &str) {
+    for (_, pattern) in PREFLIGHT_GREPS.iter().filter(|(s, _)| *s == step) {
+        assert!(
+            text.lines().any(|l| grep_matches(pattern, l)),
+            "step {step} grep {pattern:?} misses the preflight output:\n{text}"
+        );
+    }
+}
+
+enum GrepTok {
+    Lit(char),
+    AnyRun,
+    DigitRun,
+}
+
+/// An unanchored line match for the regex subset the suite's preflighted greps use: literals,
+/// `\x` escapes, a leading `^`, `.*` and `[0-9]+`. Anything else panics, so a suite edit that
+/// outgrows the subset fails loudly instead of matching vacuously.
+fn grep_matches(pattern: &str, line: &str) -> bool {
+    fn at(toks: &[GrepTok], s: &str) -> bool {
+        let boundaries = |s: &str| {
+            (0..=s.len())
+                .filter(|i| s.is_char_boundary(*i))
+                .collect::<Vec<_>>()
+        };
+        match toks.split_first() {
+            None => true,
+            Some((GrepTok::Lit(c), rest)) => s.strip_prefix(*c).is_some_and(|t| at(rest, t)),
+            Some((GrepTok::AnyRun, rest)) => boundaries(s).into_iter().any(|i| at(rest, &s[i..])),
+            Some((GrepTok::DigitRun, rest)) => {
+                let n = s.bytes().take_while(u8::is_ascii_digit).count();
+                (1..=n).any(|k| at(rest, &s[k..]))
+            }
+        }
+    }
+    let (anchored, body) = pattern
+        .strip_prefix('^')
+        .map_or((false, pattern), |b| (true, b));
+    let mut toks = Vec::new();
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => toks.push(GrepTok::Lit(chars.next().expect("a dangling escape"))),
+            '.' if chars.next_if_eq(&'*').is_some() => toks.push(GrepTok::AnyRun),
+            '[' => {
+                let class: String = chars.by_ref().take(5).collect();
+                assert_eq!(class, "0-9]+", "unsupported class in {pattern:?}");
+                toks.push(GrepTok::DigitRun);
+            }
+            '.' | '*' | '+' | '?' | '|' | '{' | '$' => panic!("unsupported {c:?} in {pattern:?}"),
+            c => toks.push(GrepTok::Lit(c)),
+        }
+    }
+    if anchored {
+        at(&toks, line)
+    } else {
+        (0..=line.len())
+            .filter(|i| line.is_char_boundary(*i))
+            .any(|i| at(&toks, &line[i..]))
+    }
+}
+
+/// Every `grep -q…` the suite runs against a step's output, as `(step, pattern)`: the quoted
+/// arguments between `grep` and the `"$RESULTS/step-N-out.txt"` target (single or double
+/// quotes, one or several `-e`). The writer's own error greps target `$WERR`, not a step.
+fn suite_step_greps() -> Vec<(u32, String)> {
+    const SUITE: &str = include_str!("../../../models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh");
+    let mut greps = Vec::new();
+    for line in SUITE.lines() {
+        let mut rest = line;
+        while let Some(at) = rest.find("grep -q") {
+            let tail = &rest[at..];
+            let Some(target) = tail.find("\"$RESULTS/step-") else {
+                break;
+            };
+            let step: u32 = tail[target + "\"$RESULTS/step-".len()..]
+                .split('-')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_else(|| panic!("a step number in {line:?}"));
+            let mut args = &tail[..target];
+            while let Some(open) = args.find(['\'', '"']) {
+                let quote = &args[open..=open];
+                let close = args[open + 1..]
+                    .find(quote)
+                    .unwrap_or_else(|| panic!("an unclosed quote in {line:?}"));
+                greps.push((step, args[open + 1..open + 1 + close].to_owned()));
+                args = &args[open + close + 2..];
+            }
+            rest = &tail[target..];
+        }
+    }
+    greps
+}
+
+/// The suite's greps and the Rust side close the loop: a new suite grep with neither a
+/// preflight nor a live-only reason fails here, and so does an entry naming a grep the suite
+/// no longer runs (models/board/README.md "Sitting vacuity").
+#[test]
+fn every_suite_grep_is_preflighted_or_named_live_only() {
+    let suite = suite_step_greps();
+    assert!(!suite.is_empty(), "the extraction found the suite's greps");
+    let named: Vec<(u32, &str)> = PREFLIGHT_GREPS
+        .iter()
+        .copied()
+        .chain(LIVE_ONLY.iter().map(|(s, p, _)| (*s, *p)))
+        .collect();
+    for (step, pattern) in &suite {
+        assert!(
+            named.contains(&(*step, pattern.as_str())),
+            "step {step} grep {pattern:?} has neither a preflight nor a live-only reason"
+        );
+    }
+    for (step, pattern) in &named {
+        assert!(
+            suite.iter().any(|(s, p)| s == step && p == pattern),
+            "step {step} entry {pattern:?} names a grep the suite no longer runs"
+        );
+    }
 }
