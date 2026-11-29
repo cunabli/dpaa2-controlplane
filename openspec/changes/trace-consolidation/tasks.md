@@ -26,7 +26,7 @@
       alphabet over the trace IR, resolving each step's verbs against
       the ioctl-policy module in the same pass; verify with unit tests
       lifting a recorded fake-MC run.
-- [ ] 2.2 Make unliftable entries first-class findings (verb/operand
+- [x] 2.2 Make unliftable entries first-class findings (verb/operand
       named, lift stops at the step); verify with a seeded
       out-of-alphabet journal entry.
 - [ ] 2.3 Add the lift round-trip fixture: the frozen forward traces'

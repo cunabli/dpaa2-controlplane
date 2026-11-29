@@ -23,16 +23,81 @@ pub struct LiftedStep {
     pub verbs: Vec<(String, &'static str)>,
 }
 
-/// The journal entry the lift stopped at: its position, its record, and why the alphabet or
-/// the policy cannot carry it (trace-consolidation design D7).
+/// The journal entry the lift stopped at: its position, its record, why the alphabet or the
+/// policy cannot carry it, and the steps lifted before it (trace-consolidation design D7).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LiftError {
+pub struct LiftFinding {
+    /// The steps lifted before the stopping entry.
+    pub steps: Vec<LiftedStep>,
     /// The entry's position in the journal.
     pub index: usize,
     /// The unliftable record.
     pub record: ActuationRecord,
-    /// What the alphabet or the policy cannot express.
-    pub reason: String,
+    /// The verb or operand the alphabet or the policy cannot express.
+    pub cause: LiftCause,
+}
+
+/// Why an entry does not lift, naming the operand or verb at fault
+/// (trace-consolidation design D7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiftCause {
+    /// A `dprc` create whose parent container the journal does not record.
+    UnjournaledParent {
+        /// The created child container.
+        dprc: DprcId,
+    },
+    /// A `dprc` bind whose flavor (vfio or kernel) the journal does not record.
+    UnjournaledBindFlavor {
+        /// The bound child container.
+        dprc: DprcId,
+    },
+    /// An edge issued at an ancestor the root-only model cannot express.
+    NonRootAncestor {
+        /// The issuing ancestor.
+        ancestor: DprcId,
+    },
+    /// A multi-port peer whose port the journal does not record.
+    PortlessPeer {
+        /// The peer object.
+        peer: ObjectRef,
+    },
+    /// A verb the policy refuses.
+    RefusedVerb {
+        /// The `<fam> <verb>` key.
+        key: String,
+        /// The policy verdict.
+        verdict: &'static str,
+    },
+    /// A verb with no policy row.
+    NoPolicyRow {
+        /// The `<fam> <verb>` key.
+        key: String,
+    },
+}
+
+impl std::fmt::Display for LiftCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnjournaledParent { dprc } => {
+                write!(
+                    f,
+                    "the journal does not record the parent container of {dprc}"
+                )
+            }
+            Self::UnjournaledBindFlavor { dprc } => write!(
+                f,
+                "the journal does not record whether the bind of {dprc} was vfio or kernel"
+            ),
+            Self::NonRootAncestor { ancestor } => {
+                write!(f, "the edge was issued at {ancestor}, not the root")
+            }
+            Self::PortlessPeer { peer } => {
+                write!(f, "the journal does not record the port on peer {peer}")
+            }
+            Self::RefusedVerb { key, verdict } => write!(f, "verb `{key}` is {verdict}"),
+            Self::NoPolicyRow { key } => write!(f, "verb `{key}` has no policy row"),
+        }
+    }
 }
 
 /// Lifts `journal` entry by entry, stopping at the first entry with no model action or with
@@ -40,35 +105,39 @@ pub struct LiftError {
 ///
 /// # Errors
 ///
-/// Returns the first unliftable entry as a [`LiftError`].
-pub fn lift(journal: &RunJournal) -> Result<Vec<LiftedStep>, LiftError> {
-    journal
-        .iter()
-        .enumerate()
-        .map(|(index, record)| {
-            lift_step(record).map_err(|reason| LiftError {
-                index,
-                record: *record,
-                reason,
-            })
-        })
-        .collect()
+/// Returns the first unliftable entry as a [`LiftFinding`] carrying the lifted prefix.
+pub fn lift(journal: &RunJournal) -> Result<Vec<LiftedStep>, LiftFinding> {
+    let mut steps = Vec::with_capacity(journal.len());
+    for (index, record) in journal.iter().enumerate() {
+        match lift_step(record) {
+            Ok(step) => steps.push(step),
+            Err(cause) => {
+                return Err(LiftFinding {
+                    steps,
+                    index,
+                    record: *record,
+                    cause,
+                });
+            }
+        }
+    }
+    Ok(steps)
 }
 
-fn lift_step(record: &ActuationRecord) -> Result<LiftedStep, String> {
+fn lift_step(record: &ActuationRecord) -> Result<LiftedStep, LiftCause> {
     let action = action_of(record)?;
     let verbs = verbs_of(&action)
         .into_iter()
         .map(|key| match verb_verdict(&key) {
             Some(v) if v.starts_with("accepted") => Ok((key, v)),
-            Some(v) => Err(format!("verb `{key}` is {v}")),
-            None => Err(format!("verb `{key}` has no policy row")),
+            Some(verdict) => Err(LiftCause::RefusedVerb { key, verdict }),
+            None => Err(LiftCause::NoPolicyRow { key }),
         })
         .collect::<Result<_, _>>()?;
     Ok(LiftedStep { action, verbs })
 }
 
-fn action_of(record: &ActuationRecord) -> Result<ModelAction, String> {
+fn action_of(record: &ActuationRecord) -> Result<ModelAction, LiftCause> {
     let create = |fam, container: Option<DprcId>| ModelAction::CreateObject {
         fam,
         container: dprc(container.unwrap_or(DprcId::ROOT)),
@@ -81,8 +150,8 @@ fn action_of(record: &ActuationRecord) -> Result<ModelAction, String> {
         | ActuationRecord::DpdmuxCreated { object, container } => {
             create(object.family(), container)
         }
-        ActuationRecord::DprcCreated { .. } => {
-            return Err("the journal does not record the parent container".into());
+        ActuationRecord::DprcCreated { dprc } => {
+            return Err(LiftCause::UnjournaledParent { dprc });
         }
         ActuationRecord::Connected {
             ancestor,
@@ -116,8 +185,8 @@ fn action_of(record: &ActuationRecord) -> Result<ModelAction, String> {
         ActuationRecord::DpniBound { dpni } => ModelAction::KernelBind {
             obj: obj(ObjectRef::new(Family::Dpni, dpni.into_inner())),
         },
-        ActuationRecord::DprcBound { .. } => {
-            return Err("the journal does not record whether the bind was vfio or kernel".into());
+        ActuationRecord::DprcBound { dprc } => {
+            return Err(LiftCause::UnjournaledBindFlavor { dprc });
         }
     })
 }
@@ -134,20 +203,18 @@ fn dprc(d: DprcId) -> ObjRef {
 }
 
 /// The model connects at the root only; another ancestor is an operand it cannot express.
-fn root_ancestor(ancestor: DprcId) -> Result<(), String> {
+fn root_ancestor(ancestor: DprcId) -> Result<(), LiftCause> {
     if ancestor == DprcId::ROOT {
         Ok(())
     } else {
-        Err(format!("the edge was issued at {ancestor}, not the root"))
+        Err(LiftCause::NonRootAncestor { ancestor })
     }
 }
 
 /// A journaled peer carries no port, so only a single-port peer lifts to an endpoint.
-fn single_port(peer: ObjectRef) -> Result<EndpointRef, String> {
+fn single_port(peer: ObjectRef) -> Result<EndpointRef, LiftCause> {
     if matches!(peer.family(), Family::Dpsw | Family::Dpdmux) {
-        return Err(format!(
-            "the journal does not record the port on peer {peer}"
-        ));
+        return Err(LiftCause::PortlessPeer { peer });
     }
     Ok(EndpointRef {
         obj: obj(peer),
@@ -210,6 +277,42 @@ mod tests {
         ];
         let err = lift(&journal(&records)).unwrap_err();
         assert_eq!((err.index, err.record), (1, records[1]));
-        assert_eq!(lift(&journal(&records[2..])).unwrap_err().index, 0);
+        assert_eq!(
+            err.cause,
+            LiftCause::PortlessPeer {
+                peer: ObjectRef::new(Family::Dpsw, 1)
+            }
+        );
+        assert_eq!(
+            err.steps,
+            lift(&journal(&records[..1])).unwrap(),
+            "the prefix before the stop survives"
+        );
+        let err = lift(&journal(&records[2..])).unwrap_err();
+        assert_eq!(err.index, 0);
+        assert_eq!(err.steps, vec![]);
+        assert_eq!(
+            err.cause,
+            LiftCause::UnjournaledParent {
+                dprc: DprcId::new(2)
+            }
+        );
+    }
+
+    #[test]
+    fn a_non_root_ancestor_is_named_in_the_finding() {
+        let ancestor = DprcId::new(3);
+        let err = lift(&journal(&[ActuationRecord::SwitchPortConnected {
+            ancestor,
+            dpsw: ObjectRef::new(Family::Dpsw, 2),
+            ifx: 0,
+            peer: ObjectRef::new(Family::Dpmac, 5),
+        }]))
+        .unwrap_err();
+        assert_eq!(err.cause, LiftCause::NonRootAncestor { ancestor });
+        assert_eq!(
+            err.cause.to_string(),
+            format!("the edge was issued at {ancestor}, not the root")
+        );
     }
 }
