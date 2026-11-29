@@ -77,6 +77,9 @@
   archive syncs, and `openspec validate --all` shows the dependency as an
   archive-order note until then (expected; it dissolves at that archive).
 - This change closes through its own epic review before `/opsx:archive`,
-  per the standing review-before-archive gate.
+  per the standing review-before-archive gate. [SUPERSEDED — the
+  no-review-of-a-review ruling (2026-10-09, reaffirmed 2026-11-29): this
+  change IS the mc-portal-backend review's follow-ups, so it archives
+  directly with no epic review of its own.]
 - A mid-implementation discovery outside B6/B2/B5/B4 files a bead outside
   this change for main-loop triage (design D8).
