@@ -613,8 +613,8 @@ fn operand() -> Intent {
 #[test]
 fn the_rev10_step1_dry_run_admits_with_drain_room_on_both_ledgers() {
     let mc = rev10_board(
-        include_str!("../../../results/V-ROLLBACK-1-rev10/step-0-show-dprc1.txt"),
-        include_str!("../../../results/V-ROLLBACK-1-rev10/pool-baseline.txt"),
+        include_str!("../../../models/board/V-ROLLBACK-1/record/step-0-show-dprc1.txt"),
+        include_str!("../../../models/board/V-ROLLBACK-1/record/pool-baseline.txt"),
     );
     let (_intent, compiled) = dpaa2_tools::compile_on_board(&mc, operand())
         .expect("the board reads")
@@ -658,8 +658,8 @@ fn the_rev10_step1_dry_run_admits_with_drain_room_on_both_ledgers() {
 #[test]
 fn the_rev10_step4_rerun_refuses_at_admission_in_the_global_voice() {
     let mc = rev10_board(
-        include_str!("../../../results/V-ROLLBACK-1-rev10/step-3-show-dprc1.txt"),
-        include_str!("../../../results/V-ROLLBACK-1-rev10/pool-post.txt"),
+        include_str!("../../../models/board/V-ROLLBACK-1/record/step-3-show-dprc1.txt"),
+        include_str!("../../../models/board/V-ROLLBACK-1/record/pool-post.txt"),
     );
     let refusal = dpaa2_tools::ensure_gate(&mc, operand())
         .expect("the board reads")

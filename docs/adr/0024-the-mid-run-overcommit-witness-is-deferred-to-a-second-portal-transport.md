@@ -11,7 +11,7 @@ is proven offline. The `plan-rollback` change carries its oracles — the
 guarded-action model's rollback action, ORCH-I3 restated as net identity up
 to the typed dpio-seat residue with no apply/rollback oscillation reachable,
 and the frozen overcommit-rollback trace replayed through the Rust `admit` —
-and the `vrollback1_intents` pin tests fix the operator-facing render of a
+and the `rollback_preflight` pin tests fix the operator-facing render of a
 mid-run overcommit disposition in observed data terms (openspec change
 `plan-rollback`; ADR-0023).
 
