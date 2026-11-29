@@ -1,0 +1,13 @@
+southbound: ledger default — each family rides the backend the migration ledger names
+  dprc: portal
+  dpni: portal
+  dpmac: portal
+  dpbp: portal
+  dpio: portal
+  dpcon: portal
+  dpmcp: portal
+  dpseci: portal
+  dpsw: portal
+  dpdmux: portal
+[2m2026-11-28T13:56:00.275637Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m converged
+residue: Dpcon pool: observed 34 exceed the required 32 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim

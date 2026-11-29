@@ -1,0 +1,67 @@
+southbound: ledger default — each family rides the backend the migration ledger names
+  dprc: portal
+  dpni: portal
+  dpmac: portal
+  dpbp: portal
+  dpio: portal
+  dpcon: portal
+  dpmcp: portal
+  dpseci: portal
+  dpsw: portal
+  dpdmux: portal
+[2m2026-11-28T13:56:03.800989Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m converged
+[2m2026-11-28T13:56:04.239362Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m disconnected child dpni before container teardown [3mid[0m[2m=[0mdprc.2 [3mdpni[0m[2m=[0mdpni.2
+[2m2026-11-28T13:56:04.240964Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpni.2
+[2m2026-11-28T13:56:04.242544Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpbp.4
+[2m2026-11-28T13:56:04.244099Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpbp.5
+[2m2026-11-28T13:56:04.245801Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.16
+[2m2026-11-28T13:56:04.247358Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.17
+[2m2026-11-28T13:56:04.248912Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.18
+[2m2026-11-28T13:56:04.250577Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.19
+[2m2026-11-28T13:56:04.252131Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.20
+[2m2026-11-28T13:56:04.253689Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.21
+[2m2026-11-28T13:56:04.255241Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.22
+[2m2026-11-28T13:56:04.256793Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.23
+[2m2026-11-28T13:56:04.258369Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.24
+[2m2026-11-28T13:56:04.259922Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.25
+[2m2026-11-28T13:56:04.261490Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.26
+[2m2026-11-28T13:56:04.263045Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpio.27
+[2m2026-11-28T13:56:04.264597Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.64
+[2m2026-11-28T13:56:04.266162Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.65
+[2m2026-11-28T13:56:04.267715Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.66
+[2m2026-11-28T13:56:04.269266Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.67
+[2m2026-11-28T13:56:04.270827Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.68
+[2m2026-11-28T13:56:04.272408Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpcon.69
+[2m2026-11-28T13:56:04.273969Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m unplugged resident before teardown [3mid[0m[2m=[0mdprc.2 [3mobject[0m[2m=[0mdpmcp.72
+[2m2026-11-28T13:56:04.439733Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m destroyed undeclared child dprc container [3mid[0m[2m=[0mdprc.2
+prune (1 candidate(s), 0 report-only) [double gate: --prune --allow disruptive]:
+  dprc.2 [PruneCandidateFull] matched: [Label, OptionsMask, Placement] unmatched: []
+    [disruptive] UnplugResident { object: dpni.2 }
+    [disruptive] UnplugResident { object: dpbp.4 }
+    [disruptive] UnplugResident { object: dpbp.5 }
+    [disruptive] UnplugResident { object: dpio.16 }
+    [disruptive] UnplugResident { object: dpio.17 }
+    [disruptive] UnplugResident { object: dpio.18 }
+    [disruptive] UnplugResident { object: dpio.19 }
+    [disruptive] UnplugResident { object: dpio.20 }
+    [disruptive] UnplugResident { object: dpio.21 }
+    [disruptive] UnplugResident { object: dpio.22 }
+    [disruptive] UnplugResident { object: dpio.23 }
+    [disruptive] UnplugResident { object: dpio.24 }
+    [disruptive] UnplugResident { object: dpio.25 }
+    [disruptive] UnplugResident { object: dpio.26 }
+    [disruptive] UnplugResident { object: dpio.27 }
+    [disruptive] UnplugResident { object: dpcon.64 }
+    [disruptive] UnplugResident { object: dpcon.65 }
+    [disruptive] UnplugResident { object: dpcon.66 }
+    [disruptive] UnplugResident { object: dpcon.67 }
+    [disruptive] UnplugResident { object: dpcon.68 }
+    [disruptive] UnplugResident { object: dpcon.69 }
+    [disruptive] UnplugResident { object: dpmcp.72 }
+    [disruptive] Destroy
+    post-state: Destroyed, parent gains 22 resident(s) (22 origin-unobservable, conservatively evicted)
+[2m2026-11-28T13:56:05.565244Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m pruned undeclared managed-labelled root dpni [3mdpni[0m[2m=[0mdpni.1
+residue: Dpmcp pool: observed 18 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: Dpbp pool: observed 2 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: Dpcon pool: observed 34 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: KernelSeat dpio seats: observed 16 exceed the required 0 — grow-only (a live seat cannot be torn down, ADR-0008 §4 race), so the surplus is reboot-required (a reboot rebinds the seats, ADR-0003 §7 recovery); never a live destroy

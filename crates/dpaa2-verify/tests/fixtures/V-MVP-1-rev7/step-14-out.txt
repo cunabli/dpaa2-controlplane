@@ -1,0 +1,4 @@
+dpbp id: 7
+dpbp version: 3.4
+plugged state: unplugged
+buffer pool id: 7

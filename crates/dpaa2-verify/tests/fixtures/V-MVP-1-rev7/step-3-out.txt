@@ -1,0 +1,15 @@
+southbound: ledger default — each family rides the backend the migration ledger names
+  dprc: portal
+  dpni: portal
+  dpmac: portal
+  dpbp: portal
+  dpio: portal
+  dpcon: portal
+  dpmcp: portal
+  dpseci: portal
+  dpsw: portal
+  dpdmux: portal
+[2m2026-11-28T13:55:33.292013Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m created dpni [3mport[0m[2m=[0mdpmac.7 [3mid[0m[2m=[0mdpni.1 [3mlabel[0m[2m=[0mkern0
+[2m2026-11-28T13:55:33.310521Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m connected dpni to dpmac [3mport[0m[2m=[0mdpmac.7 [3mid[0m[2m=[0mdpni.1
+[2m2026-11-28T13:55:34.231564Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m converged
+[2m2026-11-28T13:55:34.320253Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m created child dprc container [3mid[0m[2m=[0mdprc.2 [3mlabel[0m[2m=[0mrouter

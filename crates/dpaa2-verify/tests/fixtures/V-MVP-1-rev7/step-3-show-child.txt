@@ -1,0 +1,24 @@
+dprc.2 contains 22 objects:
+object		label		plugged-state
+dpni.2		rtr0		plugged
+dpbp.5		router		plugged
+dpbp.4		router		plugged
+dpmcp.72	router		plugged
+dpio.27		router		plugged
+dpio.26		router		plugged
+dpio.25		router		plugged
+dpio.24		router		plugged
+dpio.23		router		plugged
+dpio.22		router		plugged
+dpio.21		router		plugged
+dpio.20		router		plugged
+dpio.19		router		plugged
+dpio.18		router		plugged
+dpio.17		router		plugged
+dpio.16		router		plugged
+dpcon.69	router		plugged
+dpcon.68	router		plugged
+dpcon.67	router		plugged
+dpcon.66	router		plugged
+dpcon.65	router		plugged
+dpcon.64	router		plugged

@@ -1,0 +1,16 @@
+southbound: ledger default — each family rides the backend the migration ledger names
+  dprc: portal
+  dpni: portal
+  dpmac: portal
+  dpbp: portal
+  dpio: portal
+  dpcon: portal
+  dpmcp: portal
+  dpseci: portal
+  dpsw: portal
+  dpdmux: portal
+[2m2026-11-28T13:56:10.292064Z[0m [32m INFO[0m [2mdpaa2_tools::engine[0m[2m:[0m converged
+residue: Dpmcp pool: observed 18 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: Dpbp pool: observed 2 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: Dpcon pool: observed 34 exceed the required 0 — root capacity is grow-only, so the surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a runtime reclaim
+residue: KernelSeat dpio seats: observed 16 exceed the required 0 — grow-only (a live seat cannot be torn down, ADR-0008 §4 race), so the surplus is reboot-required (a reboot rebinds the seats, ADR-0003 §7 recovery); never a live destroy
