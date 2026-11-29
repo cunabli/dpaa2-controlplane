@@ -49,6 +49,7 @@ use dpaa2_trace::{Capture, CaptureSource};
 
 use crate::parse;
 use crate::parse::RawDpniAttr;
+use crate::retry::{RetryPolicy, SharedBounds};
 use crate::runner::{RestoolRunner, RunOutcome, Runner};
 
 /// The default fsl-mc root container.
@@ -59,16 +60,6 @@ pub const DEFAULT_CONTAINER: &str = "dprc.1";
 /// dpaa2-controlplane-f59). The board message is `open() failed : Invalid argument`; the
 /// discriminant is the `open()` syscall name alone, so the EINVAL wording may drift.
 const PORTAL_OPEN_FAILURE: &str = "open() failed";
-
-/// How many times [`RestoolMc::run_verb`](RestoolMc) opens the portal before giving up with
-/// [`Error::PortalBusy`] — the identical verb, since nothing reached the MC (ADR-0006).
-/// Both backends share this bound and [`PORTAL_OPEN_BACKOFF`] (mc-portal-backend design D9).
-pub(crate) const PORTAL_OPEN_ATTEMPTS: u32 = 5;
-
-/// The pause between portal-open attempts. Short on purpose: the concurrent opener is a
-/// restool command that releases the portal in well under this window, and the exhaustion
-/// path stays sub-second. ponytail: fixed backoff; a named knob to raise if a board needs it.
-pub(crate) const PORTAL_OPEN_BACKOFF: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// The MC's own container, aliased `mc.global` by restool; only `dprc show` (and
 /// its `--resources` variant) is accepted against it (`dprc.md` mc.global section).
@@ -1608,7 +1599,7 @@ impl<R: Runner> RestoolMc<R> {
     /// `open()` with no MC command issued (V-CONC-1 rev 1; ADR-0006 single-writer). Retry
     /// is sound *here and only here* — the command never reached the MC, so there is no
     /// double-create hazard — so the shim re-runs the identical verb after a short backoff
-    /// up to [`PORTAL_OPEN_ATTEMPTS`], then gives up with the distinct [`Error::PortalBusy`]
+    /// up to [`PORTAL_OPEN_ATTEMPTS`](crate::retry::PORTAL_OPEN_ATTEMPTS), then gives up with the distinct [`Error::PortalBusy`]
     /// (portal busy, never a fabricated verdict). Retry policy lives in `dpaa2-mc`, not the
     /// policy-free HAL (ADR-0018). Every other token-less guard — the plugged-move pre-check
     /// (DPRC-I3) — stays a hard, un-retried [`Error::RestoolGuard`]; an [`Error::McStatus`]
@@ -1625,29 +1616,30 @@ impl<R: Runner> RestoolMc<R> {
         args: &[&str],
         evidence: &mut Vec<Evidence>,
     ) -> Result<String, Error> {
-        let mut attempt = 0u32;
-        loop {
-            attempt += 1;
-            let out = self.runner.run_capture(args)?;
-            evidence.push(Evidence::Restool(RestoolInvocation {
-                argv: owned(args),
-                stdout: out.stdout.clone(),
-                stderr: out.stderr.clone(),
-                code: out.code,
-            }));
+        let (typed, attempts) = SharedBounds.run(
+            || {
+                let out = self.runner.run_capture(args)?;
+                evidence.push(Evidence::Restool(RestoolInvocation {
+                    argv: owned(args),
+                    stdout: out.stdout.clone(),
+                    stderr: out.stderr.clone(),
+                    code: out.code,
+                }));
+                typed_run(args, &out)
+            },
             // A token-less `open()` failure is the single-opener collision (V-CONC-1); retry it, nothing else.
-            match typed_run(args, &out) {
-                Err(Error::PortalBusy { .. }) if attempt < PORTAL_OPEN_ATTEMPTS => {
-                    std::thread::sleep(PORTAL_OPEN_BACKOFF);
-                }
-                typed => return typed,
-            }
+            |typed| matches!(typed, Err(Error::PortalBusy { .. })),
+        );
+        match typed {
+            Err(Error::PortalBusy { detail, .. }) => Err(Error::PortalBusy { attempts, detail }),
+            typed => typed,
         }
     }
 }
 
 /// Types one restool run as the shim reads it: a clean exit is its stdout, an MC status
-/// line is the firmware's refusal, restool's `open()` collision is the busy give-up, and
+/// line is the firmware's refusal, restool's `open()` collision is the busy give-up of this
+/// one run (the shim's retry reports its own count), and
 /// any other diagnostic is restool's own guard. The single parse both the shim and the
 /// refusal-equivalence reading of restool evidence use (mc-portal-backend design D14).
 ///
@@ -1677,7 +1669,7 @@ pub fn typed_run(args: &[&str], out: &RunOutcome) -> Result<String, Error> {
     let detail = diag.trim().to_owned();
     if detail.contains(PORTAL_OPEN_FAILURE) {
         return Err(Error::PortalBusy {
-            attempts: PORTAL_OPEN_ATTEMPTS,
+            attempts: 1,
             detail,
         });
     }
@@ -2463,6 +2455,7 @@ mod tests {
     use dpaa2_api::families::dpni::Profile;
     use dpaa2_api::plan::dpdmux::{DemuxFace, observed_face_of as observed_demux_face};
 
+    use crate::retry::PORTAL_OPEN_ATTEMPTS;
     use crate::runner::RunOutcome;
 
     use super::*;

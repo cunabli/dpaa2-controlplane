@@ -212,7 +212,8 @@ fn portal_leg(row: &ErrnoRow) -> (PortalError, Error) {
         send(handle, carrier, caps, SetPrimaryMac(MAC))
     })
     .expect_err("the portal refused");
-    (judged, api_error(judged))
+    // One carry, no retry layer: a busy refusal here ran one attempt.
+    (judged, api_error(judged, 1))
 }
 
 /// The twin check shared by both row kinds: equal legs must be recorded equal, and a

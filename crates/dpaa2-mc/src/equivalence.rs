@@ -116,7 +116,8 @@ impl Leg {
         match self {
             Self::Carried => None,
             Self::Restool(e) => Some(format!("{e:?}")),
-            Self::Portal(p) => Some(format!("{:?}", api_error(*p))),
+            // One leg reads one attempt, as `typed_run` reads one restool run.
+            Self::Portal(p) => Some(format!("{:?}", api_error(*p, 1))),
             Self::Untyped(text) => Some(text.clone()),
         }
     }
