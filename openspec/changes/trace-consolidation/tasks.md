@@ -22,7 +22,7 @@
 
 ## 2. Lift (D5, D7)
 
-- [ ] 2.1 Define the journal→action lift for the first machine's
+- [x] 2.1 Define the journal→action lift for the first machine's
       alphabet over the trace IR, resolving each step's verbs against
       the ioctl-policy module in the same pass; verify with unit tests
       lifting a recorded fake-MC run.

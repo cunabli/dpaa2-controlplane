@@ -25,6 +25,9 @@ pub mod dpseci_itf;
 pub mod dpsw_itf;
 pub mod edits_itf;
 pub mod intent_itf;
+/// The journal→action lift (trace-consolidation task 2.1): a recorded run's journal as a
+/// lifecycle-alphabet trace, verbs resolved against the ioctl policy (ADR-0025 §1/§2).
+pub mod lift;
 /// Reader for frozen link-lifecycle ITF traces (cross-dprc-links task 4.1); the dpni↔dpni wire
 /// stepped-machine twin of [`dpmac_itf`], replayed by `tests/link_replay.rs`.
 pub mod link_itf;

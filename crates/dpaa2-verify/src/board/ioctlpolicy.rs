@@ -323,6 +323,17 @@ pub fn verb_key(argv: &[String]) -> Option<String> {
     Some(format!("{} {}", it.next()?, it.next()?))
 }
 
+/// The verdict text of the verb keyed `key`, recomputed from the whitelist
+/// rows (process rule 6); `None` when the IR export has no such verb.
+#[must_use]
+pub fn verb_verdict(key: &str) -> Option<&'static str> {
+    policy()
+        .1
+        .iter()
+        .find(|r| r.key == key)
+        .map(|r| r.verdict.as_str())
+}
+
 /// Whether the verb keyed `key` issues an MC command the kernel gates on
 /// `CAP_NET_ADMIN`, resolved through the IR export. Reads and unknown
 /// keys are `false`.
