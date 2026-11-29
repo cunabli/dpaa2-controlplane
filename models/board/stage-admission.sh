@@ -52,8 +52,9 @@
 #     (already, or after staging), and a requested tightening reads in range. Exit 1: an
 #     unstageable refused row or margin, a margin family with no admission row, a
 #     shortfall that survives staging, or a global row outside draw+1..draw+N.
-#   - Board validation is pending: the script was checked offline only (sh -n and
-#     the shellcheck lint, plus the parse against results/V-MVP-1-rev6/step-1-out.txt).
+#   - Board-validated: it ran as the archived staging leg of the V-MVP-1 rev-7 sitting
+#     (2026-11-28, record results/stage-admission-vmvp1-rev7; verdict row in
+#     models/board/README.md V-MVP-1).
 set -eu
 USAGE="usage: $0 <results-dir> <intent.toml> [family=+N ...] [global-dpbp=~N]"
 RESULTS="${1:?$USAGE}"

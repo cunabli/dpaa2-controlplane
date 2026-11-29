@@ -36,13 +36,14 @@ import (
 }
 
 // One capture citation into the banked corpora under models/board/,
-// addressed by line or by frame (ADR-0026). The id names the suite, the
-// capture stem, and the address: `<suite>/<capture-stem>@L<line>` or `@F<frame>`.
+// addressed by line, by frame, or by an anchor string the cited file must
+// contain (ADR-0026). The id names the suite, the capture stem, and the
+// address: `<suite>/<capture-stem>@L<line>`, `@F<frame>`, or `@A<ordinal>`.
 #Evidence: {
-	id!:         =~"^[^/]+/[^/]+@[LF][0-9]+$"
+	id!:         =~"^[^/]+/[^/]+@[LFA][0-9]+$"
 	file!:       string
 	provenance!: #Provenance
-	{line!: uint & >=1} | {frame!: uint}
+	{line!: uint & >=1} | {frame!: uint} | {anchor!: string & !=""}
 }
 
 // One `fsl_mc_accepted_cmds[]` entry (ADR-0026).

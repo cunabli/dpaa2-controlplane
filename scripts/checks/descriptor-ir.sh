@@ -49,7 +49,7 @@ done
 # A count, not a name list: it catches a lost or an unswept fixture with one
 # number to bump when a fixture lands.
 set -- _fixtures/refuse_*.cue
-[ $# -eq 17 ] && [ -f "$1" ] || fail "expected 17 refuse fixtures under data/_fixtures, found: $*"
+[ $# -eq 18 ] && [ -f "$1" ] || fail "expected 18 refuse fixtures under data/_fixtures, found: $*"
 for f in "$@"; do
   want=$(sed -n 's|^// expect: ||p' "$f")
   [ -n "$want" ] || fail "refuse fixture has no // expect: header: data/$f"
@@ -105,6 +105,8 @@ for row in [*sil["whitelist"], *sil["ledger"].values(), *sil["error_surface"]["e
                 n = sum(1 for _ in fh)
             if n < ev["line"]:
                 bad.append(f"{ev['id']}: {ev['file']} has {n} lines, cites line {ev['line']}")
+        elif "anchor" in ev and ev["anchor"] not in path.read_text():
+            bad.append(f"{ev['id']}: {ev['file']} lacks anchor {ev['anchor']!r}")
 for b in bad:
     print(f"stale: {b}")
 sys.exit(1 if bad else 0)

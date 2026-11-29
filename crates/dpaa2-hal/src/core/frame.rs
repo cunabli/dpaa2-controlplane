@@ -219,17 +219,17 @@ impl Frame {
     }
 
     /// Write the params byte at `at`.
-    pub fn set_param_u8(&mut self, at: usize, value: u8) {
+    pub(crate) fn set_param_u8(&mut self, at: usize, value: u8) {
         self.0[PARAMS + at] = value;
     }
 
     /// Write the little-endian params word at `at`.
-    pub fn set_param_u16(&mut self, at: usize, value: u16) {
+    pub(crate) fn set_param_u16(&mut self, at: usize, value: u16) {
         self.0[PARAMS + at..PARAMS + at + 2].copy_from_slice(&value.to_le_bytes());
     }
 
     /// Write the little-endian params double word at `at`.
-    pub fn set_param_u32(&mut self, at: usize, value: u32) {
+    pub(crate) fn set_param_u32(&mut self, at: usize, value: u32) {
         self.0[PARAMS + at..PARAMS + at + 4].copy_from_slice(&value.to_le_bytes());
     }
 }
