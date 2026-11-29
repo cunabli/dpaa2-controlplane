@@ -82,7 +82,8 @@ transport, because the witness it was staged to land is unreachable there.
 ### Witnessed on the ioctl-portal transport
 
 The mid-run overcommit witness is reachable on the ioctl-portal transport and is
-witnessed there by suite V-ROLLBACK-1 rev 11 (evidence `results/V-ROLLBACK-1-rev11`;
+witnessed there by suite V-ROLLBACK-1 rev 11 (evidence: the `V-ROLLBACK-1-rev11`
+bank entry in `models/board/VERDICTS.json`, its archive stamp naming the raw record;
 `mc-portal-backend` task 8.2; beads `dpaa2-controlplane-lah.30` and
 `dpaa2-controlplane-lah.30.1`). The engine reopens the portal per command, so the
 writer's collisions are benign retries and its drain is ordered by the
