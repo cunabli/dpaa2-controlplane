@@ -25,6 +25,8 @@
 //! crates/dpaa2-verify/tests/rollback_overcommit.rs stages the same 0x8 drain over the
 //! executor; this file pins the operand and the operator-facing text around it.
 
+mod vacuity;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_api::contract::fake::FakeBackend;
@@ -820,61 +822,14 @@ fn grep_matches(pattern: &str, line: &str) -> bool {
     }
 }
 
-/// Every `grep -q…` the suite runs against a step's output, as `(step, pattern)`: the quoted
-/// arguments between `grep` and the `"$RESULTS/step-N-out.txt"` target (single or double
-/// quotes, one or several `-e`). The writer's own error greps target `$WERR`, not a step.
-fn suite_step_greps() -> Vec<(u32, String)> {
-    const SUITE: &str = include_str!("../../../models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh");
-    let mut greps = Vec::new();
-    for line in SUITE.lines() {
-        let mut rest = line;
-        while let Some(at) = rest.find("grep -q") {
-            let tail = &rest[at..];
-            let Some(target) = tail.find("\"$RESULTS/step-") else {
-                break;
-            };
-            let step: u32 = tail[target + "\"$RESULTS/step-".len()..]
-                .split('-')
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or_else(|| panic!("a step number in {line:?}"));
-            let mut args = &tail[..target];
-            while let Some(open) = args.find(['\'', '"']) {
-                let quote = &args[open..=open];
-                let close = args[open + 1..]
-                    .find(quote)
-                    .unwrap_or_else(|| panic!("an unclosed quote in {line:?}"));
-                greps.push((step, args[open + 1..open + 1 + close].to_owned()));
-                args = &args[open + close + 2..];
-            }
-            rest = &tail[target..];
-        }
-    }
-    greps
-}
-
 /// The suite's greps and the Rust side close the loop: a new suite grep with neither a
 /// preflight nor a live-only reason fails here, and so does an entry naming a grep the suite
-/// no longer runs (models/board/README.md "Sitting vacuity").
+/// no longer runs (models/board/README.md "Sitting vacuity"). The board-wide lint
+/// (`tests/suite_vacuity.rs`) re-reads this file's consts by convention.
 #[test]
 fn every_suite_grep_is_preflighted_or_named_live_only() {
-    let suite = suite_step_greps();
-    assert!(!suite.is_empty(), "the extraction found the suite's greps");
-    let named: Vec<(u32, &str)> = PREFLIGHT_GREPS
-        .iter()
-        .copied()
-        .chain(LIVE_ONLY.iter().map(|(s, p, _)| (*s, *p)))
-        .collect();
-    for (step, pattern) in &suite {
-        assert!(
-            named.contains(&(*step, pattern.as_str())),
-            "step {step} grep {pattern:?} has neither a preflight nor a live-only reason"
-        );
-    }
-    for (step, pattern) in &named {
-        assert!(
-            suite.iter().any(|(s, p)| s == step && p == pattern),
-            "step {step} entry {pattern:?} names a grep the suite no longer runs"
-        );
-    }
+    const SUITE: &str = include_str!("../../../models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh");
+    let live_only: Vec<(u32, &str)> = LIVE_ONLY.iter().map(|(s, p, _)| (*s, *p)).collect();
+    let refusals = vacuity::refusals(SUITE, &PREFLIGHT_GREPS, &live_only);
+    assert!(refusals.is_empty(), "{}", refusals.join("\n"));
 }

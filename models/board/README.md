@@ -184,9 +184,17 @@ something an offline run could have caught. Three rules hold for every suite:
    own stage order (`dpaa2_tools::compile_on_board`, `dpaa2_tools::ensure_gate`)
    against fixtures parsed verbatim from banked captures, and asserts the suite's
    own grep strings. It is green before the commit-before-run record. Each suite
-   grep is either consumed by a preflight or named live-only with its reason; a
-   lint over the suite script fails on any grep with neither (V-ROLLBACK-1:
-   `crates/dpaa2-tools/tests/vrollback1_intents.rs`).
+   grep is either consumed by a preflight or named live-only with its reason.
+   The lint `every_preflighted_suite_passes_the_vacuity_lint`
+   (`crates/dpaa2-tools/tests/suite_vacuity.rs`) finds every preflighted suite
+   by convention: a test file that declares `PREFLIGHT_GREPS` and embeds a
+   `models/board/*/*.sh` suite with `include_str!` carries that suite's
+   preflight, and nothing is registered per suite. Against that file's
+   `PREFLIGHT_GREPS` and `LIVE_ONLY` it refuses a suite grep with neither, and
+   an entry naming a grep the suite no longer runs. Its recorded reach, the
+   `REACH` list of suite names, must equal the set it found, so a suite that
+   drops out of reach is refused too; a new preflighted suite bumps that list.
+   The floor runs it through `scripts/checks/suite-vacuity.sh`.
 2. **A witness that depends on winning a race gets an ordering seam at design
    time.** The step names the race and the deterministic hold that orders it,
    before the first sitting (precedent: the
