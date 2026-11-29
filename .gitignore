@@ -13,6 +13,7 @@ output
 # Board captures: operator material (MACs, topology details) — never committed
 /results
 /scripts/*
+!/scripts/archive-board-evidence.sh
 !/scripts/checks/
 /scripts/checks/*
 !/scripts/checks/*.sh

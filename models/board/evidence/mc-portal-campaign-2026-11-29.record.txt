@@ -1,0 +1,41 @@
+timestamp: 2026-11-29T13:28:59Z
+invocation: scripts/archive-board-evidence.sh mc-portal-campaign getresids-capture stage-admission-vmvp1-rev7 stage-admission-vrollback1-rev10 stage-admission-vrollback1-rev11 stage-admission-vrollback1-rev5 stage-admission-vrollback1-rev6 stage-admission-vrollback1-rev7 stage-admission-vrollback1-rev8 stage-admission-vrollback1-rev9 V-FLIP-DPBP-1-rev1 V-FLIP-DPCON-1-rev1 V-FLIP-DPDMUX-1-rev1 V-FLIP-DPIO-1-rev1 V-FLIP-DPIO-1-rev2 V-FLIP-DPIO-1-rev3 V-FLIP-DPMAC-1-probe-rev1 V-FLIP-DPMAC-1-rev1 V-FLIP-DPMAC-1-rev2 V-FLIP-DPMCP-1-rev1 V-FLIP-DPNI-1-rev1 V-FLIP-DPNI-1-rev2 V-FLIP-DPRC-1-rev1 V-FLIP-DPRC-1-rev2 V-FLIP-DPRC-2-rev1 V-FLIP-DPSECI-1-rev1 V-FLIP-DPSW-1-rev1 V-MVP-1-rev6 V-MVP-1-rev7 V-ROLLBACK-1-rev10 V-ROLLBACK-1-rev11 V-ROLLBACK-1-rev5 V-ROLLBACK-1-rev6 V-ROLLBACK-1-rev7 V-ROLLBACK-1-rev8 V-ROLLBACK-1-rev9
+dirs:
+  getresids-capture 8 files
+  stage-admission-vmvp1-rev7 8 files
+  stage-admission-vrollback1-rev10 11 files
+  stage-admission-vrollback1-rev11 11 files
+  stage-admission-vrollback1-rev5 8 files
+  stage-admission-vrollback1-rev6 11 files
+  stage-admission-vrollback1-rev7 11 files
+  stage-admission-vrollback1-rev8 11 files
+  stage-admission-vrollback1-rev9 11 files
+  V-FLIP-DPBP-1-rev1 13 files
+  V-FLIP-DPCON-1-rev1 13 files
+  V-FLIP-DPDMUX-1-rev1 13 files
+  V-FLIP-DPIO-1-rev1 3 files
+  V-FLIP-DPIO-1-rev2 13 files
+  V-FLIP-DPIO-1-rev3 24 files
+  V-FLIP-DPMAC-1-probe-rev1 13 files
+  V-FLIP-DPMAC-1-rev1 7 files
+  V-FLIP-DPMAC-1-rev2 17 files
+  V-FLIP-DPMCP-1-rev1 13 files
+  V-FLIP-DPNI-1-rev1 13 files
+  V-FLIP-DPNI-1-rev2 13 files
+  V-FLIP-DPRC-1-rev1 11 files
+  V-FLIP-DPRC-1-rev2 17 files
+  V-FLIP-DPRC-2-rev1 13 files
+  V-FLIP-DPSECI-1-rev1 13 files
+  V-FLIP-DPSW-1-rev1 17 files
+  V-MVP-1-rev6 67 files
+  V-MVP-1-rev7 73 files
+  V-ROLLBACK-1-rev10 27 files
+  V-ROLLBACK-1-rev11 27 files
+  V-ROLLBACK-1-rev5 27 files
+  V-ROLLBACK-1-rev6 27 files
+  V-ROLLBACK-1-rev7 27 files
+  V-ROLLBACK-1-rev8 27 files
+  V-ROLLBACK-1-rev9 27 files
+tarball: /home/caguado/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz
+size: 1828877 bytes
+sha256: 692ab15c3fb503653574e22ae6a47ce08eaca7e66aed0ed5d80b053e3d3f5aff
