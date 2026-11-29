@@ -44,10 +44,10 @@ use dpaa2_hal::families::dprc::{
     GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
-    Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
-    DpniAttributes, DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate, DpswBroadcast,
-    DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus,
-    ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
+    Asserted, AssertionRefusal, Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate,
+    DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate,
+    DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal,
+    McStatus, ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource};
 
@@ -507,34 +507,54 @@ pub struct PortalMc<C: Carrier> {
     stepping: Cell<bool>,
 }
 
-impl PortalMc<ReopeningPortal> {
+/// Sends `GET_VERSION` through `carrier` and keeps it only for the built-for firmware
+/// (ADR-0004 §4), naming the failing step against `device` on refusal.
+fn assert_firmware<C: Carrier>(carrier: C, device: &str) -> Result<Asserted<C>, String> {
+    Asserted::new(carrier).map_err(|(_, refusal)| match refusal {
+        AssertionRefusal::Transport(TransportRefusal::Busy) => format!(
+            "opening {device} failed: the portal stayed busy for {PORTAL_OPEN_ATTEMPTS} attempts"
+        ),
+        AssertionRefusal::Transport(TransportRefusal::Io(e)) => {
+            format!("opening {device} failed: {e}")
+        }
+        AssertionRefusal::Transport(other) => format!("opening {device} failed: {other}"),
+        AssertionRefusal::Status(status) => {
+            format!(
+                "the firmware assertion on {device} failed: GET_VERSION refused with {status:?}"
+            )
+        }
+        AssertionRefusal::Mismatch(mismatch) => {
+            format!("the firmware assertion on {device} failed: {mismatch}")
+        }
+    })
+}
+
+impl PortalMc<Asserted<ReopeningPortal>> {
     /// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming
-    /// the failing step on any error. Shared by every CLI that seats the portal. A probe open
-    /// checks the device now; each command then holds it alone ([`ReopeningPortal`]).
+    /// the failing step on any error. Shared by every CLI that seats the portal. The probe is
+    /// the firmware assertion: one `GET_VERSION` per backend seat, before the first carried
+    /// command (ADR-0004 §4, mc-portal-backend task 2.4); each command then holds the device
+    /// alone ([`ReopeningPortal`]).
     ///
     /// # Errors
     /// Returns the failing step: a container name that is not `dprc.N`, the device open,
-    /// or the held-capabilities read.
+    /// the firmware assertion, or the held-capabilities read.
     pub fn open(container: &str) -> Result<Self, String> {
         let root = container
             .rsplit_once('.')
             .and_then(|(_, n)| n.parse::<u32>().ok())
             .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
         let device = format!("/dev/{container}");
-        // The probe retries a collision like every command (bead dpaa2-controlplane-f59).
-        open_retrying(|| McPortal::open(&device), PORTAL_OPEN_BACKOFF).map_err(|refusal| {
-            match refusal {
-                TransportRefusal::Busy => format!(
-                    "opening {device} failed: the portal stayed busy for {PORTAL_OPEN_ATTEMPTS} attempts"
-                ),
-                TransportRefusal::Io(e) => format!("opening {device} failed: {e}"),
-                other => format!("opening {device} failed: {other}"),
-            }
-        })?;
+        let carrier = assert_firmware(
+            ReopeningPortal {
+                device: device.clone(),
+            },
+            &device,
+        )?;
         let capabilities = HeldCapabilities::read()
             .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
         Ok(Self::new(
-            ReopeningPortal { device },
+            carrier,
             capabilities,
             root,
             FslMcSysfs::new(container),
@@ -2147,6 +2167,50 @@ mod tests {
         assert!(
             matches!(outcome, Err(TransportRefusal::Io(e)) if e.raw_os_error() == Some(ENOENT))
         );
+    }
+
+    /// Records every sent frame and answers each with one scripted version.
+    struct VersionAnswering {
+        sent: Vec<Frame>,
+        version: (u32, u32, u32),
+    }
+
+    impl Carrier for &mut VersionAnswering {
+        fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
+            self.sent.push(frame);
+            let (major, minor, revision) = self.version;
+            // `struct dpmng_rsp_get_version`: le32 revision, major, minor from params byte 0.
+            let mut response = ResponseFrame::new(0, 0);
+            response.set_param_u32(0, revision);
+            response.set_param_u32(4, major);
+            response.set_param_u32(8, minor);
+            Ok(response)
+        }
+    }
+
+    // A mismatched firmware refuses the seat naming both versions, after the one
+    // GET_VERSION and nothing more; the built-for firmware seats (ADR-0004 §4).
+    #[test]
+    fn the_firmware_assertion_refuses_a_mismatch_after_one_frame() {
+        let mut mismatched = VersionAnswering {
+            sent: Vec::new(),
+            version: (10, 37, 0),
+        };
+        let refusal = assert_firmware(&mut mismatched, "/dev/dprc.1")
+            .map(|_| ())
+            .unwrap_err();
+        assert!(
+            refusal.contains("10.37.0") && refusal.contains("10.39.0"),
+            "{refusal}"
+        );
+        assert_eq!(mismatched.sent.len(), 1);
+
+        let mut matching = VersionAnswering {
+            sent: Vec::new(),
+            version: (10, 39, 0),
+        };
+        assert!(assert_firmware(&mut matching, "/dev/dprc.1").is_ok());
+        assert_eq!(matching.sent.len(), 1);
     }
 
     // The startup probe fails fast on a missing node with the io error verbatim: only a
