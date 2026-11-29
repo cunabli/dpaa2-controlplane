@@ -49,18 +49,18 @@
 
 ## 4. B4 — evidence durability (design D7)
 
-- [ ] 4.1 Commit the operator script that tars the campaign raw evidence
+- [x] 4.1 Commit the operator script that tars the campaign raw evidence
       into `~/dpaa2-board-evidence` and archives its own run record into
       the run's results dir (the one out-of-workspace write, ruled
       2026-11-29); verify by executing it and committing the record.
-- [ ] 4.2 Stamp the campaign-era `VERDICTS.json` banks with archive stamps
+- [x] 4.2 Stamp the campaign-era `VERDICTS.json` banks with archive stamps
       per the ADR-0011 convention (pre-campaign nulls stay untouched) and
       add the bank-time refusal for unstamped entries; verify the check is
       red on an unstamped fixture and green over the stamped banks.
-- [ ] 4.3 Commit the V-MVP-1 rev-7 transcript as a fixture re-derived by a
+- [x] 4.3 Commit the V-MVP-1 rev-7 transcript as a fixture re-derived by a
       dedicated dpaa2-verify test (the rev-10 rollback-pin pattern); verify
       the named test re-derives the banked verdict offline, board-free.
-- [ ] 4.4 Re-point ADR-0024:85 and ADR-0011:61-63 from machine-local
+- [x] 4.4 Re-point ADR-0024:85 and ADR-0011:61-63 from machine-local
       `results/` paths to stable bank ids; verify no `results/` citation
       remains in either ADR.
 

@@ -58,9 +58,11 @@ dpni, with a cap of 64 per family.
    in a non-empty listing is a decoded zero free count, not an unknown;
    an empty listing stays unknown. Suite V-ROLLBACK-1 rev 9 witnessed
    the encoding: the `bp` row read 5 before the drain
-   (`results/V-ROLLBACK-1-rev9/pool-baseline.txt`), was absent once the
-   pool was exhausted (`pool-post.txt`), and read 3 after teardown
-   returned units (`pool-teardown.txt`).
+   (`pool-baseline.txt`), was absent once the pool was exhausted
+   (`pool-post.txt`), and read 3 after teardown returned units
+   (`pool-teardown.txt`) — raw captures in the campaign evidence
+   archive that the `V-ROLLBACK-1-rev11` bank entry stamps in
+   `models/board/VERDICTS.json`.
 
 2. **The dpni ceiling is an unlisted resource until named.** The
    working explanation is a fixed per-object table the firmware does
