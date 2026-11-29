@@ -10,7 +10,7 @@
       no concrete exporter, no new feature flag); verify the default
       build carries no exporter dependency and a verify-side test
       implements the trait.
-- [ ] 1.3 Re-plumb the byte-differential: corpus decode output becomes
+- [x] 1.3 Re-plumb the byte-differential: corpus decode output becomes
       captures with `decoded-corpus` provenance and the private
       `Outcome`/`Report` input shapes merge into the shared IR; verify
       the pinned corpus totals replay green unchanged (prediction P3).

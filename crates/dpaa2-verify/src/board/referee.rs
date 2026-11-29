@@ -28,7 +28,7 @@
 use dpaa2_trace::{Attempt, Outcome as Sent};
 
 use super::capture::Corpus;
-use super::differential::{self, Outcome};
+use super::differential::{self, Verdict};
 
 /// Where one tap frame landed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,7 +205,7 @@ pub fn referee(tap: &Corpus, journal: &[Attempt], harness: Option<u32>) -> Resul
                     (None, tap, _) => mismatch(Field::Outcome { tap }),
                 }
             }
-            _ if refusal.is_none() && report.outcome == Outcome::Chatter => Bucket::Chatter,
+            _ if refusal.is_none() && report.verdict == Verdict::Chatter => Bucket::Chatter,
             _ => Bucket::Residue,
         };
         rows.push(Row {
@@ -320,7 +320,7 @@ mod tests {
         tap.steps
             .iter()
             .zip(&reports)
-            .filter(|(_, r)| r.outcome != Outcome::Chatter)
+            .filter(|(_, r)| r.verdict != Verdict::Chatter)
             .enumerate()
             .map(|(seq, (step, r))| Attempt {
                 seq: seq as u64,
@@ -410,7 +410,7 @@ mod tests {
         let mut paired = 0;
         let mut at = None;
         for (i, r) in reports.iter().enumerate() {
-            if r.outcome == Outcome::Chatter {
+            if r.verdict == Verdict::Chatter {
                 continue;
             }
             paired += 1;

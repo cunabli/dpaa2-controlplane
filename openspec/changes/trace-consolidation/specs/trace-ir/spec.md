@@ -61,8 +61,8 @@ SHALL NOT define its own wire-witness vocabulary.
 #### Scenario: The byte-differential is re-plumbed without behavior change
 - **WHEN** the byte-differential runs over the banked corpus after the
   renormalization
-- **THEN** its pinned totals are unchanged (99,114 frames, zero Diverged
-  across all ten families) with no re-measure
+- **THEN** its pinned totals are unchanged (101,107 commands across the 39
+  banked captures, zero Diverged across all ten families) with no re-measure
 
 #### Scenario: Both legs of a check share one shape
 - **WHEN** an observed journal is checked against a synthetic expected

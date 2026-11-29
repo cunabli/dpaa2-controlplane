@@ -8,6 +8,10 @@
 //! word set. Only CMD frames are diffed; RSP decode fidelity is owned by the
 //! hal's 5.1 decode fixtures. The verdict is a total partition with laws
 //! over its sums, so residue fails even when every matched frame is clean.
+//!
+//! The walk and the judgment are two passes: [`decode`](crate::board::differential::decode) names each frame as a
+//! trace-IR attempt with decoded-corpus provenance, and [`diff`](crate::board::differential::diff) judges those
+//! attempts (trace-consolidation design D4).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -15,6 +19,7 @@ use dpaa2_hal::families::{dpbp, dpcon, dpdmux, dpio, dpmac, dpmcp, dpni, dprc, d
 use dpaa2_hal::{
     Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, Dpsw, Family, Rerender,
 };
+use dpaa2_trace::{Attempt, Outcome, Provenance};
 
 use super::capture::Corpus;
 
@@ -25,18 +30,22 @@ const CLOSE_BASE: u16 = 0x800;
 /// family's `GET_API_VERSION` and `DPMNG_CMDID_GET_VERSION`, as the IR verb
 /// catalogue spells their words (`data/dpaa2/gen/dpaa2.json`). dprc has no
 /// catalogued `GET_API_VERSION`.
-const CHATTER: [(u16, &str); 10] = [
-    (0xa04, "dpbp"),
-    (0xa08, "dpcon"),
-    (0xa06, "dpdmux"),
-    (0xa03, "dpio"),
-    (0xa0c, "dpmac"),
-    (0xa0b, "dpmcp"),
-    (0xa01, "dpni"),
-    (0xa09, "dpseci"),
-    (0xa02, "dpsw"),
-    (0x831, "dpmng"),
+const CHATTER: [(u16, &str, &str); 10] = [
+    (0xa04, "dpbp", "get_api_version"),
+    (0xa08, "dpcon", "get_api_version"),
+    (0xa06, "dpdmux", "get_api_version"),
+    (0xa03, "dpio", "get_api_version"),
+    (0xa0c, "dpmac", "get_api_version"),
+    (0xa0b, "dpmcp", "get_api_version"),
+    (0xa01, "dpni", "get_api_version"),
+    (0xa09, "dpseci", "get_api_version"),
+    (0xa02, "dpsw", "get_api_version"),
+    (0x831, "dpmng", "get_version"),
 ];
+
+/// The verb names chatter attempts carry, as the portal backend stamps them.
+/// No family verb uses one, so the name alone tells chatter apart.
+const CHATTER_VERBS: [&str; 4] = ["open", "close", "get_api_version", "get_version"];
 
 /// The 16-byte string fields, as frame offsets, of the verbs whose captures
 /// carry them. restool copies its whole uninitialized buffers, so bytes past
@@ -84,7 +93,7 @@ const FAMILIES: [Row; 10] = [
 
 /// What the differential found for one CMD frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
+pub enum Verdict {
     /// The re-render equals the token-canonical capture, all 64 bytes.
     Clean,
     /// The re-render differs; `byte` is the first differing frame index.
@@ -110,16 +119,41 @@ pub struct Report {
     /// The matched verb as its ledger `(subject, name)`, when a verb matched.
     pub verb: Option<(&'static str, &'static str)>,
     /// The per-frame verdict.
-    pub outcome: Outcome,
+    pub verdict: Verdict,
+}
+
+/// One corpus frame as the attribution walk names it, in corpus order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decoded {
+    /// A chatter or verb frame, named under its ledger id halves; seq is the
+    /// frame's corpus index.
+    Attempt(Attempt),
+    /// A frame no verb or chatter word names, so it forms no attempt:
+    /// residue, attributed to `family` when the walk found one.
+    Residue {
+        /// The attributed family, `None` for a token-0 word no family carries.
+        family: Option<&'static str>,
+    },
 }
 
 /// Runs the differential over one parsed corpus, one row per CMD in order.
 ///
 /// # Errors
 ///
-/// Returns a named error when a tokened CMD carries a token no prior OPEN in
-/// the same corpus minted (the intra-corpus token-coherence law, mc-portal-backend design D15).
+/// Returns [`decode`]'s errors.
 pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
+    Ok(decode(corpus)?.iter().map(judge).collect())
+}
+
+/// Names every frame of one parsed corpus, chatter included, as a trace-IR
+/// attempt with decoded-corpus provenance; frames no name fits stay residue.
+///
+/// # Errors
+///
+/// Returns a named error when a frame is not 64 bytes, or when a tokened CMD
+/// carries a token no prior OPEN in the same corpus minted (the intra-corpus
+/// token-coherence law, mc-portal-backend design D15).
+pub fn decode(corpus: &Corpus) -> Result<Vec<Decoded>, String> {
     let mut live: HashMap<u16, &Row> = HashMap::new();
     let mut rows = Vec::with_capacity(corpus.steps.len());
     for (at, step) in corpus.steps.iter().enumerate() {
@@ -129,22 +163,34 @@ pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
             .as_slice()
             .try_into()
             .map_err(|_| format!("command {at}: frame is not 64 bytes"))?;
-        let chatter = |family| Report {
-            family: Some(family),
-            verb: None,
-            outcome: Outcome::Chatter,
+        let rsp: [u8; 64] = step
+            .rsp
+            .as_slice()
+            .try_into()
+            .map_err(|_| format!("command {at}: response is not 64 bytes"))?;
+        let named = |family, verb| {
+            Decoded::Attempt(Attempt {
+                seq: at as u64,
+                command: *cmd,
+                outcome: step
+                    .refusal()
+                    .map_or(Outcome::Answered(rsp), |errno| Outcome::Refused { errno }),
+                family,
+                verb,
+                provenance: Provenance::DecodedCorpus,
+            })
         };
         if let Some(opened) = FAMILIES.iter().find(|f| f.open == base) {
             if step.ret == 0 && step.rsp[2] == 0 {
                 live.insert(u16::from_le_bytes([step.rsp[4], step.rsp[5]]), opened);
             }
-            rows.push(chatter(opened.name));
+            rows.push(named(opened.name, "open"));
             continue;
         }
         if step.token == 0
-            && let Some((_, family)) = CHATTER.iter().find(|(word, _)| *word == base)
+            && let Some((_, family, verb)) = CHATTER.iter().find(|(word, ..)| *word == base)
         {
-            rows.push(chatter(family));
+            rows.push(named(family, verb));
             continue;
         }
         let family = if step.token == 0 {
@@ -164,12 +210,24 @@ pub fn diff(corpus: &Corpus) -> Result<Vec<Report>, String> {
             })?;
             if base == CLOSE_BASE {
                 live.remove(&step.token);
-                rows.push(chatter(owner.name));
+                rows.push(named(owner.name, "close"));
                 continue;
             }
             Some(owner)
         };
-        rows.push(judge(family, cmd));
+        rows.push(
+            match family.map(|f| (f, (f.rerender)(&masked(f.name, cmd)))) {
+                None => Decoded::Residue { family: None },
+                Some((f, Rerender::NotInFamily)) => Decoded::Residue {
+                    family: Some(f.name),
+                },
+                Some((
+                    _,
+                    Rerender::OutOfDomain { subject, name }
+                    | Rerender::Rendered { subject, name, .. },
+                )) => named(subject, name),
+            },
+        );
     }
     Ok(rows)
 }
@@ -203,36 +261,58 @@ pub(crate) fn canonical(family: &str, cmd: &[u8; 64]) -> Option<[u8; 64]> {
     }
 }
 
-/// The row for one frame attributed to `family`; `None` is unattributed.
-fn judge(family: Option<&Row>, cmd: &[u8; 64]) -> Report {
-    let Some(family) = family else {
-        return Report {
-            family: None,
-            verb: None,
-            outcome: Outcome::OutOfGate,
-        };
+/// The row for one decoded frame. A verb attempt re-renders through the family
+/// whose verb carries its ledger id: the carrier, which differs from the id's
+/// family for a dprc child create or destroy.
+fn judge(decoded: &Decoded) -> Report {
+    let attempt = match decoded {
+        Decoded::Residue { family } => {
+            return Report {
+                family: *family,
+                verb: None,
+                verdict: Verdict::OutOfGate,
+            };
+        }
+        Decoded::Attempt(attempt) if CHATTER_VERBS.contains(&attempt.verb) => {
+            return Report {
+                family: Some(attempt.family),
+                verb: None,
+                verdict: Verdict::Chatter,
+            };
+        }
+        Decoded::Attempt(attempt) => attempt,
     };
-    let (verb, outcome) = match (family.rerender)(&masked(family.name, cmd)) {
-        Rerender::NotInFamily => (None, Outcome::OutOfGate),
-        Rerender::OutOfDomain { subject, name } => (Some((subject, name)), Outcome::Undecodable),
-        Rerender::Rendered {
-            subject,
-            name,
-            canonical,
-            rendered,
-        } => {
-            let outcome = canonical
+    let id = (attempt.family, attempt.verb);
+    let judged = FAMILIES.iter().find_map(|family| {
+        let verdict = match (family.rerender)(&masked(family.name, &attempt.command)) {
+            Rerender::OutOfDomain { subject, name } if (subject, name) == id => {
+                Verdict::Undecodable
+            }
+            Rerender::Rendered {
+                subject,
+                name,
+                canonical,
+                rendered,
+            } if (subject, name) == id => canonical
                 .iter()
                 .zip(rendered)
                 .position(|(a, b)| *a != b)
-                .map_or(Outcome::Clean, |byte| Outcome::Diverged { byte });
-            (Some((subject, name)), outcome)
-        }
-    };
-    Report {
-        family: Some(family.name),
-        verb,
-        outcome,
+                .map_or(Verdict::Clean, |byte| Verdict::Diverged { byte }),
+            _ => return None,
+        };
+        Some((family.name, verdict))
+    });
+    match judged {
+        Some((family, verdict)) => Report {
+            family: Some(family),
+            verb: Some(id),
+            verdict,
+        },
+        None => Report {
+            family: Some(attempt.family),
+            verb: None,
+            verdict: Verdict::OutOfGate,
+        },
     }
 }
 
@@ -258,13 +338,13 @@ impl Summary {
     /// Adds `reports` into the bucket counts.
     pub fn add(&mut self, reports: &[Report]) {
         for report in reports {
-            let bucket = match (report.family, report.outcome) {
+            let bucket = match (report.family, report.verdict) {
                 (None, _) => &mut self.unattributed,
-                (_, Outcome::Clean) => &mut self.clean,
-                (_, Outcome::Diverged { .. }) => &mut self.diverged,
-                (_, Outcome::Undecodable) => &mut self.undecodable,
-                (_, Outcome::Chatter) => &mut self.chatter,
-                (_, Outcome::OutOfGate) => &mut self.out_of_gate,
+                (_, Verdict::Clean) => &mut self.clean,
+                (_, Verdict::Diverged { .. }) => &mut self.diverged,
+                (_, Verdict::Undecodable) => &mut self.undecodable,
+                (_, Verdict::Chatter) => &mut self.chatter,
+                (_, Verdict::OutOfGate) => &mut self.out_of_gate,
             };
             *bucket += 1;
         }
@@ -428,10 +508,50 @@ mod tests {
         };
         let rows = diff(&bracket).unwrap();
         assert_eq!(rows[1].family, Some("dpmac"));
-        assert_eq!(rows[1].outcome, Outcome::Clean);
+        assert_eq!(rows[1].verdict, Verdict::Clean);
         let reused = Corpus {
             steps: vec![open, get_attr.clone(), close, get_attr],
         };
         assert!(diff(&reused).is_err());
+    }
+
+    /// Chatter is told apart by its verb name, so no compiled verb may carry one.
+    #[test]
+    fn no_compiled_verb_uses_a_chatter_name() {
+        assert!(
+            compiled_verbs()
+                .iter()
+                .all(|(_, name)| !CHATTER_VERBS.contains(name))
+        );
+    }
+
+    /// The bracket decodes to decoded-corpus attempts in corpus order, its
+    /// chatter stamped with the real command names.
+    #[test]
+    fn decode_names_chatter_and_verbs_as_attempts() {
+        let open = step(0x80c1, 0, 0x0111);
+        let get_attr = step(0x0041, 0x0111, 0);
+        let close = step(0x8001, 0x0111, 0);
+        let names: Vec<_> = decode(&Corpus {
+            steps: vec![open, get_attr, close],
+        })
+        .unwrap()
+        .into_iter()
+        .map(|d| match d {
+            Decoded::Attempt(a) => {
+                assert_eq!(a.provenance, Provenance::DecodedCorpus);
+                (a.seq, a.family, a.verb)
+            }
+            Decoded::Residue { .. } => panic!("residue"),
+        })
+        .collect();
+        assert_eq!(
+            names,
+            [
+                (0, "dpmac", "open"),
+                (1, "dpmac", "get_attr"),
+                (2, "dpmac", "close")
+            ]
+        );
     }
 }

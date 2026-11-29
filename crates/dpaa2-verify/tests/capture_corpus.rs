@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_verify::board::capture::{Corpus, PortalStep};
-use dpaa2_verify::board::differential::{Outcome, Summary, check_ledger, check_uncovered, diff};
+use dpaa2_verify::board::differential::{Summary, Verdict, check_ledger, check_uncovered, diff};
 
 /// Every `*.mc` under `models/board/`, the per-suite `corpus/` files and the
 /// loose hand-banked fixtures alike.
@@ -113,7 +113,7 @@ fn run(corpora: &[Corpus]) -> Run {
             if let Some(verb) = report.verb {
                 out.verb_frames += 1;
                 out.covered.insert(verb);
-                if report.outcome == Outcome::Undecodable {
+                if report.verdict == Verdict::Undecodable {
                     *out.undecodable.entry(verb).or_default() += 1;
                 }
             }
@@ -227,12 +227,12 @@ fn a_seeded_drift_names_family_verb_and_byte() {
         .iter()
         .position(|r| r.verb == Some(("dpmac", "get_counter")))
         .expect("a dpmac get_counter frame");
-    assert_eq!(rows[at].outcome, Outcome::Clean);
+    assert_eq!(rows[at].verdict, Verdict::Clean);
     corpus.steps[at].cmd[9] ^= 0x01;
     let row = diff(&corpus).expect("still coherent")[at];
     assert_eq!(row.family, Some("dpmac"));
     assert_eq!(row.verb, Some(("dpmac", "get_counter")));
-    assert_eq!(row.outcome, Outcome::Diverged { byte: 9 });
+    assert_eq!(row.verdict, Verdict::Diverged { byte: 9 });
 }
 
 /// Per-command matching has no sequence to align: in a bracketed `dprc
@@ -241,15 +241,15 @@ fn a_seeded_drift_names_family_verb_and_byte() {
 #[test]
 fn bracketing_chatter_causes_no_failure() {
     let rows = diff(&parsed("V-DPSW-2/capture-dprc-list.mc")).expect("coherent");
-    let outcomes: Vec<Outcome> = rows.iter().map(|r| r.outcome).collect();
+    let outcomes: Vec<Verdict> = rows.iter().map(|r| r.verdict).collect();
     assert_eq!(
         outcomes,
         [
-            Outcome::Chatter,
-            Outcome::Chatter,
-            Outcome::Clean,
-            Outcome::Clean,
-            Outcome::Chatter,
+            Verdict::Chatter,
+            Verdict::Chatter,
+            Verdict::Clean,
+            Verdict::Clean,
+            Verdict::Chatter,
         ]
     );
     assert_eq!(rows[2].verb, Some(("dprc", "get_obj_count")));

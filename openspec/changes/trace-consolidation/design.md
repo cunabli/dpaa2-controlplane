@@ -82,9 +82,12 @@ canonical list and the revised ADR-0027 carries the class diagram.
 where they are; only keys and shapes standardize. The byte-differential's
 decode output becomes captures with `decoded-corpus` provenance and its
 private shapes merge into the shared IR; wire-shaped harness records
-embed the shared shapes. The pinned corpus totals (99,114 frames, zero
-Diverged across all ten families) are the regression net proving the
-pivot changed nothing.
+embed the shared shapes. The pinned corpus totals (101,107 commands
+across the 39 banked captures, zero Diverged across all ten families)
+are the regression net proving the pivot changed nothing. (The 99,114
+figure the grilling carried was the older 34-capture corpus from the
+mc-response-surface finding; the net is the pinned test, and it is the
+law.)
 
 **D5 — Lift to the action level, verbs free along the way (ADR-0025
 §1/§2).** The lift maps journal entries to the lifecycle/orchestration
