@@ -1232,6 +1232,7 @@ pub fn drive_probes(
 #[cfg(test)]
 mod tests {
     use dpaa2_api::contract::fake::FakeWire;
+    use dpaa2_trace::{CaptureLog, Provenance};
 
     use super::*;
     use crate::board::adapter::{
@@ -1615,14 +1616,9 @@ mod tests {
 
     impl CaptureSource for Journaled {
         fn drain_captures(&self) -> Vec<Capture> {
-            vec![Capture {
-                seq: 0,
-                command: [1; 64],
-                response: [0; 64],
-                family: "dprc",
-                verb: "create_cont",
-                provenance: dpaa2_trace::Provenance::ObservedFake,
-            }]
+            let mut log = CaptureLog::new(Provenance::ObservedFake);
+            log.append([1; 64], [0; 64], "dprc", "create_cont");
+            log.drain()
         }
     }
 
@@ -1679,20 +1675,10 @@ mod tests {
         }
 
         fn drain_attempts(&self) -> Vec<Attempt> {
-            let answered = Attempt::from(Capture {
-                seq: 1,
-                command: [1; 64],
-                response: [0; 64],
-                family: "dprc",
-                verb: "create_cont",
-                provenance: dpaa2_trace::Provenance::ObservedFake,
-            });
-            let refused = Attempt {
-                seq: 0,
-                outcome: dpaa2_trace::Outcome::Refused { errno: 16 },
-                ..answered
-            };
-            vec![refused, answered]
+            let mut log = CaptureLog::new(Provenance::ObservedFake);
+            log.refuse([1; 64], 16, "dprc", "create_cont");
+            log.append([1; 64], [0; 64], "dprc", "create_cont");
+            log.drain_attempts()
         }
     }
 

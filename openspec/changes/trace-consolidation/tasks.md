@@ -14,7 +14,7 @@
       captures with `decoded-corpus` provenance and the private
       `Outcome`/`Report` input shapes merge into the shared IR; verify
       the pinned corpus totals replay green unchanged (prediction P3).
-- [ ] 1.4 Adopt the shared shapes in the wire-shaped harness records and
+- [x] 1.4 Adopt the shared shapes in the wire-shaped harness records and
       the expected-trace fixtures (`synthetic` provenance via the same
       builders); verify the existing frozen-trace suites green; append
       the group-1 self-evaluation comment to bead

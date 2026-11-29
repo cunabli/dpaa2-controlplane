@@ -618,6 +618,7 @@ mod tests {
     use dpaa2_api::families::dpdmux::KERNEL_CFG;
     use dpaa2_api::families::dpseci::OptionMask;
     use dpaa2_api::intent::compiled::Attributes;
+    use dpaa2_trace::{CaptureLog, Provenance};
 
     use super::*;
 
@@ -901,14 +902,9 @@ mod tests {
                 _ => "other",
             };
             // One capture per primitive, the stale log discarded at entry as the portal does.
-            self.2.replace(vec![Capture {
-                seq: 0,
-                command: [0; 64],
-                response: [0; 64],
-                family: self.0,
-                verb,
-                provenance: dpaa2_trace::Provenance::ObservedFake,
-            }]);
+            let mut log = CaptureLog::new(Provenance::ObservedFake);
+            log.append([0; 64], [0; 64], self.0, verb);
+            self.2.replace(log.drain());
             Actuated {
                 outcome: Ok(Ok(applied)),
                 evidence: Vec::new(),

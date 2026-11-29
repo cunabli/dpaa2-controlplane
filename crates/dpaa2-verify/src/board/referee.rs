@@ -307,7 +307,7 @@ impl Referee {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dpaa2_trace::Provenance;
+    use dpaa2_trace::{CaptureLog, Provenance};
 
     /// A banked V-HARVEST-1 sitting: restool wiring dprc containers.
     const SITTING: &str =
@@ -317,23 +317,25 @@ mod tests {
     /// every frame the walk does not call chatter, in order, its attribution stamped.
     fn reconstructed(tap: &Corpus) -> Vec<Attempt> {
         let reports = differential::diff(tap).unwrap();
-        tap.steps
-            .iter()
-            .zip(&reports)
-            .filter(|(_, r)| r.verdict != Verdict::Chatter)
-            .enumerate()
-            .map(|(seq, (step, r))| Attempt {
-                seq: seq as u64,
-                command: step.cmd.as_slice().try_into().unwrap(),
-                outcome: step.refusal().map_or_else(
-                    || Sent::Answered(step.rsp.as_slice().try_into().unwrap()),
-                    |errno| Sent::Refused { errno },
+        let mut log = CaptureLog::new(Provenance::Synthetic);
+        for (step, r) in tap.steps.iter().zip(&reports) {
+            if r.verdict == Verdict::Chatter {
+                continue;
+            }
+            let command = step.cmd.as_slice().try_into().unwrap();
+            let family = r.family.unwrap_or("unattributed");
+            let verb = r.verb.map_or("unknown", |(_, verb)| verb);
+            match step.refusal() {
+                Some(errno) => log.refuse(command, errno, family, verb),
+                None => log.append(
+                    command,
+                    step.rsp.as_slice().try_into().unwrap(),
+                    family,
+                    verb,
                 ),
-                family: r.family.unwrap_or("unattributed"),
-                verb: r.verb.map_or("unknown", |(_, verb)| verb),
-                provenance: Provenance::Synthetic,
-            })
-            .collect()
+            }
+        }
+        log.drain_attempts()
     }
 
     /// Self-check replay: the sitting refereed against its own reconstructed journal
@@ -499,24 +501,15 @@ mod tests {
     fn v2_journal(errno: i32) -> Vec<Attempt> {
         let tap = v2_sitting(true);
         let command = |at: usize| -> [u8; 64] { tap.steps[at].cmd.as_slice().try_into().unwrap() };
-        vec![
-            Attempt {
-                seq: 0,
-                command: command(2),
-                outcome: Sent::Answered(tap.steps[2].rsp.as_slice().try_into().unwrap()),
-                family: "dprc",
-                verb: "get_obj_count",
-                provenance: Provenance::Synthetic,
-            },
-            Attempt {
-                seq: 1,
-                command: command(3),
-                outcome: Sent::Refused { errno },
-                family: "dprc",
-                verb: "get_obj",
-                provenance: Provenance::Synthetic,
-            },
-        ]
+        let mut log = CaptureLog::new(Provenance::Synthetic);
+        log.append(
+            command(2),
+            tap.steps[2].rsp.as_slice().try_into().unwrap(),
+            "dprc",
+            "get_obj_count",
+        );
+        log.refuse(command(3), errno, "dprc", "get_obj");
+        log.drain_attempts()
     }
 
     /// Answered pair, refusal, and chatter each land in their bucket, the
@@ -693,19 +686,19 @@ mod tests {
     /// The journal the portal keeps for a [`cross_family`] tap: byte-identical frames,
     /// the session under dprc, the create under dpio.
     fn portal_journal(tap: &Corpus) -> Vec<Attempt> {
-        [("dprc", "open"), ("dpio", "create"), ("dprc", "close")]
+        let mut log = CaptureLog::new(Provenance::Synthetic);
+        for ((family, verb), step) in [("dprc", "open"), ("dpio", "create"), ("dprc", "close")]
             .into_iter()
             .zip(&tap.steps)
-            .enumerate()
-            .map(|(seq, ((family, verb), step))| Attempt {
-                seq: seq as u64,
-                command: step.cmd.as_slice().try_into().unwrap(),
-                outcome: Sent::Answered(step.rsp.as_slice().try_into().unwrap()),
+        {
+            log.append(
+                step.cmd.as_slice().try_into().unwrap(),
+                step.rsp.as_slice().try_into().unwrap(),
                 family,
                 verb,
-                provenance: Provenance::Synthetic,
-            })
-            .collect()
+            );
+        }
+        log.drain_attempts()
     }
 
     /// A harness frame pairs raw: the create whose journal family (dpio) is not
