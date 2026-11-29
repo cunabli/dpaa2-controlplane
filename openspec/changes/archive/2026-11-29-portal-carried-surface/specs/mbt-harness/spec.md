@@ -30,6 +30,8 @@ no observation records that absence in its gate evidence.
 - **THEN** each re-renders byte-identical under the byte-differential,
   and a divergence fails the family's gate
 
+## ADDED Requirements
+
 ### Requirement: A sitting is complete or it does not run
 A campaign sitting for a family SHALL be scheduled only when every
 offline prerequisite for all five gate signals exists — the family's

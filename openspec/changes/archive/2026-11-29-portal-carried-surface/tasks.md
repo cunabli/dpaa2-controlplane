@@ -65,8 +65,13 @@
 
 ## 4. Close-out
 
-- [ ] 4.1 Verify the not-carried surface is empty: the campaign-scoped
+- [x] 4.1 Verify the not-carried surface is empty: the campaign-scoped
       refusal class has no remaining producers once 3.7 lands, and the
       typed variant's retirement rides mc-portal-backend's final flip;
       document the carried surface as the DPL-generation foundation in
       the roadmap row this change settles.
+      Verified 2026-11-29: every remaining producer sits in the four ruled
+      classes (bare `PortalMc` pending t4s, restool-routed fixed-path
+      rescan R-3.7-2, tier-C families until #13, D16 operand overrides);
+      the typed variant's retirement now rides beads t4s/#13 (the
+      mc-portal-backend D13 amendment), not this change.
