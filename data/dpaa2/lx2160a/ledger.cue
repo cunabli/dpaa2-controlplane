@@ -241,21 +241,21 @@ _dprc_witness: {
 // corpus names the gap until a sitting banks a 0x15c frame.
 _dprc_res_ids_owed: [
 	dpaa2.#Evidence & {
-		id:         "findings/mc-response-surface@L174"
+		id:         "findings/mc-response-surface@A0"
 		file:       "docs/findings/mc-response-surface.md"
-		line:       174
+		anchor:     "`dprc.get_res_ids` is harness-only (`dprc list`)."
 		provenance: _pin
 	},
 	dpaa2.#Evidence & {
-		id:         "dpaa2-hal/get_res_ids_matches_the_header_layout@L2176"
+		id:         "dpaa2-hal/get_res_ids_matches_the_header_layout@A0"
 		file:       "crates/dpaa2-hal/src/families/dprc.rs"
-		line:       2176
+		anchor:     "fn get_res_ids_matches_the_header_layout()"
 		provenance: _pin
 	},
 	dpaa2.#Evidence & {
-		id:         "dpaa2-verify/capture_corpus-UNCOVERED@L80"
+		id:         "dpaa2-verify/capture_corpus-UNCOVERED@A0"
 		file:       "crates/dpaa2-verify/tests/capture_corpus.rs"
-		line:       80
+		anchor:     "const UNCOVERED: &[(&str, &str)] = &[(\"dprc\", \"get_res_ids\")];"
 		provenance: _pin
 	},
 ]

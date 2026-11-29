@@ -3562,9 +3562,9 @@
             "backend": "portal",
             "evidence": [
                 {
-                    "id": "findings/mc-response-surface@L174",
+                    "id": "findings/mc-response-surface@A0",
                     "file": "docs/findings/mc-response-surface.md",
-                    "line": 174,
+                    "anchor": "`dprc.get_res_ids` is harness-only (`dprc list`).",
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -3579,9 +3579,9 @@
                     }
                 },
                 {
-                    "id": "dpaa2-hal/get_res_ids_matches_the_header_layout@L2176",
+                    "id": "dpaa2-hal/get_res_ids_matches_the_header_layout@A0",
                     "file": "crates/dpaa2-hal/src/families/dprc.rs",
-                    "line": 2176,
+                    "anchor": "fn get_res_ids_matches_the_header_layout()",
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -3596,9 +3596,9 @@
                     }
                 },
                 {
-                    "id": "dpaa2-verify/capture_corpus-UNCOVERED@L80",
+                    "id": "dpaa2-verify/capture_corpus-UNCOVERED@A0",
                     "file": "crates/dpaa2-verify/tests/capture_corpus.rs",
-                    "line": 80,
+                    "anchor": "const UNCOVERED: &[(&str, &str)] = &[(\"dprc\", \"get_res_ids\")];",
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",

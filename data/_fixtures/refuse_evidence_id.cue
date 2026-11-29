@@ -1,5 +1,5 @@
 // Refused: an evidence id off the <suite>/<capture-stem>@L<line> scheme.
-// expect: evidence.id: invalid value "fixture/capture@1" (out of bound =~"^[^/]+/[^/]+@[LF][0-9]+$")
+// expect: evidence.id: invalid value "fixture/capture@1" (out of bound =~"^[^/]+/[^/]+@[LFA][0-9]+$")
 package fixtures
 
 import "cunabli.dev/dpaa2/dpaa2"
