@@ -39,7 +39,7 @@
       the step relation with per-step verdict re-derivation (rule 6);
       verify an admitted fake run reports per-step admission and a seeded
       verdict flip fails.
-- [ ] 3.2 Cover the second machine's alphabet with the same lift and
+- [x] 3.2 Cover the second machine's alphabet with the same lift and
       check; verify its fake-run suite green; append the group-2/3
       self-evaluation comment to bead `dpaa2-controlplane-wbh9`.
 

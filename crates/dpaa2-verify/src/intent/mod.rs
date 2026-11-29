@@ -38,6 +38,9 @@ pub mod link_itf;
 /// restates the `models/intent/` model is a linted copy, cross-checked here so a
 /// drift fails in CI (ADR-0014).
 pub mod lint;
+/// The orchestration step relation over a lifted trace (trace-consolidation task 3.2): the
+/// model's journal projection, per-step admission re-derived, unknowns named (ADR-0025 §2).
+pub mod orchestration;
 /// Reader and registry twin for frozen orchestration ITF traces (resource-aware-orchestration task 3.2);
 /// the census-schema projection twin of [`dpsw_itf`], replayed by `tests/orchestration_replay.rs`,
 /// with [`orchestration_itf::row_set_findings`] reconciling the dispatch's row set against
