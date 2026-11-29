@@ -10,8 +10,7 @@ call site, and a single-version firmware pin (ADR-0004 §2/§4/§5).
 ## ADDED Requirements
 
 ### Requirement: Frame encode and decode are pure functions
-Encoding a control-plane command into its 64-byte MC v10 frame and
-decoding a response frame into its typed result SHALL be pure functions
+Encoding a control-plane command into its 64-byte MC v10 frame and decoding a response frame into its typed result SHALL be pure functions
 with no I/O, so byte-level gates and property tests run offline
 (ADR-0004 §5 — safe, explicit little-endian serialization).
 

@@ -309,7 +309,10 @@ one family onto either backend — the campaign shape is the ledger
 default with one family routed to a named backend (D8); the run flag takes the 5.5
 `--southbound` naming and is named in the transcript, suites naming
 actions never transports), and the fake-backed actuator offline suites
-plug in. The portal implementation is the macro-generated skeleton
+plug in. The wire-primitive mandate scopes to suites: the livediff lock
+probe and dead-open probe actuate intent-port verbs by ruling — bead
+lah.28.1 ("the intent verbs production drives containers with") and
+ruling R-3.3-2 on bead teb.9. The portal implementation is the macro-generated skeleton
 over the hal's typed verbs — already primitive-granular and
 typestate-fenced, so the closed vocabulary stays the fence and no raw
 escape hatch opens; the restool implementation lives in dpaa2-mc
@@ -332,7 +335,8 @@ while online safety vetting moves to typed-action granularity. Raw
 restool `create_args` flag strings in committed plans pass through the
 restool primitive unchanged; a portal-forced run meeting one refuses
 typed, naming the limitation — the flag parser is built only when a
-campaign suite needs portal-side overrides. A resurrected argv driver
+campaign suite needs portal-side overrides (no campaign suite needed
+one; lah.22.3 closed wont-do). A resurrected argv driver
 re-enters as a new strategy implementation, never a feature flag: a
 flagged duplicate stays green against its own frozen fixtures while
 the canonical restool knowledge moves on, and restool faithfulness is

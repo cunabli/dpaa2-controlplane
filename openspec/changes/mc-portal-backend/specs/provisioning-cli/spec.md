@@ -21,8 +21,8 @@ the same intent converges identically whatever transport carries it
   non-intent content
 
 ### Requirement: The incident lever is visible in the run report
-When the global force-restool lever is active, the CLI's run output and
-dry-run preview SHALL state it, so an operator reading the report knows
+When the global force-restool lever is active, the CLI's run output and dry-run preview SHALL state it,
+so an operator reading the report knows
 the portal was bypassed and migrated defaults did not apply.
 
 #### Scenario: A forced run says so
