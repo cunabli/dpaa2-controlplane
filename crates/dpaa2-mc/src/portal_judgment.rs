@@ -133,6 +133,8 @@ pub fn judge(errno: i32, required: Capabilities, caps: HeldCapabilities) -> Refu
         transport: Transport::Kernel(errno),
     };
     match errno {
+        // The whitelist sweep proves every constructible word passes the kernel
+        // allowlist, so EACCES on a sent command is firmware AUTH_ERR (mc-portal-backend D9).
         EACCES => Refusal::Firmware(McStatus::AuthError),
         EPERM if !caps.effective.contains(required) => Refusal::CapabilityGate,
         EPERM => Refusal::Firmware(McStatus::NoPrivilege),
