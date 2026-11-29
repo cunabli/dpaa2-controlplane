@@ -17,6 +17,7 @@
 //! - [`portal_backend`]: the portal-backed [`McControl`](dpaa2_api::contract::McControl) (mc-portal-backend design D13).
 //! - [`portal_judgment`]: static disambiguation of portal refusals (mc-portal-backend design D9).
 //! - [`probe`]: the kernel root-bind read-back, judged per-target (pool-objects task 3.2).
+//! - `retry`: the one bounded busy-retry loop both backends ride (portal-evidence-hardening D1).
 //! - [`runner`]: the [`Runner`] seam and its `restool` process implementation.
 //! - [`parse`]: pure parsers for `restool` output.
 //! - [`wire`]: the restool leg of the wire-primitive port (mc-portal-backend design D16).
@@ -36,6 +37,7 @@ pub mod portal_backend;
 pub mod portal_judgment;
 pub mod probe;
 pub mod restool;
+mod retry;
 pub mod runner;
 pub mod wire;
 

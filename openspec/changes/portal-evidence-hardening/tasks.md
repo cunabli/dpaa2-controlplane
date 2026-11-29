@@ -2,25 +2,25 @@
 
 ## 1. B6 — one retry seam (design D1–D4)
 
-- [ ] 1.1 Write the compound-bound test first, red at today's behavior: a
+- [x] 1.1 Write the compound-bound test first, red at today's behavior: a
       never-freeing fake portal under the full production composition
       (`Retrying<Teed<ReopeningPortal>>` shape) counts total open attempts
       and asserts the shared bound and an honest `PortalBusy.attempts`;
       verify it fails against the current compound (25 opens, attempts: 5).
-- [ ] 1.2 Add the retry module in dpaa2-mc: the `RetryPolicy` trait (runs an
+- [x] 1.2 Add the retry module in dpaa2-mc: the `RetryPolicy` trait (runs an
       operation under a retryable-predicate, returns outcome plus
       attempts-ran), the shared-bounds `Default` implementation holding the
       relocated `PORTAL_OPEN_ATTEMPTS`/`PORTAL_OPEN_BACKOFF`, and the
       no-sleep test implementation; `restool.rs` imports the constants from
       the new home; verify `cargo build` and the module's unit tests green.
-- [ ] 1.3 Collapse the three loops into seam consumers: `ReopeningPortal::carry`
+- [x] 1.3 Collapse the three loops into seam consumers: `ReopeningPortal::carry`
       stops looping (first collision maps to the busy refusal), the outer
       `Retrying` layer and the `PortalMc::open` probe consume the policy,
       the restool runner consumes the same seam behavior-identically, and
       `PortalBusy.attempts` is populated from attempts-ran; verify 1.1 turns
       green, the no-sleep impl replaces the hand-built pauseless test
       carriers, and all existing dpaa2-mc tests pass unchanged.
-- [ ] 1.4 Add the restool-exhaustion twin: the same held-portal condition
+- [x] 1.4 Add the restool-exhaustion twin: the same held-portal condition
       driven through the restool leg exhausts after the same total attempts
       with the same typed refusal; verify both twins green and
       `scripts/checks/quality-floor.sh` passes.

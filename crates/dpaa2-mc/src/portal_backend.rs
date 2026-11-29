@@ -9,7 +9,8 @@
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use dpaa2_api::contract::{
     Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, DpswIfFace, Evidence,
@@ -59,12 +60,13 @@ use crate::portal_judgment::{
     EBUSY, ENAVAIL, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of,
 };
 use crate::restool::{
-    DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, ceiling_of,
-    classify_dpmac_counters, decode_dpdmux_options, decode_dprc_options, decode_dpseci_options,
-    decode_dpsw_connection, decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer,
-    dpni_opt_bit, dpni_options_mask, dprc_options_mask, dpseci_options_mask, dpsw_options_mask,
-    map_dpmac_eth_if, map_dpni_attributes,
+    DPDMUX_COUNTERS, DPMAC_COUNTERS_1039, ceiling_of, classify_dpmac_counters,
+    decode_dpdmux_options, decode_dprc_options, decode_dpseci_options, decode_dpsw_connection,
+    decode_dpsw_options, default_cores, dpdmux_opt_bit, dpmac_offer, dpni_opt_bit,
+    dpni_options_mask, dprc_options_mask, dpseci_options_mask, dpsw_options_mask, map_dpmac_eth_if,
+    map_dpni_attributes,
 };
+use crate::retry::{RetryPolicy, SharedBounds};
 
 /// The api error for a method the portal does not carry yet (mc-portal-backend design D13).
 fn not_carried(method: &'static str) -> Error {
@@ -72,9 +74,9 @@ fn not_carried(method: &'static str) -> Error {
 }
 
 /// The api error for a portal failure: a firmware status keeps its raw byte, a guard
-/// keeps restool's message, a busy window that never cleared is restool's typed give-up,
-/// and every other refusal is a backend failure.
-pub(crate) fn api_error(error: PortalError) -> Error {
+/// keeps restool's message, a busy window that never cleared is restool's typed give-up
+/// after the `attempts` that ran, and every other refusal is a backend failure.
+pub(crate) fn api_error(error: PortalError, attempts: u32) -> Error {
     match error {
         PortalError::Refused(Refusal::Firmware(status)) => Error::McStatus {
             status: status.code(),
@@ -83,7 +85,7 @@ pub(crate) fn api_error(error: PortalError) -> Error {
             detail: detail.to_owned(),
         },
         PortalError::Refused(Refusal::Transport(Transport::Busy)) => Error::PortalBusy {
-            attempts: PORTAL_OPEN_ATTEMPTS,
+            attempts,
             detail: TransportRefusal::Busy.to_string(),
         },
         PortalError::Refused(Refusal::Ambiguous {
@@ -368,36 +370,38 @@ impl DpniActuator {
 /// means the MC did not run the command, whether the kernel portal or the MC's own
 /// `CMD_STATUS_BUSY` raised it (docs/findings/mc-response-surface.md §4.4), so the
 /// resend cannot double-create. A timeout is never resent: the command may have run.
-struct Retrying<C: Carrier> {
+/// It owns the whole budget of a carry, opens included (portal-evidence-hardening D3).
+struct Retrying<C: Carrier, P: RetryPolicy = SharedBounds> {
     inner: C,
-    backoff: Duration,
+    policy: P,
+    /// The attempts the last busy give-up ran, for its typed refusal to report.
+    busy: Arc<AtomicU32>,
 }
 
 impl<C: Carrier> Retrying<C> {
     fn new(inner: C) -> Self {
         Self {
             inner,
-            backoff: PORTAL_OPEN_BACKOFF,
+            policy: SharedBounds,
+            busy: Arc::default(),
         }
     }
 }
 
-impl<C: Carrier> Carrier for Retrying<C> {
+impl<C: Carrier, P: RetryPolicy> Carrier for Retrying<C, P> {
     fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
-        let mut attempt = 1;
-        loop {
-            match self.inner.carry(frame) {
-                Err(TransportRefusal::Busy) if attempt < PORTAL_OPEN_ATTEMPTS => {
-                    std::thread::sleep(self.backoff);
-                    attempt += 1;
-                }
-                outcome => return outcome,
-            }
+        let (outcome, attempts) = self.policy.run(
+            || self.inner.carry(frame),
+            |outcome| matches!(outcome, Err(TransportRefusal::Busy)),
+        );
+        if matches!(outcome, Err(TransportRefusal::Busy)) {
+            self.busy.store(attempts, Ordering::Relaxed);
         }
+        outcome
     }
 }
 
-impl<C: NamedCarrier> NamedCarrier for Retrying<C> {
+impl<C: NamedCarrier, P: RetryPolicy> NamedCarrier for Retrying<C, P> {
     fn note(&mut self, family: &'static str, verb: &'static str) {
         self.inner.note(family, verb);
     }
@@ -449,52 +453,44 @@ impl<C: Carrier> NamedCarrier for Teed<C> {
 
 /// The portal carrier that opens `/dev/dprc.N` for one command and closes it after. The
 /// device admits one opener at a time, so holding it for a whole run fails every concurrent
-/// restool open (V-CONC-1, bead dpaa2-controlplane-f59); a busy open is retried within the
-/// shared bounds (mc-portal-backend design D9).
+/// restool open (V-CONC-1, bead dpaa2-controlplane-f59). A busy open reads busy at once, so
+/// the outer `Retrying` layer owns the whole budget (portal-evidence-hardening D3).
 #[derive(Debug)]
 pub struct ReopeningPortal {
     device: String,
+    /// Opens the device; a seam so the compound-bound test can count opens
+    /// (portal-evidence-hardening D4).
+    open: fn(&str) -> std::io::Result<McPortal>,
 }
 
 impl Carrier for ReopeningPortal {
     fn carry(&mut self, frame: Frame) -> Result<ResponseFrame, TransportRefusal> {
-        let mut portal = open_retrying(|| McPortal::open(&self.device), PORTAL_OPEN_BACKOFF)?;
+        let mut portal = (self.open)(&self.device).map_err(open_refusal)?;
         portal.carry(frame)
     }
 }
 
-/// Runs `open` until it succeeds or stops colliding with another opener. EINVAL is the
-/// board's collision errno and EBUSY its likely drift (V-CONC-1), matched by the kinds the OS
-/// errnos map to; exhaustion reads busy, any other error returns verbatim on the first attempt.
-fn open_retrying<T>(
-    mut open: impl FnMut() -> std::io::Result<T>,
-    backoff: Duration,
-) -> Result<T, TransportRefusal> {
-    let mut attempt = 1;
-    loop {
-        match open() {
-            Ok(opened) => return Ok(opened),
-            Err(e)
-                if e.raw_os_error().is_some()
-                    && matches!(
-                        e.kind(),
-                        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::ResourceBusy
-                    ) =>
-            {
-                if attempt == PORTAL_OPEN_ATTEMPTS {
-                    return Err(TransportRefusal::Busy);
-                }
-                std::thread::sleep(backoff);
-                attempt += 1;
-            }
-            Err(e) => return Err(TransportRefusal::Io(e)),
-        }
+/// The refusal a failed open reads as. EINVAL is the board's collision errno and EBUSY its
+/// likely drift (V-CONC-1), matched by the kinds the OS errnos map to; both read busy, and
+/// any other error returns verbatim.
+fn open_refusal(e: std::io::Error) -> TransportRefusal {
+    if e.raw_os_error().is_some()
+        && matches!(
+            e.kind(),
+            std::io::ErrorKind::InvalidInput | std::io::ErrorKind::ResourceBusy
+        )
+    {
+        TransportRefusal::Busy
+    } else {
+        TransportRefusal::Io(e)
     }
 }
 
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
     carrier: RefCell<Retrying<Teed<C>>>,
+    /// The carrier's busy give-up count, readable while a method holds the carrier.
+    busy: Arc<AtomicU32>,
     caps: HeldCapabilities,
     root: u32,
     bus: FslMcSysfs,
@@ -507,13 +503,26 @@ pub struct PortalMc<C: Carrier> {
     stepping: Cell<bool>,
 }
 
-/// Sends `GET_VERSION` through `carrier` and keeps it only for the built-for firmware
-/// (ADR-0004 §4), naming the failing step against `device` on refusal.
-fn assert_firmware<C: Carrier>(carrier: C, device: &str) -> Result<Asserted<C>, String> {
-    Asserted::new(carrier).map_err(|(_, refusal)| match refusal {
-        AssertionRefusal::Transport(TransportRefusal::Busy) => format!(
-            "opening {device} failed: the portal stayed busy for {PORTAL_OPEN_ATTEMPTS} attempts"
-        ),
+/// Sends `GET_VERSION` through a carrier from `open` and keeps it only for the built-for
+/// firmware (ADR-0004 §4), naming the failing step against `device` on refusal. A busy
+/// probe retries within the shared bound (portal-evidence-hardening D3).
+fn assert_firmware<C: Carrier>(
+    mut open: impl FnMut() -> C,
+    device: &str,
+) -> Result<Asserted<C>, String> {
+    let (asserted, attempts) = SharedBounds.run(
+        || Asserted::new(open()),
+        |outcome| {
+            matches!(
+                outcome,
+                Err((_, AssertionRefusal::Transport(TransportRefusal::Busy)))
+            )
+        },
+    );
+    asserted.map_err(|(_, refusal)| match refusal {
+        AssertionRefusal::Transport(TransportRefusal::Busy) => {
+            format!("opening {device} failed: the portal stayed busy for {attempts} attempts")
+        }
         AssertionRefusal::Transport(TransportRefusal::Io(e)) => {
             format!("opening {device} failed: {e}")
         }
@@ -546,8 +555,9 @@ impl PortalMc<Asserted<ReopeningPortal>> {
             .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
         let device = format!("/dev/{container}");
         let carrier = assert_firmware(
-            ReopeningPortal {
+            || ReopeningPortal {
                 device: device.clone(),
+                open: |device| McPortal::open(device),
             },
             &device,
         )?;
@@ -566,8 +576,10 @@ impl<C: Carrier> PortalMc<C> {
     /// A backend over `carrier` rooted at dprc `root`, holding `caps`, reading driver
     /// binding from `bus`. An unsized dpni create takes one queue per core.
     pub fn new(carrier: C, caps: HeldCapabilities, root: u32, bus: FslMcSysfs) -> Self {
+        let carrier = Retrying::new(Teed::new(carrier));
         Self {
-            carrier: RefCell::new(Retrying::new(Teed::new(carrier))),
+            busy: Arc::clone(&carrier.busy),
+            carrier: RefCell::new(carrier),
             caps,
             root,
             bus,
@@ -612,8 +624,13 @@ impl<C: Carrier> PortalMc<C> {
         }
         session::<Dprc, _, _>(&mut *carrier, self.caps, container, body).map_err(|e| {
             self.refused.set(Some(e));
-            api_error(e)
+            self.refusal(e)
         })
+    }
+
+    /// The api error for `error`, a busy give-up reporting the attempts it ran.
+    fn refusal(&self, error: PortalError) -> Error {
+        api_error(error, self.busy.load(Ordering::Relaxed))
     }
 
     /// The container listing object `id` of family `F`, from one rows-only walk.
@@ -624,7 +641,7 @@ impl<C: Carrier> PortalMc<C> {
             self.root,
             |_, _, _| Ok(()),
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         Ok(parent_in::<F>(&containers, id))
     }
 }
@@ -1126,7 +1143,7 @@ impl<C: Carrier> PortalMc<C> {
                 )
             },
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         // `print_dpdmux_method` and `print_dpdmux_manip` (`restool/dpdmux_commands.c`:400-433).
         let method = match a.method {
             0 => Some(Method::None),
@@ -1166,7 +1183,7 @@ impl<C: Carrier> PortalMc<C> {
             self.root,
             |_, _, _| Ok(()),
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         let row = containers.iter().flat_map(|c| &c.objects).find(|row| {
             row.id == object.ordinal() && name_of(&row.obj_type) == object.family().as_str()
         });
@@ -1257,7 +1274,7 @@ impl<C: Carrier> PortalMc<C> {
             },
         )
         .map(Readback::DpdmuxPorts)
-        .map_err(api_error)
+        .map_err(|e| self.refusal(e))
     }
 }
 
@@ -1491,7 +1508,7 @@ impl<C: Carrier> WireControl for PortalMc<C> {
 impl<C: Carrier> McControl for PortalMc<C> {
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let census = portal::observe(&mut *self.carrier.borrow_mut(), self.caps, self.root)
-            .map_err(api_error)?;
+            .map_err(|e| self.refusal(e))?;
         // The root container's rows only, as `dprc show <root>` lists them.
         let rows = census
             .containers
@@ -1555,7 +1572,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     // A). Each offer reads back through restool's `dpmac info` print and parse.
     fn read_inventory(&self) -> Result<Inventory, Error> {
         let census = portal::observe(&mut *self.carrier.borrow_mut(), self.caps, self.root)
-            .map_err(api_error)?;
+            .map_err(|e| self.refusal(e))?;
         let rows = census
             .containers
             .first()
@@ -1603,7 +1620,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
             dpmac.into_inner(),
             &COUNTERS_1039,
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         let attributes = observed.attributes;
         let link_token = token(&LINK_TYPE_TOKENS, attributes.link_type, "link type")?;
         let link_type = dpmac_link_type(link_token)
@@ -1653,7 +1670,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 Ok((attr, priorities, version))
             },
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         Ok(DpseciDetail {
             num_tx_queues: Some(attr.num_tx_queues),
             num_rx_queues: Some(attr.num_rx_queues),
@@ -1742,7 +1759,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
             dpni.into_inner(),
             |handle, carrier| send(handle, carrier, caps, GetLinkState),
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         Ok(if state.up() {
             LinkState::Up
         } else {
@@ -1762,7 +1779,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 send(handle, carrier, caps, SetPrimaryMac(mac.octets()))
             },
         )
-        .map_err(api_error)
+        .map_err(|e| self.refusal(e))
     }
 
     // The stamp on the dpni's parent, found as restool's `set-label` finds it.
@@ -1985,7 +2002,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 )
             },
         )
-        .map_err(api_error)?;
+        .map_err(|e| self.refusal(e))?;
         Ok(DpswDetail {
             num_ifs: NumIfs::new(a.num_ifs).ok(),
             max_vlans: MaxVlans::new(a.max_vlans).ok(),
@@ -2133,39 +2150,22 @@ mod tests {
     use dpaa2_trace::Outcome;
 
     use super::*;
+    use crate::retry::{NoSleep, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF};
+    use crate::{DEFAULT_CONTAINER, RestoolMc, RunOutcome, Runner};
 
-    // An open collision (EINVAL on the board, EBUSY as drift) retries within the shared bound
-    // and reads busy on exhaustion; any other open error returns at once (V-CONC-1).
+    // An open collision (EINVAL on the board, EBUSY as drift) reads busy at once, for the
+    // outer retry to own; any other open error returns verbatim (V-CONC-1,
+    // portal-evidence-hardening D3).
     #[test]
-    fn a_colliding_open_retries_and_another_error_returns_at_once() {
+    fn a_colliding_open_reads_busy_and_another_error_returns_verbatim() {
         const EINVAL: i32 = 22;
         const EBUSY: i32 = 16;
         const ENOENT: i32 = 2;
-        let run = |errno: i32, fails: u32| {
-            let mut attempts = 0;
-            let outcome = open_retrying(
-                || {
-                    attempts += 1;
-                    if attempts > fails {
-                        Ok(())
-                    } else {
-                        Err(std::io::Error::from_raw_os_error(errno))
-                    }
-                },
-                Duration::ZERO,
-            );
-            (outcome, attempts)
-        };
-        assert!(matches!(run(EINVAL, 3), (Ok(()), 4)));
-        assert!(matches!(run(EBUSY, 1), (Ok(()), 2)));
-        assert!(matches!(
-            run(EINVAL, u32::MAX),
-            (Err(TransportRefusal::Busy), PORTAL_OPEN_ATTEMPTS)
-        ));
-        let (outcome, attempts) = run(ENOENT, u32::MAX);
-        assert_eq!(attempts, 1);
+        let read = |errno| open_refusal(std::io::Error::from_raw_os_error(errno));
+        assert!(matches!(read(EINVAL), TransportRefusal::Busy));
+        assert!(matches!(read(EBUSY), TransportRefusal::Busy));
         assert!(
-            matches!(outcome, Err(TransportRefusal::Io(e)) if e.raw_os_error() == Some(ENOENT))
+            matches!(read(ENOENT), TransportRefusal::Io(e) if e.raw_os_error() == Some(ENOENT))
         );
     }
 
@@ -2196,7 +2196,8 @@ mod tests {
             sent: Vec::new(),
             version: (10, 37, 0),
         };
-        let refusal = assert_firmware(&mut mismatched, "/dev/dprc.1")
+        let mut once = Some(&mut mismatched);
+        let refusal = assert_firmware(|| once.take().expect("one open"), "/dev/dprc.1")
             .map(|_| ())
             .unwrap_err();
         assert!(
@@ -2209,7 +2210,8 @@ mod tests {
             sent: Vec::new(),
             version: (10, 39, 0),
         };
-        assert!(assert_firmware(&mut matching, "/dev/dprc.1").is_ok());
+        let mut once = Some(&mut matching);
+        assert!(assert_firmware(|| once.take().expect("one open"), "/dev/dprc.1").is_ok());
         assert_eq!(matching.sent.len(), 1);
     }
 
@@ -2282,15 +2284,16 @@ mod tests {
     impl NamedCarrier for FakeMc {}
 
     /// A retrying carrier over `refusals` that does not pause between attempts.
-    fn retrying(refusals: impl IntoIterator<Item = TransportRefusal>) -> Retrying<FakeMc> {
+    fn retrying(refusals: impl IntoIterator<Item = TransportRefusal>) -> Retrying<FakeMc, NoSleep> {
         Retrying {
             inner: FakeMc::new(refusals),
-            backoff: Duration::ZERO,
+            policy: NoSleep,
+            busy: Arc::default(),
         }
     }
 
     /// Opens and closes one dprc session over `carrier`.
-    fn open_close(carrier: &mut Retrying<FakeMc>) -> Result<(), PortalError> {
+    fn open_close(carrier: &mut Retrying<FakeMc, NoSleep>) -> Result<(), PortalError> {
         session::<Dprc, _, _>(carrier, HELD, 1, |_, _| Ok(()))
     }
 
@@ -2305,13 +2308,12 @@ mod tests {
     // A busy window that never clears surfaces restool's typed give-up.
     #[test]
     fn busy_window_exhaustion_is_portal_busy() {
-        let mut backend = PortalMc::new(
+        let backend = PortalMc::new(
             FakeMc::new((0..PORTAL_OPEN_ATTEMPTS).map(|_| TransportRefusal::Busy)),
             HELD,
             1,
             FslMcSysfs::new("dprc.1"),
         );
-        backend.carrier.get_mut().backoff = Duration::ZERO;
         let err = backend.observe().expect_err("the busy window never clears");
         assert!(
             matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
@@ -2320,10 +2322,84 @@ mod tests {
         assert_eq!(backend.carrier().carries, PORTAL_OPEN_ATTEMPTS as usize);
     }
 
+    thread_local! {
+        static OPENS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Observes through the production stack over a portal another opener never frees,
+    /// returning the refusal and the opens it cost.
+    fn held_portal_leg() -> (Error, u32) {
+        const EINVAL: i32 = 22;
+        let held = ReopeningPortal {
+            device: "/dev/dprc.1".to_owned(),
+            open: |_| {
+                OPENS.with(|opens| opens.set(opens.get() + 1));
+                Err(std::io::Error::from_raw_os_error(EINVAL))
+            },
+        };
+        let backend = PortalMc::new(held, HELD, 1, FslMcSysfs::new("dprc.1"));
+        let err = backend.observe().expect_err("the portal never frees");
+        (err, OPENS.with(Cell::get))
+    }
+
+    // A portal another opener never frees costs the shared bound of opens in total under
+    // the production stack, and the give-up reports the opens that ran (review finding
+    // F-F, portal-evidence-hardening D4).
+    #[test]
+    fn a_held_portal_costs_the_shared_bound_in_total() {
+        let (err, opens) = held_portal_leg();
+        assert_eq!(
+            opens, PORTAL_OPEN_ATTEMPTS,
+            "total opens across every layer"
+        );
+        assert!(
+            matches!(err, Error::PortalBusy { attempts, .. } if attempts == opens),
+            "{err:?}"
+        );
+    }
+
+    /// A restool whose every run collides at `open()`, counting the runs.
+    struct HeldRestool(Cell<u32>);
+
+    impl Runner for HeldRestool {
+        fn run(&self, _args: &[&str]) -> Result<String, Error> {
+            unreachable!("the shim captures every run")
+        }
+
+        fn run_capture(&self, _args: &[&str]) -> Result<RunOutcome, Error> {
+            self.0.set(self.0.get() + 1);
+            Ok(RunOutcome {
+                stdout: String::new(),
+                stderr: "error: open() failed : Invalid argument".to_owned(),
+                code: Some(1),
+            })
+        }
+    }
+
+    // The same held portal through the restool leg exhausts after the same total with the
+    // same typed refusal (portal-evidence-hardening D4).
+    #[test]
+    fn both_backends_exhaust_a_held_portal_identically() {
+        let (portal, opens) = held_portal_leg();
+        let restool = RestoolMc::with_runner(HeldRestool(Cell::new(0)), DEFAULT_CONTAINER);
+        let refused = restool.observe().expect_err("the portal never frees");
+        let runs = restool.runner().0.get();
+        assert_eq!(runs, opens, "the same total attempts");
+        for err in [portal, refused] {
+            assert!(
+                matches!(err, Error::PortalBusy { attempts, .. } if attempts == runs),
+                "{err:?}"
+            );
+        }
+    }
+
     // The busy refusal maps to the restool-equivalent typed refusal.
     #[test]
     fn busy_refusal_maps_to_portal_busy() {
-        let err = api_error(PortalError::Refused(Refusal::Transport(Transport::Busy)));
+        let err = api_error(
+            PortalError::Refused(Refusal::Transport(Transport::Busy)),
+            PORTAL_OPEN_ATTEMPTS,
+        );
         assert!(
             matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
             "{err:?}"
@@ -2334,10 +2410,13 @@ mod tests {
     // (mc-portal-backend design D9; V-FLIP-DPMAC-1 rev1).
     #[test]
     fn ambiguous_refusal_maps_to_portal_ambiguous() {
-        let err = api_error(PortalError::Refused(Refusal::Ambiguous {
-            firmware: Some(McStatus::InvalidState),
-            transport: Transport::Kernel(19),
-        }));
+        let err = api_error(
+            PortalError::Refused(Refusal::Ambiguous {
+                firmware: Some(McStatus::InvalidState),
+                transport: Transport::Kernel(19),
+            }),
+            1,
+        );
         assert!(
             matches!(
                 err,
@@ -2363,14 +2442,13 @@ mod tests {
     // answered one (mc-portal-backend design D18).
     #[test]
     fn a_busy_retried_open_journals_every_attempt_and_one_pair() {
-        let mut backend = PortalMc::new(
+        let backend = PortalMc::new(
             FakeMc::new([TransportRefusal::Busy, TransportRefusal::Busy]),
             HELD,
             1,
             FslMcSysfs::new("dprc.1"),
         )
         .with_queues(1);
-        backend.carrier.get_mut().backoff = Duration::ZERO;
         let create = backend.actuate(&Primitive::Create {
             family: Family::Dpni,
             container: DprcId::ROOT,
@@ -2573,14 +2651,12 @@ mod tests {
     ];
 
     fn echo_portal(rows: Vec<(&'static str, u32)>) -> PortalMc<EchoMc> {
-        let mut backend = PortalMc::new(
+        PortalMc::new(
             EchoMc::new(rows),
             HELD,
             1,
             FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
-        );
-        backend.carrier.get_mut().backoff = Duration::ZERO;
-        backend
+        )
     }
 
     fn api_endpoint(
