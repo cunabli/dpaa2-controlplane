@@ -3,8 +3,8 @@
 ## ADDED Requirements
 
 ### Requirement: The catalogue covers the dispatch-consumed surface
-Every verb a production composite issues through the dispatch layer
-SHALL have a catalogue row, and the coverage SHALL be checked both ways:
+Every verb a production composite issues through the dispatch layer SHALL
+have a catalogue row, and the coverage SHALL be checked both ways:
 a consumed verb without a row fails, and the check names it.
 
 #### Scenario: A consumed verb missing from the catalogue fails

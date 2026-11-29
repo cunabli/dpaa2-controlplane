@@ -3,8 +3,8 @@
 ## ADDED Requirements
 
 ### Requirement: The portal carries each family's consumed composite surface
-For every family the migration ledger can flip, the portal `McControl`
-SHALL carry each composite method the dispatch layer routes to that
+The portal `McControl` SHALL carry, for every family the migration ledger
+can flip, each composite method the dispatch layer routes to that
 family, so a flipped family's production path never meets a not-carried
 refusal. The consumed surface is the dispatch routing itself, never a
 hand-maintained list.
@@ -35,12 +35,21 @@ readability, is held to the routing by a drift check.
   the routing decision is revisited — silent regression of a flipped
   family is impossible
 
-### Requirement: The not-carried surface is empty at campaign end
-When the migration ledger shows no restool default remaining, the portal
-SHALL carry the complete `McControl` surface; the campaign-scoped
-not-carried refusal retires with the last flip.
+### Requirement: The not-carried surface at campaign end is exactly the ruled classes
+The portal SHALL carry the complete consumed `McControl` surface once the
+migration ledger shows no restool default remaining, and a not-carried
+refusal from the portal SHALL remain producible only from the named ruled
+surfaces: (1) the bare `PortalMc` intent-port methods, until their
+composites move into core choreography (bead dpaa2-controlplane-t4s);
+(2) the fixed-path bus rescan, restool-routed (ruling R-3.7-2); (3) the
+families outside the campaign tier, until roadmap #13; and (4) the
+operand-override refusals design D16 keeps deliberately — restool
+`create_args` flag strings and the non-default dpio create shape — built
+only when a campaign suite needs portal-side overrides (bead
+dpaa2-controlplane-lah.22.3, closed wont-do). The typed not-carried
+variant outlives the campaign.
 
-#### Scenario: The final flip retires the refusal class
+#### Scenario: The final flip leaves only the ruled refusal surfaces
 - **WHEN** the last family's rows flip and the full-portal suite runs
-- **THEN** no code path can produce a not-carried refusal and the typed
-  variant's remaining uses are gone
+- **THEN** every remaining not-carried producer in the portal is one of
+  the named ruled surfaces and nothing else
