@@ -29,7 +29,7 @@
 - [x] 2.2 Make unliftable entries first-class findings (verb/operand
       named, lift stops at the step); verify with a seeded
       out-of-alphabet journal entry.
-- [ ] 2.3 Add the lift round-trip fixture: the frozen forward traces'
+- [x] 2.3 Add the lift round-trip fixture: the frozen forward traces'
       expected journals lift back to their own actions; verify the
       round-trip suite green in `cargo test`.
 
