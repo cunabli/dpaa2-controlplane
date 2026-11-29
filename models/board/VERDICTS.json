@@ -991,7 +991,7 @@
       "steps": "18/18",
       "source_hash": "fnv1a64:da15871b9f1cd6ec",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1004,7 +1004,7 @@
       "steps": "18/18",
       "source_hash": "fnv1a64:ceadeb2137e5521b",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1017,7 +1017,7 @@
       "steps": "12/12",
       "source_hash": "fnv1a64:2990022654d56ea8",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1030,7 +1030,7 @@
       "steps": "10/10",
       "source_hash": "fnv1a64:a35c62de50c19023",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1043,7 +1043,7 @@
       "steps": "6/6",
       "source_hash": "fnv1a64:06e371812bcea942",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1056,7 +1056,7 @@
       "steps": "18/18",
       "source_hash": "fnv1a64:f24c5049d148b6ca",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1069,7 +1069,7 @@
       "steps": "18/18",
       "source_hash": "fnv1a64:de1077f61209ea31",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1082,7 +1082,7 @@
       "steps": "13/13",
       "source_hash": "fnv1a64:11a72c50380c11fd",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     },
     "V-FLIP-DPRC-1/transcript": {
@@ -1093,7 +1093,7 @@
       "steps": "26/26",
       "source_hash": "fnv1a64:de89ccae20ef3ca6",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1106,7 +1106,7 @@
       "steps": "16/16",
       "source_hash": "fnv1a64:691fc3934cfd859c",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1119,7 +1119,7 @@
       "steps": "10/10",
       "source_hash": "fnv1a64:6f99a6760b9ea647",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1132,7 +1132,7 @@
       "steps": "16/16",
       "source_hash": "fnv1a64:a03fdf1afc4f4839",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1343,7 +1343,7 @@
       "steps": "41/41",
       "source_hash": "fnv1a64:74989ba7926b4227",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },
@@ -1526,7 +1526,7 @@
       "steps": "8/8",
       "source_hash": "fnv1a64:3a21267c06f94853",
       "hook": null,
-      "archive": null,
+      "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
     }
   },

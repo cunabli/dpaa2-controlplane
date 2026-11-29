@@ -13,7 +13,7 @@ use dpaa2_verify::board::ledger::{
     Coverage, LintInput, lint, parse_baseline_table, parse_coverage, parse_register, parse_roadmap,
     parse_scenario_ids, parse_suite_ledger,
 };
-use dpaa2_verify::board::verdict::{Index, parse_index};
+use dpaa2_verify::board::verdict::{Index, parse_index, unstamped};
 use dpaa2_verify::intent::lint::intent_lint;
 
 /// The repository root, two levels above this crate's manifest.
@@ -190,4 +190,21 @@ fn the_intent_copies_agree() {
         findings.len(),
         findings.join("\n")
     );
+}
+
+/// Every committed bank entry since the archive-stamp floor names its durable
+/// raw record (portal-evidence-hardening design D7; bead dpaa2-controlplane-ova.4).
+#[test]
+fn every_bank_since_the_floor_carries_an_archive_stamp() {
+    let index = parse_index(&read(&repo_root(), "models/board/VERDICTS.json"))
+        .expect("parse VERDICTS.json");
+    assert_eq!(unstamped(&index), Vec::<String>::new());
+}
+
+#[test]
+fn an_unstamped_bank_is_refused_by_its_bank_id() {
+    let json = r#"{"V-X-1":{"V-X-1-rev2":{"pass":true,"date":"2026-11-29","kind":"batch",
+        "revision":2,"steps":"3/3","source_hash":"fnv1a64:0","hook":null,"archive":null}}}"#;
+    let index = parse_index(json).expect("parse fixture");
+    assert_eq!(unstamped(&index), ["V-X-1 V-X-1-rev2"]);
 }

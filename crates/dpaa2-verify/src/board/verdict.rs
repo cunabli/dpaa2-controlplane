@@ -677,6 +677,29 @@ pub fn upsert(index: &mut Index, suite: &str, label: &str, v: &Verdict, archive:
         .insert(label.to_owned(), summary(v, archive));
 }
 
+/// The first bank date that must carry an archive stamp. Entries dated on or
+/// after it resolve to a durable raw record; earlier `null` archives stay
+/// grandfathered as the prior reviews left them (portal-evidence-hardening
+/// design D7; bead dpaa2-controlplane-ova.4).
+pub const ARCHIVE_STAMP_FLOOR: &str = "2026-11-22";
+
+/// Every `"<suite> <label>"` bank id dated on or after
+/// [`ARCHIVE_STAMP_FLOOR`] whose archive stamp is absent or empty, sorted.
+///
+/// ISO `YYYY-MM-DD` dates order correctly as plain strings.
+#[must_use]
+pub fn unstamped(index: &Index) -> Vec<String> {
+    let mut ids: Vec<String> = index
+        .iter()
+        .flat_map(|(suite, runs)| runs.iter().map(move |(label, s)| (suite, label, s)))
+        .filter(|(_, _, s)| s.date.as_str() >= ARCHIVE_STAMP_FLOOR)
+        .filter(|(_, _, s)| s.archive.as_deref().is_none_or(str::is_empty))
+        .map(|(suite, label, _)| format!("{suite} {label}"))
+        .collect();
+    ids.sort();
+    ids
+}
+
 /// Parses an index; an empty or whitespace-only string is the empty index.
 ///
 /// # Errors
@@ -998,6 +1021,25 @@ mod tests {
         assert_eq!(back["V-T-1"]["V-T-1-rev2"].steps, "1/1");
         // Empty text is the empty index.
         assert!(parse_index("  ").unwrap().is_empty());
+    }
+
+    #[test]
+    fn unstamped_names_only_in_window_entries_without_an_archive() {
+        let row = |date: &str, archive: Option<&str>| {
+            format!(
+                r#"{{"pass":true,"date":"{date}","kind":"batch","revision":1,"steps":"1/1","source_hash":"fnv1a64:0","hook":null,"archive":{}}}"#,
+                archive.map_or("null".to_owned(), |a| format!("\"{a}\""))
+            )
+        };
+        let json = format!(
+            r#"{{"V-A-1":{{"V-A-1":{},"V-A-1-rev2":{},"V-A-1-rev3":{},"V-A-1-rev4":{}}}}}"#,
+            row("2026-11-21", None),
+            row("2026-11-22", None),
+            row("2026-11-28", Some("a.tar.gz")),
+            row("2026-11-29", Some("")),
+        );
+        let index = parse_index(&json).unwrap();
+        assert_eq!(unstamped(&index), ["V-A-1 V-A-1-rev2", "V-A-1 V-A-1-rev4"]);
     }
 
     #[test]

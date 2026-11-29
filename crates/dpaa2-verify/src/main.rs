@@ -146,7 +146,8 @@ enum Command {
         /// (`--plan`) or the transcript's mtime (`--transcript`).
         #[arg(long)]
         date: Option<String>,
-        /// Evidence archive path, recorded in the index only.
+        /// Evidence archive path recorded in the index; must exist on the
+        /// bank machine (a leading `~/` expands against `$HOME`).
         #[arg(long)]
         archive: Option<PathBuf>,
         /// Index run-label override; defaults to the results dir name
@@ -1371,7 +1372,29 @@ fn maybe_upsert(args: &DiffArgs, v: &Verdict, label: &str) -> Result<String, Str
     let existing = std::fs::read_to_string(&args.index).unwrap_or_default();
     let mut index = verdict::parse_index(&existing)?;
     let archive = args.archive.as_ref().map(|p| p.display().to_string());
+    if let Some(stamp) = &archive {
+        // Only the new stamp is existence-checked: the bank machine holds the
+        // archive, while clones lack the evidence dir (bead dpaa2-controlplane-ova.4).
+        let path = match (stamp.strip_prefix("~/"), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) => Path::new(&home).join(rest),
+            _ => PathBuf::from(stamp),
+        };
+        if !path.is_file() {
+            return Err(format!(
+                "refusing to bank: --archive {stamp} does not exist ({})",
+                path.display()
+            ));
+        }
+    }
     verdict::upsert(&mut index, &v.suite, label, v, archive);
+    let missing = verdict::unstamped(&index);
+    if !missing.is_empty() {
+        return Err(format!(
+            "refusing to bank: no archive stamp on {} (dated on or after {}; pass --archive)",
+            missing.join(", "),
+            verdict::ARCHIVE_STAMP_FLOOR
+        ));
+    }
     if let Some(parent) = args.index.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
