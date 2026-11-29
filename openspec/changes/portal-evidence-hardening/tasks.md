@@ -27,7 +27,7 @@
 
 ## 2. B2 — embedded-input floor lane (design D5)
 
-- [ ] 2.1 Add the `scripts/checks/` lane that extracts every `include_str!`/
+- [x] 2.1 Add the `scripts/checks/` lane that extracts every `include_str!`/
       `include_bytes!` target from tracked sources, resolves each against
       its crate root, and exits non-zero naming any target `git ls-files`
       does not track; wire it into `quality-floor.sh`; verify the lane is
