@@ -6,7 +6,7 @@
       (the drain trait `CaptureSource` keeps its name); stamp
       `observed-live`/`observed-fake` at the existing weave points;
       verify with leaf unit tests and the zero-dependency check green.
-- [ ] 1.2 Add the exporter trait seam in the leaf (emission role only —
+- [x] 1.2 Add the exporter trait seam in the leaf (emission role only —
       no concrete exporter, no new feature flag); verify the default
       build carries no exporter dependency and a verify-side test
       implements the trait.

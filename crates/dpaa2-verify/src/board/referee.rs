@@ -358,6 +358,21 @@ mod tests {
         assert_eq!(refereed.sums().agreed, journal.len());
     }
 
+    /// A sibling-crate exporter implements the leaf seam over a banked journal.
+    #[test]
+    fn a_verify_side_exporter_implements_the_leaf_seam() {
+        struct Answered(usize);
+        impl dpaa2_trace::Exporter for Answered {
+            fn export(&mut self, attempts: &[Attempt]) {
+                self.0 += attempts.iter().filter_map(Attempt::capture).count();
+            }
+        }
+        let journal = reconstructed(&Corpus::parse(SITTING).unwrap());
+        let mut answered = Answered(0);
+        dpaa2_trace::Exporter::export(&mut answered, &journal);
+        assert_eq!(answered.0, 861);
+    }
+
     /// Positive control: the journal says Y where the tap saw X for one step, and the
     /// referee fails naming that step and the byte.
     #[test]
