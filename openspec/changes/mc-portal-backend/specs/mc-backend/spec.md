@@ -68,14 +68,10 @@ typed refusal the restool path surfaces.
   frees, matching the restool path's observed behavior
 
 ### Requirement: Portal refusals equal restool's, or diverge recorded-better
-The error corpus is authored, never captured: the kernel converts every
-MC refusal to a bare errno and never copies the response frame back, so
-both backends derive their typed refusal from the same errno and each
-leg's mapping is a pure function over the corpus rows. For every row of
-the authored error corpus — the errno table plus each migrated family's
-policy rows — the typed error produced through the portal's judgment
-SHALL equal the one produced through the restool shim's parse, or SHALL
-diverge only with a recorded verdict from the closed class list: a
+The typed error produced through the portal's judgment SHALL equal the
+one produced through the restool shim's parse for every row of the
+authored error corpus — the errno table plus each migrated family's
+policy rows — or SHALL diverge only with a recorded verdict from the closed class list: a
 strictly-more-informative direction (ambiguity preserved where restool
 collapses it to a guess; a refusal typed at its true seam where restool
 reports a firmware error the firmware never saw; a refusal typed where
@@ -84,7 +80,10 @@ pair where every candidate is the same retryable condition and the
 bounded retry is the remedy — the "equivalent error surfaces" half of
 the differential gate (ADR-0004 §3/§6). A divergence outside those
 classes is a gate failure, and so is a recorded divergence that replays
-equal.
+equal. The error corpus is authored, never captured: the kernel converts
+every MC refusal to a bare errno and never copies the response frame
+back, so both backends derive their typed refusal from the same errno
+and each leg's mapping is a pure function over the corpus rows.
 
 #### Scenario: Corpus rows agree across backends
 - **WHEN** the authored error corpus replays through both backends'
