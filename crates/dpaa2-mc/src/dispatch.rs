@@ -907,6 +907,7 @@ mod tests {
                 response: [0; 64],
                 family: self.0,
                 verb,
+                provenance: dpaa2_trace::Provenance::ObservedFake,
             }]);
             Actuated {
                 outcome: Ok(Ok(applied)),
@@ -1591,6 +1592,7 @@ mod tests {
                 },
                 1,
                 dpaa2_hal::FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+                dpaa2_trace::Provenance::ObservedFake,
             );
             let restool = Tag("restool", Log::default(), RefCell::default());
             let projection = [(family, Backend::Portal)];

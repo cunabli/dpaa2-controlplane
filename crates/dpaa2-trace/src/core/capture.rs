@@ -1,6 +1,20 @@
 //! The capture vocabulary: one attempt and its outcome, the answered-pair view,
 //! the run's log, and the drain seam (ADR-0027; mc-portal-backend design D18).
 
+/// The origin class of a witness, named where the witness forms and never
+/// inferred downstream (ADR-0027; trace-consolidation design D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provenance {
+    /// Carried over a live MC portal.
+    ObservedLive,
+    /// Carried over a fake standing in for the MC.
+    ObservedFake,
+    /// Decoded from a recorded frame corpus.
+    DecodedCorpus,
+    /// Written by hand as an expected trace.
+    Synthetic,
+}
+
 /// One answered command: the frame pair as it crossed the wire, the IR id
 /// halves naming the verb (`family.verb`, ADR-0026), and the run-scoped
 /// sequence number stamped when the pair formed.
@@ -17,6 +31,8 @@ pub struct Capture {
     pub family: &'static str,
     /// The verb half of the verb's ledger id.
     pub verb: &'static str,
+    /// Where the witness came from.
+    pub provenance: Provenance,
 }
 
 /// How one attempt ended at the kernel boundary, in raw numbers. Typing a
@@ -46,6 +62,8 @@ pub struct Attempt {
     pub family: &'static str,
     /// The verb half of the verb's ledger id.
     pub verb: &'static str,
+    /// Where the witness came from.
+    pub provenance: Provenance,
 }
 
 impl Attempt {
@@ -59,6 +77,7 @@ impl Attempt {
                 response,
                 family: self.family,
                 verb: self.verb,
+                provenance: self.provenance,
             }),
             Outcome::Refused { .. } => None,
         }
@@ -73,23 +92,30 @@ impl From<Capture> for Attempt {
             outcome: Outcome::Answered(capture.response),
             family: capture.family,
             verb: capture.verb,
+            provenance: capture.provenance,
         }
     }
 }
 
 /// An append-only capture log with a run-scoped sequence counter. A single
-/// writer appends, so append order is wire order (ADR-0027).
-#[derive(Debug, Default)]
+/// writer appends, so append order is wire order (ADR-0027). Every attempt
+/// carries the log's provenance.
+#[derive(Debug)]
 pub struct CaptureLog {
     attempts: Vec<Attempt>,
     next_seq: u64,
+    provenance: Provenance,
 }
 
 impl CaptureLog {
-    /// An empty log whose first capture gets seq 0.
+    /// An empty log of `provenance` witnesses whose first capture gets seq 0.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(provenance: Provenance) -> Self {
+        Self {
+            attempts: Vec::new(),
+            next_seq: 0,
+            provenance,
+        }
     }
 
     /// Append one answered pair, stamping the next seq.
@@ -127,6 +153,7 @@ impl CaptureLog {
             outcome,
             family,
             verb,
+            provenance: self.provenance,
         });
         self.next_seq += 1;
     }
@@ -167,7 +194,7 @@ pub trait CaptureSource {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptureLog, Outcome};
+    use super::{CaptureLog, Outcome, Provenance};
 
     fn seqs(log: &mut CaptureLog) -> Vec<u64> {
         log.drain().iter().map(|capture| capture.seq).collect()
@@ -175,7 +202,7 @@ mod tests {
 
     #[test]
     fn drain_takes_everything_and_a_second_drain_is_empty() {
-        let mut log = CaptureLog::new();
+        let mut log = CaptureLog::new(Provenance::Synthetic);
         log.append([1; 64], [2; 64], "dprc", "open");
         log.append([3; 64], [4; 64], "dprc", "close");
         let drained = log.drain();
@@ -190,7 +217,7 @@ mod tests {
 
     #[test]
     fn seq_keeps_counting_across_drains() {
-        let mut log = CaptureLog::new();
+        let mut log = CaptureLog::new(Provenance::Synthetic);
         log.append([0; 64], [0; 64], "dprc", "open");
         log.append([0; 64], [0; 64], "dprc", "close");
         assert_eq!(seqs(&mut log), [0, 1]);
@@ -200,7 +227,7 @@ mod tests {
 
     #[test]
     fn a_refused_attempt_keeps_its_frame_and_errno_and_leaves_the_capture_view() {
-        let mut log = CaptureLog::new();
+        let mut log = CaptureLog::new(Provenance::Synthetic);
         log.refuse([7; 64], 16, "dprc", "open");
         log.append([7; 64], [8; 64], "dprc", "open");
         let attempts = log.drain_attempts();
@@ -209,5 +236,33 @@ mod tests {
         assert_eq!(attempts[0].capture(), None);
         let capture = attempts[1].capture().expect("answered");
         assert_eq!((capture.seq, capture.response), (1, [8; 64]));
+    }
+
+    #[test]
+    fn append_and_refuse_stamp_the_log_provenance() {
+        let mut log = CaptureLog::new(Provenance::ObservedLive);
+        log.append([0; 64], [0; 64], "dprc", "open");
+        log.refuse([0; 64], 16, "dprc", "open");
+        let attempts = log.drain_attempts();
+        assert!(
+            attempts
+                .iter()
+                .all(|attempt| attempt.provenance == Provenance::ObservedLive)
+        );
+        assert_eq!(
+            attempts[0].capture().map(|capture| capture.provenance),
+            Some(Provenance::ObservedLive)
+        );
+    }
+
+    #[test]
+    fn logs_of_different_provenance_yield_distinguishable_captures() {
+        let mut live = CaptureLog::new(Provenance::ObservedLive);
+        let mut fake = CaptureLog::new(Provenance::ObservedFake);
+        live.append([1; 64], [2; 64], "dprc", "open");
+        fake.append([1; 64], [2; 64], "dprc", "open");
+        let (live, fake) = (live.drain(), fake.drain());
+        assert_ne!(live, fake);
+        assert_eq!(fake[0].provenance, Provenance::ObservedFake);
     }
 }

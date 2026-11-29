@@ -1621,6 +1621,7 @@ mod tests {
                 response: [0; 64],
                 family: "dprc",
                 verb: "create_cont",
+                provenance: dpaa2_trace::Provenance::ObservedFake,
             }]
         }
     }
@@ -1684,6 +1685,7 @@ mod tests {
                 response: [0; 64],
                 family: "dprc",
                 verb: "create_cont",
+                provenance: dpaa2_trace::Provenance::ObservedFake,
             });
             let refused = Attempt {
                 seq: 0,

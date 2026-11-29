@@ -176,6 +176,7 @@ fn walk(rel: &str, southbound: Southbound) -> Run {
         },
         1,
         FslMcSysfs::new("dprc.1"),
+        dpaa2_trace::Provenance::ObservedFake,
     );
     let wire = DispatchMc::with_projection(
         restool,

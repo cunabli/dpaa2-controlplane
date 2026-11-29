@@ -2,7 +2,7 @@
 
 ## 1. Trace IR renormalization (D1–D4)
 
-- [ ] 1.1 Add the `Provenance` enum and trace builders to `dpaa2-trace`
+- [x] 1.1 Add the `Provenance` enum and trace builders to `dpaa2-trace`
       (the drain trait `CaptureSource` keeps its name); stamp
       `observed-live`/`observed-fake` at the existing weave points;
       verify with leaf unit tests and the zero-dependency check green.

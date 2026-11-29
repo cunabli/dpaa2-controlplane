@@ -577,7 +577,14 @@ fn no_bindings() -> FslMcSysfs {
 }
 
 fn portal(mc: FakeMc) -> PortalMc<FakeMc> {
-    PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(1)
+    PortalMc::new(
+        mc,
+        HELD,
+        1,
+        no_bindings(),
+        dpaa2_trace::Provenance::ObservedFake,
+    )
+    .with_queues(1)
 }
 
 /// The label stamps the fake MC was sent, from the `SET_OBJ_LABEL` frames
@@ -673,6 +680,7 @@ fn destroy_of_a_driver_bound_dpni_is_refused_before_any_frame() {
         HELD,
         1,
         FslMcSysfs::new("dprc.1").with_devices_root(&root),
+        dpaa2_trace::Provenance::ObservedFake,
     );
     let err = backend.destroy(DpniId::new(7)).expect_err("guarded");
     assert!(
@@ -1033,7 +1041,14 @@ type MidCampaign = DispatchMc<RestoolMc<Runs>, PortalMc<FakeMc>>;
 fn recorded(mc: FakeMc) -> (Recording<MidCampaign>, JournalHandle, Wire) {
     let wire = Rc::clone(&mc.wire);
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
-    let portal = PortalMc::new(mc, HELD, 1, no_bindings()).with_queues(0);
+    let portal = PortalMc::new(
+        mc,
+        HELD,
+        1,
+        no_bindings(),
+        dpaa2_trace::Provenance::ObservedFake,
+    )
+    .with_queues(0);
     let restool = RestoolMc::with_runner(Runs::default(), DEFAULT_CONTAINER);
     let flipped = [(dpaa2_api::core::family::Family::Dpni, Backend::Portal)];
     let backend = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &flipped, false);

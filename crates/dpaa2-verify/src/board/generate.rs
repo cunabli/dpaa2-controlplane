@@ -3366,6 +3366,7 @@ mod tests {
                                 },
                                 1,
                                 dpaa2_hal::FslMcSysfs::new("dprc.1"),
+                                dpaa2_trace::Provenance::ObservedFake,
                             );
                             match portal.actuate(&p).outcome {
                                 Ok(Ok(Applied::Done | Applied::Created(_))) => carried += 1,

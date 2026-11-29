@@ -307,6 +307,7 @@ impl Referee {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dpaa2_trace::Provenance;
 
     /// A banked V-HARVEST-1 sitting: restool wiring dprc containers.
     const SITTING: &str =
@@ -330,6 +331,7 @@ mod tests {
                 ),
                 family: r.family.unwrap_or("unattributed"),
                 verb: r.verb.map_or("unknown", |(_, verb)| verb),
+                provenance: Provenance::Synthetic,
             })
             .collect()
     }
@@ -489,6 +491,7 @@ mod tests {
                 outcome: Sent::Answered(tap.steps[2].rsp.as_slice().try_into().unwrap()),
                 family: "dprc",
                 verb: "get_obj_count",
+                provenance: Provenance::Synthetic,
             },
             Attempt {
                 seq: 1,
@@ -496,6 +499,7 @@ mod tests {
                 outcome: Sent::Refused { errno },
                 family: "dprc",
                 verb: "get_obj",
+                provenance: Provenance::Synthetic,
             },
         ]
     }
@@ -684,6 +688,7 @@ mod tests {
                 outcome: Sent::Answered(step.rsp.as_slice().try_into().unwrap()),
                 family,
                 verb,
+                provenance: Provenance::Synthetic,
             })
             .collect()
     }

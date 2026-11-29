@@ -300,6 +300,7 @@ fn check_policy(row: &PolicyRow) -> Result<(), String> {
                 HELD,
                 1,
                 FslMcSysfs::new(DEFAULT_CONTAINER),
+                dpaa2_trace::Provenance::ObservedFake,
             )
             .set_mac(DpniId::new(7), MacAddr::new(MAC))
             .map(|()| "set".to_owned());
@@ -329,6 +330,7 @@ fn check_policy(row: &PolicyRow) -> Result<(), String> {
                 HELD,
                 1,
                 FslMcSysfs::new(DEFAULT_CONTAINER),
+                dpaa2_trace::Provenance::ObservedFake,
             )
             .observe_dpmac(DpmacId::new(7))
             .map(|_| "observed".to_owned());

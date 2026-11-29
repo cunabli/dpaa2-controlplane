@@ -50,7 +50,7 @@ use dpaa2_hal::{
     DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal,
     McStatus, ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
-use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource};
+use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource, Provenance};
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{
@@ -418,12 +418,12 @@ struct Teed<C: Carrier> {
 }
 
 impl<C: Carrier> Teed<C> {
-    fn new(inner: C) -> Self {
+    fn new(inner: C, provenance: Provenance) -> Self {
         Self {
             inner,
             family: "",
             verb: "",
-            log: CaptureLog::new(),
+            log: CaptureLog::new(provenance),
         }
     }
 }
@@ -568,15 +568,23 @@ impl PortalMc<Asserted<ReopeningPortal>> {
             capabilities,
             root,
             FslMcSysfs::new(container),
+            Provenance::ObservedLive,
         ))
     }
 }
 
 impl<C: Carrier> PortalMc<C> {
     /// A backend over `carrier` rooted at dprc `root`, holding `caps`, reading driver
-    /// binding from `bus`. An unsized dpni create takes one queue per core.
-    pub fn new(carrier: C, caps: HeldCapabilities, root: u32, bus: FslMcSysfs) -> Self {
-        let carrier = Retrying::new(Teed::new(carrier));
+    /// binding from `bus`, journaling its frames as `provenance` witnesses. An unsized
+    /// dpni create takes one queue per core.
+    pub fn new(
+        carrier: C,
+        caps: HeldCapabilities,
+        root: u32,
+        bus: FslMcSysfs,
+        provenance: Provenance,
+    ) -> Self {
+        let carrier = Retrying::new(Teed::new(carrier, provenance));
         Self {
             busy: Arc::clone(&carrier.busy),
             carrier: RefCell::new(carrier),
@@ -2313,6 +2321,7 @@ mod tests {
             HELD,
             1,
             FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
         );
         let err = backend.observe().expect_err("the busy window never clears");
         assert!(
@@ -2337,7 +2346,13 @@ mod tests {
                 Err(std::io::Error::from_raw_os_error(EINVAL))
             },
         };
-        let backend = PortalMc::new(held, HELD, 1, FslMcSysfs::new("dprc.1"));
+        let backend = PortalMc::new(
+            held,
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
+        );
         let err = backend.observe().expect_err("the portal never frees");
         (err, OPENS.with(Cell::get))
     }
@@ -2447,6 +2462,7 @@ mod tests {
             HELD,
             1,
             FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
         )
         .with_queues(1);
         let create = backend.actuate(&Primitive::Create {
@@ -2504,6 +2520,7 @@ mod tests {
             HELD,
             1,
             FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
         );
         backend.observe().expect_err("the open is refused");
         let attempts = backend.drain_attempts();
@@ -2526,7 +2543,13 @@ mod tests {
     // named, and nothing reaches the carrier (mc-portal-backend design D16).
     #[test]
     fn restool_create_flags_refuse_by_name_on_the_portal() {
-        let backend = PortalMc::new(FakeMc::new([]), HELD, 1, FslMcSysfs::new("dprc.1"));
+        let backend = PortalMc::new(
+            FakeMc::new([]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
+        );
         let a = WireControl::actuate(
             &backend,
             &Primitive::Create {
@@ -2656,6 +2679,7 @@ mod tests {
             HELD,
             1,
             FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+            Provenance::ObservedFake,
         )
     }
 
@@ -2911,6 +2935,7 @@ mod tests {
             HELD,
             1,
             FslMcSysfs::new("dprc.1").with_devices_root(&root),
+            Provenance::ObservedFake,
         );
         let a = bound.actuate(&Primitive::Destroy {
             object: ObjectRef::new(Family::Dpmac, 17),

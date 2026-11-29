@@ -12,4 +12,4 @@
 
 pub mod core;
 
-pub use crate::core::capture::{Attempt, Capture, CaptureLog, CaptureSource, Outcome};
+pub use crate::core::capture::{Attempt, Capture, CaptureLog, CaptureSource, Outcome, Provenance};
