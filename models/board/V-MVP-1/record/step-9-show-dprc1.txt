@@ -1,0 +1,173 @@
+dprc.1 contains 171 objects:
+object		label		plugged-state
+dpni.1		kern0		plugged
+dpni.0				plugged
+dpbp.7				unplugged
+dpbp.3		kernel		plugged
+dpbp.2		kernel		plugged
+dpbp.1				unplugged
+dpbp.0				plugged
+dpmac.17			plugged
+dpmac.10			plugged
+dpmac.9				plugged
+dpmac.8				plugged
+dpmac.7				plugged
+dpmac.6				plugged
+dpmac.5				plugged
+dpmac.4				plugged
+dpmac.3				plugged
+dpseci.0			plugged
+dpmcp.70	kernel		plugged
+dpmcp.69	kernel		plugged
+dpmcp.68	kernel		plugged
+dpmcp.67	kernel		plugged
+dpmcp.66	kernel		plugged
+dpmcp.65	kernel		plugged
+dpmcp.64	kernel		plugged
+dpmcp.63	kernel		plugged
+dpmcp.62	kernel		plugged
+dpmcp.61	kernel		plugged
+dpmcp.60	kernel		plugged
+dpmcp.59	kernel		plugged
+dpmcp.58	kernel		plugged
+dpmcp.57	kernel		plugged
+dpmcp.56	kernel		plugged
+dpmcp.55	kernel		plugged
+dpmcp.54	kernel		plugged
+dpmcp.53	kernel		plugged
+dpmcp.52			plugged
+dpmcp.51			plugged
+dpmcp.50			plugged
+dpmcp.49			plugged
+dpmcp.48			plugged
+dpmcp.47			plugged
+dpmcp.46			plugged
+dpmcp.45			plugged
+dpmcp.44			plugged
+dpmcp.43			plugged
+dpmcp.42			plugged
+dpmcp.41			plugged
+dpmcp.40			plugged
+dpmcp.39			plugged
+dpmcp.38			plugged
+dpmcp.37			plugged
+dpmcp.36			plugged
+dpmcp.35			plugged
+dpmcp.34			plugged
+dpmcp.33			plugged
+dpmcp.32			plugged
+dpmcp.31			plugged
+dpmcp.30			plugged
+dpmcp.29			plugged
+dpmcp.28			plugged
+dpmcp.27			plugged
+dpmcp.26			plugged
+dpmcp.25			plugged
+dpmcp.24			plugged
+dpmcp.23			plugged
+dpmcp.22			plugged
+dpmcp.21			plugged
+dpmcp.20			plugged
+dpmcp.19			plugged
+dpmcp.18			plugged
+dpmcp.17			plugged
+dpmcp.16			plugged
+dpmcp.15			plugged
+dpmcp.14			plugged
+dpmcp.13			plugged
+dpmcp.12			plugged
+dpmcp.11			plugged
+dpmcp.10			plugged
+dpmcp.9				plugged
+dpmcp.8				plugged
+dpmcp.7				plugged
+dpmcp.6				plugged
+dpmcp.5				plugged
+dpmcp.4				plugged
+dpmcp.3				plugged
+dpmcp.2				plugged
+dpmcp.1				plugged
+dprtc.0				plugged
+dpio.15				plugged
+dpio.14				plugged
+dpio.13				plugged
+dpio.12				plugged
+dpio.11				plugged
+dpio.10				plugged
+dpio.9				plugged
+dpio.8				plugged
+dpio.7				plugged
+dpio.6				plugged
+dpio.5				plugged
+dpio.4				plugged
+dpio.3				plugged
+dpio.2				plugged
+dpio.1				plugged
+dpio.0				plugged
+dpcon.71	kernel		plugged
+dpcon.70	kernel		plugged
+dpcon.63	kernel		plugged
+dpcon.62	kernel		plugged
+dpcon.61	kernel		plugged
+dpcon.60	kernel		plugged
+dpcon.59	kernel		plugged
+dpcon.58	kernel		plugged
+dpcon.57	kernel		plugged
+dpcon.56	kernel		plugged
+dpcon.55	kernel		plugged
+dpcon.54	kernel		plugged
+dpcon.53	kernel		plugged
+dpcon.52	kernel		plugged
+dpcon.51	kernel		plugged
+dpcon.50	kernel		plugged
+dpcon.49	kernel		plugged
+dpcon.48	kernel		plugged
+dpcon.47	kernel		plugged
+dpcon.46	kernel		plugged
+dpcon.45	kernel		plugged
+dpcon.44	kernel		plugged
+dpcon.43	kernel		plugged
+dpcon.42	kernel		plugged
+dpcon.41	kernel		plugged
+dpcon.40	kernel		plugged
+dpcon.39	kernel		plugged
+dpcon.38	kernel		plugged
+dpcon.37	kernel		plugged
+dpcon.36	kernel		plugged
+dpcon.35	kernel		plugged
+dpcon.34	kernel		plugged
+dpcon.33	kernel		plugged
+dpcon.32	kernel		plugged
+dpcon.31			unplugged
+dpcon.30			unplugged
+dpcon.29			unplugged
+dpcon.28			unplugged
+dpcon.27			unplugged
+dpcon.26			unplugged
+dpcon.25			unplugged
+dpcon.24			unplugged
+dpcon.23			unplugged
+dpcon.22			unplugged
+dpcon.21			unplugged
+dpcon.20			unplugged
+dpcon.19			unplugged
+dpcon.18			unplugged
+dpcon.17			unplugged
+dpcon.16			unplugged
+dpcon.15			plugged
+dpcon.14			plugged
+dpcon.13			plugged
+dpcon.12			plugged
+dpcon.11			plugged
+dpcon.10			plugged
+dpcon.9				plugged
+dpcon.8				plugged
+dpcon.7				plugged
+dpcon.6				plugged
+dpcon.5				plugged
+dpcon.4				plugged
+dpcon.3				plugged
+dpcon.2				plugged
+dpcon.1				plugged
+dpcon.0				plugged
+dprc.2		router		unplugged

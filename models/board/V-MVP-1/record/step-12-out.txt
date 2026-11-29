@@ -1,0 +1,502 @@
+southbound: ledger default — each family rides the backend the migration ledger names
+  dprc: portal
+  dpni: portal
+  dpmac: portal
+  dpbp: portal
+  dpio: portal
+  dpcon: portal
+  dpmcp: portal
+  dpseci: portal
+  dpsw: portal
+  dpdmux: portal
+plan: 93 object(s), 2 edge(s)
+  kernel/dprtc/1 label=kernel @ root
+    - dprtc request=1 value=1 [measured] anchor: DPRTC-I1 singleton, DPRTC-I2 kernel-owned
+  kernel/dpio/1 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/2 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/3 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/4 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/5 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/6 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/7 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/8 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/9 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/10 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/11 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/12 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/13 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/14 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/15 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpio/16 label=kernel @ root
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+  kernel/dpmcp/1 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/2 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/3 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/4 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/5 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/6 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/7 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/8 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/9 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/10 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/11 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/12 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/13 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/14 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/15 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/16 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/17 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpmcp/18 label=kernel @ root
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpbp/1 label=kernel @ root
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpbp/2 label=kernel @ root
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/1 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/2 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/3 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/4 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/5 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/6 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/7 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/8 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/9 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/10 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/11 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/12 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/13 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/14 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/15 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/16 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/17 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/18 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/19 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/20 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/21 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/22 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/23 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/24 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/25 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/26 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/27 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/28 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/29 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/30 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/31 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpcon/32 label=kernel @ root
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  kernel/dpni/1 label=kern0 @ root num_queues=16 options=[HasKeyMasking]
+    - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dprc/1 label=router @ root (dprc default options)
+    - dprc request=1 value=1 [measured] anchor: dprc.md: restool-default child options
+  router/dpio/1 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/2 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/3 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/4 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/5 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/6 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/7 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/8 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/9 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/10 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/11 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpio/12 label=router @ child:router
+    - dpio request=12 value=12 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+        - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  router/dpmcp/1 label=router @ child:router
+    - dpmcp request=1 value=1 [measured] anchor: companions.qnt: one MC portal per process
+  router/dpbp/1 label=router @ child:router
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+  router/dpbp/2 label=router @ child:router
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+  router/dpcon/1 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpcon/2 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpcon/3 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpcon/4 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpcon/5 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpcon/6 label=router @ child:router
+    - dpcon request=6 value=6 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue
+      - dpni-queues request=6 value=6 [measured] anchor: ADR-0012: transmit queues >= T
+        - T request=6 value=6 [unmeasured] anchor: design D3: T = 1 + Σ workers over terminated ports; workers-per-port table (10G⇒2, 25G⇒5), unmeasured
+          - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+  router/dpni/1 label=rtr0 @ child:router num_queues=6 options=[SingleSender,CustomCg,HasKeyMasking,HasOpr,OprPerTc,PfdrInPeb]
+    - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+edges:
+  kernel/dpni/1#0 <-> dpmac.7  [port-edge]
+  router/dpni/1#0 <-> dpmac.5  [port-edge]
+0 planned transition(s) [headline: hitless]:
+plan-only (91) [no port-facet executor; reported, not drift or error]:
+  dprc x1
+  dpbp x4
+  dpio x28
+  dpcon x38
+  dpmcp x19
+  dprtc x1
+warnings (2):
+  UnknownCeiling { family: Dprc, needed: 1 }
+  UnknownCeiling { family: Dpio, needed: 28 }
+admission (0 budget(s) drawn) [admitted]:
+  (none)
+container convergence (1 consumer(s)) [container-only: no companion/dpni steps]:
+  router [converged] 0 step(s) [headline: hitless]
+    - dprc request=1 value=1 [measured] anchor: dprc.md: restool-default child options
+prune (0 candidate(s), 0 report-only) [double gate: --prune --allow disruptive]:
+  (none)
+root pool convergence (3 famil(ies) + dpio seats) [headline: hitless]:
+  Dpmcp observed managed=18/70 required=18 [hitless] create=0 destroy=0 prune=0
+    - dpmcp request=18 value=18 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  Dpbp observed managed=2/5 required=2 [hitless] create=0 destroy=0 prune=0
+    - dpbp request=2 value=2 [measured] anchor: ADR-0012 (companions.qnt companionDraw); families/dpsw.qnt + dpseci.qnt draw; pool-objects design D9 per-port probe draw
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  Dpcon observed managed=32/64 required=32 [hitless] create=0 destroy=0 prune=0
+    - dpcon request=32 value=32 [measured] anchor: dpcon.md DPCON-I1: one dpcon per polled queue; pool-objects design D9 per-port probe draw
+      - dpni-queues request=16 value=16 [measured] anchor: dpni.md line 64/226-236: ls-addni injects nproc; DPCON-I1
+        - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+      - dpnis request=1 value=1 [measured] anchor: object-model.md §2: one dpni per terminated port, link end, fabric membership
+      - ports request=1 value=1 [measured] anchor: design D1: declared port constructs
+  dpio seats observed=16 required=16 [hitless]
+    - dpio request=16 value=16 [measured] anchor: ADR-0012 (companions.qnt companionDraw)
+      - cpus request=16 value=16 [measured] anchor: ADR-0012: one dpio per online CPU
+child population (1 child(ren)) [headline: hitless]:
+  router [dprc.2] converged [headline: hitless] bound=true
+    dpni present=1/1 connected=1/1
+    Dpbp observed managed=2/2 required=2 [hitless] create=0 destroy=0 prune=0
+    Dpmcp observed managed=1/1 required=1 [hitless] create=0 destroy=0 prune=0
+    Dpcon observed managed=6/6 required=6 [hitless] create=0 destroy=0 prune=0
+    dpio seats observed=12 required=12 [hitless]
+link transitions (0 link(s)) [exact plan ensure would execute]:
+  (none)
+switch transitions (0 dpsw(s)) [headline: hitless] [exact plan ensure would execute]:
+  (none)
+shared-uplink transitions (0 dpdmux(s)) [headline: hitless] [exact plan ensure would execute]:
+  (none)
+on failure: rollback — a mid-run failure unwinds this run's recorded actuations in reverse order

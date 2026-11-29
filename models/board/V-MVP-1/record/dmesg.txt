@@ -1,0 +1,170 @@
+[ 1052.152322] dpaa2-verify V-MVP-1 pid 1478 start
+[ 1054.997788] fsl_mc_allocator dpmcp.53: Adding to iommu group 9
+[ 1055.141355] fsl_mc_allocator dpmcp.67: Adding to iommu group 9
+[ 1055.149470] fsl_mc_allocator dpmcp.66: Adding to iommu group 9
+[ 1055.157594] fsl_mc_allocator dpmcp.65: Adding to iommu group 9
+[ 1055.165780] fsl_mc_allocator dpmcp.64: Adding to iommu group 9
+[ 1055.173916] fsl_mc_allocator dpmcp.63: Adding to iommu group 9
+[ 1055.182020] fsl_mc_allocator dpmcp.62: Adding to iommu group 9
+[ 1055.190117] fsl_mc_allocator dpmcp.61: Adding to iommu group 9
+[ 1055.198206] fsl_mc_allocator dpmcp.60: Adding to iommu group 9
+[ 1055.206301] fsl_mc_allocator dpmcp.59: Adding to iommu group 9
+[ 1055.214394] fsl_mc_allocator dpmcp.58: Adding to iommu group 9
+[ 1055.222519] fsl_mc_allocator dpmcp.57: Adding to iommu group 9
+[ 1055.230610] fsl_mc_allocator dpmcp.56: Adding to iommu group 9
+[ 1055.238714] fsl_mc_allocator dpmcp.55: Adding to iommu group 9
+[ 1055.246808] fsl_mc_allocator dpmcp.54: Adding to iommu group 9
+[ 1055.404029] fsl_mc_allocator dpbp.3: Adding to iommu group 9
+[ 1055.409788] fsl_mc_allocator dpbp.2: Adding to iommu group 9
+[ 1055.417652] fsl_mc_allocator dpmcp.70: Adding to iommu group 9
+[ 1055.425776] fsl_mc_allocator dpmcp.69: Adding to iommu group 9
+[ 1055.433889] fsl_mc_allocator dpmcp.68: Adding to iommu group 9
+[ 1055.440642] fsl_mc_allocator dpcon.2: Adding to iommu group 9
+[ 1055.446492] fsl_mc_allocator dpcon.1: Adding to iommu group 9
+[ 1055.452341] fsl_mc_allocator dpcon.0: Adding to iommu group 9
+[ 1055.630723] fsl_mc_allocator dpcon.52: Adding to iommu group 9
+[ 1055.636671] fsl_mc_allocator dpcon.51: Adding to iommu group 9
+[ 1055.642611] fsl_mc_allocator dpcon.61: Adding to iommu group 9
+[ 1055.648550] fsl_mc_allocator dpcon.60: Adding to iommu group 9
+[ 1055.654489] fsl_mc_allocator dpcon.59: Adding to iommu group 9
+[ 1055.660428] fsl_mc_allocator dpcon.58: Adding to iommu group 9
+[ 1055.666362] fsl_mc_allocator dpcon.57: Adding to iommu group 9
+[ 1055.672299] fsl_mc_allocator dpcon.56: Adding to iommu group 9
+[ 1055.678235] fsl_mc_allocator dpcon.55: Adding to iommu group 9
+[ 1055.684170] fsl_mc_allocator dpcon.54: Adding to iommu group 9
+[ 1055.690106] fsl_mc_allocator dpcon.53: Adding to iommu group 9
+[ 1055.696078] fsl_mc_allocator dpcon.50: Adding to iommu group 9
+[ 1055.702010] fsl_mc_allocator dpcon.49: Adding to iommu group 9
+[ 1055.707947] fsl_mc_allocator dpcon.48: Adding to iommu group 9
+[ 1055.713882] fsl_mc_allocator dpcon.47: Adding to iommu group 9
+[ 1055.719826] fsl_mc_allocator dpcon.46: Adding to iommu group 9
+[ 1055.725762] fsl_mc_allocator dpcon.45: Adding to iommu group 9
+[ 1055.731700] fsl_mc_allocator dpcon.44: Adding to iommu group 9
+[ 1055.737645] fsl_mc_allocator dpcon.43: Adding to iommu group 9
+[ 1055.743587] fsl_mc_allocator dpcon.42: Adding to iommu group 9
+[ 1055.749575] fsl_mc_allocator dpcon.41: Adding to iommu group 9
+[ 1055.755520] fsl_mc_allocator dpcon.40: Adding to iommu group 9
+[ 1055.761467] fsl_mc_allocator dpcon.39: Adding to iommu group 9
+[ 1055.767402] fsl_mc_allocator dpcon.38: Adding to iommu group 9
+[ 1055.773340] fsl_mc_allocator dpcon.37: Adding to iommu group 9
+[ 1055.779283] fsl_mc_allocator dpcon.36: Adding to iommu group 9
+[ 1055.785218] fsl_mc_allocator dpcon.35: Adding to iommu group 9
+[ 1055.791154] fsl_mc_allocator dpcon.34: Adding to iommu group 9
+[ 1055.797095] fsl_mc_allocator dpcon.33: Adding to iommu group 9
+[ 1055.803036] fsl_mc_allocator dpcon.32: Adding to iommu group 9
+[ 1056.051106] fsl_mc_allocator dpcon.63: Adding to iommu group 9
+[ 1056.057045] fsl_mc_allocator dpcon.62: Adding to iommu group 9
+[ 1056.064034] fsl_mc_allocator dpcon.10: Adding to iommu group 9
+[ 1056.069863] sched: RT throttling activated
+[ 1056.119731] fsl_mc_allocator dpcon.9: Adding to iommu group 9
+[ 1056.125592] fsl_mc_allocator dpcon.8: Adding to iommu group 9
+[ 1056.131451] fsl_mc_allocator dpcon.7: Adding to iommu group 9
+[ 1056.137309] fsl_mc_allocator dpcon.6: Adding to iommu group 9
+[ 1056.143165] fsl_mc_allocator dpcon.5: Adding to iommu group 9
+[ 1056.149017] fsl_mc_allocator dpcon.4: Adding to iommu group 9
+[ 1056.154868] fsl_mc_allocator dpcon.3: Adding to iommu group 9
+[ 1056.160723] fsl_mc_allocator dpcon.2: Adding to iommu group 9
+[ 1056.166583] fsl_mc_allocator dpcon.1: Adding to iommu group 9
+[ 1056.172437] fsl_mc_allocator dpcon.0: Adding to iommu group 9
+[ 1056.281015] fsl_dpaa2_eth dpni.1: Adding to iommu group 9
+[ 1056.535643] phy phy-1ea0000.phy.3: phy_power_on was called before phy_init
+[ 1056.544853] fsl_dpaa2_eth dpni.1: Probed interface eth0
+[ 1056.593854] fsl_dpaa2_eth dpni.1 eth0: configuring for inband/10gbase-r link mode
+[ 1056.668087] fsl_dpaa2_eth dpni.1 eth0: Link is Up - 10Gbps/Full - flow control off
+[ 1057.700365] vfio-fsl-mc dprc.2: DMA mask not set
+[ 1057.705098] vfio-fsl-mc dprc.2: Adding to iommu group 18
+[ 1057.723823] fsl-mc dpbp.5: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.732075] vfio-fsl-mc dpbp.5: Adding to iommu group 18
+[ 1057.737455] fsl-mc dpbp.4: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.745697] vfio-fsl-mc dpbp.4: Adding to iommu group 18
+[ 1057.751601] fsl-mc dpmcp.72: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.760017] vfio-fsl-mc dpmcp.72: Adding to iommu group 18
+[ 1057.765578] fsl-mc dpcon.69: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.773989] vfio-fsl-mc dpcon.69: Adding to iommu group 18
+[ 1057.779534] fsl-mc dpcon.68: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.787942] vfio-fsl-mc dpcon.68: Adding to iommu group 18
+[ 1057.793492] fsl-mc dpcon.67: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.801922] vfio-fsl-mc dpcon.67: Adding to iommu group 18
+[ 1057.807474] fsl-mc dpcon.66: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.815886] vfio-fsl-mc dpcon.66: Adding to iommu group 18
+[ 1057.821436] fsl-mc dpcon.65: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.829847] vfio-fsl-mc dpcon.65: Adding to iommu group 18
+[ 1057.835406] fsl-mc dpcon.64: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.843820] vfio-fsl-mc dpcon.64: Adding to iommu group 18
+[ 1057.849373] fsl-mc dpni.2: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.857621] vfio-fsl-mc dpni.2: Adding to iommu group 18
+[ 1057.865529] fsl-mc dpio.27: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.873855] vfio-fsl-mc dpio.27: Adding to iommu group 18
+[ 1057.881835] fsl-mc dpio.26: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.890154] vfio-fsl-mc dpio.26: Adding to iommu group 18
+[ 1057.898131] fsl-mc dpio.25: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.906471] vfio-fsl-mc dpio.25: Adding to iommu group 18
+[ 1057.914454] fsl-mc dpio.24: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.922779] vfio-fsl-mc dpio.24: Adding to iommu group 18
+[ 1057.930754] fsl-mc dpio.23: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.939073] vfio-fsl-mc dpio.23: Adding to iommu group 18
+[ 1057.947078] fsl-mc dpio.22: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.955397] vfio-fsl-mc dpio.22: Adding to iommu group 18
+[ 1057.963406] fsl-mc dpio.21: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.971723] vfio-fsl-mc dpio.21: Adding to iommu group 18
+[ 1057.979700] fsl-mc dpio.20: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1057.988024] vfio-fsl-mc dpio.20: Adding to iommu group 18
+[ 1057.995998] fsl-mc dpio.19: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1058.004315] vfio-fsl-mc dpio.19: Adding to iommu group 18
+[ 1058.012296] fsl-mc dpio.18: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1058.020625] vfio-fsl-mc dpio.18: Adding to iommu group 18
+[ 1058.028625] fsl-mc dpio.17: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1058.036965] vfio-fsl-mc dpio.17: Adding to iommu group 18
+[ 1058.044942] fsl-mc dpio.16: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1058.053268] vfio-fsl-mc dpio.16: Adding to iommu group 18
+[ 1073.539864] fsl_mc_allocator dpcon.71: Adding to iommu group 9
+[ 1073.545823] fsl_mc_allocator dpcon.70: Adding to iommu group 9
+[ 1074.161535] vfio-fsl-mc dprc.2: DMA mask not set
+[ 1074.166252] vfio-fsl-mc dprc.2: Adding to iommu group 18
+[ 1074.184854] fsl-mc dpbp.5: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.193098] vfio-fsl-mc dpbp.5: Adding to iommu group 18
+[ 1074.198474] fsl-mc dpbp.4: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.206722] vfio-fsl-mc dpbp.4: Adding to iommu group 18
+[ 1074.212603] fsl-mc dpmcp.72: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.221047] vfio-fsl-mc dpmcp.72: Adding to iommu group 18
+[ 1074.226604] fsl-mc dpcon.69: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.235018] vfio-fsl-mc dpcon.69: Adding to iommu group 18
+[ 1074.240569] fsl-mc dpcon.68: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.248978] vfio-fsl-mc dpcon.68: Adding to iommu group 18
+[ 1074.254526] fsl-mc dpcon.67: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.262934] vfio-fsl-mc dpcon.67: Adding to iommu group 18
+[ 1074.268481] fsl-mc dpcon.66: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.276897] vfio-fsl-mc dpcon.66: Adding to iommu group 18
+[ 1074.282445] fsl-mc dpcon.65: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.290854] vfio-fsl-mc dpcon.65: Adding to iommu group 18
+[ 1074.296400] fsl-mc dpcon.64: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.304811] vfio-fsl-mc dpcon.64: Adding to iommu group 18
+[ 1074.310375] fsl-mc dpni.2: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.318607] vfio-fsl-mc dpni.2: Adding to iommu group 18
+[ 1074.326495] fsl-mc dpio.27: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.334821] vfio-fsl-mc dpio.27: Adding to iommu group 18
+[ 1074.342800] fsl-mc dpio.26: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.351120] vfio-fsl-mc dpio.26: Adding to iommu group 18
+[ 1074.359097] fsl-mc dpio.25: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.367417] vfio-fsl-mc dpio.25: Adding to iommu group 18
+[ 1074.375397] fsl-mc dpio.24: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.383725] vfio-fsl-mc dpio.24: Adding to iommu group 18
+[ 1074.391707] fsl-mc dpio.23: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.400026] vfio-fsl-mc dpio.23: Adding to iommu group 18
+[ 1074.408003] fsl-mc dpio.22: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.416336] vfio-fsl-mc dpio.22: Adding to iommu group 18
+[ 1074.424317] fsl-mc dpio.21: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.432637] vfio-fsl-mc dpio.21: Adding to iommu group 18
+[ 1074.440614] fsl-mc dpio.20: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.448936] vfio-fsl-mc dpio.20: Adding to iommu group 18
+[ 1074.456914] fsl-mc dpio.19: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.465234] vfio-fsl-mc dpio.19: Adding to iommu group 18
+[ 1074.473233] fsl-mc dpio.18: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.481565] vfio-fsl-mc dpio.18: Adding to iommu group 18
+[ 1074.489547] fsl-mc dpio.17: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.497882] vfio-fsl-mc dpio.17: Adding to iommu group 18
+[ 1074.505862] fsl-mc dpio.16: VFIO_FSL_MC: Setting driver override for device in dprc dprc.2
+[ 1074.514183] vfio-fsl-mc dpio.16: Adding to iommu group 18
+[ 1087.622812] fsl_dpaa2_eth dpni.1 eth0: Link is Down
+[ 1087.643949] phy phy-1ea0000.phy.3: phy_power_on was called before phy_init
+[ 1087.651181] fsl_dpaa2_mac dpmac.7: Error in attaching the fsl_dpaa2_mac driver
