@@ -1,7 +1,9 @@
 # ADR-0025: Live-run admission is a standing oracle; a refused step is a finding
 
 - **Status:** Accepted — grilling session for OpenSpec changes
-  `mc-portal-backend` and `portal-trace-conformance`
+  `mc-portal-backend` and `trace-consolidation` (formerly
+  `portal-trace-conformance`); disposition amended at the
+  `trace-consolidation` grilling (ledger bead `dpaa2-controlplane-wbh9`)
 - **Supersedes / relates to:** ADR-0002 (the formal-methods process this
   extends); ADR-0004 §3 (the differential gate this complements);
   process rule 6 (judgment self-application — verdicts are re-derived,
@@ -35,9 +37,12 @@ characterized — and no mechanized check can tell those apart.
    the lifecycle and orchestration machines, not the verb whitelist
    alone: a whitelisted verb sequence that reaches a state the model
    refuses is exactly the signal this oracle exists to produce.
-3. **A refused step is a finding, never a CI gate.** The conformance run
-   is mechanized, but its red requires a human verdict rendered as one
-   of: a code fix, a model fix, or a recorded baseline unknown. Open or
+3. **A refused step is dispositioned, never a CI gate.** A refusal is
+   first matched against the indicator catalog (ADR-0028): a match
+   records a sighting of that known behavior, not a new finding. A novel
+   refusal is a finding whose red requires a human verdict rendered as
+   one of: a code fix, a model fix, or minting an indicator — the
+   recorded baseline unknown, typed and evidence-cited. Open or
    unverifiable refusals are recorded with references and revisit
    triggers rather than forced into pass/fail.
 4. **Passed traces freeze and then gate.** A live trace the model admits
@@ -59,14 +64,17 @@ characterized — and no mechanized check can tell those apart.
 
 - A finding queue needs triage discipline; an ignored red here is a
   silently wrong model. The finding lands as a bead with the trace
-  attached, subject to the standing triage rules.
+  attached, subject to the standing triage rules; the indicator catalog
+  absorbs known behavior as sightings so the queue carries only novelty.
 - The lift is itself code that can be wrong; its twin-side re-derivation
   obligations follow process rule 6 like every other judgment.
 
 ## References
 
 - OpenSpec changes `mc-portal-backend` (the journal trace source) and
-  `portal-trace-conformance` (the lift and check).
+  `trace-consolidation` (the trace IR, the lift and check, the catalog).
 - ADR-0002 — the formal-methods process; ADR-0004 — the differential
-  gate; `models/core/ioctl_policy.qnt` — the verb-level resolution the
+  gate; ADR-0027 — the witness vocabulary the lift consumes; ADR-0028 —
+  the indicator catalog disposition consults;
+  `models/core/ioctl_policy.qnt` — the verb-level resolution the
   lift rides through.

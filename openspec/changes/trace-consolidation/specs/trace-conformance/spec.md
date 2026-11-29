@@ -4,14 +4,15 @@
 
 Checks that real runs stay within the models: journaled portal traces are
 lifted to the model action alphabet and verified step by step, with
-refusals landing as findings and admitted traces promoted into the gating
-replay corpus (ADR-0025).
+refusals dispositioned (sighting or finding, never a build failure) and
+admitted traces promoted into the gating replay corpus (ADR-0025).
 
 ## ADDED Requirements
 
 ### Requirement: A journaled run lifts to the model action alphabet
-The system SHALL lift a journaled portal run — decoded verbs, operands,
-and observed values — into a trace over the model action alphabet, and
+The system SHALL lift a journaled portal run — trace-IR witnesses with
+their decoded verbs, operands, and observed values — into a trace over
+the model action alphabet, and
 SHALL resolve each lifted step's emitted verbs against the ioctl-policy
 module during the lift (the verb-level check rides along, ADR-0025 §1).
 
@@ -41,14 +42,16 @@ trusted from trace structure (process rule 6).
 - **THEN** the harness re-derives each step's admission verdict through
   the same judgment and fails on a seeded verdict flip
 
-### Requirement: A refused step is a finding, never a CI gate
-A refused step SHALL produce a finding carrying the lifted trace, the
-refusing step, and the model's refusal reason, routed for a human verdict
-(code fix, model fix, or recorded baseline unknown). The conformance run
-SHALL NOT fail a build on first refusal of a new live trace (ADR-0025 §3).
+### Requirement: A refused step is dispositioned, never a CI gate
+A refused step that matches no indicator SHALL produce a finding carrying
+the lifted trace, the refusing step, and the model's refusal reason,
+routed for a human verdict (code fix, model fix, or minting an indicator
+— ADR-0025 §3, ADR-0028). The conformance run SHALL NOT fail a build on
+first refusal of a new live trace.
 
-#### Scenario: A divergence lands as a finding
-- **WHEN** the model refuses a step of a lifted live trace
+#### Scenario: A novel divergence lands as a finding
+- **WHEN** the model refuses a step of a lifted live trace and the
+  indicator catalog has no match
 - **THEN** a finding is filed carrying the trace and refusal reason, and
   the conformance run exits reporting the finding, not a build failure
 
