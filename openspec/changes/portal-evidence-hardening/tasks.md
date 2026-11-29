@@ -36,13 +36,13 @@
 
 ## 3. B5 — vacuity lint reach (design D6)
 
-- [ ] 3.1 Generalize the vacuity lint from the V-ROLLBACK-1 reading to
+- [x] 3.1 Generalize the vacuity lint from the V-ROLLBACK-1 reading to
       convention-based discovery: every rendered suite carrying a preflight
       is read, both mutation directions stay refusing, and the lint asserts
       its recorded reach so a suite dropping out is itself a failure;
       verify the lint names every preflighted suite in the board models
       tree and stays red on a vacuous-preflight fixture.
-- [ ] 3.2 Add the floor lane that executes the lint's test binary (scoped to
+- [x] 3.2 Add the floor lane that executes the lint's test binary (scoped to
       that test) and align the board README's "every suite" sentence with
       the mechanism that now makes it true; verify `quality-floor.sh` runs
       the lane and the README cites it.

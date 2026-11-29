@@ -28,5 +28,6 @@ run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings
 run cargo clippy --workspace --tests -- -D warnings
 run cargo doc --workspace --no-deps
+run sh "$here/suite-vacuity.sh"
 
 echo "PASS"
