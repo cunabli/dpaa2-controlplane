@@ -35,7 +35,7 @@
 
 ## 3. Check (D6)
 
-- [ ] 3.1 Adapt lifted traces to the twin-replay harness input and re-run
+- [x] 3.1 Adapt lifted traces to the twin-replay harness input and re-run
       the step relation with per-step verdict re-derivation (rule 6);
       verify an admitted fake run reports per-step admission and a seeded
       verdict flip fails.
