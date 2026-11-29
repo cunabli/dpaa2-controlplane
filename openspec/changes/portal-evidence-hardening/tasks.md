@@ -66,7 +66,7 @@
 
 ## 5. Integration close
 
-- [ ] 5.1 Full close: `quality-floor.sh` green end to end with the two new
+- [x] 5.1 Full close: `quality-floor.sh` green end to end with the two new
       lanes, `openspec validate portal-evidence-hardening` passes, and the
       ROADMAP row for this change records its state.
 
