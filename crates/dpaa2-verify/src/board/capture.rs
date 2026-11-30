@@ -24,7 +24,10 @@
 //! own tid, so interleaved writers pair exactly; an unknown key is reserved and
 //! ignored. A comm may hold spaces, so the 64-byte frame law picks the one
 //! split between comm and byte field. An RSP whose `ret` is negative is a
-//! refusal: its byte field is the unmodified command, never a response.
+//! refusal. In the banked corpora, tapped at the ioctl, its byte field is the
+//! unmodified command; the `mc_send_command` tap (tier-c-families design D6)
+//! prints the kernel's copy instead, whose header carries the firmware-written
+//! STATUS byte.
 //!
 //! In the byte field — bpftrace `%r` escaping — a printable ASCII byte prints
 //! literally including backslash printed as a single `\` (board-observed, v0.23.2, 2026-10-18); every other byte prints as `\xNN`
@@ -65,7 +68,9 @@ pub struct PortalStep {
     /// The 64 command bytes, lowercase hex.
     #[serde(with = "hexbytes")]
     pub cmd: Vec<u8>,
-    /// The 64 response bytes, lowercase hex; a refusal's are the echoed command.
+    /// The 64 response bytes, lowercase hex; a refusal's are the echoed command
+    /// in an ioctl-level capture, and the command under the firmware-written
+    /// header in an `mc_send_command` capture (tier-c-families design D6).
     #[serde(with = "hexbytes")]
     pub rsp: Vec<u8>,
     /// The CMD's monotonic timestamp in ns; v2 lines only.
@@ -459,8 +464,8 @@ pub fn capture_file(tag: &str, suffix: &str) -> String {
     format!("capture-{}.{suffix}", sanitize_tag(tag))
 }
 
-/// The live recorder: a system-wide bpftrace program on the ioctl tracepoints,
-/// filtered to `SEND_MC_COMMAND` from restool and this harness. One instance per
+/// The live recorder: a system-wide bpftrace program on the ioctl tracepoints
+/// and `mc_send_command`, filtered to `SEND_MC_COMMAND` from restool and this harness. One instance per
 /// sitting; it spawns a fresh bpftrace per bracket so each bracket's payload is a
 /// file of its own
 /// (`capture-<tag>.mc` under the results directory). Both the `bpftrace` and
@@ -500,15 +505,33 @@ impl BpftraceRecorder {
     /// docs). System-wide tracepoints, so restool children are seen with no
     /// follow-forks logic; the harness's own pid admits the portal backend's
     /// frames (mc-portal-backend design D10).
+    ///
+    /// The frames are read below the errno-flattening ioctl surface
+    /// (tier-c-families design D6): the ioctl entry only stashes the gate
+    /// (`@p`, the non-null user pointer) and the fd by tid, and the pair is
+    /// printed from the kernel's own `struct fsl_mc_command`, the second
+    /// argument of `mc_send_command(mc_io, cmd)`. On return that struct holds
+    /// the firmware-written header even on a refusal, where the uapi skips
+    /// `copy_to_user` (`fsl-mc-uapi.c:466-471`, `mc-sys.c:134-135`), so a
+    /// refused RSP carries the true STATUS byte. `ret` is the int the kernel's
+    /// status-to-errno table returns (`mc-sys.c:46-66,275-285`), 0 or a
+    /// negative errno, cast to 32 bits because only the low half of the
+    /// return register is defined. Keying the kprobes on the entry stash keeps
+    /// in-kernel callers on other threads out; the ioctl exit clears every
+    /// stash, so an ioctl the uapi refuses before sending prints no pair.
     fn program() -> String {
         let harness = std::process::id();
         format!(
             "tracepoint:syscalls:sys_enter_ioctl /(comm == \"restool\" || pid == {harness}) && args->cmd == {MC_IOCTL_CMD:#x}/ \
-             {{ @p[tid] = args->arg; printf(\"CMD ns=%llu cpu=%d pid=%d tid=%d fd=%d comm=%s %r\\n\", \
-             nsecs, cpu, pid, tid, args->fd, comm, buf(args->arg, 64)); }} \
-             tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ \
+             {{ @p[tid] = args->arg; @fd[tid] = args->fd; }} \
+             kprobe:mc_send_command /@p[tid] != 0/ \
+             {{ @k[tid] = arg1; printf(\"CMD ns=%llu cpu=%d pid=%d tid=%d fd=%d comm=%s %r\\n\", \
+             nsecs, cpu, pid, tid, @fd[tid], comm, buf(arg1, 64)); }} \
+             kretprobe:mc_send_command /@k[tid] != 0/ \
              {{ printf(\"RSP ns=%llu cpu=%d pid=%d tid=%d ret=%d comm=%s %r\\n\", \
-             nsecs, cpu, pid, tid, args->ret, comm, buf(@p[tid], 64)); delete(@p[tid]); }}"
+             nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); delete(@k[tid]); }} \
+             tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ \
+             {{ delete(@p[tid]); delete(@fd[tid]); delete(@k[tid]); }}"
         )
     }
 
@@ -942,6 +965,95 @@ mod tests {
     #[test]
     fn the_filter_constant_is_the_transport_request() {
         assert_eq!(MC_IOCTL_CMD, 0xc040_52e0);
+    }
+
+    /// The program reads both frames from `mc_send_command`'s kernel struct,
+    /// keyed on the unchanged ioctl-entry predicate, and the ioctl exit clears
+    /// every stash (tier-c-families design D6).
+    #[test]
+    fn the_program_taps_mc_send_command_under_the_ioctl_predicate() {
+        let p = BpftraceRecorder::program();
+        let predicate = format!(
+            "tracepoint:syscalls:sys_enter_ioctl /(comm == \"restool\" || pid == {}) && args->cmd == 0xc04052e0/ \
+             {{ @p[tid] = args->arg; @fd[tid] = args->fd; }}",
+            std::process::id()
+        );
+        assert!(p.starts_with(&predicate), "{p}");
+        for probe in [
+            "kprobe:mc_send_command /@p[tid] != 0/ { @k[tid] = arg1; printf(\"CMD ns=%llu cpu=%d pid=%d tid=%d fd=%d comm=%s %r\\n\"",
+            "nsecs, cpu, pid, tid, @fd[tid], comm, buf(arg1, 64)); }",
+            "kretprobe:mc_send_command /@k[tid] != 0/ { printf(\"RSP ns=%llu cpu=%d pid=%d tid=%d ret=%d comm=%s %r\\n\"",
+            "nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); delete(@k[tid]); }",
+            "tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ { delete(@p[tid]); delete(@fd[tid]); delete(@k[tid]); }",
+        ] {
+            assert!(p.contains(probe), "missing {probe:?} in {p}");
+        }
+        assert_eq!(p.matches("printf").count(), 2, "one CMD and one RSP line");
+    }
+
+    /// The `mc_send_command` tap's output: an answered pair and a refused one
+    /// whose RSP keeps the command's params under the firmware-written header
+    /// (`src_id` 0xd1, STATUS 0x8 `NO_RESOURCE`, `ret=-119` ENAVAIL).
+    fn kernel_tap_fixture() -> (String, [u8; FRAME_LEN], [u8; FRAME_LEN]) {
+        let open = frame(&[0, 0, 1, 0, 0, 0, 0x21, 0x80, 0x07]);
+        let mut refused = open;
+        refused[0] = 0xd1;
+        refused[2] = 0x08;
+        let get = frame(&[0, 0, 1, 0, 0, 0, 0x11, 0x83]);
+        let answer = frame(&[0xd1, 0, 0, 0, 0, 0, 0x11, 0x83, 0x0a]);
+        let text = [
+            "Attaching 4 probes...\n".to_owned(),
+            v2("CMD", 7, 0, "dpaa2-verify", &get),
+            v2("RSP", 7, 0, "dpaa2-verify", &answer),
+            v2("CMD", 7, 0, "dpaa2-verify", &open),
+            v2("RSP", 7, -119, "dpaa2-verify", &refused),
+        ]
+        .concat();
+        (text, open, refused)
+    }
+
+    /// The new program's lines parse unchanged: fd, ret, and both frames land.
+    #[test]
+    fn the_kernel_tap_output_parses_unchanged() {
+        let (text, open, refused) = kernel_tap_fixture();
+        let steps = Corpus::parse(&text)
+            .expect("kernel tap output parses")
+            .steps;
+        assert_eq!(steps.len(), 2);
+        assert_eq!((steps[0].fd, steps[0].ret, steps[0].cmd_id), (3, 0, 0x8311));
+        assert_eq!((steps[1].fd, steps[1].refusal()), (3, Some(119)));
+        assert_eq!(
+            (steps[1].cmd.as_slice(), steps[1].rsp.as_slice()),
+            (&open[..], &refused[..])
+        );
+    }
+
+    /// The acceptance of tier-c-families task 6.0, synthetic
+    /// `tier-c/kernel-tap@A1`: the refused pair the new tap emits reaches a
+    /// witnessed verdict, not the bare-echo `Unwitnessed`.
+    #[test]
+    fn a_kernel_tapped_refusal_reaches_a_witnessed_verdict() {
+        use dpaa2_hal::{Capabilities, McStatus};
+        use dpaa2_mc::portal_judgment::HeldCapabilities;
+
+        use crate::board::refusal::{RefusalVerdict, referee_refusal};
+
+        let (text, _, _) = kernel_tap_fixture();
+        let step = Corpus::parse(&text).unwrap().steps.remove(1);
+        let held = HeldCapabilities {
+            effective: Capabilities::NET_ADMIN,
+        };
+        let verdict = referee_refusal(&step, Capabilities::NONE, held).unwrap();
+        assert!(
+            matches!(
+                verdict,
+                RefusalVerdict::Agreed {
+                    witnessed: McStatus::NoResource,
+                    ..
+                }
+            ),
+            "{verdict:?}"
+        );
     }
 
     /// The escape reference the parser must invert exactly. Backslash (0x5c) is
