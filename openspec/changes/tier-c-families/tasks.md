@@ -53,7 +53,7 @@
 
 ## 4. Offline differential gates
 
-- [ ] 4.1 Author the D15 byte-differentials for every tier-C verb with
+- [x] 4.1 Author the D15 byte-differentials for every tier-C verb with
       explicit operands on both backends; verify all rows replay
       byte-equal with no divergence exception.
 - [ ] 4.2 Author the refusal-differential verdict logic comparing at
