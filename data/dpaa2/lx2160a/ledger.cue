@@ -331,7 +331,7 @@ _ledger_rows: {
 	"dpmcp.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L972"], _dpmcp_verdict]}
 	"dpmcp.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L398"], _dpmcp_verdict]}
 	"dpmcp.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L396"], _dpmcp_verdict]}
-	"dpmng.get_version": {backend: "restool"}
+	"dpmng.get_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L2"], _evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L3"]]}
 	"dpni.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376"], _dpni_verdict]}
 	"dpni.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990"], _dpni_sitting, _dpni_verdict]}
 	"dpni.destroy": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962"], _dpni_verdict]}

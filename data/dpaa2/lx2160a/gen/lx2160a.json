@@ -2539,8 +2539,43 @@
         "dpmng.get_version": {
             "id": "dpmng.get_version",
             "version": 1,
-            "backend": "restool",
-            "evidence": []
+            "backend": "portal",
+            "evidence": [
+                {
+                    "id": "V-FLIP-DPIO-1/capture-phase-vum-api-version@L2",
+                    "file": "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc",
+                    "line": 2,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPIO-1/capture-phase-vum-api-version@L3",
+                    "file": "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         "dpni.close": {
             "id": "dpni.close",
@@ -5240,6 +5275,23 @@
                         },
                         "mc_fw_version": "10.39.0"
                     }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3449",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3449,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
                 }
             ]
         },
@@ -5371,6 +5423,23 @@
                     "id": "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc",
                     "line": 18407,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3433",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3433,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -6194,8 +6263,43 @@
                 },
                 "mc_fw_version": "10.39.0"
             },
-            "portal_backed": false,
-            "evidence": []
+            "portal_backed": true,
+            "evidence": [
+                {
+                    "id": "V-FLIP-DPIO-1/capture-phase-vum-api-version@L2",
+                    "file": "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc",
+                    "line": 2,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPIO-1/capture-phase-vum-api-version@L3",
+                    "file": "models/board/V-FLIP-DPIO-1/corpus/capture-phase-vum-api-version.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
         },
         {
             "name": "DPSECI_GET_TX_QUEUE",
@@ -6345,6 +6449,40 @@
             },
             "portal_backed": true,
             "evidence": [
+                {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L227",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 227,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L231",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 231,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
                 {
                     "id": "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L265",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc",
@@ -8257,9 +8395,43 @@
                     }
                 },
                 {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L283",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 283,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
                     "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L284",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
                     "line": 284,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L285",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 285,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -8311,6 +8483,23 @@
                     "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2876",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
                     "line": 2876,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3465",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3465,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -8757,6 +8946,57 @@
                     }
                 },
                 {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1349",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 1349,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L207",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 207,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L217",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-01-step-1-staging-dry-run.mc",
+                    "line": 217,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
                     "id": "V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12760",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-02-step-2-shared-uplink-converge.mc",
                     "line": 12760,
@@ -8811,6 +9051,23 @@
                     "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L2786",
                     "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
                     "line": 2786,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-DPDMUX-4/capture-03-step-5-status-detail@L3447",
+                    "file": "models/board/V-DPDMUX-4/corpus/capture-03-step-5-status-detail.mc",
+                    "line": 3447,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",

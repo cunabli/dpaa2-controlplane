@@ -12,7 +12,7 @@ the interface-descriptor IR cites (ADR-0026, change interface-descriptor-ir
 design D6). This is the one sanctioned raw decoder over the capture corpora
 (rule R3 escape, bead dpaa2-controlplane-fbb). It only reads the corpus.
 
-With --evidence it also harvests the hal fixtures' capture citations into
+With --evidence it also harvests the crates' capture citations into
 data/dpaa2/lx2160a/evidence.cue (task 3.3).
 
 Usage: python3 -I models/helpers/mc_census.py [--repo R] [--restool T] [--out-dir D] [--evidence]
@@ -179,7 +179,7 @@ def attribute_capture(frames, names, base_fams, stats):
             tokmap.pop(token, None)
 
 
-# The two spellings a hal fixture cites a capture's evidence id
+# The two spellings a crate fixture cites a capture's evidence id
 # <suite>/<stem>@L<line> with: a fixture tuple's "<id>" label, and a doc
 # comment's evidence `<id>`. The id maps back to <suite>/corpus/<stem>.mc.
 CITE_RES = (re.compile(r'"([\w-]+)/([\w.-]+)@L(\d+)"'),
@@ -193,7 +193,7 @@ package lx2160a
 
 import "cunabli.dev/dpaa2/dpaa2"
 
-// Capture citations harvested from the hal fixtures, keyed by evidence id
+// Capture citations harvested from the crates' Rust sources, keyed by evidence id
 // (ADR-0026, interface-descriptor-ir design D6).
 _evidence: [ID=string]: dpaa2.#Evidence & {id: ID, provenance: _pin}
 _evidence: {
@@ -219,7 +219,7 @@ whitelist: [for r in _whitelist_raw {
 
 
 def write_evidence(repo, names, base_fams, counts):
-    """Harvest the hal fixtures' capture citations into evidence.cue.
+    """Harvest the crates' capture citations into evidence.cue.
 
     Each citation's corpus line decodes to a command word; the word picks the
     whitelist row it crosses (mc-ioctl-policy.py's matcher over the exported
@@ -237,7 +237,8 @@ def write_evidence(repo, names, base_fams, counts):
                     flags=int(r["check_module_id"]) | 2 * int(r["cap_net_admin"])) for r in rows]
 
     cites = set()
-    for rs in sorted((repo / "crates/dpaa2-hal/src/families").glob("*.rs")):
+    # Every crate source and test, so no citation goes unharvested.
+    for rs in sorted([*repo.glob("crates/*/src/**/*.rs"), *repo.glob("crates/*/tests/**/*.rs")]):
         text = rs.read_text()
         if m := FRAME_CITE_RE.search(text):
             raise SystemExit(f"{rs}: frame-addressed citation {m.group(0)} "
@@ -301,7 +302,7 @@ def main():
     ap.add_argument("--out-dir", type=Path, default=None,
                     help="also write census.txt and census_long.csv here")
     ap.add_argument("--evidence", action="store_true",
-                    help="also harvest the hal fixture citations into "
+                    help="also harvest the crate citations into "
                          "data/dpaa2/lx2160a/evidence.cue")
     args = ap.parse_args()
     repo, restool_dir, out_dir = str(args.repo), str(args.restool / "mc_v10"), args.out_dir

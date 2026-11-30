@@ -16,7 +16,7 @@
       read-back) and make a missing ruling refuse the sitting; verify
       with an offline lint test on a refusal-only suite shape and on a
       family with no ruling.
-- [ ] 1.4 Flip the `dpmng.get_version` ledger row to portal citing the
+- [x] 1.4 Flip the `dpmng.get_version` ledger row to portal citing the
       banked startup firmware-assertion captures as gate evidence;
       verify the ledger check passes and no sitting row is created.
 
