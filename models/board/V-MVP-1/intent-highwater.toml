@@ -12,7 +12,7 @@
 # raise-only), mirroring V-POOL-6 intent-a. This file and intent.toml differ ONLY
 # by these extras, so the ports/dpni/child are identical and the delta is pure
 # root pool trio surplus — no port churn. Its derivation is pinned offline by
-# crates/dpaa2-tools/tests/vmvp_intents.rs alongside intent.toml.
+# crates/dpaa2-tools/tests/system_integration_preflight.rs alongside intent.toml.
 
 [intent]
 schema = 1

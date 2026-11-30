@@ -8,7 +8,7 @@
 # V-POOL-6/V-DPRC-9's operands do: a board-suite operand is an input to a
 # dpaa2ctl sitting, not a models/intent/scenarios pairing (no `.qnt`, no frozen
 # trace); its derivation is pinned offline by
-# crates/dpaa2-tools/tests/vmvp_intents.rs.
+# crates/dpaa2-tools/tests/system_integration_preflight.rs.
 #
 # Mixed dpmac choice (ADR-0003 §4): a live carrier witness is only observable on
 # a kernel-bound netdev, so the kernel port takes the wired 10G dpmac.7 under a
