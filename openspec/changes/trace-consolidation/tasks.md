@@ -51,7 +51,7 @@
       existing specimens (bracketing chatter, `SUDO_GID` label-tail,
       `get_res_ids` owed row); verify schema refusal fixtures and the
       exported rows consumed by `dpaa2-verify`.
-- [ ] 4.2 Implement disposition: a refusal matches the catalog first — a
+- [x] 4.2 Implement disposition: a refusal matches the catalog first — a
       match records a sighting with its firmware/IR provenance; a novel
       refusal emits a finding carrying the lifted trace, refusing step,
       and model reason; the conformance run exits reporting, never

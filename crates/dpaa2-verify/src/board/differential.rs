@@ -45,7 +45,7 @@ const CHATTER: [(u16, &str, &str); 10] = [
 
 /// The verb names chatter attempts carry, as the portal backend stamps them.
 /// No family verb uses one, so the name alone tells chatter apart.
-const CHATTER_VERBS: [&str; 4] = ["open", "close", "get_api_version", "get_version"];
+pub(crate) const CHATTER_VERBS: [&str; 4] = ["open", "close", "get_api_version", "get_version"];
 
 /// The 16-byte string fields, as frame offsets, of the verbs whose captures
 /// carry them. restool copies its whole uninitialized buffers, so bytes past

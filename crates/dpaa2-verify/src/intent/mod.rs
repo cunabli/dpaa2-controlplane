@@ -8,6 +8,9 @@ pub mod catalog;
 /// The lifecycle step relation over a lifted trace (trace-consolidation task 3.1): per-step
 /// admission re-derived from the core-machine guards, unknowns named (ADR-0025 §2).
 pub mod conformance;
+/// Refusal disposition (trace-consolidation task 4.2): a refused step matches the indicator
+/// catalog as a sighting before it files a finding (ADR-0028).
+pub mod disposition;
 /// Reader for frozen dpdmux-lifecycle ITF traces (dpdmux-typestate task 8.1); the
 /// create-configure stepped-machine twin of [`dpsw_itf`], replayed by `tests/dpdmux_replay.rs`.
 pub mod dpdmux_itf;
