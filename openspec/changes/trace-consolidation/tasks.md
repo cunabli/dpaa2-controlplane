@@ -72,7 +72,7 @@
 
 ## 6. Close-out
 
-- [ ] 6.1 Sync `docs/ROADMAP.md` and the COVERAGE rows; annotate the new
+- [x] 6.1 Sync `docs/ROADMAP.md` and the COVERAGE rows; annotate the new
       surfaces to ADR-0025/0027/0028; close bead `dpaa2-controlplane-5u1`
       citing this change; append the final self-evaluation to ledger bead
       `dpaa2-controlplane-wbh9` (P1–P3 verdicts + learnings); verify

@@ -353,6 +353,7 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
 
 // The wire port journals here too, never in a second layer: one verb-to-record mapping
 // (plan-rollback design D3/D4; ruling R-5.2-6 on bead dpaa2-controlplane-4dy6.13).
+// Kernel binds ride below this seam, so a wire witness lawfully carries no bind rows (ADR-0027).
 impl<B: WireControl + CaptureSource> WireControl for Recording<B> {
     fn actuate(&self, step: &Primitive) -> Actuated {
         let actuated = self.backend.actuate(step);

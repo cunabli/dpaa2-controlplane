@@ -676,3 +676,34 @@ carriers, and pins the cross-family composites still backend-local as an exact
 |---|---|---|---|
 | noRefusedLeg | `noRefusedLeg` + `campaignTest` (every walk state) + `exhaustiveLawTest` (all ledger states) | quint test + itf-replay | portal-carried-surface design D4/D6; the formal-models spec delta |
 | singleNeverSplits | `singleNeverSplits` + `campaignTest` + `exhaustiveLawTest`; `wholeSplitsTest` (whole routing splits `dpio_create` ahead of dprc, never a single-family row) | quint test + itf-replay | portal-carried-surface design D4/D6; the formal-models spec delta |
+
+## Journal conformance oracle (trace-consolidation task 6.1)
+
+A driven run journals its own wire actuations: drive `--journal <path>` weaves
+the `Recording` layer over the walked backend through the wire-primitive port
+(`impl WireControl for Recording<B>`, ruling R-5.2-6), whose wire mapping is
+1:1 with the `McControl` mapping so journaling keeps one residence (ADR-0027).
+Failed or refused primitives journal nothing, and kernel binds ride below the
+seam, so a witness lawfully carries no bind rows. The offline `Conformance`
+subcommand in dpaa2-verify triages that witness against a frozen trace init
+view (ADR-0025): it lifts the journal through both machines' alphabets
+(lifecycle and orchestration) with verbs resolved in-pass, files every
+unliftable step as a first-class finding, and twin-replays the lifted trace
+with rule-6 verdict re-derivation now twinned offline on both machines (the
+lifecycle check joins the orchestration `check_pair`). The checks are
+three-valued: the journal is a selective witness (plug/visibility and
+verdict/budget state are never journaled), so they refuse only what the fold
+refutes and name every unknown typed.
+
+A refusal is first disposed against the ADR-0028 indicator catalog
+(`data/dpaa2/lx2160a/indicators.cue`) over the refusing entry's capture and
+attempt witnesses before any finding is filed. The triage has three exits and
+never fails a build: an admitted trace promotes into the gating corpus
+`data/dpaa2/lx2160a/conformance/`, a sighting emits a merge-ready CUE row, and
+a novel refusal emits a finding payload. Promoted entries conform to the
+`#PromotedTrace` CUE schema (`data/dpaa2/schema.cue`), which shares its refusal
+fixtures with the serde DTOs, and
+`crates/dpaa2-verify/tests/conformance_corpus.rs` replays every entry
+row-by-row as a standing gate. The first live entry is
+`vlifeDpni1-journal-rev1` (suite V-LIFE-DPNI-1-journal rev 1, pass 9/9,
+observed-live).
