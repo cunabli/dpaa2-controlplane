@@ -239,6 +239,7 @@ impl<R: Runner> RestoolMc<R> {
             } => assign_argv(container, object, None, Some(*plugged)),
             Primitive::Connect { ancestor, a, b } => connect_argv(ancestor, a, b),
             Primitive::Disconnect { ancestor, endpoint } => disconnect_argv(ancestor, endpoint),
+            // The verify oracle's `dprc sync`; production rescans by bus write (ruling R-3.7-2).
             Primitive::Rescan => SYNC_ARGV.map(str::to_owned).to_vec(),
             Primitive::SetLocked { container, locked } => set_locked_argv(*container, *locked),
             Primitive::SetLabel { object, label, .. } => set_label_argv(object, label),

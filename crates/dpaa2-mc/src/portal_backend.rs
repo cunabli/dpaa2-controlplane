@@ -1180,10 +1180,10 @@ impl<C: Carrier> PortalMc<C> {
             Primitive::SetLocked { container, locked } => {
                 McControl::dprc_set_locked(self, *container, *locked).map(|()| Applied::Done)
             }
-            // The rescan is a bus write, never an MC command; the other families have no
-            // create verb.
+            // The other families have no create verb.
             Primitive::Create { .. } => Err(not_carried("wire create")),
-            Primitive::Rescan => Err(not_carried("wire rescan")),
+            // The rescan is a bus write, never an MC command (ruling R-3.7-2).
+            Primitive::Rescan => self.bus.rescan().map(|()| Applied::Done).map_err(Error::Io),
         }
     }
 
@@ -3601,7 +3601,6 @@ mod tests {
                 },
                 "create with restool create flags",
             ),
-            (Primitive::Rescan, "wire rescan"),
             (
                 Primitive::Connect {
                     ancestor: DprcId::ROOT,
@@ -3624,6 +3623,30 @@ mod tests {
             backend.carrier().sent.is_empty(),
             "no refused step reaches the carrier"
         );
+    }
+
+    #[test]
+    fn the_rescan_rides_the_bus_write_and_sends_no_frame() {
+        let root = std::env::temp_dir().join("dpaa2-mc-portal-rescan-test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let backend = PortalMc::new(
+            EchoMc::new(vec![]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1").with_bus_root(&root),
+            Provenance::ObservedFake,
+        );
+        let a = backend.actuate(&Primitive::Rescan);
+        assert!(
+            matches!(a.outcome, Ok(Ok(Applied::Done))),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(std::fs::read_to_string(root.join("rescan")).unwrap(), "1");
+        assert!(backend.carrier().sent.is_empty(), "no frame");
+        assert_eq!(backend.drain_captures(), [], "no capture");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // A flag-less container create sends restool's default options and an all-zero

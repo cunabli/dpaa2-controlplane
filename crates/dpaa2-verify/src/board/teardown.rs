@@ -295,7 +295,8 @@ fn destroy(wire: &dyn WireControl, object: ObjectRef, _proof: Unbound) -> Actuat
 /// Recreates one boot object under `--mac-id=<its id>`, then plugs it and rescans as it
 /// booted; each step's outcome text and success, stopping after a failed recreate. A
 /// rebuild rides the leg's own wire: under a dpmac=portal candidate the create goes to
-/// the portal and the rescan, dprc-owned, still routes to restool, by design.
+/// the portal and the rescan rides the kernel bus write; only the verify-oracle
+/// shim leg still spawns restool (`dprc sync`).
 fn rebuild_steps(wire: &dyn WireControl, rebuild: &Rebuild) -> Vec<(String, bool)> {
     let outcome = wire
         .actuate(&Primitive::Create {

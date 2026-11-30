@@ -196,12 +196,14 @@ impl<
 /// Each primitive routes by the family that owns its verb, as the intent verbs do: a child
 /// create or destroy credits its target family, a MAC write rides dpni, and wiring and
 /// plugging ride dprc (mc-portal-backend design D4, D16). The rescan is a kernel bus write,
-/// no MC frame, so it rides restool on a fixed path outside the ledger
-/// (portal-carried-surface design D6; ruling R-3.7-2).
+/// no MC frame, so it rides a fixed path outside the ledger
+/// (portal-carried-surface design D6; ruling R-3.7-2) and lands on the portal leg's hal bus
+/// write; no production path spawns restool for it (tier-c-families mc-backend spec, "The
+/// bus rescan is a kernel bus write").
 impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
     fn actuate(&self, step: &Primitive) -> Actuated {
         let family = match step {
-            Primitive::Rescan => return self.restool.actuate(step),
+            Primitive::Rescan => return self.portal.actuate(step),
             Primitive::Create { family, .. } => *family,
             Primitive::Destroy { object } => object.family(),
             Primitive::SetMac { .. } => Family::Dpni,
@@ -1268,8 +1270,8 @@ mod tests {
     }
 
     // One family flipped onto the portal: its creates, destroys, and MAC writes ride the
-    // portal, and so does every dprc-owned step since the dprc flip; the rescan and every
-    // family outside the ledger stay on restool (mc-portal-backend design D8, D16).
+    // portal, and so does every dprc-owned step since the dprc flip; every family outside
+    // the ledger stays on restool (mc-portal-backend design D8, D16).
     #[test]
     fn primitives_route_by_the_owning_family() {
         let flipped = LEDGER_PROJECTION.map(|(family, backend)| {
@@ -1305,15 +1307,12 @@ mod tests {
         for step in &on_portal {
             assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
         }
-        let on_restool = [
-            Primitive::Rescan,
-            Primitive::Create {
-                family: Family::Dpci,
-                container: DprcId::ROOT,
-                flags: None,
-                shape: None,
-            },
-        ];
+        let on_restool = [Primitive::Create {
+            family: Family::Dpci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: None,
+        }];
         for step in &on_restool {
             assert_eq!(wire_carrier(&mc, step), "restool", "{step:?}");
         }
@@ -1322,13 +1321,13 @@ mod tests {
         }
     }
 
-    // The rescan is a kernel bus write, never an MC frame: it rides restool whatever the
-    // ledger says, so it is no routed step (portal-carried-surface design D6; ruling R-3.7-2).
     #[test]
-    fn the_rescan_rides_restool_outside_the_ledger() {
-        let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
-        let mc = dispatch(&all_portal, false);
-        assert_eq!(wire_carrier(&mc, &Primitive::Rescan), "restool");
+    fn the_rescan_rides_the_bus_write_outside_the_ledger() {
+        let all_restool = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Restool));
+        for force_restool in [false, true] {
+            let mc = dispatch(&all_restool, force_restool);
+            assert_eq!(wire_carrier(&mc, &Primitive::Rescan), "portal");
+        }
     }
 
     #[test]
@@ -1897,6 +1896,34 @@ mod tests {
     }
 
     #[test]
+    fn a_rescan_writes_the_bus_and_spawns_no_restool() {
+        let root = std::env::temp_dir().join("dpaa2-mc-dispatch-rescan-test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let portal = crate::PortalMc::new(
+            Inert(0),
+            crate::portal_judgment::HeldCapabilities {
+                effective: dpaa2_hal::Capabilities::NET_ADMIN,
+            },
+            1,
+            dpaa2_hal::FslMcSysfs::new("dprc.1").with_bus_root(&root),
+            dpaa2_trace::Provenance::ObservedFake,
+        );
+        let restool = Tag("restool", Log::default(), RefCell::default());
+        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &[], true);
+        let a = mc.actuate(&Primitive::Rescan);
+        assert!(
+            matches!(a.outcome, Ok(Ok(Applied::Done))),
+            "{:?}",
+            a.outcome
+        );
+        assert_eq!(std::fs::read_to_string(root.join("rescan")).unwrap(), "1");
+        assert!(mc.restool.1.borrow().is_empty(), "no restool call");
+        assert_eq!(mc.portal.carrier().0, 0, "no MC frame");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_drain_carries_the_restool_leg_then_the_portal_leg() {
         let mc = dispatch(&[(Family::Dpbp, Backend::Portal)], false);
         let create = Primitive::Create {
@@ -1906,7 +1933,12 @@ mod tests {
             shape: None,
         };
         mc.actuate(&create);
-        mc.actuate(&Primitive::Rescan);
+        mc.actuate(&Primitive::Create {
+            family: Family::Dpci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: None,
+        });
         let families: Vec<_> = mc.drain_captures().iter().map(|c| c.family).collect();
         assert_eq!(families, ["restool", "portal"]);
     }

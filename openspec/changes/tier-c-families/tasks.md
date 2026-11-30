@@ -64,7 +64,7 @@
 
 ## 5. Rescan hal-write
 
-- [ ] 5.1 Add the `FslMcSysfs` bus-write rescan primitive to
+- [x] 5.1 Add the `FslMcSysfs` bus-write rescan primitive to
       `dpaa2-hal`, route the production rescan through it, and delete
       the restool-routed fixed rescan path (ruling R-3.7-2, bead
       teb.14); verify the kernel-control tests cover the write and no

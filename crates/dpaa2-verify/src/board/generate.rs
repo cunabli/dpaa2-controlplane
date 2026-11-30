@@ -3326,6 +3326,10 @@ mod tests {
             let traces = frozen_traces();
             assert!(traces.len() >= 50, "the frozen traces were found");
             let (mut wired, mut refused, mut carried) = (0, 0, 0);
+            // The rescan is a carried bus write (tier-c-families 5.1): never touch real sysfs.
+            let bus_root = std::env::temp_dir().join("dpaa2-verify-cross-rendering-bus");
+            let _ = std::fs::remove_dir_all(&bus_root);
+            std::fs::create_dir_all(&bus_root).unwrap();
             for (path, trace) in &traces {
                 let mut names = Binding::seed(&trace.init);
                 for (i, step) in trace.steps.iter().enumerate() {
@@ -3365,7 +3369,7 @@ mod tests {
                                     effective: dpaa2_hal::Capabilities::NET_ADMIN,
                                 },
                                 1,
-                                dpaa2_hal::FslMcSysfs::new("dprc.1"),
+                                dpaa2_hal::FslMcSysfs::new("dprc.1").with_bus_root(&bus_root),
                                 dpaa2_trace::Provenance::ObservedFake,
                             );
                             match portal.actuate(&p).outcome {
@@ -3387,6 +3391,7 @@ mod tests {
                     }
                 }
             }
+            let _ = std::fs::remove_dir_all(&bus_root);
             assert!(wired > 100, "MC steps compared: {wired}");
             assert!(
                 carried > 0 && refused > 0,
