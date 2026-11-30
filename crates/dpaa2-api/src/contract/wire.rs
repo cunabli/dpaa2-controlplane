@@ -14,12 +14,13 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
-use crate::families::dpci::DpciPair;
-use crate::families::dpdcei::DpdceiCfg;
-use crate::families::dpdmai::DpdmaiCfg;
+use crate::families::dpci::{self, DpciPair};
+use crate::families::dpdcei::{self, DpdceiCfg};
+use crate::families::dpdmai::{self, DpdmaiCfg};
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::Priorities;
 use crate::families::dpni::DpniCfg;
+use crate::families::dprtc;
 use crate::families::dpseci::DpseciCfg;
 use crate::families::dpsw::{CounterReadout, DpswCfg, IfLinkState};
 
@@ -312,6 +313,37 @@ pub enum Probe {
         /// Whether interface 0 is an unconnected uplink.
         skip_uplink: bool,
     },
+    /// A dpci's attributes. The three dpci probes each project one part of restool's one
+    /// `dpci info` spawn, as the dpdmux probes do (tier-c-families design D8).
+    DpciAttributes {
+        /// The dpci.
+        dpci: ObjectRef,
+    },
+    /// A dpci's far end and that peer's priorities.
+    DpciPeer {
+        /// The dpci.
+        dpci: ObjectRef,
+    },
+    /// A dpci's link state.
+    DpciLinkState {
+        /// The dpci.
+        dpci: ObjectRef,
+    },
+    /// A dpdcei's attributes.
+    DpdceiAttributes {
+        /// The dpdcei.
+        dpdcei: ObjectRef,
+    },
+    /// A dpdmai's attributes.
+    DpdmaiAttributes {
+        /// The dpdmai.
+        dpdmai: ObjectRef,
+    },
+    /// A dprtc's attributes.
+    DprtcAttributes {
+        /// The dprtc.
+        dprtc: ObjectRef,
+    },
 }
 
 impl Probe {
@@ -321,6 +353,12 @@ impl Probe {
         match self {
             Self::DpdmuxAttributes { .. } | Self::DpdmuxPorts { .. } => Family::Dpdmux,
             Self::DprcFacts { .. } => Family::Dprc,
+            Self::DpciAttributes { .. } | Self::DpciPeer { .. } | Self::DpciLinkState { .. } => {
+                Family::Dpci
+            }
+            Self::DpdceiAttributes { .. } => Family::Dpdcei,
+            Self::DpdmaiAttributes { .. } => Family::Dpdmai,
+            Self::DprtcAttributes { .. } => Family::Dprtc,
         }
     }
 }
@@ -357,6 +395,19 @@ pub enum Readback {
     },
     /// Each interface's own readout, keyed by index.
     DpdmuxPorts(BTreeMap<u32, PortReadout>),
+    /// A dpci's attributes.
+    DpciAttributes(dpci::DpciAttributes),
+    /// A dpci's far end, `None` when unreadable.
+    DpciPeer(Option<dpci::DpciPeer>),
+    /// Whether a dpci's link is up, `None` when unreadable: `link status:` prints 0 down,
+    /// 1 up, anything else an error state (`restool/dpci_commands.c`:343-346).
+    DpciLinkState(Option<bool>),
+    /// A dpdcei's attributes.
+    DpdceiAttributes(dpdcei::DpdceiAttributes),
+    /// A dpdmai's attributes.
+    DpdmaiAttributes(dpdmai::DpdmaiAttributes),
+    /// A dprtc's attributes.
+    DprtcAttributes(dprtc::DprtcAttributes),
 }
 
 /// The wire-read port: one family's read per call (portal-carried-surface design D4).
@@ -372,6 +423,21 @@ pub trait WireRead {
 mod tests {
     use super::*;
     use crate::families::{dpci, dpdcei, dpdmai};
+
+    #[test]
+    fn tier_c_probes_name_their_family() {
+        let object = ObjectRef::new(Family::Dpci, 0);
+        for (probe, family) in [
+            (Probe::DpciAttributes { dpci: object }, Family::Dpci),
+            (Probe::DpciPeer { dpci: object }, Family::Dpci),
+            (Probe::DpciLinkState { dpci: object }, Family::Dpci),
+            (Probe::DpdceiAttributes { dpdcei: object }, Family::Dpdcei),
+            (Probe::DpdmaiAttributes { dpdmai: object }, Family::Dpdmai),
+            (Probe::DprtcAttributes { dprtc: object }, Family::Dprtc),
+        ] {
+            assert_eq!(probe.family(), family);
+        }
+    }
 
     #[test]
     fn tier_c_shapes_name_their_family() {

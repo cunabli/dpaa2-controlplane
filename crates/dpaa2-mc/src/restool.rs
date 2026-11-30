@@ -22,6 +22,8 @@ use dpaa2_api::core::model::{
     DpmacId, DpniId, DprcId, Endpoint, ObjectRef, ObservedDpmac, ObservedDpni, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdcei::DpdceiAttributes;
+use dpaa2_api::families::dpdmai::DpdmaiAttributes;
 use dpaa2_api::families::dpdmux::{
     DpdmuxCfg, DpdmuxOpt, Method, ObservedOpts as DpdmuxOpts, RawEscape as DpdmuxRawEscape,
 };
@@ -32,6 +34,7 @@ use dpaa2_api::families::dpni::{
     NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
 };
 use dpaa2_api::families::dprc;
+use dpaa2_api::families::dprtc::DprtcAttributes;
 use dpaa2_api::families::dpseci::{self, DpseciCfg};
 use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, CounterReadout as DpswCounterReadout, DpswCfg, DpswCounterRead,
@@ -1825,6 +1828,43 @@ impl<R: Runner> RestoolMc<R> {
     pub fn observe_dpdmux_info(&self, dpdmux: &ObjectRef) -> Result<parse::RawDpdmuxInfo, Error> {
         let out = self.run_verb(&["dpdmux", "info", &dpdmux.to_string()])?;
         Ok(parse::parse_dpdmux_info(&out))
+    }
+
+    /// `restool dpci info dpci.N` through the one `run_verb` funnel: the one spawn the three
+    /// dpci probes project (tier-c-families design D8).
+    ///
+    /// # Errors
+    /// The `run_verb` errors of [`Self::observe_dpdmux_info`].
+    pub fn observe_dpci_info(&self, dpci: &ObjectRef) -> Result<parse::RawDpciInfo, Error> {
+        let out = self.run_verb(&["dpci", "info", &dpci.to_string()])?;
+        Ok(parse::parse_dpci_info(&out))
+    }
+
+    /// `restool dpdcei info dpdcei.N` through the one `run_verb` funnel.
+    ///
+    /// # Errors
+    /// The `run_verb` errors of [`Self::observe_dpdmux_info`].
+    pub fn observe_dpdcei_info(&self, dpdcei: &ObjectRef) -> Result<DpdceiAttributes, Error> {
+        let out = self.run_verb(&["dpdcei", "info", &dpdcei.to_string()])?;
+        Ok(parse::parse_dpdcei_info(&out))
+    }
+
+    /// `restool dpdmai info dpdmai.N` through the one `run_verb` funnel.
+    ///
+    /// # Errors
+    /// The `run_verb` errors of [`Self::observe_dpdmux_info`].
+    pub fn observe_dpdmai_info(&self, dpdmai: &ObjectRef) -> Result<DpdmaiAttributes, Error> {
+        let out = self.run_verb(&["dpdmai", "info", &dpdmai.to_string()])?;
+        Ok(parse::parse_dpdmai_info(&out))
+    }
+
+    /// `restool dprtc info dprtc.N` through the one `run_verb` funnel.
+    ///
+    /// # Errors
+    /// The `run_verb` errors of [`Self::observe_dpdmux_info`].
+    pub fn observe_dprtc_info(&self, dprtc: &ObjectRef) -> Result<DprtcAttributes, Error> {
+        let out = self.run_verb(&["dprtc", "info", &dprtc.to_string()])?;
+        Ok(parse::parse_dprtc_info(&out))
     }
 }
 

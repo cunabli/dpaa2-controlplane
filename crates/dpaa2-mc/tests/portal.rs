@@ -17,6 +17,11 @@ use dpaa2_api::core::model::{DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::plan::rollback::{ActuationRecord, JournalEntry, RunJournal};
+use dpaa2_hal::families::dpci::{
+    GetAttributes as DpciGetAttributes, GetLinkState as DpciGetLinkState, GetPeerAttributes,
+};
+use dpaa2_hal::families::dpdcei::GetAttributes as DpdceiGetAttributes;
+use dpaa2_hal::families::dpdmai::GetAttributes as DpdmaiGetAttributes;
 use dpaa2_hal::families::dpdmux::{
     GetAttributes as DpdmuxGetAttributes, GetMaxFrameLength, IfGetCounter as DpdmuxIfGetCounter,
 };
@@ -31,11 +36,12 @@ use dpaa2_hal::families::dprc::{
     GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
     GetResCount, SetLocked, SetObjLabel, Unassign,
 };
+use dpaa2_hal::families::dprtc::GetAttributes as DprtcGetAttributes;
 use dpaa2_hal::families::dpseci::{GetAttributes as DpseciGetAttributes, GetTxQueue};
 use dpaa2_hal::families::dpsw::GetAttributes as DpswGetAttributes;
 use dpaa2_hal::{
-    Capabilities, Carrier, CommandId, Dpdmux, Dpmac, DpmacCounter, Dpni, Dprc, Dpseci, Dpsw,
-    Family, Frame, FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
+    Capabilities, Carrier, CommandId, Dpci, Dpdcei, Dpdmai, Dpdmux, Dpmac, DpmacCounter, Dpni,
+    Dprc, Dprtc, Dpseci, Dpsw, Family, Frame, FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{
@@ -187,6 +193,10 @@ enum Opened {
     Dpsw,
     Dpdmux,
     Dpseci,
+    Dpci(u32),
+    Dpdcei(u32),
+    Dpdmai,
+    Dprtc,
 }
 
 /// The token a dprc open mints: the root's board token, another container its own.
@@ -337,6 +347,9 @@ impl Carrier for FakeMc {
             let minted = 0x0400 | u16::try_from(id).expect("small id");
             self.open.insert(minted, Opened::Dpsw);
             answer = ResponseFrame::new(0, minted);
+        } else if let Some((minted, object)) = tier_c_open(word, id) {
+            self.open.insert(minted, object);
+            answer = ResponseFrame::new(0, minted);
         } else if word == CLOSE {
             assert!(
                 self.open.remove(&token).is_some(),
@@ -391,6 +404,11 @@ impl Carrier for FakeMc {
             dpseci(word, &mut answer);
         } else if opened == Some(Opened::Dpdmux) {
             dpdmux(word, &frame, &mut answer);
+        } else if let Some(
+            object @ (Opened::Dpci(_) | Opened::Dpdcei(_) | Opened::Dpdmai | Opened::Dprtc),
+        ) = opened
+        {
+            tier_c(object, word, &mut answer);
         } else if opened == Some(Opened::Dpsw) {
             assert_eq!(word, DpswGetAttributes::ID, "unexpected dpsw command");
             // `struct dpsw_rsp_get_attr`, mirroring the shim fake's `dpsw info`: 2 ifs, 2
@@ -444,6 +462,62 @@ fn dpdmux(word: CommandId, frame: &Frame, answer: &mut ResponseFrame) {
         let value = 100 * u32::from(frame.param_u8(0)) + u32::from(frame.param_u8(2));
         answer.set_param_u32(8, value);
         answer.set_param_u32(12, 0);
+    }
+}
+
+/// The token a tier-C open mints and the object it names, `None` for any other word.
+fn tier_c_open(word: CommandId, id: u32) -> Option<(u16, Opened)> {
+    let (base, object) = if word == Dpci::OPEN {
+        (0x0700, Opened::Dpci(id))
+    } else if word == Dpdcei::OPEN {
+        (0x0800, Opened::Dpdcei(id))
+    } else if word == Dpdmai::OPEN {
+        (0x0900, Opened::Dpdmai)
+    } else if word == Dprtc::OPEN {
+        (0x0a00, Opened::Dprtc)
+    } else {
+        return None;
+    };
+    Some((base | u16::try_from(id).expect("small id"), object))
+}
+
+/// A tier-C token command, answering `object` as `contract::TIER_C_INFO` prints it: dpci.0
+/// two priorities, peer dpci.1 at two, link up; dpci.3 one priority, peer id -1, link down;
+/// dpdcei.0/1 raw engines 0 and 1, plus dpdcei.2 on an unknown raw 7 restool has no text
+/// for; dpdmai.0 two priorities, four queues,
+/// `CG_PER_PRIORITY`; dprtc.0.
+fn tier_c(object: Opened, word: CommandId, answer: &mut ResponseFrame) {
+    match object {
+        Opened::Dpci(id) if word == DpciGetAttributes::ID => {
+            // `struct dpci_rsp_get_attr`: id at 0, priorities at 6.
+            answer.set_param_u32(0, id);
+            answer.set_param_u8(6, if id == 0 { 2 } else { 1 });
+        }
+        Opened::Dpci(id) if word == GetPeerAttributes::ID => {
+            // `struct dpci_rsp_get_peer_attr`: peer id at 0, its priorities at 8.
+            answer.set_param_u32(0, if id == 0 { 1 } else { u32::MAX });
+            answer.set_param_u8(8, if id == 0 { 2 } else { 0 });
+        }
+        Opened::Dpci(id) if word == DpciGetLinkState::ID => {
+            answer.set_param_u8(0, u8::from(id == 0));
+        }
+        Opened::Dpdcei(id) if word == DpdceiGetAttributes::ID => {
+            // `struct dpdcei_rsp_get_attr`: id at 0, raw engine at 4.
+            answer.set_param_u32(0, id);
+            answer.set_param_u8(4, [0, 1, 7][id as usize]);
+        }
+        Opened::Dpdmai if word == DpdmaiGetAttributes::ID => {
+            // `struct dpdmai_rsp_get_attr`: id at 0, priorities 4, queues 5, options at 8.
+            answer.set_param_u32(0, 0);
+            answer.set_param_u8(4, 2);
+            answer.set_param_u8(5, 4);
+            answer.set_param_u32(8, 0x1);
+        }
+        Opened::Dprtc if word == DprtcGetAttributes::ID => {
+            // `struct dprtc_rsp_get_attributes`: id at 4, after a pad word.
+            answer.set_param_u32(4, 0);
+        }
+        _ => panic!("unexpected {object:?} command {word:?}"),
     }
 }
 
@@ -927,6 +1001,26 @@ impl Runner for Runs {
             String::new()
         })
     }
+}
+
+// restool asserts on an unknown engine (`print_dpdcei_engine`,
+// `restool/dpdcei_commands.c`:164-178), so the raw has no restool twin: only the portal
+// reads it, as `None` (tier-c-families design D8).
+#[test]
+fn an_unknown_raw_dpdcei_engine_reads_none() {
+    use dpaa2_api::contract::{Probe, Readback, WireRead};
+    use dpaa2_api::families::dpdcei::DpdceiAttributes;
+    let backend = portal(FakeMc::new(State::Populated));
+    let dpdcei = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpdcei, 2);
+    assert_eq!(
+        backend
+            .read(&Probe::DpdceiAttributes { dpdcei })
+            .expect("dpdcei read"),
+        Readback::DpdceiAttributes(DpdceiAttributes {
+            id: Some(2),
+            engine: None
+        })
+    );
 }
 
 // restool reads no stats for an unconnected uplink, so the port read skips interface 0

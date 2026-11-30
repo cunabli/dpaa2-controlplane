@@ -62,6 +62,31 @@ impl DpciPair {
     }
 }
 
+/// The attribute half of `dpci info` (`restool/dpci_commands.c`:330-334 in
+/// `print_dpci_attr_v10`; tier-c-families design D8). A line restool did not print reads
+/// `None`, never zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpciAttributes {
+    /// `dpci id:`.
+    pub id: Option<u32>,
+    /// `num_priorities:`.
+    pub num_priorities: Option<u8>,
+}
+
+/// The far end `dpci info` prints after `connected peer:` (`restool/dpci_commands.c`:335-342).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DpciPeer {
+    /// `no peer`: the MC answers peer id -1.
+    NoPeer,
+    /// `dpci.N`, then `peer's num_of_priorities:`.
+    Connected {
+        /// The peer dpci's id.
+        id: u32,
+        /// The peer's priorities, `None` when the line is absent.
+        num_priorities: Option<u8>,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,9 +10,13 @@ use dpaa2_api::core::family::{ALL_FAMILIES, Family};
 use dpaa2_api::core::inventory::{DpmacLinkType, EthInterface};
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpci::{DpciAttributes, DpciPeer};
+use dpaa2_api::families::dpdcei::{DpdceiAttributes, Engine};
+use dpaa2_api::families::dpdmai::DpdmaiAttributes;
 use dpaa2_api::families::dpmac::LinkType as ObservedLinkType;
 use dpaa2_api::families::dpni::LinkState;
 use dpaa2_api::families::dprc;
+use dpaa2_api::families::dprtc::DprtcAttributes;
 
 /// Strips `prefix` from `tok` and parses the remainder as the numeric index behind
 /// an id type, e.g. `parse_indexed::<DpmacId>("dpmac.7", "dpmac.")`.
@@ -524,6 +528,119 @@ pub fn parse_dpdmux_info(stdout: &str) -> RawDpdmuxInfo {
         info.lines.push(line.to_owned());
     }
     info
+}
+
+/// What `restool dpci info dpci.N` prints, split into the three parts the dpci probes
+/// project (tier-c-families design D8; `restool/dpci_commands.c`:329-346
+/// `print_dpci_attr_v10`). A line restool did not print stays `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawDpciInfo {
+    /// `dpci id:` and `num_priorities:`.
+    pub attributes: DpciAttributes,
+    /// `connected peer:` and `peer's num_of_priorities:`.
+    pub peer: Option<DpciPeer>,
+    /// `link status: N - ...`: 0 down, 1 up, anything else unreadable.
+    pub up: Option<bool>,
+}
+
+/// Parses `restool dpci info dpci.N` into [`RawDpciInfo`].
+#[must_use]
+pub fn parse_dpci_info(stdout: &str) -> RawDpciInfo {
+    let mut info = RawDpciInfo {
+        attributes: DpciAttributes {
+            id: None,
+            num_priorities: None,
+        },
+        peer: None,
+        up: None,
+    };
+    for line in stdout.lines().map(str::trim) {
+        if let Some(r) = line.strip_prefix("dpci id:") {
+            info.attributes.id = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("num_priorities:") {
+            info.attributes.num_priorities = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("connected peer:") {
+            info.peer = match r.trim() {
+                "no peer" => Some(DpciPeer::NoPeer),
+                tok => parse_indexed::<u32>(tok, "dpci.").map(|id| DpciPeer::Connected {
+                    id,
+                    num_priorities: None,
+                }),
+            };
+        } else if let Some(r) = line.strip_prefix("peer's num_of_priorities:") {
+            if let Some(DpciPeer::Connected { num_priorities, .. }) = &mut info.peer {
+                *num_priorities = r.trim().parse().ok();
+            }
+        } else if let Some(r) = line.strip_prefix("link status:") {
+            info.up = match r.split('-').next().map(str::trim) {
+                Some("0") => Some(false),
+                Some("1") => Some(true),
+                _ => None,
+            };
+        }
+    }
+    info
+}
+
+/// Parses `restool dpdcei info dpdcei.N` (`restool/dpdcei_commands.c`:287-291
+/// `print_dpdcei_attr_v10`). An engine token restool does not print reads `None`.
+#[must_use]
+pub fn parse_dpdcei_info(stdout: &str) -> DpdceiAttributes {
+    let mut attributes = DpdceiAttributes {
+        id: None,
+        engine: None,
+    };
+    for line in stdout.lines().map(str::trim) {
+        if let Some(r) = line.strip_prefix("dpdcei id:") {
+            attributes.id = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("DPDCEI engine:") {
+            attributes.engine = match r.trim() {
+                "DPDCEI_ENGINE_COMPRESSION" => Some(Engine::Compression),
+                "DPDCEI_ENGINE_DECOMPRESSION" => Some(Engine::Decompression),
+                _ => None,
+            };
+        }
+    }
+    attributes
+}
+
+/// Parses `restool dpdmai info dpdmai.N` (`restool/dpdmai_commands.c`:296-304
+/// `print_dpdmai_attr_v10`). `%#llx` prints a zero mask as a bare `0`, so both forms parse.
+#[must_use]
+pub fn parse_dpdmai_info(stdout: &str) -> DpdmaiAttributes {
+    let mut attributes = DpdmaiAttributes {
+        id: None,
+        num_priorities: None,
+        num_queues: None,
+        options: None,
+    };
+    for line in stdout.lines().map(str::trim) {
+        if let Some(r) = line.strip_prefix("dpdmai id:") {
+            attributes.id = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("number of priorities:") {
+            attributes.num_priorities = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("number of queues:") {
+            attributes.num_queues = r.trim().parse().ok();
+        } else if let Some(r) = line.strip_prefix("dpdmai.options value is:") {
+            let tok = r.trim();
+            attributes.options = tok
+                .strip_prefix("0x")
+                .map_or_else(|| tok.parse().ok(), |h| u32::from_str_radix(h, 16).ok());
+        }
+    }
+    attributes
+}
+
+/// Parses `restool dprtc info dprtc.N` (`restool/dprtc_commands.c`:252-253
+/// `print_dprtc_attr_v10`).
+#[must_use]
+pub fn parse_dprtc_info(stdout: &str) -> DprtcAttributes {
+    DprtcAttributes {
+        id: stdout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("dprtc id:"))
+            .and_then(|r| r.trim().parse().ok()),
+    }
 }
 
 /// What `restool dpmac info dpmac.N` tells us about a DPMAC.
@@ -1153,5 +1270,30 @@ tx priorities: 2,2,2
         assert_eq!(info.endpoint, Some(DpmacId::new(7)));
         assert_eq!(info.mac, Some(MacAddr::new([2, 0, 0, 0, 0, 7])));
         assert!(info.attr.is_none());
+    }
+
+    #[test]
+    fn tier_c_info_reads_unprinted_or_undecodable_lines_as_none() {
+        // `link status: %d - error state` for any value but 0 and 1.
+        let dpci = parse_dpci_info("dpci id: 4\nlink status: 2 - error state\n");
+        assert_eq!(
+            (dpci.attributes.id, dpci.peer, dpci.up),
+            (Some(4), None, None)
+        );
+        // A peer whose priorities line is cut keeps the peer and an honest gap.
+        let cut = parse_dpci_info("connected peer: dpci.9\n").peer;
+        assert_eq!(
+            cut,
+            Some(DpciPeer::Connected {
+                id: 9,
+                num_priorities: None
+            })
+        );
+        let dpdcei = parse_dpdcei_info("dpdcei id: 2\nDPDCEI engine: DPDCEI_ENGINE_OTHER\n");
+        assert_eq!((dpdcei.id, dpdcei.engine), (Some(2), None));
+        // `%#llx` prints a zero mask as a bare `0`.
+        let dpdmai = parse_dpdmai_info("dpdmai.options value is: 0\n");
+        assert_eq!((dpdmai.options, dpdmai.num_queues), (Some(0), None));
+        assert_eq!(parse_dprtc_info("plugged state: plugged\n").id, None);
     }
 }

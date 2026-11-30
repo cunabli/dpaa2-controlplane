@@ -939,6 +939,12 @@ mod tests {
             let family = match probe {
                 Probe::DpdmuxAttributes { .. } | Probe::DpdmuxPorts { .. } => Family::Dpdmux,
                 Probe::DprcFacts { .. } => Family::Dprc,
+                Probe::DpciAttributes { .. }
+                | Probe::DpciPeer { .. }
+                | Probe::DpciLinkState { .. } => Family::Dpci,
+                Probe::DpdceiAttributes { .. } => Family::Dpdcei,
+                Probe::DpdmaiAttributes { .. } => Family::Dpdmai,
+                Probe::DprtcAttributes { .. } => Family::Dprtc,
             };
             self.1.borrow_mut().push((self.0, Some(family)));
             Ok(match probe {
@@ -981,6 +987,33 @@ mod tests {
                         })
                         .collect(),
                 ),
+                Probe::DpciAttributes { .. } => {
+                    Readback::DpciAttributes(dpaa2_api::families::dpci::DpciAttributes {
+                        id: None,
+                        num_priorities: None,
+                    })
+                }
+                Probe::DpciPeer { .. } => Readback::DpciPeer(None),
+                Probe::DpciLinkState { .. } => Readback::DpciLinkState(None),
+                Probe::DpdceiAttributes { .. } => {
+                    Readback::DpdceiAttributes(dpaa2_api::families::dpdcei::DpdceiAttributes {
+                        id: None,
+                        engine: None,
+                    })
+                }
+                Probe::DpdmaiAttributes { .. } => {
+                    Readback::DpdmaiAttributes(dpaa2_api::families::dpdmai::DpdmaiAttributes {
+                        id: None,
+                        num_priorities: None,
+                        num_queues: None,
+                        options: None,
+                    })
+                }
+                Probe::DprtcAttributes { .. } => {
+                    Readback::DprtcAttributes(dpaa2_api::families::dprtc::DprtcAttributes {
+                        id: None,
+                    })
+                }
             })
         }
     }

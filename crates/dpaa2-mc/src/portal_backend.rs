@@ -34,6 +34,7 @@ use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, CounterReadout, DpswCfg, DpswCounterRead, FloodingCfg, IfLinkState,
 };
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::families::{dpci, dpdcei, dpdmai, dprtc};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
@@ -1133,6 +1134,19 @@ impl<C: Carrier> PortalMc<C> {
 // dispatch's composed observe equals restool's own assembly field for field.
 
 impl<C: Carrier> PortalMc<C> {
+    /// One verb in its own session on `object`'s handle, the read each tier-C probe takes
+    /// (tier-c-families design D8).
+    fn read_one<V: Verb>(&self, object: ObjectRef, verb: V) -> Result<V::Readback, Error> {
+        let caps = self.caps;
+        session::<V::Family, _, _>(
+            &mut *self.carrier.borrow_mut(),
+            caps,
+            object.ordinal(),
+            |handle, carrier| send(handle, carrier, caps, verb),
+        )
+        .map_err(|e| self.refusal(e))
+    }
+
     /// The dpdmux attribute half: `GET_ATTR` V2, so the V3 table sizes and the V4 custom key
     /// size stay `None`, as restool prints none of them at the pinned version. A method or
     /// manipulation restool's printer asserts on reads `None`.
@@ -1482,6 +1496,55 @@ impl<C: Carrier> WireRead for PortalMc<C> {
                 interfaces,
                 skip_uplink,
             } => self.read_dpdmux_ports(*dpdmux, *interfaces, *skip_uplink),
+            Probe::DpciAttributes { dpci } => {
+                let a = self.read_one(*dpci, dpaa2_hal::families::dpci::GetAttributes)?;
+                Ok(Readback::DpciAttributes(dpci::DpciAttributes {
+                    id: Some(a.id),
+                    num_priorities: Some(a.num_of_priorities),
+                }))
+            }
+            Probe::DpciPeer { dpci } => {
+                let p = self.read_one(*dpci, dpaa2_hal::families::dpci::GetPeerAttributes)?;
+                // restool reads the le32 id as an int and prints `no peer` for -1
+                // (`restool/dpci_commands.c`:335-342).
+                Ok(Readback::DpciPeer(Some(if p.peer_id == u32::MAX {
+                    dpci::DpciPeer::NoPeer
+                } else {
+                    dpci::DpciPeer::Connected {
+                        id: p.peer_id,
+                        num_priorities: Some(p.num_of_priorities),
+                    }
+                })))
+            }
+            Probe::DpciLinkState { dpci } => self
+                .read_one(*dpci, dpaa2_hal::families::dpci::GetLinkState)
+                .map(|up| Readback::DpciLinkState(Some(up))),
+            Probe::DpdceiAttributes { dpdcei } => {
+                let a = self.read_one(*dpdcei, dpaa2_hal::families::dpdcei::GetAttributes)?;
+                // `print_dpdcei_engine` (`restool/dpdcei_commands.c`:164-178) asserts on any
+                // other raw, so it reads `None`.
+                let engine = match a.engine {
+                    0 => Some(dpdcei::Engine::Compression),
+                    1 => Some(dpdcei::Engine::Decompression),
+                    _ => None,
+                };
+                Ok(Readback::DpdceiAttributes(dpdcei::DpdceiAttributes {
+                    id: Some(a.id),
+                    engine,
+                }))
+            }
+            Probe::DpdmaiAttributes { dpdmai } => {
+                let a = self.read_one(*dpdmai, dpaa2_hal::families::dpdmai::GetAttributes)?;
+                Ok(Readback::DpdmaiAttributes(dpdmai::DpdmaiAttributes {
+                    id: Some(a.id),
+                    num_priorities: Some(a.num_of_priorities),
+                    num_queues: Some(a.num_of_queues),
+                    options: Some(a.options),
+                }))
+            }
+            Probe::DprtcAttributes { dprtc } => self
+                .read_one(*dprtc, dpaa2_hal::families::dprtc::GetAttributes)
+                .map(|a| Readback::DprtcAttributes(dprtc::DprtcAttributes { id: Some(a.id) })),
         }
     }
 }

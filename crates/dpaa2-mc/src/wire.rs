@@ -258,52 +258,79 @@ impl<R: Runner> RestoolMc<R> {
 /// restool has no standalone dprc read for an endpoint's far end: `dpdmux info` is the one
 /// verb that reads a dpdmux's ports, so each probe projects its half of that one spawn, and the
 /// halves recompose restool's own assembly field for field (portal-carried-surface design D4).
+/// The tier-C families follow the same law: one `info` spawn per family, each probe
+/// projecting its part (tier-c-families design D8).
 impl<R: Runner> WireRead for RestoolMc<R> {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
-        let object = match probe {
-            Probe::DpdmuxAttributes { dpdmux } | Probe::DpdmuxPorts { dpdmux, .. } => *dpdmux,
-            Probe::DprcFacts { object, .. } if object.family() == Family::Dpdmux => *object,
-            Probe::DprcFacts { .. } => {
+        let dpdmux =
+            |object| Ok::<_, Error>(assemble_dpdmux_detail(&self.observe_dpdmux_info(object)?));
+        Ok(match probe {
+            Probe::DpdmuxAttributes { dpdmux: object } => {
+                Readback::DpdmuxAttributes(DpdmuxDetail {
+                    plugged: None,
+                    ifaces: BTreeMap::new(),
+                    ..dpdmux(object)?
+                })
+            }
+            Probe::DprcFacts { object, .. } if object.family() != Family::Dpdmux => {
                 return Err(Error::NotCarried {
                     method: "wire read dprc facts",
                 });
             }
-        };
-        let detail = assemble_dpdmux_detail(&self.observe_dpdmux_info(&object)?);
-        Ok(match probe {
-            Probe::DpdmuxAttributes { .. } => Readback::DpdmuxAttributes(DpdmuxDetail {
-                plugged: None,
-                ifaces: BTreeMap::new(),
-                ..detail
-            }),
-            Probe::DprcFacts { interfaces, .. } => Readback::DprcFacts {
-                plugged: detail.plugged,
-                ports: (0..*interfaces)
-                    .map(|k| {
-                        let port = detail.ifaces.get(&k);
-                        let face = PortFace {
-                            face: port.map_or(DpswIfFace::Unobservable, |p| p.face.clone()),
-                            link: port.and_then(|p| p.link),
-                        };
-                        (k, face)
-                    })
-                    .collect(),
-            },
-            Probe::DpdmuxPorts { interfaces, .. } => Readback::DpdmuxPorts(
-                (0..*interfaces)
-                    .map(|k| {
-                        let port = detail.ifaces.get(&k);
-                        let readout = PortReadout {
-                            max_frame_length: port.and_then(|p| p.max_frame_length),
-                            counters: port.map_or_else(
-                                || classify_if_counters(&DPDMUX_COUNTERS, &[]),
-                                |p| p.counters.clone(),
-                            ),
-                        };
-                        (k, readout)
-                    })
-                    .collect(),
-            ),
+            Probe::DprcFacts { object, interfaces } => {
+                let detail = dpdmux(object)?;
+                Readback::DprcFacts {
+                    plugged: detail.plugged,
+                    ports: (0..*interfaces)
+                        .map(|k| {
+                            let port = detail.ifaces.get(&k);
+                            let face = PortFace {
+                                face: port.map_or(DpswIfFace::Unobservable, |p| p.face.clone()),
+                                link: port.and_then(|p| p.link),
+                            };
+                            (k, face)
+                        })
+                        .collect(),
+                }
+            }
+            Probe::DpdmuxPorts {
+                dpdmux: object,
+                interfaces,
+                ..
+            } => {
+                let detail = dpdmux(object)?;
+                Readback::DpdmuxPorts(
+                    (0..*interfaces)
+                        .map(|k| {
+                            let port = detail.ifaces.get(&k);
+                            let readout = PortReadout {
+                                max_frame_length: port.and_then(|p| p.max_frame_length),
+                                counters: port.map_or_else(
+                                    || classify_if_counters(&DPDMUX_COUNTERS, &[]),
+                                    |p| p.counters.clone(),
+                                ),
+                            };
+                            (k, readout)
+                        })
+                        .collect(),
+                )
+            }
+            Probe::DpciAttributes { dpci } => {
+                Readback::DpciAttributes(self.observe_dpci_info(dpci)?.attributes)
+            }
+            Probe::DpciPeer { dpci } => Readback::DpciPeer(self.observe_dpci_info(dpci)?.peer),
+            Probe::DpciLinkState { dpci } => {
+                Readback::DpciLinkState(self.observe_dpci_info(dpci)?.up)
+            }
+            Probe::DpdceiAttributes { dpdcei } => {
+                Readback::DpdceiAttributes(self.observe_dpdcei_info(dpdcei)?)
+            }
+            Probe::DpdmaiAttributes { dpdmai } => {
+                Readback::DpdmaiAttributes(self.observe_dpdmai_info(dpdmai)?)
+            }
+            Probe::DprtcAttributes { dprtc } => {
+                Readback::DprtcAttributes(self.observe_dprtc_info(dprtc)?)
+            }
         })
     }
 }

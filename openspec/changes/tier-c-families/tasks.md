@@ -40,7 +40,7 @@
       (dpdbg root-pinned, id 0 marshalled) — with the asymmetric dpci
       pair refused at the type; verify unit tests show the refusal and
       that no construction path reaches MC defaults.
-- [ ] 3.2 Add the tier-C Probe/WireRead variants (dpci
+- [x] 3.2 Add the tier-C Probe/WireRead variants (dpci
       link-state/peer-attr projecting restool's dpci info
       field-for-field, design D4 precedent) and the remaining family
       read faces; verify contract tests pass identically on both

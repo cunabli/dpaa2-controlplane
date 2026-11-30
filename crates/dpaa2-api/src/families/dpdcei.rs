@@ -59,6 +59,18 @@ pub struct DpdceiCfg {
     pub priority: Priority,
 }
 
+/// What `dpdcei info` prints of the attributes (`restool/dpdcei_commands.c`:288-291 in
+/// `print_dpdcei_attr_v10`; tier-c-families design D8). The DCE version is read but never
+/// printed, so it has no field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpdceiAttributes {
+    /// `dpdcei id:`.
+    pub id: Option<u32>,
+    /// `DPDCEI engine:`, `None` when absent or undecodable: restool asserts on an unknown
+    /// engine (`print_dpdcei_engine`, `restool/dpdcei_commands.c`:164-178).
+    pub engine: Option<Engine>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

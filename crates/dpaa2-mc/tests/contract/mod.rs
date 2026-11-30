@@ -8,14 +8,18 @@ use dpaa2_api::contract::{DpseciPortalReadout, DpswIfFace};
 use dpaa2_api::families::dpseci::DpseciOpt;
 use std::fmt::Write as _;
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpci::{DpciAttributes, DpciPeer};
+use dpaa2_api::families::dpdcei::{DpdceiAttributes, Engine};
+use dpaa2_api::families::dpdmai::DpdmaiAttributes;
 use dpaa2_api::families::dpdmux::{DpdmuxOpt, Method};
 use dpaa2_api::families::dpmac::{self, CounterRead, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
+use dpaa2_api::families::dprtc::DprtcAttributes;
 use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, DpswCounterRead, FdbAgingTime, FloodingCfg, IfLinkState,
     MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
@@ -82,6 +86,11 @@ macro_rules! mc_contract_suite {
             dprc_set_locked_succeeds,
             dprc_create_returns_the_new_child,
             dprc_destroy_succeeds,
+            wire_read_dpci_with_a_peer_and_the_link_up,
+            wire_read_dpci_with_no_peer_and_the_link_down,
+            wire_read_dpdcei_reads_both_engines,
+            wire_read_dpdmai_reads_the_attributes,
+            wire_read_dprtc_reads_the_id,
         );
     };
     // The dispatch-altitude composites: a backend runs them whole only when every leg
@@ -704,4 +713,133 @@ pub fn dprc_destroy_succeeds<M: McControl>(b: &Backend<M>) {
     (b.build)(State::Populated)
         .dprc_destroy(DprcId::new(2))
         .expect("dprc destroy");
+}
+
+/// The [`State::Populated`] tier-C objects as `<family> info` prints them, keyed by the
+/// `restool <family> info <object>` argv (tier-c-families design D8): dpci.0 with peer dpci.1
+/// and the link up, dpci.3 with no peer and the link down, dpdcei.0/1 on each engine,
+/// dpdmai.0 with `CG_PER_PRIORITY`, and dprtc.0. A portal fake answers the same facts frame
+/// by frame.
+#[allow(dead_code)] // the portal binary answers in frames; only the restool shim reads it
+pub const TIER_C_INFO: [(&str, &str); 6] = [
+    (
+        "dpci info dpci.0",
+        "dpci version: 3.2\ndpci id: 0\nplugged state: plugged\nnum_priorities: 2\n\
+         connected peer: dpci.1\npeer's num_of_priorities: 2\nlink status: 1 - up\n",
+    ),
+    (
+        "dpci info dpci.3",
+        "dpci version: 3.2\ndpci id: 3\nplugged state: unplugged\nnum_priorities: 1\n\
+         connected peer: no peer\nlink status: 0 - down\n",
+    ),
+    (
+        "dpdcei info dpdcei.0",
+        "dpdcei version: 2.3\ndpdcei id: 0\nplugged state: plugged\n\
+         DPDCEI engine: DPDCEI_ENGINE_COMPRESSION\n",
+    ),
+    (
+        "dpdcei info dpdcei.1",
+        "dpdcei version: 2.3\ndpdcei id: 1\nplugged state: plugged\n\
+         DPDCEI engine: DPDCEI_ENGINE_DECOMPRESSION\n",
+    ),
+    (
+        "dpdmai info dpdmai.0",
+        "dpdmai version: 3.3\ndpdmai id: 0\nplugged state: plugged\n\
+         number of priorities: 2\nnumber of queues: 4\ndpdmai.options value is: 0x1\n\
+         \tDPDMAI_OPT_CG_PER_PRIORITY\n",
+    ),
+    (
+        "dprtc info dprtc.0",
+        "dprtc version: 2.1\ndprtc id: 0\nplugged state: plugged\n",
+    ),
+];
+
+/// The three dpci readbacks of `dpci`, in probe order: attributes, peer, link.
+fn dpci_reads<M: WireRead>(mc: &M, dpci: u32) -> [Readback; 3] {
+    let dpci = ObjectRef::new(Family::Dpci, dpci);
+    [
+        Probe::DpciAttributes { dpci },
+        Probe::DpciPeer { dpci },
+        Probe::DpciLinkState { dpci },
+    ]
+    .map(|probe| mc.read(&probe).expect("dpci read"))
+}
+
+/// dpci.0 reads its two priorities, peer dpci.1 at two priorities, and the link up.
+pub fn wire_read_dpci_with_a_peer_and_the_link_up<M: WireRead>(b: &Backend<M>) {
+    assert_eq!(
+        dpci_reads(&(b.build)(State::Populated), 0),
+        [
+            Readback::DpciAttributes(DpciAttributes {
+                id: Some(0),
+                num_priorities: Some(2),
+            }),
+            Readback::DpciPeer(Some(DpciPeer::Connected {
+                id: 1,
+                num_priorities: Some(2),
+            })),
+            Readback::DpciLinkState(Some(true)),
+        ]
+    );
+}
+
+/// dpci.3 reads one priority, no peer (the MC's peer id -1), and the link down.
+pub fn wire_read_dpci_with_no_peer_and_the_link_down<M: WireRead>(b: &Backend<M>) {
+    assert_eq!(
+        dpci_reads(&(b.build)(State::Populated), 3),
+        [
+            Readback::DpciAttributes(DpciAttributes {
+                id: Some(3),
+                num_priorities: Some(1),
+            }),
+            Readback::DpciPeer(Some(DpciPeer::NoPeer)),
+            Readback::DpciLinkState(Some(false)),
+        ]
+    );
+}
+
+/// dpdcei.0 and dpdcei.1 read their engines.
+pub fn wire_read_dpdcei_reads_both_engines<M: WireRead>(b: &Backend<M>) {
+    let mc = (b.build)(State::Populated);
+    for (id, engine) in [
+        (0, Some(Engine::Compression)),
+        (1, Some(Engine::Decompression)),
+    ] {
+        let dpdcei = ObjectRef::new(Family::Dpdcei, id);
+        assert_eq!(
+            mc.read(&Probe::DpdceiAttributes { dpdcei })
+                .expect("dpdcei read"),
+            Readback::DpdceiAttributes(DpdceiAttributes {
+                id: Some(id),
+                engine
+            })
+        );
+    }
+}
+
+/// dpdmai.0 reads two priorities, four queues, and the raw `CG_PER_PRIORITY` mask.
+pub fn wire_read_dpdmai_reads_the_attributes<M: WireRead>(b: &Backend<M>) {
+    let dpdmai = ObjectRef::new(Family::Dpdmai, 0);
+    assert_eq!(
+        (b.build)(State::Populated)
+            .read(&Probe::DpdmaiAttributes { dpdmai })
+            .expect("dpdmai read"),
+        Readback::DpdmaiAttributes(DpdmaiAttributes {
+            id: Some(0),
+            num_priorities: Some(2),
+            num_queues: Some(4),
+            options: Some(0x1),
+        })
+    );
+}
+
+/// dprtc.0 reads its id.
+pub fn wire_read_dprtc_reads_the_id<M: WireRead>(b: &Backend<M>) {
+    let dprtc = ObjectRef::new(Family::Dprtc, 0);
+    assert_eq!(
+        (b.build)(State::Populated)
+            .read(&Probe::DprtcAttributes { dprtc })
+            .expect("dprtc read"),
+        Readback::DprtcAttributes(DprtcAttributes { id: Some(0) })
+    );
 }

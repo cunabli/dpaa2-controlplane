@@ -85,6 +85,21 @@ pub struct DpdmaiCfg {
     pub num_queues: NumQueues,
 }
 
+/// What `dpdmai info` prints of the attributes (`restool/dpdmai_commands.c`:297-304 in
+/// `print_dpdmai_attr_v10`; tier-c-families design D8). A line restool did not print reads
+/// `None`, never zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpdmaiAttributes {
+    /// `dpdmai id:`.
+    pub id: Option<u32>,
+    /// `number of priorities:`.
+    pub num_priorities: Option<u8>,
+    /// `number of queues:`.
+    pub num_queues: Option<u8>,
+    /// The raw `DPDMAI_OPT_*` mask of `dpdmai.options value is:`.
+    pub options: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -189,6 +189,9 @@ impl RecordingRunner {
         responses.insert("--script dpdmux".to_owned(), "dpdmux.5\n".to_owned());
         responses.insert("dpdmux info".to_owned(), contract::dpdmux_info_text());
         responses.insert("dpseci info".to_owned(), DPSECI_INFO.to_owned());
+        for (argv, text) in contract::TIER_C_INFO {
+            responses.insert(argv.to_owned(), text.to_owned());
+        }
         responses.insert("dpsw info".to_owned(), DPSW_INFO.to_owned());
         responses.insert("dprc info dprc.2".to_owned(), DPRC_INFO_CHILD.to_owned());
         // `create_child_dprc`'s echo (`restool/dprc_commands.c`:1087-1100).
