@@ -2,6 +2,9 @@
 //! intent, raw-surface, edits, and dprc-lifecycle alphabets, and the intent-layer
 //! copy lint (R11–R16).
 
+/// The indicator catalog reader (trace-consolidation task 4.1): known firmware behavior as
+/// typed rows from the IR export (ADR-0028).
+pub mod catalog;
 /// The lifecycle step relation over a lifted trace (trace-consolidation task 3.1): per-step
 /// admission re-derived from the core-machine guards, unknowns named (ADR-0025 §2).
 pub mod conformance;

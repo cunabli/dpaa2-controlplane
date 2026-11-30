@@ -45,7 +45,7 @@
 
 ## 4. Indicator catalog and disposition (D8, D9)
 
-- [ ] 4.1 Land the typed indicator schema on the ADR-0026 data side
+- [x] 4.1 Land the typed indicator schema on the ADR-0026 data side
       (stable id, behavior description, evidence citation, revisit
       trigger) with sighting rows; mint the first entries from the
       existing specimens (bracketing chatter, `SUDO_GID` label-tail,

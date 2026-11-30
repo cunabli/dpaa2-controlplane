@@ -46,6 +46,23 @@ import (
 	{line!: uint & >=1} | {frame!: uint} | {anchor!: string & !=""}
 }
 
+// ADR-0028: one known firmware or restool behavior, minted only from a
+// triaged observation, so it carries at least one sighting.
+#Indicator: {
+	id!:       =~"^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+	behavior!: string & !=""
+	evidence!: list.MinItems(1) & [...#Evidence]
+	revisit!: string & !=""
+	sightings!: list.MinItems(1) & [...#Sighting]
+}
+
+// ADR-0028: one occurrence of an indicator; the provenance pin on the
+// observed witness carries the kernel and restool revision.
+#Sighting: {
+	observed!: #Evidence
+	fw!:       #McFwVersion
+}
+
 // One `fsl_mc_accepted_cmds[]` entry (ADR-0026).
 #WhitelistRow: {
 	name!:            string

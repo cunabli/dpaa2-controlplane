@@ -18,7 +18,8 @@
 #      facts the export disagrees with, and any untracked file under data/ (a
 #      gen/ JSON never added) fails too. No crate may invoke the cue binary.
 #   5. Stale citations (design D6): every evidence row in the exported
-#      lx2160a.json, whitelist, migration ledger, and error surface alike,
+#      lx2160a.json, whitelist, migration ledger, error surface, and
+#      indicator evidence and sightings alike,
 #      names a corpus file that exists and, for a line-addressed row, has at
 #      least that many lines.
 # cue is expected on PATH (however it got there); no cue or no python3 is a
@@ -49,7 +50,7 @@ done
 # A count, not a name list: it catches a lost or an unswept fixture with one
 # number to bump when a fixture lands.
 set -- _fixtures/refuse_*.cue
-[ $# -eq 18 ] && [ -f "$1" ] || fail "expected 18 refuse fixtures under data/_fixtures, found: $*"
+[ $# -eq 22 ] && [ -f "$1" ] || fail "expected 22 refuse fixtures under data/_fixtures, found: $*"
 for f in "$@"; do
   want=$(sed -n 's|^// expect: ||p' "$f")
   [ -n "$want" ] || fail "refuse fixture has no // expect: header: data/$f"
@@ -95,7 +96,10 @@ from pathlib import Path
 
 root, sil = Path(sys.argv[1]), json.load(open(sys.argv[2]))
 bad = []
-for row in [*sil["whitelist"], *sil["ledger"].values(), *sil["error_surface"]["errno"], *sil["error_surface"]["policy"]]:
+indicators = sil["indicators"].values()
+rows = [*sil["whitelist"], *sil["ledger"].values(), *sil["error_surface"]["errno"], *sil["error_surface"]["policy"], *indicators]
+rows += [{"evidence": [s["observed"] for s in ind["sightings"]]} for ind in indicators]
+for row in rows:
     for ev in row["evidence"]:
         path = root / ev["file"]
         if not path.is_file():
