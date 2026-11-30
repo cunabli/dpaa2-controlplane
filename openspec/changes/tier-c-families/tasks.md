@@ -11,7 +11,7 @@
       value in the platform-neutral catalogue; verify a fixture row
       without evidence ids fails the check and a catalogue row with
       the value fails it.
-- [ ] 1.3 Teach the vacuity lint the recorded per-family rulings
+- [x] 1.3 Teach the vacuity lint the recorded per-family rulings
       (dpaiop tap-witnessed refusal; dprtc/dpdbg degenerate singleton
       read-back) and make a missing ruling refuse the sitting; verify
       with an offline lint test on a refusal-only suite shape and on a

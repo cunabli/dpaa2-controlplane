@@ -178,7 +178,7 @@ sh models/board/V-DPCON-2/V-DPCON-2.sh results/V-DPCON-2-rev1
 ## Sitting vacuity
 
 Board sittings are the scarce resource, so a sitting never spends a revision on
-something an offline run could have caught. Three rules hold for every suite:
+something an offline run could have caught. Four rules hold for every suite:
 
 1. **Every deterministic step ships a pipeline preflight.** A dry-run, an
    admission refusal or a plan render is replayed offline through the binary's
@@ -204,6 +204,14 @@ something an offline run could have caught. Three rules hold for every suite:
    row** (e.g. `staging`, `race`, `voice`; `finding` for a revision that
    produced a genuine finding). A second tag of the same class mandates
    attacking the common trigger offline before any re-sit.
+4. **Every family a sitting exercises carries a recorded vacuity ruling.** A
+   preflight file declares those families in a module-level `FAMILIES` const.
+   Each family needs a row in the lint's `RULINGS` table, which holds one
+   sentence naming that family's non-vacuous observable. For example, the
+   dpaiop row names the tap-witnessed refusal, so a suite that only checks
+   refusals still passes. The lint refuses a declared family with no ruling,
+   so the sitting does not run (tier-c-families mbt-harness requirement
+   "Tier-C vacuity rulings precede the sittings").
 
 ## Batch-suite expressibility — deferred §1 scenarios
 

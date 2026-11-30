@@ -16,6 +16,33 @@ use std::path::{Path, PathBuf};
 /// discovered set; this pin is then bumped deliberately, never silently.
 const REACH: [&str; 1] = ["V-ROLLBACK-1"];
 
+/// The recorded vacuity ruling of each tier-C family, naming its non-vacuous observable
+/// (tier-c-families mbt-harness requirement "Tier-C vacuity rulings precede the sittings"). A
+/// preflight's declared `FAMILIES` entry without a row here refuses the sitting.
+const RULINGS: [(&str, &str); 6] = [
+    (
+        "dpaiop",
+        "the tap-witnessed refusal is the family's non-vacuous observable",
+    ),
+    (
+        "dprtc",
+        "the degenerate singleton attribute or census read-back counts",
+    ),
+    (
+        "dpdbg",
+        "the degenerate singleton attribute or census read-back counts",
+    ),
+    ("dpci", "the lifecycle read-backs are ordinary observables"),
+    (
+        "dpdcei",
+        "the lifecycle read-backs are ordinary observables",
+    ),
+    (
+        "dpdmai",
+        "the lifecycle read-backs are ordinary observables",
+    ),
+];
+
 /// The repository root.
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -182,16 +209,41 @@ fn array_greps(src: &str, name: &str) -> Vec<(u32, String)> {
     }
 }
 
+/// The strings of the flat array const `name` in `src`; empty when undeclared.
+fn array_strings(src: &str, name: &str) -> Vec<String> {
+    let Some(mut s) = const_rhs(src, name) else {
+        return Vec::new();
+    };
+    assert_eq!(lex(&mut s), Tok::Punct('['), "{name} is an array literal");
+    let mut out = Vec::new();
+    loop {
+        match lex(&mut s) {
+            Tok::Punct(']') => return out,
+            Tok::Punct(',') => {}
+            Tok::Str(item) => out.push(item),
+            t => panic!("{name}: a string literal, not {t:?}"),
+        }
+    }
+}
+
 /// One suite's refusals, each prefixed with the suite name: its step greps against the
-/// preflight file's own `PREFLIGHT_GREPS` and `LIVE_ONLY`.
+/// preflight file's own `PREFLIGHT_GREPS` and `LIVE_ONLY`, and each family of its `FAMILIES`
+/// that has no row in [`RULINGS`].
 fn suite_refusals(suite_name: &str, suite: &str, preflight_src: &str) -> Vec<String> {
     fn borrow(v: &[(u32, String)]) -> Vec<(u32, &str)> {
         v.iter().map(|(s, p)| (*s, p.as_str())).collect()
     }
     let preflight = array_greps(preflight_src, "PREFLIGHT_GREPS");
     let live_only = array_greps(preflight_src, "LIVE_ONLY");
+    let unruled = array_strings(preflight_src, "FAMILIES")
+        .into_iter()
+        .filter(|family| !RULINGS.iter().any(|(ruled, _)| ruled == family))
+        .map(|family| {
+            format!("family {family:?} has no recorded vacuity ruling; the sitting does not run")
+        });
     vacuity::refusals(suite, &borrow(&preflight), &borrow(&live_only))
         .into_iter()
+        .chain(unruled)
         .map(|r| format!("{suite_name}: {r}"))
         .collect()
 }
@@ -307,4 +359,28 @@ fn a_vacuous_preflight_is_refused() {
 fn an_unwitnessed_suite_grep_is_refused() {
     let suite = format!("{FAKE_SUITE}grep -q 'new' \"$RESULTS/step-3-out.txt\"\n");
     assert_no_refusals(&suite_refusals("V-FAKE-1", &suite, FAKE_PREFLIGHT));
+}
+
+/// A suite whose only step greps are tap-witnessed refusals.
+const FAKE_REFUSAL_SUITE: &str = r#"grep -q 'refused: dpaiop' "$RESULTS/step-1-out.txt"
+"#;
+
+/// A refusal-only family passes the lint (tier-c-families mbt-harness scenario): the dpaiop
+/// ruling makes the witnessed refusal the suite's non-vacuous observable.
+#[test]
+fn a_refusal_only_family_passes_the_lint() {
+    let preflight = "\
+        const FAMILIES: [&str; 1] = [\"dpaiop\"];\n\
+        const PREFLIGHT_GREPS: [(u32, &str); 1] = [(1, \"refused: dpaiop\")];\n";
+    assert_no_refusals(&suite_refusals("V-FAKE-1", FAKE_REFUSAL_SUITE, preflight));
+}
+
+/// A ruling missing before the sitting is a refusal (tier-c-families mbt-harness scenario).
+#[test]
+#[should_panic(
+    expected = "V-FAKE-1: family \"dpxyz\" has no recorded vacuity ruling; the sitting does not run"
+)]
+fn a_ruling_missing_before_the_sitting_is_a_refusal() {
+    let src = format!("const FAMILIES: [&str; 2] = [\"dpaiop\", \"dpxyz\"];\n{FAKE_PREFLIGHT}");
+    assert_no_refusals(&suite_refusals("V-FAKE-1", FAKE_SUITE, &src));
 }
