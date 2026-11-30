@@ -1065,11 +1065,12 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// `observe_dpmac` over its stable fields, its counters a named gap. dpni's are each
 /// census dpni's link state, the one read production makes beyond the census (bead
 /// dpaa2-controlplane-teb.8; dpaa2-tools status.rs). dpsw's are each root pool dpsw's
-/// `observe_dpsw` over its stable fields, its interfaces a named gap. A family whose
-/// observes are not wired here refuses loudly. dpdmux's are each root pool dpdmux's
-/// `observe_dpdmux` with its ports, its counters a named gap. dpseci's are each root pool
-/// dpseci's `observe_dpseci` whole, no gap named. dpbp's, dpcon's, and dpmcp's are their
-/// root pool rows, no gap named.
+/// `observe_dpsw` over its stable fields, its interfaces a named gap. dpdmux's are each
+/// root pool dpdmux's `observe_dpdmux` with its ports, its counters a named gap. dpseci's
+/// are each root pool dpseci's `observe_dpseci` whole, no gap named. dpbp's, dpcon's, and
+/// dpmcp's are their root pool rows, no gap named. The tier-C families' are their root
+/// pool rows, no gap named, their detail reads witnessed in the driven trace steps.
+/// The match is exhaustive over `Family`, so an unwired family fails to compile.
 #[allow(clippy::too_many_lines)] // one arm per gated family, as the flips grow
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
@@ -1206,7 +1207,16 @@ fn family_reads(
         // These families boot resident (`docs/baseline/reference-environment.md`:40-42) and
         // have no detail read, so the root rows compare without the discovery-side `drawn`.
         // No gap is named (beads dpaa2-controlplane-lah.27.23, dpaa2-controlplane-lah.27.24).
-        Family::Dpbp | Family::Dpcon | Family::Dpmcp => {
+        // Tier-C compares the same, its detail reads riding the driven trace steps.
+        Family::Dpbp
+        | Family::Dpcon
+        | Family::Dpmcp
+        | Family::Dpaiop
+        | Family::Dpci
+        | Family::Dpdcei
+        | Family::Dpdmai
+        | Family::Dprtc
+        | Family::Dpdbg => {
             let rows = mc.observe_pool(None, gated).map(|r| {
                 let facts: Vec<_> = r.iter().map(|o| (o.object, &o.label, o.plugged)).collect();
                 format!("{facts:?}")
@@ -1214,7 +1224,6 @@ fn family_reads(
             let reads = vec![(format!("observe_pool({gated})"), read(rows)?)];
             Ok((reads, Vec::new()))
         }
-        other => Err(format!("no observe differential is wired for {other}")),
     }
 }
 
@@ -1978,7 +1987,7 @@ mod tests {
     }
 
     /// dprc's observe-differential leg names the inventory, each root dpni's far end, and
-    /// each production `observe_pool` family; a family not wired refuses.
+    /// each production `observe_pool` family.
     #[test]
     fn dprc_family_reads_name_the_production_reads() {
         struct Empty;
@@ -2007,7 +2016,6 @@ mod tests {
             reads(dpaa2_api::core::family::Family::Dpseci).unwrap(),
             (Vec::new(), Vec::new())
         );
-        assert!(reads(dpaa2_api::core::family::Family::Dpci).is_err());
         assert_eq!(
             reads(dpaa2_api::core::family::Family::Dpio).unwrap(),
             (Vec::new(), Vec::new())
@@ -2243,6 +2251,17 @@ mod tests {
         );
         assert!(!reading.contains("false"), "drawn stays out: {reading}");
         assert_eq!(gaps, Vec::<String>::new());
+    }
+
+    /// Every family has an observe differential, so no routed family refuses the Baseline run.
+    #[test]
+    fn every_family_reads_without_refusal() {
+        let mc = dpaa2_api::contract::fake::FakeBackend::new();
+        let run = dpaa2_verify::board::livediff::Run::Baseline;
+        for family in dpaa2_api::core::family::ALL_FAMILIES {
+            let reads = family_reads(family, run, &mc, &mc);
+            assert!(reads.is_ok(), "{family}: {reads:?}");
+        }
     }
 
     /// The dpni leg reads every census dpni's link state and names no gap.
