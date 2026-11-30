@@ -247,6 +247,13 @@ enum Command {
         /// destroyed through the leg's own backend; the tap banks the frames. dprc only.
         #[arg(long)]
         lock_probe: bool,
+        /// The recreate probe (tier-c-families task 6.1; design D5, D6: the second-create
+        /// calibration the S1 sitting owes 6.3): after each leg's walk and before its
+        /// teardown, one more CUE-shaped create of this tier-C family through the leg's own
+        /// backend, which must refuse. The driven trace must leave the family's object
+        /// alive at walk end; a leg whose walk destroyed it fails loudly.
+        #[arg(long, value_name = "FAM", value_parser = dpaa2_verify::board::adapter::CreateArgs::shaped_family)]
+        recreate_probe: Option<dpaa2_api::core::family::Family>,
         /// A tier-C family whose driven creates carry their CUE create shape
         /// (`data/dpaa2/lx2160a/operands.cue`; tier-c-families design D8, D15), e.g. `dpci`.
         /// Repeatable.
@@ -724,6 +731,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             dead_open,
             lock_probe,
             shaped_create,
+            recreate_probe,
         } => run_livediff(
             &trace,
             &route,
@@ -749,6 +757,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 .map(|(family, flags)| (*family, flags.as_slice())),
             dead_open,
             lock_probe,
+            recreate_probe,
         ),
         Command::Conformance {
             witness,
@@ -836,6 +845,7 @@ fn run_livediff(
     probe: Option<(dpaa2_api::core::family::Family, &[String])>,
     dead_open: bool,
     lock_probe: bool,
+    recreate_probe: Option<dpaa2_api::core::family::Family>,
 ) -> Result<ExitCode, String> {
     use dpaa2_api::core::family::Family;
     use dpaa2_verify::board::livediff;
@@ -889,6 +899,7 @@ fn run_livediff(
             probe,
             dead_open,
             lock_probe,
+            recreate_probe,
         },
         &mut livediff::Seams {
             build: &mut leg_wire,
@@ -1870,6 +1881,40 @@ mod tests {
         assert!(Cli::try_parse_from(["v", "drive", "--transcript", "r"]).is_err());
     }
 
+    /// `--recreate-probe` takes only a family with a CUE create shape, and only on livediff.
+    #[test]
+    fn recreate_probe_takes_a_shaped_family_on_livediff_only() {
+        let livediff = |fam| {
+            Cli::try_parse_from([
+                "v",
+                "livediff",
+                "--trace",
+                "t.json",
+                "--route",
+                "dpdbg=portal",
+                "--transcript",
+                "r",
+                "--recreate-probe",
+                fam,
+            ])
+        };
+        assert!(livediff("dpdbg").is_ok());
+        assert!(livediff("dpni").is_err());
+        assert!(
+            Cli::try_parse_from([
+                "v",
+                "drive",
+                "--trace",
+                "t.json",
+                "--transcript",
+                "r",
+                "--recreate-probe",
+                "dpdbg",
+            ])
+            .is_err()
+        );
+    }
+
     /// A livediff run names its trace, its route, and its transcript; none is
     /// optional.
     #[test]
@@ -1913,6 +1958,7 @@ mod tests {
             None,
             false,
             true,
+            None,
         );
         assert_eq!(refused, Err("lock-probe is not wired for dpni".to_owned()));
         assert!(

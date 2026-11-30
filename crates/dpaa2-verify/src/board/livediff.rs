@@ -25,7 +25,7 @@ use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
 use dpaa2_trace::{Attempt, CaptureSource};
 
 use crate::board::adapter::{
-    CreateArgs, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object,
+    CreateArgs, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object, tier_c_shape,
 };
 use crate::board::capture::{Corpus, Recorder};
 use crate::board::differential::{Summary, diff};
@@ -396,6 +396,16 @@ pub enum Verdict {
         /// The same-backend destroy's outcome.
         cleanup: String,
     },
+    /// A recreate probe's second create was accepted while the leg's own object of the
+    /// family was alive; the extra object was destroyed again through the same backend.
+    RecreateAccepted {
+        /// The first leg that accepted it.
+        run: Run,
+        /// What the create answered.
+        created: String,
+        /// The same-backend destroy's outcome.
+        cleanup: String,
+    },
     /// No comparison was possible.
     Incomplete(Incomplete),
 }
@@ -455,6 +465,15 @@ pub fn probe_tag(run: Run) -> String {
     match run {
         Run::Baseline => "probe-restool".to_owned(),
         Run::Candidate => "probe-portal".to_owned(),
+    }
+}
+
+/// The tap tag of a recreate-probe create through `run`'s backend.
+#[must_use]
+pub fn recreate_probe_tag(run: Run) -> String {
+    match run {
+        Run::Baseline => "recreate-probe-restool".to_owned(),
+        Run::Candidate => "recreate-probe-portal".to_owned(),
     }
 }
 
@@ -730,6 +749,10 @@ pub struct Differential<'a> {
     /// scratch container created, labelled, read back, locked, unlocked, and destroyed
     /// through that leg's own backend; the tap bracket banks the frames.
     pub lock_probe: bool,
+    /// The recreate probe (tier-c-families design D5, D6): after each leg's walk and before
+    /// its teardown, one more CUE-shaped create of this family through the leg's own
+    /// backend, which must refuse while the walk's object is alive.
+    pub recreate_probe: Option<Family>,
 }
 
 /// What one completed leg left.
@@ -737,6 +760,16 @@ struct LegResult {
     records: Vec<StepRecord>,
     observed: Settled,
     floor: Settled,
+    recreate: Option<Recreated>,
+}
+
+/// One leg's recreate-probe create.
+#[derive(Clone)]
+struct Recreated {
+    /// The create's outcome, verbatim.
+    outcome: String,
+    /// `(created, cleanup)` when the create was accepted.
+    accepted: Option<(String, String)>,
 }
 
 /// Runs the differential.
@@ -790,6 +823,7 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         }
     };
     let mut legs = Vec::new();
+    let mut recreated = Vec::new();
     for (run, forcing) in [
         (Run::Baseline, Southbound::Ledger),
         (Run::Candidate, d.candidate),
@@ -801,6 +835,10 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
                 return Ok(report);
             }
         };
+        if let Some(accepted) = recreate_verdict(d, seams, &mut recreated, run, &leg)? {
+            report.verdict = accepted;
+            return Ok(report);
+        }
         report
             .findings
             .extend([&leg.observed, &leg.floor].into_iter().filter_map(finding));
@@ -1049,6 +1087,14 @@ fn leg(
             return Ok(Err(stop.unwrap_or(Incomplete::Failed { run, error })));
         }
     };
+    // The walk's objects are still alive here; teardown then removes them as residue.
+    let mut recreate = None;
+    if let (Some(family), None) = (d.recreate_probe, &stop) {
+        match recreate_probe(seams, run, family, &plan, &*wire) {
+            Ok(side) => recreate = Some(side),
+            Err(why) => stop = Some(why),
+        }
+    }
     let torn = teardown::walk(
         &plan,
         &*wire,
@@ -1081,7 +1127,130 @@ fn leg(
         records,
         observed: observed.unwrap_or_else(|| floor.clone()),
         floor,
+        recreate,
     }))
+}
+
+/// Banks a leg's recreate-probe side, writes the one `recreate-probe` line once both legs
+/// are in or one accepted, and returns the verdict of an accepted create.
+fn recreate_verdict(
+    d: &Differential<'_>,
+    seams: &mut Seams<'_>,
+    recreated: &mut Vec<(Run, Recreated)>,
+    run: Run,
+    leg: &LegResult,
+) -> Result<Option<Verdict>, String> {
+    let (Some(family), Some(side)) = (d.recreate_probe, &leg.recreate) else {
+        return Ok(None);
+    };
+    recreated.push((run, side.clone()));
+    if side.accepted.is_some() || run == Run::Candidate {
+        recreate_line(seams.transcript, family, recreated)?;
+    }
+    Ok(side
+        .accepted
+        .clone()
+        .map(|(created, cleanup)| Verdict::RecreateAccepted {
+            run,
+            created,
+            cleanup,
+        }))
+}
+
+/// The recreate probe (tier-c-families design D5, D6): one more create of `family`, shaped
+/// from the CUE create operands, through the leg's own backend under its own tap bracket,
+/// while the walk's object of that family is still alive. The MC status it refuses with is
+/// banked, never pinned. An accepted create is destroyed at once through the same backend;
+/// a transport failure is no refusal and leaves the run incomplete.
+fn recreate_probe(
+    seams: &mut Seams<'_>,
+    run: Run,
+    family: Family,
+    plan: &teardown::Plan,
+    wire: &dyn LegWire,
+) -> Result<Recreated, Incomplete> {
+    // A second create on a board without the first would pass falsely.
+    if !plan.ladders.iter().any(|l| l.object.family() == family) {
+        let error = format!("recreate-probe: the walk left no live {family} to recreate");
+        return Err(Incomplete::Failed { run, error });
+    }
+    let shape = match tier_c_shape(family) {
+        Ok(Some(shape)) => shape,
+        Ok(None) => {
+            let error = format!("recreate-probe: no CUE create shape for {family}");
+            return Err(Incomplete::Failed { run, error });
+        }
+        Err(error) => return Err(Incomplete::Failed { run, error }),
+    };
+    let step = Primitive::Create {
+        family,
+        container: DprcId::ROOT,
+        flags: None,
+        shape: Some(shape),
+    };
+    let mut out = None;
+    let mut bracket = || out = Some(wire.actuate(&step).outcome);
+    match seams.recorder.as_mut() {
+        Some(recorder) => {
+            if let Err(error) = recorder.step(&recreate_probe_tag(run), &mut bracket) {
+                return Err(Incomplete::Failed { run, error });
+            }
+        }
+        None => bracket(),
+    }
+    let outcome = out.expect("the bracket ran the probe");
+    if let Err(e) = &outcome {
+        let error = format!("recreate probe transport: {e}");
+        return Err(Incomplete::Failed { run, error });
+    }
+    let accepted = match &outcome {
+        Ok(Ok(Applied::Created(object))) => Some(render_outcome(
+            &wire
+                .actuate(&Primitive::Destroy { object: *object })
+                .outcome,
+        )),
+        Ok(Ok(Applied::Done)) => Some("nothing created to destroy".to_owned()),
+        _ => None,
+    };
+    Ok(Recreated {
+        outcome: render_outcome(&outcome),
+        accepted: accepted.map(|cleanup| (render_outcome(&outcome), cleanup)),
+    })
+}
+
+/// The one `recreate-probe` transcript line: each probed leg's outcome verbatim, never
+/// equated (restool's stderr against the portal's typed status).
+fn recreate_line(
+    transcript: &mut dyn std::io::Write,
+    family: Family,
+    sides: &[(Run, Recreated)],
+) -> Result<(), String> {
+    let side = |run| {
+        sides
+            .iter()
+            .find(|(r, _)| *r == run)
+            .map(|(_, s)| s.outcome.clone())
+    };
+    let cleanup: Vec<_> = sides
+        .iter()
+        .filter_map(|(run, s)| {
+            s.accepted
+                .as_ref()
+                .map(|(_, c)| format!("{}: {c}", run.as_str()))
+        })
+        .collect();
+    write_line(
+        transcript,
+        &serde_json::json!({
+            "kind": "recreate-probe",
+            "family": family.as_str(),
+            "restool": side(Run::Baseline),
+            "portal": side(Run::Candidate),
+            "pass": cleanup.is_empty(),
+            "cleanup": cleanup,
+            "attempts": "untracked; the probe tap brackets carry the frames",
+        }),
+    )
 }
 
 /// The destroyed-object probe (bead dpaa2-controlplane-teb.9, ruling R-3.3-2): one observe
@@ -1338,6 +1507,10 @@ mod tests {
         Refuse,
         /// The probe create is refused as the portal's errno-only answer.
         Ambiguous,
+        /// A shaped second create of a live family is accepted, not refused.
+        RecreateAccepted,
+        /// A shaped create fails in transport.
+        RecreateTransport,
     }
 
     /// The fake board both wires and the observer share.
@@ -1347,6 +1520,10 @@ mod tests {
         objects: BTreeMap<ObjectRef, (u32, bool, bool)>,
         observations: u32,
         next: u32,
+        /// Each shaped create's family and whether one of that family was alive then.
+        recreates: Vec<(Family, bool)>,
+        /// Each destroy, with the seed of the wire that sent it.
+        destroyed: Vec<(Seed, ObjectRef)>,
     }
 
     /// A wire over the shared world; `seed` applies when it was built for the
@@ -1377,6 +1554,36 @@ mod tests {
                         evidence: Vec::new(),
                     };
                 }
+                // Shaped creates are the recreate probe's: the fake refuses a second
+                // object of a live family, as a singleton would.
+                Primitive::Create {
+                    family,
+                    shape: Some(_),
+                    ..
+                } => {
+                    let alive = w.objects.keys().any(|o| o.family() == *family);
+                    w.recreates.push((*family, alive));
+                    if self.seed == Seed::RecreateTransport {
+                        return Actuated {
+                            outcome: Err(dpaa2_api::core::error::Error::Backend(
+                                "portal gone".to_owned(),
+                            )),
+                            evidence: Vec::new(),
+                        };
+                    }
+                    if alive && self.seed != Seed::RecreateAccepted {
+                        return Actuated {
+                            outcome: Ok(Err(dpaa2_api::core::error::Error::McStatus {
+                                status: 0x4,
+                            })),
+                            evidence: Vec::new(),
+                        };
+                    }
+                    w.next += 1;
+                    let obj = ObjectRef::new(*family, w.next);
+                    w.objects.insert(obj, (0, false, false));
+                    Applied::Created(obj)
+                }
                 Primitive::Create { .. } if self.seed == Seed::Refuse => {
                     return Actuated {
                         outcome: Ok(Err(dpaa2_api::core::error::Error::McStatus { status: 0x4 })),
@@ -1398,6 +1605,7 @@ mod tests {
                     Applied::Created(obj)
                 }
                 Primitive::Destroy { object } => {
+                    w.destroyed.push((self.seed, *object));
                     if self.seed != Seed::Leak {
                         w.objects.remove(object);
                     }
@@ -1601,6 +1809,8 @@ mod tests {
         DeadOpen(&'a mut dyn FnMut(Run, u32) -> Result<String, String>),
         /// The lock-probe seam.
         Lock(&'a mut dyn FnMut(Run, LockStep) -> Result<String, String>),
+        /// The recreate probe of this family.
+        Recreate(Family),
     }
 
     /// A post-teardown probe and the tap that brackets it, when one runs.
@@ -1618,6 +1828,31 @@ mod tests {
         probe: Option<(Family, &[String])>,
         tapped: Option<Tapped<'_>>,
     ) -> (Report, Vec<serde_json::Value>) {
+        let (report, lines, _) = differential_world(
+            trace,
+            seed,
+            allowlist,
+            look,
+            family,
+            create_args,
+            probe,
+            tapped,
+        );
+        (report, lines)
+    }
+
+    /// [`differential_reading`], also returning the fake board as the run left it.
+    #[allow(clippy::too_many_arguments)] // one argument per seam the differential drives
+    fn differential_world(
+        trace: &MbtTrace,
+        seed: Seed,
+        allowlist: &[(Family, bool)],
+        look: Look,
+        family: &mut dyn FnMut(Run) -> Result<FamilyReads, String>,
+        create_args: &CreateArgs,
+        probe: Option<(Family, &[String])>,
+        tapped: Option<Tapped<'_>>,
+    ) -> (Report, Vec<serde_json::Value>, World) {
         let world = Rc::new(RefCell::new(World::default()));
         let candidate = Southbound::route(Family::Dpni, Backend::Portal).unwrap();
         let w = Rc::clone(&world);
@@ -1637,10 +1872,11 @@ mod tests {
         let mut transcript = Vec::new();
         let mut off = |_, _| -> Result<String, String> { unreachable!("dead-open is off") };
         let mut no_lock = |_, _| -> Result<String, String> { unreachable!("lock-probe is off") };
-        let (dead, locking, recorder) = match tapped {
-            Some((Probe::DeadOpen(seam), recorder)) => (Some(seam), None, Some(recorder)),
-            Some((Probe::Lock(seam), recorder)) => (None, Some(seam), Some(recorder)),
-            None => (None, None, None),
+        let (dead, locking, recreate, recorder) = match tapped {
+            Some((Probe::DeadOpen(seam), recorder)) => (Some(seam), None, None, Some(recorder)),
+            Some((Probe::Lock(seam), recorder)) => (None, Some(seam), None, Some(recorder)),
+            Some((Probe::Recreate(fam), recorder)) => (None, None, Some(fam), Some(recorder)),
+            None => (None, None, None, None),
         };
         let d = Differential {
             trace,
@@ -1655,6 +1891,7 @@ mod tests {
             probe,
             dead_open: dead.is_some(),
             lock_probe: locking.is_some(),
+            recreate_probe: recreate,
         };
         let report = run(
             &d,
@@ -1682,7 +1919,7 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        (report, lines)
+        (report, lines, world.take())
     }
 
     /// Spec "Identical settled state passes the family": the MC ids differ between
@@ -2305,6 +2542,136 @@ mod tests {
             stranded[0]["cleanup"],
             "restool dprc set-locked dprc.5 --locked=0; restool dprc destroy dprc.5"
         );
+    }
+
+    /// [`differential`] over `trace` with the recreate probe of the family `trace` creates
+    /// and the candidate seeded `seed`; returns the tap's tags and the fake board too.
+    fn recreated(
+        trace: &MbtTrace,
+        seed: Seed,
+    ) -> (Report, Vec<serde_json::Value>, Vec<String>, World) {
+        let ModelAction::CreateObject { fam, .. } = trace.steps[0].action else {
+            unreachable!("the trace opens with a create");
+        };
+        let mut tags = Tags::default();
+        let (report, lines, world) = differential_world(
+            trace,
+            seed,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+            Some((Probe::Recreate(fam), &mut tags)),
+        );
+        (report, lines, tags.0, world)
+    }
+
+    /// Both legs refuse the second create: the run's verdict is the probe-free one, and
+    /// one line keeps both refusals verbatim, each under its own tap bracket.
+    #[test]
+    fn a_recreate_both_legs_refuse_passes_and_records_both() {
+        let (report, lines, tags, _) = recreated(&create(Family::Dpdbg), Seed::None);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probe: Vec<_> = lines
+            .iter()
+            .filter(|l| l["kind"] == "recreate-probe")
+            .collect();
+        assert_eq!(probe.len(), 1);
+        assert_eq!(probe[0]["family"], "dpdbg");
+        assert_eq!(probe[0]["pass"], true);
+        for side in ["restool", "portal"] {
+            let text = probe[0][side].as_str().unwrap();
+            assert!(text.starts_with("refused"), "{side}: {text}");
+        }
+        let at = |tag: &str| tags.iter().position(|t| t == tag).unwrap();
+        assert!(
+            at("recreate-probe-restool") < at("recreate-probe-portal"),
+            "{tags:?}"
+        );
+    }
+
+    /// The probe fires while the walk's object is alive, and teardown still leaves the
+    /// board clean after it.
+    #[test]
+    fn a_recreate_fires_while_the_object_lives_and_teardown_cleans_up() {
+        let (report, _, _, world) = recreated(&create(Family::Dpdbg), Seed::None);
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(
+            world.recreates,
+            [(Family::Dpdbg, true), (Family::Dpdbg, true)]
+        );
+        assert!(world.objects.is_empty(), "{:?}", world.objects);
+    }
+
+    /// A trace whose walk destroyed the family's object refuses loudly, before any probe
+    /// create reaches the board. dpci stands in: an unattended walk cannot take a dpdbg
+    /// destroy, which forces per-step confirmation.
+    #[test]
+    fn a_recreate_after_the_walk_destroyed_the_object_fails_loudly() {
+        let mut trace = create(Family::Dpci);
+        let obj = ObjRef {
+            fam: Family::Dpci,
+            num: 100,
+        };
+        let post = trace.init.clone();
+        trace.steps.push(MbtStep {
+            action: ModelAction::Destroy { obj },
+            post,
+        });
+        let (report, _, _, world) = recreated(&trace, Seed::None);
+        let Verdict::Incomplete(Incomplete::Failed { run, error }) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Baseline);
+        assert!(error.contains("left no live dpci"), "{error}");
+        assert_eq!(world.recreates, []);
+    }
+
+    /// A leg that accepts the second create fails the run, and the extra object is
+    /// destroyed through that leg's own backend.
+    #[test]
+    fn an_accepted_recreate_fails_the_run_and_destroys_what_it_made() {
+        let (report, lines, _, world) = recreated(&create(Family::Dpdbg), Seed::RecreateAccepted);
+        let Verdict::RecreateAccepted {
+            run,
+            created,
+            cleanup,
+        } = &report.verdict
+        else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Candidate);
+        assert_eq!(cleanup, "applied");
+        assert!(!report.verdict.pass());
+        let extra = created.strip_prefix("created ").unwrap();
+        assert!(
+            world
+                .destroyed
+                .iter()
+                .any(|(seed, o)| *seed == Seed::RecreateAccepted && o.to_string() == extra),
+            "{created}"
+        );
+        assert!(world.objects.is_empty(), "{:?}", world.objects);
+        let probe = lines
+            .iter()
+            .find(|l| l["kind"] == "recreate-probe")
+            .unwrap();
+        assert_eq!(probe["pass"], false);
+        assert!(probe["restool"].as_str().unwrap().starts_with("refused"));
+        assert_eq!(probe["cleanup"], serde_json::json!(["candidate: applied"]));
+    }
+
+    /// A transport failure is no refusal: the run is incomplete, and teardown still ran.
+    #[test]
+    fn a_recreate_transport_failure_is_incomplete() {
+        let (report, _, _, world) = recreated(&create(Family::Dpdbg), Seed::RecreateTransport);
+        let Verdict::Incomplete(Incomplete::Failed { run, error }) = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Candidate);
+        assert!(error.contains("recreate probe transport"), "{error}");
+        assert!(world.objects.is_empty(), "{:?}", world.objects);
     }
 
     /// The live byte-differential: a banked capture re-renders clean, and a flipped

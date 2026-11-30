@@ -688,12 +688,22 @@ impl CreateArgs {
     ///
     /// Fails on an unknown family or one with no create shape.
     pub fn shape(&mut self, fam: &str) -> Result<(), String> {
+        self.1.insert(Self::shaped_family(fam)?);
+        Ok(())
+    }
+
+    /// Parses a family by restool name, refusing one with no CUE create shape; the
+    /// `--shaped-create` and `--recreate-probe` flags share it.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an unknown family or one with no create shape.
+    pub fn shaped_family(fam: &str) -> Result<Family, String> {
         let fam = family_from_str(fam.trim())?;
         if tier_c_shape(fam)?.is_none() {
             return Err(format!("no CUE create shape for {}", fam.as_str()));
         }
-        self.1.insert(fam);
-        Ok(())
+        Ok(fam)
     }
 
     /// Parses one `--create-args` value, `<fam>=<args>`, into the family
@@ -851,7 +861,7 @@ static CREATE_SHAPES: LazyLock<Result<[CreateShape; 3], String>> = LazyLock::new
 
 /// The CUE create shape of a tier-C family's create, which the portal carries shaped only;
 /// `None` for every other family.
-fn tier_c_shape(fam: Family) -> Result<Option<CreateShape>, String> {
+pub(crate) fn tier_c_shape(fam: Family) -> Result<Option<CreateShape>, String> {
     Ok(match fam {
         Family::Dprtc => Some(CreateShape::Dprtc),
         Family::Dpdbg => Some(CreateShape::Dpdbg),
