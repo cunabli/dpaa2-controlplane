@@ -21,11 +21,13 @@ use std::time::{Duration, Instant};
 use dpaa2_api::contract::{Applied, Primitive, RestoolCreateFlags, WireControl};
 use dpaa2_api::core::model::{DprcId, ObservedTopology};
 use dpaa2_api::plan::dprc::ObservedContainer;
+use dpaa2_mc::ProbeAct;
 use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
 use dpaa2_trace::{Attempt, CaptureSource};
 
 use crate::board::adapter::{
-    CreateArgs, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC, created_object, tier_c_shape,
+    CreateArgs, ExpectedStatus, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC,
+    created_object, refusal_probes, tier_c_shape,
 };
 use crate::board::capture::{Corpus, Recorder};
 use crate::board::differential::{Summary, diff};
@@ -477,6 +479,16 @@ pub fn recreate_probe_tag(run: Run) -> String {
     }
 }
 
+/// The tap tag of declared refusal probe `probe` through `run`'s backend; one bracket per
+/// probe, so each lands in a capture file of its own.
+#[must_use]
+pub fn refusal_probes_tag(run: Run, probe: &str) -> String {
+    match run {
+        Run::Baseline => format!("refusal-probes-restool-{probe}"),
+        Run::Candidate => format!("refusal-probes-portal-{probe}"),
+    }
+}
+
 /// The tap tag of a dead-open observe through `run`'s backend.
 #[must_use]
 pub fn dead_open_tag(run: Run) -> String {
@@ -716,7 +728,10 @@ pub struct Seams<'a> {
     /// One lock-probe step through `run`'s backend: `Ok` carries the step's reading (see
     /// [`LockStep`]), `Err` the refusal, verbatim.
     pub lock_probe: &'a mut dyn FnMut(Run, LockStep) -> Result<String, String>,
-    /// Read-backs and sysfs.
+    /// One declared refusal probe's portal frame: `Ok` renders an answer, `Err` the
+    /// refusal, verbatim.
+    pub fire_probe: &'a mut dyn FnMut(ProbeAct) -> Result<String, String>,
+    /// Read-backs and sysfs; a declared probe's restool leg runs through `exec`.
     pub io: &'a mut dyn BoardIo,
     /// The JSON-lines transcript every step and observation lands in.
     pub transcript: &'a mut dyn std::io::Write,
@@ -753,6 +768,9 @@ pub struct Differential<'a> {
     /// its teardown, one more CUE-shaped create of this family through the leg's own
     /// backend, which must refuse while the walk's object is alive.
     pub recreate_probe: Option<Family>,
+    /// The declared refusal probes of this family (tier-c-families design D3; ruling R-7.1-1
+    /// on bead dpaa2-controlplane-lvt1.16), fired once at sitting start.
+    pub refusal_probes: Option<Family>,
 }
 
 /// What one completed leg left.
@@ -802,17 +820,22 @@ pub fn run(d: &Differential<'_>, seams: &mut Seams<'_>) -> Result<Report, String
         }
     };
     report.findings.extend(finding(&anchor));
-    if let Some(probe) = d.probe {
-        match refusal_probe(seams, d.candidate, probe)? {
-            Ok(None) => {}
-            Ok(Some(accepted)) => {
-                report.verdict = accepted;
-                return Ok(report);
-            }
-            Err(why) => {
-                report.verdict = Verdict::Incomplete(why);
-                return Ok(report);
-            }
+    let mut probed = match d.probe {
+        Some(probe) => refusal_probe(seams, d.candidate, probe)?,
+        None => Ok(None),
+    };
+    if let (Ok(None), Some(family)) = (&probed, d.refusal_probes) {
+        probed = declared_probes(seams, family)?;
+    }
+    match probed {
+        Ok(None) => {}
+        Ok(Some(accepted)) => {
+            report.verdict = accepted;
+            return Ok(report);
+        }
+        Err(why) => {
+            report.verdict = Verdict::Incomplete(why);
+            return Ok(report);
         }
     }
     let observed = match observe_differential(d, seams, &mut report.observe)? {
@@ -949,6 +972,99 @@ fn refusal_probe(
             cleanup,
         }
     })))
+}
+
+/// The declared refusal probes of `family` (tier-c-families design D3; ruling R-7.1-1 on
+/// bead dpaa2-controlplane-lvt1.16): each fires on the legs its declaration names, each leg
+/// under its own tap bracket, and one `declared-refusal-probe` line per probe keeps each
+/// leg's outcome verbatim. A declared leg that accepts fails the run; an unknown-expected
+/// probe banks either outcome. The status verdict is refereed at the tap over the banked
+/// brackets ([`crate::board::refusal::referee_probe`]).
+fn declared_probes(
+    seams: &mut Seams<'_>,
+    family: Family,
+) -> Result<Result<Option<Verdict>, Incomplete>, String> {
+    let probes = match refusal_probes(family) {
+        Ok(probes) => probes,
+        Err(error) => {
+            let run = Run::Candidate;
+            return Ok(Err(Incomplete::Failed { run, error }));
+        }
+    };
+    for probe in &probes {
+        let mut sides = Vec::new();
+        for run in [Run::Baseline, Run::Candidate] {
+            let argv = probe.restool.as_ref();
+            if run == Run::Baseline && argv.is_none() {
+                continue;
+            }
+            let (io, fire) = (&mut *seams.io, &mut *seams.fire_probe);
+            let mut out = None;
+            let mut bracket = || {
+                out = Some(match argv {
+                    Some(argv) if run == Run::Baseline => match io.exec(argv) {
+                        (Some(0), text) => Ok(Ok(text)),
+                        (Some(code), text) => Ok(Err(format!("exit {code}: {text}"))),
+                        (None, text) => Err(format!("restool never exited: {text}")),
+                    },
+                    _ => Ok(fire(probe.act)),
+                });
+            };
+            match seams.recorder.as_mut() {
+                Some(recorder) => {
+                    let tag = refusal_probes_tag(run, &probe.id);
+                    if let Err(error) = recorder.step(&tag, &mut bracket) {
+                        return Ok(Err(Incomplete::Failed { run, error }));
+                    }
+                }
+                None => bracket(),
+            }
+            match out.expect("the bracket ran the probe") {
+                Ok(outcome) => sides.push((run, outcome)),
+                Err(e) => {
+                    let error = format!("refusal probe {} transport: {e}", probe.id);
+                    return Ok(Err(Incomplete::Failed { run, error }));
+                }
+            }
+        }
+        let side = |run| {
+            sides
+                .iter()
+                .find(|(r, _)| *r == run)
+                .map(|(_, Ok(text) | Err(text))| text.clone())
+        };
+        let accepted = (probe.expected != ExpectedStatus::Unknown)
+            .then(|| sides.iter().find(|(_, outcome)| outcome.is_ok()))
+            .flatten();
+        let expected = match probe.expected {
+            ExpectedStatus::Status(status) => format!("{:#x}", status.code()),
+            ExpectedStatus::Unknown => "unknown".to_owned(),
+        };
+        write_line(
+            seams.transcript,
+            &serde_json::json!({
+                "kind": "declared-refusal-probe",
+                "family": family.as_str(),
+                "probe": probe.id,
+                "verb": probe.verb,
+                "expected": expected,
+                "restool": side(Run::Baseline),
+                "portal": side(Run::Candidate),
+                "pass": accepted.is_none(),
+                "attempts": "untracked; the probe tap brackets carry the frames",
+            }),
+        )?;
+        // No automatic cleanup: S2 is attended (ruling R-7.1-2 on bead
+        // dpaa2-controlplane-lvt1.16), the operator removes the stray named here.
+        if let Some((run, Ok(created))) = accepted {
+            return Ok(Ok(Some(Verdict::ProbeAccepted {
+                run: *run,
+                created: created.clone(),
+                cleanup: format!("none; probe {} left it for the operator", probe.id),
+            })));
+        }
+    }
+    Ok(Ok(None))
 }
 
 /// The observe differential (mc-portal-backend design D19): the root census and the gated
@@ -1811,6 +1927,13 @@ mod tests {
         Lock(&'a mut dyn FnMut(Run, LockStep) -> Result<String, String>),
         /// The recreate probe of this family.
         Recreate(Family),
+        /// The declared refusal probes of this family, the portal frame seam, and the
+        /// board the restool leg execs on.
+        Declared(
+            Family,
+            &'a mut dyn FnMut(ProbeAct) -> Result<String, String>,
+            &'a mut dyn BoardIo,
+        ),
     }
 
     /// A post-teardown probe and the tap that brackets it, when one runs.
@@ -1872,12 +1995,24 @@ mod tests {
         let mut transcript = Vec::new();
         let mut off = |_, _| -> Result<String, String> { unreachable!("dead-open is off") };
         let mut no_lock = |_, _| -> Result<String, String> { unreachable!("lock-probe is off") };
+        let mut no_fire = |_| -> Result<String, String> { unreachable!("refusal probes are off") };
+        let mut quiet = Quiet;
+        let mut declared = None;
         let (dead, locking, recreate, recorder) = match tapped {
             Some((Probe::DeadOpen(seam), recorder)) => (Some(seam), None, None, Some(recorder)),
             Some((Probe::Lock(seam), recorder)) => (None, Some(seam), None, Some(recorder)),
             Some((Probe::Recreate(fam), recorder)) => (None, None, Some(fam), Some(recorder)),
+            Some((Probe::Declared(fam, fire, io), recorder)) => {
+                declared = Some((fam, fire, io));
+                (None, None, None, Some(recorder))
+            }
             None => (None, None, None, None),
         };
+        let (refusal_probes, fire_probe, io): (_, &mut dyn FnMut(ProbeAct) -> _, &mut dyn BoardIo) =
+            match declared {
+                Some((fam, fire, io)) => (Some(fam), fire, io),
+                None => (None, &mut no_fire, &mut quiet),
+            };
         let d = Differential {
             trace,
             run: RunClass {
@@ -1892,6 +2027,7 @@ mod tests {
             dead_open: dead.is_some(),
             lock_probe: locking.is_some(),
             recreate_probe: recreate,
+            refusal_probes,
         };
         let report = run(
             &d,
@@ -1908,7 +2044,8 @@ mod tests {
                     Some(seam) => seam,
                     None => &mut no_lock,
                 },
-                io: &mut Quiet,
+                fire_probe,
+                io,
                 transcript: &mut transcript,
                 recorder: recorder.map(|r| r as &mut dyn Recorder),
             },
@@ -2331,6 +2468,236 @@ mod tests {
             run();
             Ok(())
         }
+    }
+
+    /// A board whose `exec` answers `answer` and keeps every argv.
+    struct Execs {
+        answer: (Option<i32>, String),
+        argv: Vec<Vec<String>>,
+    }
+
+    impl BoardIo for Execs {
+        fn restool(&mut self, _argv: &[String]) -> RestoolRun {
+            RestoolRun::default()
+        }
+
+        fn exec(&mut self, argv: &[String]) -> (Option<i32>, String) {
+            self.argv.push(argv.to_vec());
+            self.answer.clone()
+        }
+
+        fn sysfs_write(&mut self, _path: &str, _value: &str) -> bool {
+            true
+        }
+
+        fn sysfs_read(&mut self, _path: &str) -> Option<String> {
+            None
+        }
+
+        fn settle(&mut self) {}
+    }
+
+    /// What [`declared`] returns: the report, the `declared-refusal-probe` lines, the
+    /// tap's tags, the restool argvs, and the portal acts.
+    type Declared = (
+        Report,
+        Vec<serde_json::Value>,
+        Vec<String>,
+        Vec<Vec<String>>,
+        Vec<ProbeAct>,
+    );
+
+    /// The differential with `family`'s declared refusal probes fired: restool's exec
+    /// answers `restool`, the portal frame seam `fire`.
+    fn declared(
+        family: Family,
+        restool: (Option<i32>, &str),
+        fire: &dyn Fn(ProbeAct) -> Result<String, String>,
+    ) -> Declared {
+        let mut tags = Tags::default();
+        let mut io = Execs {
+            answer: (restool.0, restool.1.to_owned()),
+            argv: Vec::new(),
+        };
+        let mut acts = Vec::new();
+        let mut seam = |act| {
+            acts.push(act);
+            fire(act)
+        };
+        let (report, lines) = differential_reading(
+            &create(Family::Dpni),
+            Seed::None,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+            Some((Probe::Declared(family, &mut seam, &mut io), &mut tags)),
+        );
+        let lines = lines
+            .into_iter()
+            .filter(|l| l["kind"] == "declared-refusal-probe")
+            .collect();
+        (report, lines, tags.0, io.argv, acts)
+    }
+
+    /// Spec "Refusal-differential verdicts are refereed at the tap": every dpaiop probe the
+    /// export declares fires on its declared legs only, each under its own bracket, and
+    /// the run goes on once every declared leg refused.
+    #[test]
+    fn declared_dpaiop_probes_fire_on_their_declared_legs() {
+        let (report, lines, tags, argv, acts) = declared(
+            Family::Dpaiop,
+            (Some(1), "MC error: Configuration error (status 0x6)"),
+            &|act| Err(format!("refused {act:?}")),
+        );
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        let probes: Vec<_> = lines.iter().map(|l| l["probe"].as_str().unwrap()).collect();
+        assert_eq!(
+            probes,
+            [
+                "dpaiop-api-version-token0",
+                "dpaiop-create",
+                "dpaiop-destroy-absent",
+                "dpaiop-open-absent"
+            ]
+        );
+        assert_eq!(
+            argv,
+            [["restool", "dpaiop", "create", "--aiop-container-id=dprc.1"]],
+            "only the both-leg create reaches restool"
+        );
+        assert_eq!(acts.len(), 4, "every probe fires its portal frame");
+        let probe_tags: Vec<_> = tags
+            .iter()
+            .filter(|t| t.starts_with("refusal-probes-"))
+            .collect();
+        assert_eq!(
+            probe_tags,
+            [
+                "refusal-probes-portal-dpaiop-api-version-token0",
+                "refusal-probes-restool-dpaiop-create",
+                "refusal-probes-portal-dpaiop-create",
+                "refusal-probes-portal-dpaiop-destroy-absent",
+                "refusal-probes-portal-dpaiop-open-absent",
+            ]
+        );
+        for line in &lines {
+            assert_eq!(line["pass"], true, "{line}");
+            let both = line["probe"] == "dpaiop-create";
+            assert_eq!(line["restool"].is_string(), both, "{line}");
+        }
+        let create = &lines[1];
+        assert_eq!(create["expected"], "0x6");
+        assert_eq!(
+            create["restool"],
+            "exit 1: MC error: Configuration error (status 0x6)"
+        );
+        assert_eq!(lines[0]["expected"], "unknown");
+    }
+
+    /// The module-linked unknown banks an answered `get_api_version` as a pass of the run.
+    #[test]
+    fn an_answered_unknown_probe_banks_and_the_run_goes_on() {
+        let (report, lines, ..) = declared(Family::Dpaiop, (Some(1), "refused"), &|act| {
+            if act == ProbeAct::DpaiopApiVersion {
+                Ok("api version 1.0".to_owned())
+            } else {
+                Err("refused".to_owned())
+            }
+        });
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(lines[0]["portal"], "api version 1.0");
+        assert_eq!(lines[0]["pass"], true);
+    }
+
+    /// The S2 probe pass offline (ruling F5 on bead dpaa2-controlplane-lvt1.16): over the
+    /// committed init-only trace both legs walk zero steps under their trace brackets,
+    /// teardown destroys nothing, the probe line lands, and the run completes Equal.
+    #[test]
+    fn the_init_only_s2_trace_runs_the_declared_probes_to_completion() {
+        let path = format!(
+            "{}/../../models/board/V-TIERC-S2-1/vtiercs2_probes.itf.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let trace = crate::board::adapter::parse_mbt_trace(&text).unwrap();
+        assert_eq!(trace.steps.len(), 0);
+        let mut tags = Tags::default();
+        let mut io = Execs {
+            answer: (Some(1), "MC error: No resources (status 0x8)".to_owned()),
+            argv: Vec::new(),
+        };
+        let mut acts = Vec::new();
+        let mut fire = |act| {
+            acts.push(act);
+            Err("refused: MC portal refused with errno 119".to_owned())
+        };
+        let (report, lines, world) = differential_world(
+            &trace,
+            Seed::None,
+            &UNCOUNTED,
+            Look::Full,
+            &mut |_| Ok((Vec::new(), Vec::new())),
+            &CreateArgs::default(),
+            None,
+            Some((
+                Probe::Declared(Family::Dprtc, &mut fire, &mut io),
+                &mut tags,
+            )),
+        );
+        assert_eq!(report.verdict, Verdict::Equal, "{report:?}");
+        assert_eq!(report.attempts, [Vec::new(), Vec::new()], "zero-step legs");
+        assert_eq!((world.destroyed.len(), world.objects.len()), (0, 0));
+        assert_eq!(lines.iter().filter(|l| l["kind"] == "leg").count(), 2);
+        let probes: Vec<_> = lines
+            .iter()
+            .filter(|l| l["kind"] == "declared-refusal-probe")
+            .collect();
+        assert_eq!(probes.len(), 1);
+        assert_eq!(probes[0]["probe"], "dprtc-create-second");
+        assert_eq!(probes[0]["pass"], true);
+        assert_eq!(acts, [ProbeAct::CreateDprtc]);
+        assert_eq!(io.argv.len(), 1);
+        assert!(
+            tags.0
+                .contains(&"refusal-probes-restool-dprtc-create-second".to_owned())
+        );
+        assert!(
+            tags.0
+                .contains(&"refusal-probes-portal-dprtc-create-second".to_owned())
+        );
+        let walks = tags.0.iter().filter(|t| t.starts_with("trace-")).count();
+        assert_eq!(walks, 2, "each leg's walk bracket ran: {:?}", tags.0);
+    }
+
+    /// A declared leg that accepts fails the run, naming the stray for the operator; no
+    /// probe after it fires.
+    #[test]
+    fn an_accepted_declared_probe_fails_the_run_naming_the_stray() {
+        let (report, lines, ..) = declared(Family::Dprtc, (Some(0), "dprtc.1 is created"), &|_| {
+            Err("refused".to_owned())
+        });
+        let Verdict::ProbeAccepted { run, created, .. } = &report.verdict else {
+            panic!("{report:?}");
+        };
+        assert_eq!(*run, Run::Baseline);
+        assert_eq!(created, "dprtc.1 is created");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["pass"], false);
+        assert_eq!(lines[0]["portal"], "refused");
+    }
+
+    /// A restool leg that never exits is no refusal: the run is incomplete.
+    #[test]
+    fn a_restool_leg_that_never_exits_leaves_the_run_incomplete() {
+        let (report, ..) = declared(Family::Dprtc, (None, "killed"), &|_| {
+            Err("refused".to_owned())
+        });
+        assert!(
+            matches!(&report.verdict, Verdict::Incomplete(Incomplete::Failed { run: Run::Baseline, error }) if error.contains("never exited")),
+            "{report:?}"
+        );
     }
 
     /// [`differential`] over `trace` with the dead-open probe answered by `seam`; returns

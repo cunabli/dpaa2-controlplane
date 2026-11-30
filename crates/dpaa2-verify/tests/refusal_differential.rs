@@ -250,3 +250,131 @@ fn the_banked_restool_second_create_refusal_agrees() {
         }
     );
 }
+
+use dpaa2_api::core::family::Family;
+use dpaa2_mc::ProbeAct;
+use dpaa2_verify::board::adapter::{ExpectedStatus, RefusalProbe, probed_family, refusal_probes};
+use dpaa2_verify::board::refusal::{ProbeVerdict, referee_probe};
+
+/// The declared S2 probe set parses from the export through its typed constructors, each
+/// word the catalogue's (tier-c-families design D3; ruling R-7.1-1 on bead
+/// dpaa2-controlplane-lvt1.16).
+#[test]
+fn the_declared_probes_parse_with_their_legs_and_statuses() {
+    let summary: Vec<_> = [Family::Dpaiop, Family::Dprtc]
+        .into_iter()
+        .flat_map(|f| refusal_probes(f).unwrap())
+        .map(|p| (p.id, p.word, p.restool.is_some(), p.expected))
+        .collect();
+    let status = |code| ExpectedStatus::Status(McStatus::from_code(code));
+    assert_eq!(
+        summary,
+        [
+            (
+                "dpaiop-api-version-token0".to_owned(),
+                0xa0a1,
+                false,
+                ExpectedStatus::Unknown
+            ),
+            ("dpaiop-create".to_owned(), 0x90a1, true, status(0x6)),
+            (
+                "dpaiop-destroy-absent".to_owned(),
+                0x98a1,
+                false,
+                status(0x8)
+            ),
+            ("dpaiop-open-absent".to_owned(), 0x80a1, false, status(0x8)),
+            ("dprtc-create-second".to_owned(), 0x9101, true, status(0x8)),
+        ]
+    );
+    let create = &refusal_probes(Family::Dpaiop).unwrap()[1];
+    assert_eq!(
+        create.act,
+        ProbeAct::CreateDpaiop(dpaa2_hal::DpaiopCreate {
+            aiop_id: 0,
+            aiop_container_id: 1
+        })
+    );
+}
+
+/// The flag is admitted only for a family the export declares probes for.
+#[test]
+fn an_undeclared_family_is_refused() {
+    assert_eq!(probed_family("dpaiop"), Ok(Family::Dpaiop));
+    assert_eq!(probed_family("dprtc"), Ok(Family::Dprtc));
+    assert_eq!(
+        probed_family("dpni").unwrap_err(),
+        "no declared refusal probes for dpni"
+    );
+    assert!(probed_family("dpbogus").is_err());
+}
+
+/// A probe on the banked V-TIERC-S1-1 portal bracket: the dprtc declaration retargeted
+/// at the dpdbg create word, which the bracket refused with a witnessed 0x8.
+fn banked_probe(word: u16, expected: ExpectedStatus) -> (RefusalProbe, Corpus) {
+    let mut probe = refusal_probes(Family::Dprtc).unwrap().remove(0);
+    probe.word = word;
+    probe.expected = expected;
+    let path = format!(
+        "{}/../../models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-portal.mc",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    (probe, Corpus::parse(&text).unwrap())
+}
+
+/// The declared status witnessed at the tap with the inference agreeing passes; a
+/// different declared status fails on the same pair, never on the errno alone.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-portal@L4`.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-portal@L5`.
+#[test]
+fn a_refused_pair_passes_only_on_its_declared_status() {
+    let (probe, bracket) = banked_probe(0x90f1, ExpectedStatus::Status(McStatus::NoResource));
+    let verdict = referee_probe(&probe, &bracket, Capabilities::NONE, HELD).unwrap();
+    assert_eq!(
+        verdict,
+        ProbeVerdict::Refereed {
+            expected: McStatus::NoResource,
+            verdict: RefusalVerdict::Agreed {
+                witnessed: McStatus::NoResource,
+                inferred: NO_RESOURCE_OR_KERNEL,
+            },
+        }
+    );
+    assert_eq!(verdict.pass(), Some(true));
+    let (probe, bracket) = banked_probe(0x90f1, ExpectedStatus::Status(McStatus::ConfigError));
+    let verdict = referee_probe(&probe, &bracket, Capabilities::NONE, HELD).unwrap();
+    assert_eq!(verdict.pass(), Some(false), "{verdict:?}");
+}
+
+/// The unknown-expected probe banks the tapped outcome with no pass or fail.
+#[test]
+fn an_unknown_probe_banks_its_witnessed_outcome() {
+    let (probe, bracket) = banked_probe(0x90f1, ExpectedStatus::Unknown);
+    let verdict = referee_probe(&probe, &bracket, Capabilities::NONE, HELD).unwrap();
+    assert_eq!(
+        verdict,
+        ProbeVerdict::Banked {
+            ret: -i64::from(ENAVAIL),
+            status: 0x8
+        }
+    );
+    assert_eq!(verdict.pass(), None);
+}
+
+/// An answered frame fails a declared refusal; a bracket without the probe's word is no
+/// verdict.
+#[test]
+fn an_answered_or_missing_probe_frame_is_no_pass() {
+    let (probe, bracket) = banked_probe(0x8051, ExpectedStatus::Status(McStatus::NoResource));
+    let verdict = referee_probe(&probe, &bracket, Capabilities::NONE, HELD).unwrap();
+    assert_eq!(
+        verdict,
+        ProbeVerdict::Answered {
+            expected: McStatus::NoResource
+        }
+    );
+    assert_eq!(verdict.pass(), Some(false));
+    let (probe, bracket) = banked_probe(0x9101, ExpectedStatus::Status(McStatus::NoResource));
+    assert!(referee_probe(&probe, &bracket, Capabilities::NONE, HELD).is_err());
+}

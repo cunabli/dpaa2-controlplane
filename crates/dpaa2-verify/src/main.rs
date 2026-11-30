@@ -254,6 +254,12 @@ enum Command {
         /// alive at walk end; a leg whose walk destroyed it fails loudly.
         #[arg(long, value_name = "FAM", value_parser = dpaa2_verify::board::adapter::CreateArgs::shaped_family)]
         recreate_probe: Option<dpaa2_api::core::family::Family>,
+        /// The declared refusal probes of this family (tier-c-families design D3; ruling
+        /// R-7.1-1 on bead dpaa2-controlplane-lvt1.16): each probe the lx2160a export
+        /// declares fires once at sitting start on the legs it names, each under its own
+        /// tap bracket. A family the export declares no probe for is refused.
+        #[arg(long, value_name = "FAM", value_parser = dpaa2_verify::board::adapter::probed_family)]
+        refusal_probes: Option<dpaa2_api::core::family::Family>,
         /// A tier-C family whose driven creates carry their CUE create shape
         /// (`data/dpaa2/lx2160a/operands.cue`; tier-c-families design D8, D15), e.g. `dpci`.
         /// Repeatable.
@@ -732,6 +738,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             lock_probe,
             shaped_create,
             recreate_probe,
+            refusal_probes,
         } => run_livediff(
             &trace,
             &route,
@@ -758,6 +765,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             dead_open,
             lock_probe,
             recreate_probe,
+            refusal_probes,
         ),
         Command::Conformance {
             witness,
@@ -846,6 +854,7 @@ fn run_livediff(
     dead_open: bool,
     lock_probe: bool,
     recreate_probe: Option<dpaa2_api::core::family::Family>,
+    refusal_probes: Option<dpaa2_api::core::family::Family>,
 ) -> Result<ExitCode, String> {
     use dpaa2_api::core::family::Family;
     use dpaa2_verify::board::livediff;
@@ -888,6 +897,7 @@ fn run_livediff(
     let mut family = |run| family_reads(gated, run, &instrument, &portal);
     let mut dead = |run, id| dead_read(run, id, &instrument, &portal);
     let mut lock = |run, step| lock_step(run, step, &instrument, &portal);
+    let mut fire = |act| portal.fire_probe(act).map_err(|e| e.to_string());
     let report = livediff::run(
         &livediff::Differential {
             trace: &parsed,
@@ -900,6 +910,7 @@ fn run_livediff(
             dead_open,
             lock_probe,
             recreate_probe,
+            refusal_probes,
         },
         &mut livediff::Seams {
             build: &mut leg_wire,
@@ -908,6 +919,7 @@ fn run_livediff(
             family: &mut family,
             dead_open: &mut dead,
             lock_probe: &mut lock,
+            fire_probe: &mut fire,
             io: &mut LiveBoard,
             transcript: &mut out,
             recorder: Some(&mut recorder),
@@ -1069,14 +1081,15 @@ const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
 /// root pool dpdmux's `observe_dpdmux` with its ports, its counters a named gap. dpseci's
 /// are each root pool dpseci's `observe_dpseci` whole, no gap named. dpbp's, dpcon's, and
 /// dpmcp's are their root pool rows, no gap named. The tier-C families' are their root
-/// pool rows, no gap named, their detail reads witnessed in the driven trace steps.
+/// pool rows, no gap named, their detail reads witnessed in the driven trace steps; dprtc's
+/// add the DPL-born dprtc.0's attributes and API version, read in one session.
 /// The match is exhaustive over `Family`, so an unwired family fails to compile.
 #[allow(clippy::too_many_lines)] // one arm per gated family, as the flips grow
 fn family_reads(
     gated: dpaa2_api::core::family::Family,
     run: dpaa2_verify::board::livediff::Run,
-    restool: &dyn dpaa2_api::contract::McControl,
-    portal: &dyn dpaa2_api::contract::McControl,
+    restool: &dyn ObserveMc,
+    portal: &dyn ObserveMc,
 ) -> Result<dpaa2_verify::board::livediff::FamilyReads, String> {
     use dpaa2_api::core::family::Family;
     let mc = match run {
@@ -1215,17 +1228,42 @@ fn family_reads(
         | Family::Dpci
         | Family::Dpdcei
         | Family::Dpdmai
-        | Family::Dprtc
-        | Family::Dpdbg => {
-            let rows = mc.observe_pool(None, gated).map(|r| {
-                let facts: Vec<_> = r.iter().map(|o| (o.object, &o.label, o.plugged)).collect();
-                format!("{facts:?}")
-            });
-            let reads = vec![(format!("observe_pool({gated})"), read(rows)?)];
+        | Family::Dpdbg => Ok((vec![pool_rows(mc, gated)?], Vec::new())),
+        // dprtc.0 is DPL-born and no create can mint another, so no driven step exists for
+        // its detail reads to ride (tier-c-families design D15); they live here (ruling
+        // R-7.1-4 on bead dpaa2-controlplane-lvt1.16).
+        Family::Dprtc => {
+            let dprtc = dpaa2_api::core::model::ObjectRef::new(Family::Dprtc, 0);
+            let detail = mc
+                .read(&dpaa2_api::contract::Probe::DprtcAttributes { dprtc })
+                .map(|r| format!("{r:?}"));
+            let reads = vec![
+                pool_rows(mc, gated)?,
+                (format!("read(DprtcAttributes {dprtc})"), read(detail)?),
+            ];
             Ok((reads, Vec::new()))
         }
     }
 }
+
+/// The root pool rows of `family` through `mc`, without the discovery-side `drawn`.
+fn pool_rows(
+    mc: &dyn ObserveMc,
+    family: dpaa2_api::core::family::Family,
+) -> Result<(String, String), String> {
+    let rows = mc
+        .observe_pool(None, family)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .map(|o| (o.object, o.label.clone(), o.plugged))
+        .collect::<Vec<_>>();
+    Ok((format!("observe_pool({family})"), format!("{rows:?}")))
+}
+
+/// A backend the observe differential reads through: the census port and the wire reads.
+trait ObserveMc: dpaa2_api::contract::McControl + dpaa2_api::contract::WireRead {}
+
+impl<T: dpaa2_api::contract::McControl + dpaa2_api::contract::WireRead> ObserveMc for T {}
 
 /// The live byte-differential of the portal's observe capture beside the transcript, as
 /// one transcript line whose `error` names a broken law or a missing capture.
@@ -1968,6 +2006,7 @@ mod tests {
             false,
             true,
             None,
+            None,
         );
         assert_eq!(refused, Err("lock-probe is not wired for dpni".to_owned()));
         assert!(
@@ -1983,6 +2022,33 @@ mod tests {
                 "--lock-probe",
             ])
             .is_ok()
+        );
+    }
+
+    /// `--refusal-probes` admits a family only when the export declares probes for it
+    /// (ruling R-7.1-1 on bead dpaa2-controlplane-lvt1.16).
+    #[test]
+    fn livediff_refusal_probes_admits_declared_families_only() {
+        let parse = |fam| {
+            Cli::try_parse_from([
+                "v",
+                "livediff",
+                "--trace",
+                "t.json",
+                "--route",
+                "dpni=portal",
+                "--transcript",
+                "r",
+                "--refusal-probes",
+                fam,
+            ])
+        };
+        assert!(parse("dpaiop").is_ok());
+        assert!(parse("dprtc").is_ok());
+        let refused = parse("dpni").err().unwrap().to_string();
+        assert!(
+            refused.contains("no declared refusal probes for dpni"),
+            "{refused}"
         );
     }
 
@@ -2262,6 +2328,22 @@ mod tests {
             let reads = family_reads(family, run, &mc, &mc);
             assert!(reads.is_ok(), "{family}: {reads:?}");
         }
+        // dprtc's arm reads the DPL-born dprtc.0's session (ruling R-7.1-4 on bead
+        // dpaa2-controlplane-lvt1.16).
+        let (reads, gaps) =
+            family_reads(dpaa2_api::core::family::Family::Dprtc, run, &mc, &mc).unwrap();
+        assert_eq!(
+            reads,
+            [
+                ("observe_pool(dprtc)".to_owned(), "[]".to_owned()),
+                (
+                    "read(DprtcAttributes dprtc.0)".to_owned(),
+                    "DprtcAttributes(DprtcAttributes { id: Some(0), version: Some((2, 0)) })"
+                        .to_owned()
+                ),
+            ]
+        );
+        assert_eq!(gaps, Vec::<String>::new());
     }
 
     /// The dpni leg reads every census dpni's link state and names no gap.

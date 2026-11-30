@@ -13,7 +13,8 @@
 use dpaa2_hal::{Capabilities, McStatus};
 use dpaa2_mc::portal_judgment::{HeldCapabilities, Refusal, judge};
 
-use super::capture::PortalStep;
+use super::adapter::{ExpectedStatus, RefusalProbe};
+use super::capture::{Corpus, PortalStep};
 
 /// The command header's STATUS byte offset (DPAA2 manual §5.5, Table 2).
 const STATUS: usize = 2;
@@ -99,4 +100,83 @@ pub fn referee_refusal(
             inferred,
         }
     })
+}
+
+/// The tap verdict on one declared refusal probe's bracket (tier-c-families design D6;
+/// ruling R-7.1-1 on bead dpaa2-controlplane-lvt1.16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeVerdict {
+    /// The refused pair, refereed: a pass only when the inference agrees with a witnessed
+    /// status equal to the declared one.
+    Refereed {
+        /// The CUE-declared status.
+        expected: McStatus,
+        /// The referee's verdict on the pair.
+        verdict: RefusalVerdict,
+    },
+    /// The probe was answered where the declaration expects a refusal.
+    Answered {
+        /// The CUE-declared status.
+        expected: McStatus,
+    },
+    /// The module-linked unknown: the tapped return and STATUS byte, banked with no pass
+    /// or fail.
+    Banked {
+        /// The value the ioctl returned.
+        ret: i64,
+        /// The response's STATUS byte.
+        status: u8,
+    },
+}
+
+impl ProbeVerdict {
+    /// Whether the probe passed; `None` for a banked unknown.
+    #[must_use]
+    pub fn pass(&self) -> Option<bool> {
+        match self {
+            Self::Refereed {
+                expected,
+                verdict: RefusalVerdict::Agreed { witnessed, .. },
+            } => Some(witnessed == expected),
+            Self::Refereed { .. } | Self::Answered { .. } => Some(false),
+            Self::Banked { .. } => None,
+        }
+    }
+}
+
+/// Referees one declared `probe` over the corpus its tap bracket banked: the one step
+/// carrying the probe's catalogue word against the declared status, through
+/// [`referee_refusal`].
+///
+/// # Errors
+///
+/// Returns an error when the bracket holds no step or several with the probe's word, or
+/// when [`referee_refusal`] refuses the step.
+pub fn referee_probe(
+    probe: &RefusalProbe,
+    bracket: &Corpus,
+    required: Capabilities,
+    caps: HeldCapabilities,
+) -> Result<ProbeVerdict, String> {
+    let mut hits = bracket.steps.iter().filter(|s| s.cmd_id == probe.word);
+    let (Some(step), None) = (hits.next(), hits.next()) else {
+        return Err(format!(
+            "probe {}: the bracket holds no single {:#06x} frame",
+            probe.id, probe.word
+        ));
+    };
+    match probe.expected {
+        ExpectedStatus::Unknown => Ok(ProbeVerdict::Banked {
+            ret: step.ret,
+            status: *step
+                .rsp
+                .get(STATUS)
+                .ok_or_else(|| format!("probe {}: response has no STATUS byte", probe.id))?,
+        }),
+        ExpectedStatus::Status(expected) if step.refusal().is_none() => {
+            Ok(ProbeVerdict::Answered { expected })
+        }
+        ExpectedStatus::Status(expected) => referee_refusal(step, required, caps)
+            .map(|verdict| ProbeVerdict::Refereed { expected, verdict }),
+    }
 }

@@ -35,6 +35,8 @@ use std::sync::LazyLock;
 use dpaa2_api::contract::{CreateShape, Primitive, RestoolCreateFlags};
 use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use dpaa2_api::families::{dpci, dpdcei, dpdmai};
+use dpaa2_hal::{DpaiopCreate, McStatus};
+use dpaa2_mc::ProbeAct;
 use serde_json::Value;
 
 /// The 16 MC object families (object-model.md §3).
@@ -871,6 +873,143 @@ pub(crate) fn tier_c_shape(fam: Family) -> Result<Option<CreateShape>, String> {
         }
         _ => None,
     })
+}
+
+/// The MC status a declared refusal probe expects the tap to witness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpectedStatus {
+    /// The declared status.
+    Status(McStatus),
+    /// The module-linked unknown: either outcome banks.
+    Unknown,
+}
+
+/// One refusal probe the lx2160a export declares (tier-c-families design D3; ruling R-7.1-1
+/// on bead dpaa2-controlplane-lvt1.16), parsed through typed constructors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusalProbe {
+    /// The declaration's id.
+    pub id: String,
+    /// The family probed.
+    pub family: Family,
+    /// The catalogued verb, `family.verb`.
+    pub verb: String,
+    /// The catalogue word the tap referee matches the probe's frame by.
+    pub word: u16,
+    /// The portal leg's frame.
+    pub act: ProbeAct,
+    /// The restool leg's argv; `None` for a portal-only probe.
+    pub restool: Option<Vec<String>>,
+    /// The status the tap must witness.
+    pub expected: ExpectedStatus,
+}
+
+/// The portal frame a catalogued verb and its declared operands build; a verb with no
+/// frame here fails the parse.
+fn probe_act(verb: &str, ops: &Value) -> Result<ProbeAct, String> {
+    let op = |key: &str| {
+        ops.get(key)
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or_else(|| format!("{verb} declares no u32 operand {key}"))
+    };
+    Ok(match verb {
+        "dpaiop.create" => ProbeAct::CreateDpaiop(DpaiopCreate {
+            aiop_id: op("aiop_id")?,
+            aiop_container_id: op("aiop_container_id")?,
+        }),
+        "dpaiop.destroy" => ProbeAct::DestroyDpaiop(op("object_id")?),
+        "dpaiop.open" => ProbeAct::OpenDpaiop(op("object_id")?),
+        "dpaiop.get_api_version" => ProbeAct::DpaiopApiVersion,
+        "dprtc.create" => ProbeAct::CreateDprtc,
+        other => return Err(format!("no portal probe frame for {other}")),
+    })
+}
+
+/// Parses one `refusal_probes` entry of the IR export.
+fn refusal_probe(row: &Value) -> Result<RefusalProbe, String> {
+    let text = |key: &str| {
+        row.get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("refusal probe {row} has no {key}"))
+    };
+    let id = text("id")?;
+    let verb = text("verb")?;
+    let word = row
+        .get("word")
+        .and_then(Value::as_u64)
+        .and_then(|w| u16::try_from(w).ok())
+        .ok_or_else(|| format!("refusal probe {id} has no u16 word"))?;
+    let expected = match text("expected")? {
+        "unknown" => ExpectedStatus::Unknown,
+        hex => ExpectedStatus::Status(McStatus::from_code(
+            hex.strip_prefix("0x")
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+                .ok_or_else(|| format!("refusal probe {id} expects `{hex}`, no status"))?,
+        )),
+    };
+    let restool = match (text("legs")?, row.get("restool")) {
+        ("portal-only", None) => None,
+        ("both", Some(argv)) => Some(
+            serde_json::from_value(argv.clone())
+                .map_err(|e| format!("refusal probe {id} restool argv: {e}"))?,
+        ),
+        (legs, _) => {
+            return Err(format!(
+                "refusal probe {id}: legs `{legs}` and argv disagree"
+            ));
+        }
+    };
+    Ok(RefusalProbe {
+        id: id.to_owned(),
+        family: family_from_str(text("family")?)?,
+        verb: verb.to_owned(),
+        word,
+        act: probe_act(verb, &row["operands"])?,
+        restool,
+        expected,
+    })
+}
+
+/// Every refusal probe the lx2160a export declares, parsed once.
+static REFUSAL_PROBES: LazyLock<Result<Vec<RefusalProbe>, String>> = LazyLock::new(|| {
+    let ir: Value = serde_json::from_str(SILICON_JSON).map_err(|e| e.to_string())?;
+    ir["refusal_probes"]
+        .as_object()
+        .ok_or("the IR export declares no refusal_probes")?
+        .values()
+        .map(refusal_probe)
+        .collect()
+});
+
+/// The refusal probes the lx2160a export declares for `fam`, in declaration-id order.
+///
+/// # Errors
+///
+/// Fails when the export does not parse or declares no probe for `fam`.
+pub fn refusal_probes(fam: Family) -> Result<Vec<RefusalProbe>, String> {
+    let probes: Vec<_> = REFUSAL_PROBES
+        .as_ref()
+        .map_err(Clone::clone)?
+        .iter()
+        .filter(|p| p.family == fam)
+        .cloned()
+        .collect();
+    if probes.is_empty() {
+        return Err(format!("no declared refusal probes for {}", fam.as_str()));
+    }
+    Ok(probes)
+}
+
+/// Parses a family by restool name for `--refusal-probes`, refusing one the export
+/// declares no probe for.
+///
+/// # Errors
+///
+/// Fails on an unknown family or one with no declared probe.
+pub fn probed_family(fam: &str) -> Result<Family, String> {
+    let fam = family_from_str(fam.trim())?;
+    refusal_probes(fam).map(|_| fam)
 }
 
 /// How the online driver takes a model action (mc-portal-backend design D16):
