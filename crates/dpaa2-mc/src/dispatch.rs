@@ -36,7 +36,7 @@ pub enum Backend {
 
 /// The ledger projected per family, transcribed from the exported ledger and re-derived
 /// against it by a `cfg(test)` check (mc-portal-backend design D5).
-pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
+pub const LEDGER_PROJECTION: [(Family, Backend); 16] = [
     (Family::Dprc, Backend::Portal),
     (Family::Dpni, Backend::Portal),
     (Family::Dpmac, Backend::Portal),
@@ -47,6 +47,12 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 10] = [
     (Family::Dpseci, Backend::Portal),
     (Family::Dpsw, Backend::Portal),
     (Family::Dpdmux, Backend::Portal),
+    (Family::Dpaiop, Backend::Restool),
+    (Family::Dpci, Backend::Restool),
+    (Family::Dpdcei, Backend::Restool),
+    (Family::Dpdmai, Backend::Restool),
+    (Family::Dprtc, Backend::Restool),
+    (Family::Dpdbg, Backend::Restool),
 ];
 
 /// A dprc leg that follows a composed create (portal-carried-surface design D4). Each
@@ -653,7 +659,7 @@ mod tests {
     }
 
     /// Where `projection` disagrees with `rows`: a family whose rows are not all its backend
-    /// (a mixed family included), or a portal row of a family the projection omits.
+    /// (a mixed family included), or a routed row of a family the projection omits.
     fn projection_drift(
         projection: &[(Family, Backend)],
         rows: &[(String, String)],
@@ -673,14 +679,18 @@ mod tests {
                 ));
             }
         }
-        for (family, backend) in rows {
-            // dpmng rides the fixed startup assertion, outside ledger dispatch (ADR-0004 §4).
-            if backend == "portal"
-                && family != "dpmng"
-                && !projection.iter().any(|(f, _)| f.as_str() == family)
-            {
-                red.push(format!("{family}: portal in the ledger, not projected"));
-            }
+        let unprojected: BTreeSet<&str> = rows
+            .iter()
+            // dpmng rides the fixed startup assertion (ADR-0004 §4); all-unreachable is a disposition, not a route (ADR-0026).
+            .filter(|(f, b)| {
+                b != "unreachable"
+                    && f != "dpmng"
+                    && !projection.iter().any(|(p, _)| p.as_str() == f)
+            })
+            .map(|(f, _)| f.as_str())
+            .collect();
+        for family in unprojected {
+            red.push(format!("{family}: in the ledger, not projected"));
         }
         red
     }
@@ -714,6 +724,13 @@ mod tests {
             ("dpni".to_owned(), "unreachable".to_owned()),
         ];
         let red = projection_drift(&[(Family::Dpni, Backend::Portal)], &rows);
+        assert!(red.is_empty(), "{red:#?}");
+    }
+
+    #[test]
+    fn an_unprojected_all_unreachable_family_is_not_drift() {
+        let rows = [("dprtc".to_owned(), "unreachable".to_owned())];
+        let red = projection_drift(&[], &rows);
         assert!(red.is_empty(), "{red:#?}");
     }
 
@@ -1270,8 +1287,8 @@ mod tests {
     }
 
     // One family flipped onto the portal: its creates, destroys, and MAC writes ride the
-    // portal, and so does every dprc-owned step since the dprc flip; every family outside
-    // the ledger stays on restool (mc-portal-backend design D8, D16).
+    // portal, and so does every dprc-owned step since the dprc flip; an in-ledger family the
+    // projection routes to restool stays there (mc-portal-backend design D8, D16).
     #[test]
     fn primitives_route_by_the_owning_family() {
         let flipped = LEDGER_PROJECTION.map(|(family, backend)| {
@@ -1712,6 +1729,7 @@ mod tests {
     /// The campaign families still on restool while `rows` flip dprc, as `family: unflipped`:
     /// dprc's backend-local cross-family reads are safe only with dprc last
     /// (portal-carried-surface design D3, D4; ruling R-3.7-3).
+    /// The law binds portal-projected families; a restool-projected one joins it when its row flips.
     fn dprc_flips_early(rows: &[(String, String)]) -> Vec<String> {
         let on_portal = |family: Family| {
             rows.iter()
@@ -1722,6 +1740,7 @@ mod tests {
         }
         LEDGER_PROJECTION
             .iter()
+            .filter(|(_, backend)| *backend == Backend::Portal)
             .map(|(family, _)| *family)
             .filter(|family| *family != Family::Dprc && !on_portal(*family))
             .map(|family| format!("{family}: unflipped"))
@@ -1735,7 +1754,11 @@ mod tests {
         assert_eq!(dprc_flips_early(&ledger()), Vec::<String>::new());
         let row = |family: Family| (family.as_str().to_owned(), "portal".to_owned());
         let early = dprc_flips_early(&[row(Family::Dprc), row(Family::Dpio)]);
-        assert_eq!(early.len(), LEDGER_PROJECTION.len() - 2, "{early:?}");
+        let on_portal = LEDGER_PROJECTION
+            .iter()
+            .filter(|(_, backend)| *backend == Backend::Portal)
+            .count();
+        assert_eq!(early.len(), on_portal - 2, "{early:?}");
         assert!(early.contains(&"dpmac: unflipped".to_owned()), "{early:?}");
         assert!(!early.iter().any(|e| e.starts_with("dpio")), "{early:?}");
         let all: Vec<_> = LEDGER_PROJECTION.iter().map(|(f, _)| row(*f)).collect();
