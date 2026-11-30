@@ -107,7 +107,7 @@ impl PromotedTrace {
 /// [`Provenance`] in the file, kebab-cased (`observed-fake`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum ProvenanceDto {
+pub(crate) enum ProvenanceDto {
     ObservedLive,
     ObservedFake,
     DecodedCorpus,
@@ -161,7 +161,7 @@ enum BindDto {
 /// attempts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct EntryDto {
+pub(crate) struct EntryDto {
     record: RecordDto,
     attempts: Vec<AttemptDto>,
 }
@@ -482,6 +482,26 @@ impl fmt::Display for ReplayFailure {
     }
 }
 
+/// The journal's rows as file rows; the trace witness shares them (ADR-0027).
+pub(crate) fn entries(journal: &RunJournal) -> Vec<EntryDto> {
+    journal
+        .entries()
+        .map(|e| EntryDto {
+            record: (&e.record).into(),
+            attempts: e.attempts.iter().map(Into::into).collect(),
+        })
+        .collect()
+}
+
+/// The journal file rows rebuild; captures re-derive from the attempts.
+pub(crate) fn rebuild(rows: &[EntryDto]) -> RunJournal {
+    let mut journal = RunJournal::new();
+    for e in rows {
+        journal.append(e.record.into(), e.attempts.iter().map(Into::into).collect());
+    }
+    journal
+}
+
 /// Lifts and checks `journal` on both machines and renders the admitted verdict.
 fn derive(init: &MachineView, journal: &RunJournal) -> Result<VerdictDto, PromotionError> {
     let steps = lift::lift(journal).map_err(PromotionError::Unliftable)?;
@@ -543,13 +563,7 @@ pub fn promote(
             })
             .collect(),
         edges: init.edges.iter().copied().collect(),
-        journal: journal
-            .entries()
-            .map(|e| EntryDto {
-                record: (&e.record).into(),
-                attempts: e.attempts.iter().map(Into::into).collect(),
-            })
-            .collect(),
+        journal: entries(journal),
         verdict,
     })
 }
@@ -586,10 +600,7 @@ pub fn replay(trace: &PromotedTrace) -> Result<(), ReplayFailure> {
             .collect(),
         edges: trace.edges.iter().copied().collect(),
     };
-    let mut journal = RunJournal::new();
-    for e in &trace.journal {
-        journal.append(e.record.into(), e.attempts.iter().map(Into::into).collect());
-    }
+    let journal = rebuild(&trace.journal);
     let derived = derive(&init, &journal).map_err(|e| fail(e.step(), e.to_string()))?;
     for (machine, recorded, derived) in [
         ("lifecycle", &trace.verdict.lifecycle, &derived.lifecycle),

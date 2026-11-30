@@ -8,6 +8,8 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Parser, Subcommand, ValueEnum};
+use dpaa2_api::contract::{Recording, WireControl};
+use dpaa2_trace::{CaptureSource, Provenance};
 use dpaa2_verify::board::driver::Southbound;
 use dpaa2_verify::board::generate::{self, Hook, RecoveryGuarantee, SuiteKind, SuiteSpec};
 use dpaa2_verify::board::safety::{RunClass, TrafficClass};
@@ -196,6 +198,11 @@ enum Command {
         /// the rest on the ledger default (the migration campaign shape).
         #[arg(long, conflicts_with = "southbound")]
         southbound_route: Option<String>,
+        /// Journal witness file: the trace walk runs through the recording layer and its
+        /// run journal is written here at run end, early stops included (bead
+        /// dpaa2-controlplane-4dy6.13). Judged offline; absent, nothing is journaled.
+        #[arg(long)]
+        journal: Option<PathBuf>,
     },
     /// Run the live differential (mc-portal-backend design D7, D8): one trace
     /// runs over the ledger, then again with one family routed, both legs under
@@ -546,6 +553,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             transcript,
             southbound,
             southbound_route,
+            journal,
         } => {
             let southbound = match (southbound_route, southbound) {
                 (Some(spec), _) => {
@@ -621,22 +629,26 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                         &southbound.projection(),
                         false,
                     );
-                    dpaa2_verify::board::driver::drive_trace(
+                    let journal = journal.as_deref().map(|p| (p, Provenance::ObservedLive));
+                    drive_wire(
                         &parsed,
                         cfg,
-                        &wire,
+                        wire,
                         &mut board,
                         &mut StdinPrompt,
                         &mut out,
+                        journal,
                     )?
                 } else {
-                    dpaa2_verify::board::driver::drive_trace(
+                    let journal = journal.as_deref().map(|p| (p, Provenance::ObservedLive));
+                    drive_wire(
                         &parsed,
                         cfg,
-                        &restool,
+                        restool,
                         &mut board,
                         &mut StdinPrompt,
                         &mut out,
+                        journal,
                     )?
                 }
             };
@@ -695,6 +707,38 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             lock_probe,
         ),
         Command::Snapshot { what } => run_snapshot(what),
+    }
+}
+
+/// Walks `trace` through `wire`. With a journal path, the walk runs through the recording
+/// layer and the run's journal witness lands there at run end, early stops included; a
+/// failed write is an error (trace-conformance spec; ADR-0027; bead
+/// dpaa2-controlplane-4dy6.13). Without one, `wire` is walked bare.
+#[allow(clippy::too_many_arguments)] // one argument per seam the walk drives
+fn drive_wire<W: WireControl + CaptureSource>(
+    trace: &dpaa2_verify::board::adapter::MbtTrace,
+    cfg: dpaa2_verify::board::driver::DriveConfig,
+    wire: W,
+    board: &mut dyn dpaa2_verify::board::driver::BoardIo,
+    prompt: &mut dyn dpaa2_verify::board::driver::Prompt,
+    out: &mut dyn std::io::Write,
+    journal: Option<(&Path, Provenance)>,
+) -> Result<dpaa2_verify::board::driver::Outcome, String> {
+    use dpaa2_verify::board::driver::drive_trace;
+    let Some((path, provenance)) = journal else {
+        return drive_trace(trace, cfg, &wire, board, prompt, out);
+    };
+    let handle = dpaa2_api::contract::JournalHandle::default();
+    let recorded = Recording::new(wire, std::rc::Rc::clone(&handle));
+    let outcome = drive_trace(trace, cfg, &recorded, board, prompt, out);
+    let written =
+        dpaa2_verify::intent::witness::to_json(provenance, &handle.borrow()).and_then(|t| {
+            std::fs::write(path, t).map_err(|e| format!("writing {}: {e}", path.display()))
+        });
+    match (outcome, written) {
+        (outcome, Ok(())) => outcome,
+        (Ok(_), Err(e)) => Err(e),
+        (Err(walk), Err(e)) => Err(format!("{walk}; {e}")),
     }
 }
 
@@ -2160,5 +2204,182 @@ mod tests {
         // --out is required for render; diff needs both files.
         assert!(Cli::try_parse_from(["v", "snapshot", "render"]).is_err());
         assert!(Cli::try_parse_from(["v", "snapshot", "diff", "a.json"]).is_err());
+    }
+
+    /// A fake wire that logs one frame per carried step into a log the test also holds.
+    struct TapWire(
+        dpaa2_api::contract::fake::FakeWire,
+        std::rc::Rc<std::cell::RefCell<dpaa2_trace::CaptureLog>>,
+    );
+
+    impl WireControl for TapWire {
+        fn actuate(&self, step: &dpaa2_api::contract::Primitive) -> dpaa2_api::contract::Actuated {
+            self.1
+                .borrow_mut()
+                .append([1; 64], [0; 64], "dprc", "create_cont");
+            self.0.actuate(step)
+        }
+    }
+
+    impl CaptureSource for TapWire {
+        fn drain_captures(&self) -> Vec<dpaa2_trace::Capture> {
+            self.1.borrow_mut().drain()
+        }
+    }
+
+    /// Answers every `dprc show` with the two containers the fake wire mints.
+    struct ShowBoard;
+
+    impl dpaa2_verify::board::driver::BoardIo for ShowBoard {
+        fn restool(&mut self, _: &[String]) -> dpaa2_verify::board::driver::RestoolRun {
+            dpaa2_verify::board::driver::RestoolRun {
+                ok: true,
+                stdout: "dprc.2   unplugged\ndprc.3   unplugged\n".to_owned(),
+                stderr: String::new(),
+            }
+        }
+        fn exec(&mut self, _: &[String]) -> (Option<i32>, String) {
+            unreachable!("a trace walk runs no hand-authored command")
+        }
+        fn sysfs_write(&mut self, _: &str, _: &str) -> bool {
+            true
+        }
+        fn sysfs_read(&mut self, _: &str) -> Option<String> {
+            None
+        }
+        fn settle(&mut self) {}
+    }
+
+    /// Scripted operator: answers each confirmation in turn, then steps.
+    struct Answers(Vec<dpaa2_verify::board::driver::Decision>);
+
+    impl dpaa2_verify::board::driver::Prompt for Answers {
+        fn confirm(&mut self, _: &str, _: bool) -> dpaa2_verify::board::driver::Decision {
+            if self.0.is_empty() {
+                dpaa2_verify::board::driver::Decision::Step
+            } else {
+                self.0.remove(0)
+            }
+        }
+        fn note(&mut self, _: &str) {}
+    }
+
+    /// init: dprc.1; two steps, each creating a child container.
+    fn two_creates() -> dpaa2_verify::board::adapter::MbtTrace {
+        use dpaa2_verify::board::adapter::{
+            BindView, MachineView, MbtStep, MbtTrace, ModelAction, ObjRef, ObjView,
+        };
+        let dprc = |num| ObjRef {
+            fam: dpaa2_api::core::family::Family::Dprc,
+            num,
+        };
+        let view = |parent, plugged| ObjView {
+            parent,
+            plugged,
+            bus_visible: true,
+            bind: BindView::Unbound,
+            link_up: false,
+        };
+        let mut init = MachineView::default();
+        init.objs.insert(dprc(1), view(None, true));
+        let mut first = init.clone();
+        first.objs.insert(dprc(100), view(Some(dprc(1)), false));
+        let mut second = first.clone();
+        second.objs.insert(dprc(101), view(Some(dprc(1)), false));
+        let step = |post| MbtStep {
+            action: ModelAction::CreateContainer { parent: dprc(1) },
+            post,
+        };
+        MbtTrace {
+            init,
+            steps: vec![step(first), step(second)],
+        }
+    }
+
+    /// One `drive_wire` run over a fresh fake: its outcome and the frames left undrained.
+    fn drive_fake(
+        journal: Option<&Path>,
+        answers: Vec<dpaa2_verify::board::driver::Decision>,
+    ) -> (dpaa2_verify::board::driver::Outcome, usize) {
+        let log = std::rc::Rc::new(std::cell::RefCell::new(dpaa2_trace::CaptureLog::new(
+            Provenance::ObservedFake,
+        )));
+        let wire = TapWire(
+            dpaa2_api::contract::fake::FakeWire::new(2),
+            std::rc::Rc::clone(&log),
+        );
+        let cfg = dpaa2_verify::board::driver::DriveConfig {
+            run: RunClass {
+                class: TrafficClass::ObjectLifecycleOnly,
+                flagged: false,
+            },
+            learning: true,
+            southbound: Southbound::Restool,
+            complete: false,
+            rebind_settles: 3,
+        };
+        let outcome = drive_wire(
+            &two_creates(),
+            cfg,
+            wire,
+            &mut ShowBoard,
+            &mut Answers(answers),
+            &mut Vec::new(),
+            journal.map(|p| (p, Provenance::ObservedFake)),
+        )
+        .unwrap();
+        let undrained = log.borrow_mut().drain_attempts().len();
+        (outcome, undrained)
+    }
+
+    /// `--journal` writes a witness of every journaled step that parses back to the live
+    /// journal; an early stop writes what ran; absent, nothing is written and nothing drains
+    /// the wire (bead dpaa2-controlplane-4dy6.13).
+    #[test]
+    fn drive_journal_writes_a_witness_only_when_asked() {
+        use dpaa2_api::core::model::DprcId;
+        use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
+        use dpaa2_verify::board::driver::{Decision, Outcome};
+        let dir = std::env::temp_dir().join(format!("dpaa2-verify-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("run.json");
+
+        let (outcome, undrained) = drive_fake(Some(&path), Vec::new());
+        assert_eq!(outcome, Outcome::Completed);
+        assert_eq!(undrained, 0, "the recording layer drained every frame");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (journal, provenance) = dpaa2_verify::intent::witness::parse(&text).unwrap();
+        assert_eq!(provenance, Provenance::ObservedFake);
+        // The live run journals one row per create, each with the one frame its step left.
+        let mut live = RunJournal::new();
+        for (seq, n) in [(0, 2), (1, 3)] {
+            let attempt = dpaa2_trace::Attempt {
+                seq,
+                command: [1; 64],
+                outcome: dpaa2_trace::Outcome::Answered([0; 64]),
+                family: "dprc",
+                verb: "create_cont",
+                provenance: Provenance::ObservedFake,
+            };
+            let record = ActuationRecord::DprcCreated {
+                dprc: DprcId::new(n),
+            };
+            live.append(record, vec![attempt]);
+        }
+        assert!(journal.entries().eq(live.entries()));
+
+        let (outcome, _) = drive_fake(Some(&path), vec![Decision::Step, Decision::Abort]);
+        assert_eq!(outcome, Outcome::Aborted(1));
+        let (journal, _) =
+            dpaa2_verify::intent::witness::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(journal.len(), 1, "an early stop keeps what ran");
+
+        std::fs::remove_file(&path).unwrap();
+        let (outcome, undrained) = drive_fake(None, Vec::new());
+        assert_eq!(outcome, Outcome::Completed);
+        assert_eq!(undrained, 2, "no recording layer drained the wire");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

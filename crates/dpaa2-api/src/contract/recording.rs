@@ -23,11 +23,14 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl};
+use crate::contract::{
+    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, Primitive,
+    WireControl,
+};
 use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::inventory::Inventory;
-use crate::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
+use crate::core::model::{DpmacId, DpniId, DprcId, Endpoint, MacAddr, ObjectRef, ObservedTopology};
 use crate::core::types::ConstructName;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
@@ -348,6 +351,89 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
     }
 }
 
+// The wire port journals here too, never in a second layer: one verb-to-record mapping
+// (plan-rollback design D3/D4; ruling R-5.2-6 on bead dpaa2-controlplane-4dy6.13).
+impl<B: WireControl + CaptureSource> WireControl for Recording<B> {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        let actuated = self.backend.actuate(step);
+        // A refused or transport-failed primitive appends nothing.
+        if let Ok(Ok(applied)) = &actuated.outcome
+            && let Some(record) = wire_record(step, *applied)
+        {
+            self.record_session(record);
+        }
+        actuated
+    }
+}
+
+/// The row a carried primitive appends: the row its [`McControl`] twin appends, or `None`
+/// where the twin journals nothing (placements, plugs, labels, locks, MAC writes,
+/// disconnects, rescans, destroys, demux edges).
+fn wire_record(step: &Primitive, applied: Applied) -> Option<ActuationRecord> {
+    // The twin's root call names no container; a child placement names its own.
+    let home = |c: DprcId| (c != DprcId::ROOT).then_some(c);
+    match (step, applied) {
+        (Primitive::CreateContainer { .. }, Applied::Created(o)) => {
+            Some(ActuationRecord::DprcCreated {
+                dprc: DprcId::new(o.ordinal()),
+            })
+        }
+        (Primitive::Create { container, .. }, Applied::Created(object)) => {
+            let container = home(*container);
+            Some(match object.family() {
+                Family::Dpni => ActuationRecord::DpniCreated {
+                    dpni: DpniId::new(object.ordinal()),
+                    container,
+                },
+                Family::Dprc => ActuationRecord::DprcCreated {
+                    dprc: DprcId::new(object.ordinal()),
+                },
+                Family::Dpbp | Family::Dpmcp | Family::Dpcon | Family::Dpio => {
+                    ActuationRecord::PoolObjectCreated { object, container }
+                }
+                Family::Dpseci => ActuationRecord::DpseciCreated { object, container },
+                Family::Dpsw => ActuationRecord::DpswCreated { object, container },
+                Family::Dpdmux => ActuationRecord::DpdmuxCreated { object, container },
+                _ => return None,
+            })
+        }
+        (Primitive::Connect { ancestor, a, b }, Applied::Done) => connect_record(*ancestor, *a, *b),
+        _ => None,
+    }
+}
+
+/// A connect's row by its twin: a dpsw end is `connect_switch_port`, a dpdmux end the
+/// unrecorded `connect_demux_port`, a dpni end `dprc_connect`.
+fn connect_record(ancestor: DprcId, a: Endpoint, b: Endpoint) -> Option<ActuationRecord> {
+    let is = |e: Endpoint, f| e.object().family() == f;
+    let ends = |f| {
+        if is(a, f) {
+            Some((a, b))
+        } else if is(b, f) {
+            Some((b, a))
+        } else {
+            None
+        }
+    };
+    if let Some((sw, peer)) = ends(Family::Dpsw) {
+        return Some(ActuationRecord::SwitchPortConnected {
+            ancestor,
+            dpsw: sw.object(),
+            ifx: sw.interface()?,
+            peer: peer.object(),
+        });
+    }
+    if ends(Family::Dpdmux).is_some() {
+        return None;
+    }
+    let (dpni, peer) = ends(Family::Dpni)?;
+    Some(ActuationRecord::Connected {
+        ancestor,
+        dpni: DpniId::new(dpni.object().ordinal()),
+        peer: peer.object(),
+    })
+}
+
 impl<B: KernelControl> KernelControl for Recording<B> {
     fn bind(&self, dpni: DpniId) -> Result<(), Error> {
         self.backend.bind(dpni)?;
@@ -420,10 +506,10 @@ mod tests {
     use std::rc::Rc;
 
     use crate::contract::fake::FakeBackend;
-    use crate::contract::{KernelControl, McControl};
+    use crate::contract::{Actuated, KernelControl, McControl, Primitive, WireControl};
     use crate::core::error::Error;
     use crate::core::family::Family;
-    use crate::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr};
+    use crate::core::model::{DpmacId, DpniId, DprcId, Endpoint, LinkType, MacAddr, ObjectRef};
     use crate::core::types::ConstructName;
     use crate::families::dpdmux::KERNEL_CFG;
     use crate::families::dpni::DpniCfg;
@@ -563,5 +649,160 @@ mod tests {
         backend.netdev_of(dpni).unwrap();
 
         assert_eq!(rows(&journal), vec![ActuationRecord::DpniBound { dpni }]);
+    }
+
+    /// A wire double: the fake wire's outcomes, one logged frame per carried step, and an
+    /// optional transport failure on every step.
+    struct Wire {
+        fake: crate::contract::fake::FakeWire,
+        log: RefCell<dpaa2_trace::CaptureLog>,
+        down: bool,
+    }
+
+    impl Wire {
+        fn new(fake: crate::contract::fake::FakeWire) -> Self {
+            Self {
+                fake,
+                log: RefCell::new(dpaa2_trace::CaptureLog::new(
+                    dpaa2_trace::Provenance::Synthetic,
+                )),
+                down: false,
+            }
+        }
+    }
+
+    impl WireControl for Wire {
+        fn actuate(&self, step: &Primitive) -> Actuated {
+            self.log
+                .borrow_mut()
+                .append([1; 64], [0; 64], "dprc", "step");
+            if self.down {
+                return Actuated {
+                    outcome: Err(Error::Backend("transport down".to_owned())),
+                    evidence: Vec::new(),
+                };
+            }
+            self.fake.actuate(step)
+        }
+    }
+
+    impl dpaa2_trace::CaptureSource for Wire {
+        fn drain_captures(&self) -> Vec<dpaa2_trace::Capture> {
+            self.log.borrow_mut().drain()
+        }
+    }
+
+    fn end(family: Family, num: u32, ifx: Option<u32>) -> Endpoint {
+        Endpoint::new(ObjectRef::new(family, num), ifx)
+    }
+
+    // Ruling R-5.2-6: a carried create journals its twin's row with the observed id, and the
+    // row embeds the attempts its session left (ADR-0027).
+    #[test]
+    fn wire_creates_journal_their_twin_rows() {
+        let journal = handle();
+        let wire = Recording::new(
+            Wire::new(crate::contract::fake::FakeWire::new(4)),
+            Rc::clone(&journal),
+        );
+        let child = DprcId::new(2);
+        wire.actuate(&Primitive::CreateContainer {
+            parent: DprcId::ROOT,
+            flags: None,
+        });
+        for (family, container) in [(Family::Dpni, child), (Family::Dpbp, DprcId::ROOT)] {
+            wire.actuate(&Primitive::Create {
+                family,
+                container,
+                flags: None,
+                shape: None,
+            });
+        }
+        assert_eq!(
+            rows(&journal),
+            vec![
+                ActuationRecord::DprcCreated {
+                    dprc: DprcId::new(4)
+                },
+                ActuationRecord::DpniCreated {
+                    dpni: DpniId::new(5),
+                    container: Some(child),
+                },
+                ActuationRecord::PoolObjectCreated {
+                    object: ObjectRef::new(Family::Dpbp, 6),
+                    container: None,
+                },
+            ],
+        );
+        assert!(journal.borrow().entries().all(|e| e.attempts.len() == 1));
+    }
+
+    // Spec "A failed verb leaves no journal row": a refused and a transport-failed primitive
+    // both append nothing.
+    #[test]
+    fn a_failed_primitive_leaves_no_row() {
+        let create = Primitive::CreateContainer {
+            parent: DprcId::ROOT,
+            flags: None,
+        };
+        let journal = handle();
+        let refusing = Recording::new(
+            Wire::new(crate::contract::fake::FakeWire::refusing(0x6)),
+            Rc::clone(&journal),
+        );
+        refusing.actuate(&create);
+        let mut down = Wire::new(crate::contract::fake::FakeWire::new(4));
+        down.down = true;
+        Recording::new(down, Rc::clone(&journal)).actuate(&create);
+        assert_eq!(rows(&journal), Vec::new());
+    }
+
+    // Connects map as their twins do; a demux edge and every teardown or placement
+    // primitive journal nothing.
+    #[test]
+    fn wire_connects_journal_by_twin_and_teardown_journals_nothing() {
+        let journal = handle();
+        let wire = Recording::new(
+            Wire::new(crate::contract::fake::FakeWire::new(4)),
+            Rc::clone(&journal),
+        );
+        let anc = DprcId::new(2);
+        let connect = |a, b| Primitive::Connect {
+            ancestor: anc,
+            a,
+            b,
+        };
+        for step in [
+            connect(end(Family::Dpmac, 3, None), end(Family::Dpni, 1, None)),
+            connect(end(Family::Dpni, 1, None), end(Family::Dpsw, 0, Some(2))),
+            connect(end(Family::Dpdmux, 0, Some(1)), end(Family::Dpni, 1, None)),
+            Primitive::Destroy {
+                object: ObjectRef::new(Family::Dpni, 1),
+            },
+            Primitive::SetPlugged {
+                container: anc,
+                object: ObjectRef::new(Family::Dpni, 1),
+                plugged: true,
+            },
+            Primitive::Rescan,
+        ] {
+            wire.actuate(&step);
+        }
+        assert_eq!(
+            rows(&journal),
+            vec![
+                ActuationRecord::Connected {
+                    ancestor: anc,
+                    dpni: DpniId::new(1),
+                    peer: ObjectRef::new(Family::Dpmac, 3),
+                },
+                ActuationRecord::SwitchPortConnected {
+                    ancestor: anc,
+                    dpsw: ObjectRef::new(Family::Dpsw, 0),
+                    ifx: 2,
+                    peer: ObjectRef::new(Family::Dpni, 1),
+                },
+            ],
+        );
     }
 }

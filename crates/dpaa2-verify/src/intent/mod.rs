@@ -62,3 +62,6 @@ pub mod promotion;
 /// Reader, TOML emitter, and verdict matcher for frozen raw-conformance ITF
 /// traces (intent-layer task 3.3e).
 pub mod raw_itf;
+/// The journal witness (trace-consolidation task 5.2): a board drive's run journal frozen as
+/// a results-dir file for offline judgment (ADR-0027).
+pub mod witness;
