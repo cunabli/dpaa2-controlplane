@@ -122,10 +122,15 @@ import (
 #LedgerRow: {
 	id!:      =~"^[a-z0-9]+\\.[a-z0-9_]+$"
 	version!: uint & <=0xf
-	backend!: "restool" | "portal"
+	backend!: "restool" | "portal" | "unreachable"
 	evidence: [...#Evidence]
 	if backend == "portal" {
 		evidence: list.MinItems(1)
+	}
+	// The token is unmintable on this silicon: an invariant plus a witnessed
+	// refusal prove it (ADR-0026).
+	if backend == "unreachable" {
+		evidence: list.MinItems(2)
 	}
 }
 

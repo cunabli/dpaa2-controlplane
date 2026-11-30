@@ -105,6 +105,16 @@ fn premature_flips(ledger: &[LedgerRow]) -> Vec<String> {
         .collect()
 }
 
+/// Unreachable rows short of their structural proof: an invariant plus a
+/// witnessed refusal (ADR-0026).
+fn unproven_unreachables(ledger: &[LedgerRow]) -> Vec<String> {
+    ledger
+        .iter()
+        .filter(|row| row.backend == "unreachable" && row.evidence < 2)
+        .map(|row| row.id.clone())
+        .collect()
+}
+
 /// Catalogued verbs of a family with any portal row that the compiled sums
 /// do not encode.
 fn undercounted_verbs(
@@ -196,6 +206,11 @@ fn the_exported_ledger_flips_no_portal_row_without_evidence() {
 }
 
 #[test]
+fn the_exported_ledger_rules_no_verb_unreachable_without_proof() {
+    assert_eq!(unproven_unreachables(&ledger()), Vec::<String>::new());
+}
+
+#[test]
 fn every_portal_family_has_every_catalogued_verb_encoded() {
     let red = undercounted_verbs(&ledger(), &catalogue(), &encoded());
     assert!(red.is_empty(), "catalogued but not encoded: {red:#?}");
@@ -214,6 +229,15 @@ fn a_portal_row_without_evidence_trips_the_premature_flip_check() {
         row("dpbp.close", 1, "portal", 1),
     ];
     assert_eq!(premature_flips(&ledger), ["dpbp.open"]);
+}
+
+#[test]
+fn an_unreachable_row_without_both_proofs_trips_the_unproven_check() {
+    let ledger = [
+        row("dpaiop.get_attributes", 1, "unreachable", 1),
+        row("dpaiop.get_state", 1, "unreachable", 2),
+    ];
+    assert_eq!(unproven_unreachables(&ledger), ["dpaiop.get_attributes"]);
 }
 
 #[test]

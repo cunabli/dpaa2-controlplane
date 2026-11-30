@@ -6,7 +6,7 @@
       ("which transport carries it, or proof none can"), resident in
       the lx2160a silicon export only; verify the ADR states the
       residence rule and the structural-evidence requirement.
-- [ ] 1.2 Extend the ledger schema and its `cargo test` check: accept
+- [x] 1.2 Extend the ledger schema and its `cargo test` check: accept
       `unreachable` rows gated on structural-evidence ids, refuse the
       value in the platform-neutral catalogue; verify a fixture row
       without evidence ids fails the check and a catalogue row with
