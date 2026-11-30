@@ -27,7 +27,7 @@ pub struct SightingRecord {
 }
 
 /// A refusal no catalog row explains (ADR-0028; trace-consolidation design D8).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Finding {
     /// The admitted or lifted actions before the refusing step, in order.
     pub prefix: Vec<String>,

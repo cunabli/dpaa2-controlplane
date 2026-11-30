@@ -243,6 +243,27 @@ enum Command {
         #[arg(long)]
         lock_probe: bool,
     },
+    /// Triage a journal witness offline (trace-conformance spec; ADR-0025 §3/§4, ADR-0028;
+    /// bead dpaa2-controlplane-4dy6.15): an admitted run promotes into the corpus, a refusal
+    /// lands as a sighting or a finding. Every triage class exits 0; only operational errors
+    /// fail. No board I/O.
+    Conformance {
+        /// The journal witness file a drive wrote.
+        #[arg(long)]
+        witness: PathBuf,
+        /// The frozen `.itf.json` trace whose first state is the init view.
+        #[arg(long)]
+        trace: PathBuf,
+        /// The promotion name, the corpus file stem.
+        #[arg(long)]
+        name: dpaa2_verify::intent::promotion::TraceName,
+        /// Directory for `triage.json` and the sighting or finding payload.
+        #[arg(long)]
+        out: PathBuf,
+        /// The promoted-trace corpus directory.
+        #[arg(long, default_value = "data/dpaa2/lx2160a/conformance")]
+        corpus: PathBuf,
+    },
     /// Board snapshot: render the read-only capture script, fold a
     /// capture into diffable JSON, or diff two snapshots (task 6.3).
     Snapshot {
@@ -706,6 +727,28 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             dead_open,
             lock_probe,
         ),
+        Command::Conformance {
+            witness,
+            trace,
+            name,
+            out,
+            corpus,
+        } => {
+            let json = std::fs::read_to_string(&trace)
+                .map_err(|e| format!("reading {}: {e}", trace.display()))?;
+            let init = dpaa2_verify::board::adapter::parse_mbt_trace(&json)?.init;
+            let triage =
+                dpaa2_verify::intent::triage::triage(&dpaa2_verify::intent::triage::Request {
+                    witness: &witness,
+                    init: &init,
+                    name,
+                    date: &verdict::civil_date(now_secs()),
+                    out: &out,
+                    corpus: &corpus,
+                })?;
+            println!("{triage}\nsummary: {}", out.join("triage.json").display());
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Snapshot { what } => run_snapshot(what),
     }
 }
@@ -2204,6 +2247,30 @@ mod tests {
         // --out is required for render; diff needs both files.
         assert!(Cli::try_parse_from(["v", "snapshot", "render"]).is_err());
         assert!(Cli::try_parse_from(["v", "snapshot", "diff", "a.json"]).is_err());
+    }
+
+    /// The conformance subcommand needs a witness, a trace, a name, and an out dir; the
+    /// corpus defaults.
+    #[test]
+    fn conformance_parses_its_inputs() {
+        let base = [
+            "v",
+            "conformance",
+            "--witness",
+            "w.json",
+            "--trace",
+            "t.itf.json",
+            "--name",
+            "run1",
+        ];
+        let Ok(cli) = Cli::try_parse_from(base.iter().chain(&["--out", "o"])) else {
+            panic!("the full form parses");
+        };
+        let Command::Conformance { corpus, .. } = cli.command else {
+            panic!("parses as conformance");
+        };
+        assert_eq!(corpus, PathBuf::from("data/dpaa2/lx2160a/conformance"));
+        assert!(Cli::try_parse_from(base).is_err());
     }
 
     /// A fake wire that logs one frame per carried step into a log the test also holds.
