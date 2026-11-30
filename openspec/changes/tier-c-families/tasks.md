@@ -34,7 +34,7 @@
 
 ## 3. Typed shapes and routing
 
-- [ ] 3.1 Add the closed `CreateShape` variants — Dpci(Priorities)
+- [x] 3.1 Add the closed `CreateShape` variants — Dpci(Priorities)
       options-less, Dpdcei{engine, priority}, Dpdmai{priorities,
       num_queues} explicit, Dprtc and Dpdbg type-level singletons
       (dpdbg root-pinned, id 0 marshalled) — with the asymmetric dpci

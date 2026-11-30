@@ -14,6 +14,9 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpci::DpciPair;
+use crate::families::dpdcei::DpdceiCfg;
+use crate::families::dpdmai::DpdmaiCfg;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::Priorities;
 use crate::families::dpni::DpniCfg;
@@ -65,6 +68,20 @@ pub enum CreateShape {
     /// A dpcon's create, its sole operand the priority count, carried whole by both backends
     /// (rulings R-3.6-1 and R-3.6-2 on bead dpaa2-controlplane-teb.12).
     Dpcon(Priorities),
+    /// A dpci's create, its sole operand the priority count; it carries no options word,
+    /// which every flib discards (DPCI-I2; tier-c-families design D4).
+    Dpci(crate::families::dpci::Priorities),
+    /// A dpdcei's create block, engine and priority both explicit (tier-c-families design D8).
+    Dpdcei(DpdceiCfg),
+    /// A dpdmai's create block, `num_queues` always explicit (DPDMAI-I5;
+    /// tier-c-families design D8).
+    Dpdmai(DpdmaiCfg),
+    /// A dprtc's create, which takes no operands (`docs/baseline/dprtc.md` "Attribute
+    /// mutability"; tier-c-families design D8).
+    Dprtc,
+    /// A dpdbg's create, root-pinned with id 0 marshalled: restool's own create pins both
+    /// (`restool/dpdbg_commands.c` `cmd_dpdbg_create`; tier-c-families design D8).
+    Dpdbg,
 }
 
 impl CreateShape {
@@ -79,7 +96,23 @@ impl CreateShape {
             Self::Dpbp => Family::Dpbp,
             Self::Dpmcp => Family::Dpmcp,
             Self::Dpcon(_) => Family::Dpcon,
+            Self::Dpci(_) => Family::Dpci,
+            Self::Dpdcei(_) => Family::Dpdcei,
+            Self::Dpdmai(_) => Family::Dpdmai,
+            Self::Dprtc => Family::Dprtc,
+            Self::Dpdbg => Family::Dpdbg,
         }
+    }
+}
+
+impl DpciPair {
+    /// The two ends' create shapes, equal by construction (V-DPCI-2 unknown 5).
+    #[must_use]
+    pub const fn shapes(self) -> [CreateShape; 2] {
+        [
+            CreateShape::Dpci(self.priorities()),
+            CreateShape::Dpci(self.priorities()),
+        ]
     }
 }
 
@@ -333,4 +366,46 @@ pub trait WireRead {
     /// # Errors
     /// The backend's typed refusal, or [`Error::NotCarried`] for a probe it cannot carry.
     fn read(&self, probe: &Probe) -> Result<Readback, Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::families::{dpci, dpdcei, dpdmai};
+
+    #[test]
+    fn tier_c_shapes_name_their_family() {
+        let dpdcei = DpdceiCfg {
+            engine: dpdcei::Engine::Compression,
+            priority: dpdcei::Priority::new(1).expect("in range"),
+        };
+        let dpdmai = DpdmaiCfg {
+            priorities: [dpdmai::Priority::new(1).expect("in range"); 2],
+            num_queues: dpdmai::NumQueues::new(1).expect("in range"),
+        };
+        for (shape, family) in [
+            (
+                CreateShape::Dpci(dpci::Priorities::new(1).expect("in range")),
+                Family::Dpci,
+            ),
+            (CreateShape::Dpdcei(dpdcei), Family::Dpdcei),
+            (CreateShape::Dpdmai(dpdmai), Family::Dpdmai),
+            (CreateShape::Dprtc, Family::Dprtc),
+            (CreateShape::Dpdbg, Family::Dpdbg),
+        ] {
+            assert_eq!(shape.family(), family);
+        }
+    }
+
+    /// An asymmetric dpci pair cannot be expressed: the pair admits one priorities value,
+    /// so its two ends' shapes are equal (V-DPCI-2 unknown 5).
+    #[test]
+    fn a_dpci_pair_yields_two_equal_shapes() {
+        for v in 1..=2 {
+            let priorities = dpci::Priorities::new(v).expect("in range");
+            let [a, b] = DpciPair::new(priorities).shapes();
+            assert_eq!(a, b);
+            assert_eq!(a, CreateShape::Dpci(priorities));
+        }
+    }
 }

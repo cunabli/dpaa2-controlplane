@@ -13,6 +13,7 @@ use dpaa2_api::contract::{
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
+use dpaa2_api::families::dpdcei::Engine;
 
 use crate::restool::{
     DPDMUX_COUNTERS, RestoolMc, SYNC_ARGV, assemble_dpdmux_detail, assign_argv,
@@ -61,6 +62,10 @@ pub fn default_create_flags(family: Family) -> &'static [&'static str] {
         _ => &[],
     }
 }
+
+/// restool's dpdbg create, which takes no container and no id (`restool/dpdbg_commands.c`
+/// `cmd_dpdbg_create`).
+const DPDBG_CREATE_ARGV: [&str; 3] = ["--script", "dpdbg", "create"];
 
 /// The typed refusal of a create that states both restool flags and a shape
 /// (portal-carried-surface ruling R2 on bead dpaa2-controlplane-teb.8).
@@ -119,6 +124,29 @@ impl<R: Runner> RestoolMc<R> {
                 let prio = format!("--num-priorities={}", priorities.get());
                 crate::restool::script_create_argv(Family::Dpcon, &[&prio], &name)
             }
+            // Every operand rides its own flag; dpci never emits `--options` (DPCI-I2).
+            CreateShape::Dpci(priorities) => {
+                let prio = format!("--num-priorities={}", priorities.get());
+                crate::restool::script_create_argv(Family::Dpci, &[&prio], &name)
+            }
+            CreateShape::Dpdcei(cfg) => {
+                let engine = match cfg.engine {
+                    Engine::Compression => "--engine=DPDCEI_ENGINE_COMPRESSION",
+                    Engine::Decompression => "--engine=DPDCEI_ENGINE_DECOMPRESSION",
+                };
+                let prio = format!("--priority={}", cfg.priority.get());
+                crate::restool::script_create_argv(Family::Dpdcei, &[engine, &prio], &name)
+            }
+            CreateShape::Dpdmai(cfg) => {
+                let queues = format!("--num-queues={}", cfg.num_queues.get());
+                let [p1, p2] = cfg
+                    .priorities
+                    .map(dpaa2_api::families::dpdmai::Priority::get);
+                let prio = format!("--priorities={p1},{p2}");
+                crate::restool::script_create_argv(Family::Dpdmai, &[&queues, &prio], &name)
+            }
+            CreateShape::Dprtc => crate::restool::script_create_argv(Family::Dprtc, &[], &name),
+            CreateShape::Dpdbg => DPDBG_CREATE_ARGV.map(str::to_owned).to_vec(),
         }
     }
 
@@ -147,13 +175,14 @@ impl<R: Runner> RestoolMc<R> {
             // cmd_dpdbg_create) and rejects --container as an unrecognized
             // option. `--script` still applies — it is a restool-global flag,
             // and print_new_obj honors it — so the output stays the bare name.
+            // A shaped dpdbg create takes the shaped path, which refuses a foreign shape.
             Primitive::Create {
                 family: Family::Dpdbg,
                 flags,
+                shape: None,
                 ..
             } => {
-                let mut argv: Vec<String> =
-                    ["--script", "dpdbg", "create"].map(str::to_owned).to_vec();
+                let mut argv: Vec<String> = DPDBG_CREATE_ARGV.map(str::to_owned).to_vec();
                 if let Some(f) = flags {
                     argv.extend(f.as_slice().iter().cloned());
                 }
@@ -424,7 +453,7 @@ mod tests {
             flags: None,
             shape: Some(CreateShape::Dpseci(dpseci_cfg())),
         });
-        for shape in pool_shapes() {
+        for shape in pool_shapes().into_iter().chain(tier_c_shapes()) {
             steps.push(Primitive::Create {
                 family: shape.family(),
                 container: root,
@@ -733,6 +762,112 @@ mod tests {
             );
             assert_eq!(mc.runner().take(), [argv]);
         }
+    }
+
+    /// One of each tier-C shape, every operand off its default; dpdcei in both engines.
+    fn tier_c_shapes() -> [CreateShape; 6] {
+        use dpaa2_api::families::{dpci, dpdcei, dpdmai};
+        let dpdcei = |engine| {
+            CreateShape::Dpdcei(dpdcei::DpdceiCfg {
+                engine,
+                priority: dpdcei::Priority::new(3).expect("in range"),
+            })
+        };
+        let prio = |v| dpdmai::Priority::new(v).expect("in range");
+        [
+            CreateShape::Dpci(dpci::Priorities::new(2).expect("in range")),
+            dpdcei(dpdcei::Engine::Compression),
+            dpdcei(dpdcei::Engine::Decompression),
+            CreateShape::Dpdmai(dpdmai::DpdmaiCfg {
+                priorities: [prio(2), prio(4)],
+                num_queues: dpdmai::NumQueues::new(5).expect("in range"),
+            }),
+            CreateShape::Dprtc,
+            CreateShape::Dpdbg,
+        ]
+    }
+
+    /// A tier-C shape renders every operand as an explicit flag, so no create reaches an
+    /// MC default; dpci never emits `--options` (DPCI-I2, DPDMAI-I5;
+    /// tier-c-families design D4). dprtc is bare, and dpdbg keeps restool's argument-free
+    /// create.
+    #[test]
+    fn a_tier_c_shape_renders_every_operand() {
+        let mc = mc(Echo::ok());
+        let rendered = [
+            vec![
+                "--script",
+                "dpci",
+                "create",
+                "--num-priorities=2",
+                "--container=dprc.2",
+            ],
+            vec![
+                "--script",
+                "dpdcei",
+                "create",
+                "--engine=DPDCEI_ENGINE_COMPRESSION",
+                "--priority=3",
+                "--container=dprc.2",
+            ],
+            vec![
+                "--script",
+                "dpdcei",
+                "create",
+                "--engine=DPDCEI_ENGINE_DECOMPRESSION",
+                "--priority=3",
+                "--container=dprc.2",
+            ],
+            vec![
+                "--script",
+                "dpdmai",
+                "create",
+                "--num-queues=5",
+                "--priorities=2,4",
+                "--container=dprc.2",
+            ],
+            vec!["--script", "dprtc", "create", "--container=dprc.2"],
+            vec!["--script", "dpdbg", "create"],
+        ];
+        for (shape, argv) in tier_c_shapes().into_iter().zip(rendered) {
+            let family = shape.family();
+            let a = mc.actuate(&Primitive::Create {
+                family,
+                container: DprcId::new(2),
+                flags: None,
+                shape: Some(shape),
+            });
+            assert_eq!(
+                a.outcome.unwrap().unwrap(),
+                Applied::Created(ObjectRef::new(family, 7))
+            );
+            let calls = mc.runner().take();
+            assert!(!calls[0].iter().any(|a| a.starts_with("--options")));
+            assert_eq!(calls, [argv]);
+        }
+    }
+
+    /// A dpdbg create carrying another family's shape, or a shape beside flags, refuses
+    /// typed before any run.
+    #[test]
+    fn a_dpdbg_create_refuses_a_foreign_shape() {
+        let mc = mc(Echo::ok());
+        for (flags, shape) in [
+            (None, CreateShape::Dprtc),
+            (
+                Some(RestoolCreateFlags::new(vec!["--x".to_owned()])),
+                CreateShape::Dpdbg,
+            ),
+        ] {
+            let a = mc.actuate(&Primitive::Create {
+                family: Family::Dpdbg,
+                container: DprcId::ROOT,
+                flags,
+                shape: Some(shape),
+            });
+            assert!(matches!(a.outcome, Ok(Err(Error::Config(_)))), "{a:?}");
+        }
+        assert_eq!(mc.runner().take(), Vec::<Vec<String>>::new());
     }
 
     /// A refusal is an inner `Err` with restool's own text beside it; a signal death
