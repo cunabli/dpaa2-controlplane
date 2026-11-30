@@ -28,7 +28,7 @@
       dpdcei.get_attr v2 (0x42), dpdmai.get_attr v3 (0x43); verify
       unit tests cross-check every verb's command word and version
       against the catalogue.
-- [ ] 2.2 Grow the `dpaa2-trace` decode vocabulary with the new
+- [x] 2.2 Grow the `dpaa2-trace` decode vocabulary with the new
       command words; verify the corpus decode test names every tier-C
       verb.
 

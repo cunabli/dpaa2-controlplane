@@ -15,9 +15,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use dpaa2_hal::families::{dpbp, dpcon, dpdmux, dpio, dpmac, dpmcp, dpni, dprc, dpseci, dpsw};
+use dpaa2_hal::families::{
+    dpaiop, dpbp, dpci, dpcon, dpdcei, dpdmai, dpdmux, dpio, dpmac, dpmcp, dpni, dprc, dprtc,
+    dpseci, dpsw,
+};
 use dpaa2_hal::{
-    Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, Dpsw, Family, Rerender,
+    Dpaiop, Dpbp, Dpci, Dpcon, Dpdcei, Dpdmai, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dprtc,
+    Dpseci, Dpsw, Family, Rerender,
 };
 use dpaa2_trace::{Attempt, Outcome, Provenance};
 
@@ -29,15 +33,20 @@ const CLOSE_BASE: u16 = 0x800;
 /// Token-0 chatter words outside every family's verbs, by command base: each
 /// family's `GET_API_VERSION` and `DPMNG_CMDID_GET_VERSION`, as the IR verb
 /// catalogue spells their words (`data/dpaa2/gen/dpaa2.json`). dprc has no
-/// catalogued `GET_API_VERSION`.
-const CHATTER: [(u16, &str, &str); 10] = [
+/// catalogued `GET_API_VERSION`, and neither has dpdbg.
+const CHATTER: [(u16, &str, &str); 15] = [
+    (0xa0a, "dpaiop", "get_api_version"),
     (0xa04, "dpbp", "get_api_version"),
+    (0xa07, "dpci", "get_api_version"),
     (0xa08, "dpcon", "get_api_version"),
+    (0xa0d, "dpdcei", "get_api_version"),
+    (0xa0e, "dpdmai", "get_api_version"),
     (0xa06, "dpdmux", "get_api_version"),
     (0xa03, "dpio", "get_api_version"),
     (0xa0c, "dpmac", "get_api_version"),
     (0xa0b, "dpmcp", "get_api_version"),
     (0xa01, "dpni", "get_api_version"),
+    (0xa10, "dprtc", "get_api_version"),
     (0xa09, "dpseci", "get_api_version"),
     (0xa02, "dpsw", "get_api_version"),
     (0x831, "dpmng", "get_version"),
@@ -78,15 +87,23 @@ const fn row<F: Family>(rerender: fn(&[u8; 64]) -> Rerender) -> Row {
     }
 }
 
-const FAMILIES: [Row; 10] = [
+/// Every openable family, by name. dpdbg has no row: the catalogue gives it
+/// no OPEN and no token-scoped verbs, so its create and destroy decode
+/// through dprc's row (tier-c-families design D8).
+const FAMILIES: [Row; 15] = [
+    row::<Dpaiop>(dpaiop::rerender),
     row::<Dpbp>(dpbp::rerender),
+    row::<Dpci>(dpci::rerender),
     row::<Dpcon>(dpcon::rerender),
+    row::<Dpdcei>(dpdcei::rerender),
+    row::<Dpdmai>(dpdmai::rerender),
     row::<Dpdmux>(dpdmux::rerender),
     row::<Dpio>(dpio::rerender),
     row::<Dpmac>(dpmac::rerender),
     row::<Dpmcp>(dpmcp::rerender),
     row::<Dpni>(dpni::rerender),
     row::<Dprc>(dprc::rerender),
+    row::<Dprtc>(dprtc::rerender),
     row::<Dpseci>(dpseci::rerender),
     row::<Dpsw>(dpsw::rerender),
 ];
@@ -553,5 +570,35 @@ mod tests {
                 (2, "dpmac", "close")
             ]
         );
+    }
+
+    /// Every catalogued tier-C verb decodes by name: as a compiled verb, or
+    /// as the open, close, or API-version chatter the decode walk names
+    /// (tier-c-families design D8).
+    #[test]
+    fn the_corpus_decode_names_every_tier_c_verb() {
+        const TIER_C: [&str; 6] = ["dpaiop", "dpci", "dpdcei", "dpdmai", "dprtc", "dpdbg"];
+        let ir: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../data/dpaa2/gen/dpaa2.json")).unwrap();
+        let compiled = compiled_verbs();
+        let mut seen = 0;
+        for (id, verb) in ir["verbs"].as_object().expect("verb catalogue") {
+            let (family, name) = id.split_once('.').expect("family.verb id");
+            if !TIER_C.contains(&family) {
+                continue;
+            }
+            seen += 1;
+            let base = u16::try_from(verb["base"].as_u64().unwrap()).unwrap();
+            let row = FAMILIES.iter().find(|f| f.name == family);
+            let named = compiled.contains(&(family, name))
+                || match name {
+                    "open" => row.is_some_and(|f| f.open == base),
+                    "close" => row.is_some() && base == CLOSE_BASE,
+                    "get_api_version" => CHATTER.contains(&(base, family, name)),
+                    _ => false,
+                };
+            assert!(named, "{id} (base {base:#05x}) decodes by no name");
+        }
+        assert_eq!(seen, 36, "catalogued tier-C verbs");
     }
 }

@@ -79,6 +79,8 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// dpaa2-controlplane-lah.26.7). The tier-C child creates and destroys
 /// compiled with no banked capture yet; their rows retire when the
 /// tier-c-families S1/S2 sittings bank the first frames
+/// (tier-c-families design D5). The tier-C token reads retire the same way,
+/// when the S1/S2 sittings bank their frames
 /// (tier-c-families design D5).
 const UNCOVERED: &[(&str, &str)] = &[
     ("dprc", "get_res_ids"),
@@ -94,6 +96,15 @@ const UNCOVERED: &[(&str, &str)] = &[
     ("dprtc", "destroy"),
     ("dpdbg", "create"),
     ("dpdbg", "destroy"),
+    ("dpaiop", "get_attr"),
+    ("dpaiop", "get_sl_version"),
+    ("dpaiop", "get_state"),
+    ("dpci", "get_attr"),
+    ("dpci", "get_link_state"),
+    ("dpci", "get_peer_attr"),
+    ("dpdcei", "get_attr"),
+    ("dpdmai", "get_attr"),
+    ("dprtc", "get_attr"),
 ];
 
 /// Every banked capture, parsed.
