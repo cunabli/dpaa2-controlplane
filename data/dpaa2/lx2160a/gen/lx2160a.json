@@ -556,7 +556,7 @@
                 {
                     "id": "dpaa2-verify/capture_corpus-UNCOVERED@A0",
                     "file": "crates/dpaa2-verify/tests/capture_corpus.rs",
-                    "anchor": "const UNCOVERED: &[(&str, &str)] = &[(\"dprc\", \"get_res_ids\")];",
+                    "anchor": "(\"dprc\", \"get_res_ids\"),",
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -3841,7 +3841,7 @@
                 {
                     "id": "dpaa2-verify/capture_corpus-UNCOVERED@A0",
                     "file": "crates/dpaa2-verify/tests/capture_corpus.rs",
-                    "anchor": "const UNCOVERED: &[(&str, &str)] = &[(\"dprc\", \"get_res_ids\")];",
+                    "anchor": "(\"dprc\", \"get_res_ids\"),",
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",

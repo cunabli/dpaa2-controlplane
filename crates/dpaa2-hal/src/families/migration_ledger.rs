@@ -286,6 +286,57 @@ fn a_ledger_version_the_sums_disagree_with_trips_the_version_check() {
     );
 }
 
+// Restool-backed families sit outside the undercount gate, so their words are
+// pinned to the catalogue here, verb by verb (tier-c-families design D8).
+#[test]
+fn every_tier_c_verb_carries_its_catalogued_word() {
+    const TIER_C: [&str; 6] = ["dpaiop", "dpci", "dpdcei", "dpdmai", "dprtc", "dpdbg"];
+    let catalogue = catalogue();
+    let words = every_word();
+    let opened: Vec<&str> = words
+        .iter()
+        .filter_map(|(label, _)| label.strip_prefix("OPEN "))
+        .collect();
+    let mut compiled: Vec<(String, u16)> = FAMILY_VERBS
+        .iter()
+        .flat_map(|(_, verbs)| verbs.iter())
+        .map(|(_, id, _, subject, name)| (format!("{subject}.{name}"), id.raw()))
+        .collect();
+    for (label, id) in &words {
+        match label.split_once(' ') {
+            Some(("OPEN", family)) => compiled.push((format!("{family}.open"), id.raw())),
+            Some(("GET_API_VERSION", family)) => {
+                compiled.push((format!("{family}.get_api_version"), id.raw()));
+            }
+            None if label == "CLOSE" => {
+                compiled.extend(
+                    opened
+                        .iter()
+                        .map(|family| (format!("{family}.close"), id.raw())),
+                );
+            }
+            _ => {}
+        }
+    }
+    compiled.retain(|(id, _)| TIER_C.contains(&family(id)));
+    let red: Vec<String> = compiled
+        .iter()
+        .filter(|(id, word)| catalogue.get(id) != Some(word))
+        .map(|(id, word)| {
+            format!(
+                "{id}: encoded {word:#06x}, catalogued {:?}",
+                catalogue.get(id)
+            )
+        })
+        .collect();
+    assert!(red.is_empty(), "word drift: {red:#?}");
+    let catalogued = catalogue
+        .keys()
+        .filter(|id| TIER_C.contains(&family(id)))
+        .count();
+    assert_eq!((compiled.len(), catalogued), (36, 36));
+}
+
 #[test]
 fn dprc_child_lifecycle_counts_for_the_target_family() {
     let (catalogue, encoded) = (catalogue(), encoded());

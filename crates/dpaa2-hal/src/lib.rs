@@ -22,18 +22,25 @@ pub use crate::core::handle::{
 };
 pub use crate::core::portal::{ApiVersion, McPortal, TransportRefusal};
 pub use crate::core::verb::{Capabilities, Rerender, Verb};
+pub use families::dpaiop::{Dpaiop, DpaiopAttributes, DpaiopSlVersion};
 pub use families::dpbp::Dpbp;
+pub use families::dpci::{Dpci, DpciAttributes, DpciPeerAttributes};
 pub use families::dpcon::Dpcon;
+pub use families::dpdbg::DpdbgCreate;
+pub use families::dpdcei::{Dpdcei, DpdceiAttributes};
+pub use families::dpdmai::{Dpdmai, DpdmaiAttributes};
 pub use families::dpdmux::{Dpdmux, DpdmuxAttributes, DpdmuxCounter};
 pub use families::dpio::Dpio;
 pub use families::dpmac::{Dpmac, DpmacAttributes, DpmacCounter};
 pub use families::dpmcp::Dpmcp;
 pub use families::dpni::{Dpni, DpniAttributes, DpniLinkState};
 pub use families::dprc::{
-    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcAttributes,
-    DprcConnection, DprcObject, DprcResIdsRange, DpseciCreate, DpswBroadcast, DpswCreate,
-    DpswFlooding, Endpoint, Label, NameRefusal, ObjectType, ResourceType,
+    DpaiopCreate, DpciCreate, DpdceiCreate, DpdmaiCreate, DpdmuxCreate, DpdmuxMethod,
+    DpioChannelMode, DpioCreate, DpniCreate, Dprc, DprcAttributes, DprcConnection, DprcObject,
+    DprcResIdsRange, DpseciCreate, DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Label,
+    NameRefusal, ObjectType, ResourceType,
 };
+pub use families::dprtc::{Dprtc, DprtcAttributes};
 pub use families::dpseci::{Dpseci, DpseciAttributes, TxQueue};
 pub use families::dpsw::{Dpsw, DpswAttributes, DpswCounter, DpswTaildrop};
 pub use sysfs::{ETH_DRIVER, FslMcSysfs};

@@ -76,8 +76,25 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// banked all three, dpio compiled first, and dpcon and dpmcp followed. The
 /// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
 /// probe rev1 banked the first dpmac destroy and recreate (bead
-/// dpaa2-controlplane-lah.26.7).
-const UNCOVERED: &[(&str, &str)] = &[("dprc", "get_res_ids")];
+/// dpaa2-controlplane-lah.26.7). The tier-C child creates and destroys
+/// compiled with no banked capture yet; their rows retire when the
+/// tier-c-families S1/S2 sittings bank the first frames
+/// (tier-c-families design D5).
+const UNCOVERED: &[(&str, &str)] = &[
+    ("dprc", "get_res_ids"),
+    ("dpaiop", "create"),
+    ("dpaiop", "destroy"),
+    ("dpci", "create"),
+    ("dpci", "destroy"),
+    ("dpdcei", "create"),
+    ("dpdcei", "destroy"),
+    ("dpdmai", "create"),
+    ("dpdmai", "destroy"),
+    ("dprtc", "create"),
+    ("dprtc", "destroy"),
+    ("dpdbg", "create"),
+    ("dpdbg", "destroy"),
+];
 
 /// Every banked capture, parsed.
 fn banked() -> Vec<Corpus> {
@@ -190,11 +207,11 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
     let run = run(&corpora);
     let err = check_uncovered(&run.covered, UNCOVERED).unwrap_err();
     assert!(err.contains("set_prim_mac"), "{err}");
-    let named = [
-        ("dpni", "set_prim_mac"),
-        ("dprc", "get_res_ids"),
-        ("dprc", "get_obj"),
-    ];
+    let named: Vec<_> = UNCOVERED
+        .iter()
+        .copied()
+        .chain([("dpni", "set_prim_mac"), ("dprc", "get_obj")])
+        .collect();
     let stale = check_uncovered(&run.covered, &named).unwrap_err();
     assert!(
         stale.contains("get_obj") && stale.contains("stale"),

@@ -255,7 +255,7 @@ _dprc_res_ids_owed: [
 	dpaa2.#Evidence & {
 		id:         "dpaa2-verify/capture_corpus-UNCOVERED@A0"
 		file:       "crates/dpaa2-verify/tests/capture_corpus.rs"
-		anchor:     "const UNCOVERED: &[(&str, &str)] = &[(\"dprc\", \"get_res_ids\")];"
+		anchor:     "(\"dprc\", \"get_res_ids\"),"
 		provenance: _pin
 	},
 ]

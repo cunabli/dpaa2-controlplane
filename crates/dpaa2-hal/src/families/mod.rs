@@ -4,14 +4,20 @@
 //!
 //! Mirrors `dpaa2-api`'s `families/` layout so the two crates line up by path.
 
+pub mod dpaiop;
 pub mod dpbp;
+pub mod dpci;
 pub mod dpcon;
+pub mod dpdbg;
+pub mod dpdcei;
+pub mod dpdmai;
 pub mod dpdmux;
 pub mod dpio;
 pub mod dpmac;
 pub mod dpmcp;
 pub mod dpni;
 pub mod dprc;
+pub mod dprtc;
 pub mod dpseci;
 pub mod dpsw;
 #[cfg(test)]

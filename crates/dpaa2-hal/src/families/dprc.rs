@@ -7,6 +7,7 @@
 use crate::core::frame::{CommandId, Frame, ResponseFrame};
 use crate::core::handle::{Family, sealed};
 use crate::core::verb::{Capabilities, family_verbs};
+use crate::families::dpdbg::DpdbgCreate;
 
 /// The dprc family marker.
 #[derive(Debug)]
@@ -299,6 +300,44 @@ pub struct DpseciCreate {
     pub options: u32,
     /// Priority of each of tx queues 9 to 16, zero when eight or fewer (`fsl_dpseci_cmd.h`:82).
     pub priorities2: [u8; 8],
+}
+
+/// dpaiop create config (`struct dpaiop_cmd_create`, `restool/mc_v10/fsl_dpaiop_cmd.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpaiopCreate {
+    /// The AIOP id, le32 at params byte 0.
+    pub aiop_id: u32,
+    /// The AIOP container id, le32 at params byte 4.
+    pub aiop_container_id: u32,
+}
+
+/// dpci create config (`struct dpci_cmd_create`, `restool/mc_v10/fsl_dpci_cmd.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpciCreate {
+    /// Receive priorities, params byte 0.
+    pub num_of_priorities: u8,
+    /// The raw `DPCI_OPT_*` mask (`restool/mc_v10/fsl_dpci.h`), le32 at params byte 16.
+    pub options: u32,
+}
+
+/// dpdcei create config (`struct dpdcei_cmd_create`, `restool/mc_v10/fsl_dpdcei_cmd.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpdceiCreate {
+    /// The raw `enum dpdcei_engine` value, params byte 1.
+    pub engine: u8,
+    /// DCE processing priority 1 to 8, params byte 2.
+    pub priority: u8,
+}
+
+/// dpdmai create config (`struct dpdmai_cmd_create`, `restool/mc_v10/fsl_dpdmai_cmd.h`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpdmaiCreate {
+    /// Queues, params byte 0.
+    pub num_queues: u8,
+    /// Priority 1 to 8 of each DMA queue, params bytes 1 and 2; 0 ends the list.
+    pub priorities: [u8; 2],
+    /// The raw `DPDMAI_OPT_*` mask (`restool/mc_v10/fsl_dpdmai.h`), le32 at params byte 4.
+    pub options: u32,
 }
 
 /// `struct dprc_rsp_get_attributes` (`restool/mc_v10/fsl_dprc_cmd.h`:116), each
@@ -1014,6 +1053,150 @@ family_verbs! {
             frame.set_param_u32(0, *id);
         }
         decode_operands |frame| { Some(DestroyDpseci(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPAIOP_CMDID_CREATE`: `struct dpaiop_cmd_create` (`fsl_dpaiop_cmd.h`);
+    /// reads back the new id.
+    CreateDpaiop(pub DpaiopCreate) as "create" of "dpaiop" = CommandId::v1(0x90a), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpaiop(cfg), frame| {
+            frame.set_param_u32(0, cfg.aiop_id);
+            frame.set_param_u32(4, cfg.aiop_container_id);
+        }
+        decode_operands |frame| {
+            Some(CreateDpaiop(DpaiopCreate {
+                aiop_id: frame.param_u32(0),
+                aiop_container_id: frame.param_u32(4),
+            }))
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPAIOP_CMDID_DESTROY`: `struct dpaiop_cmd_destroy` object id.
+    DestroyDpaiop(pub u32) as "destroy" of "dpaiop" = CommandId::v1(0x98a), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpaiop(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpaiop(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPCI_CMDID_CREATE` (`DPCI_CMD_V2`): `struct dpci_cmd_create`
+    /// (`fsl_dpci_cmd.h`); reads back the new id.
+    CreateDpci(pub DpciCreate) as "create" of "dpci" = CommandId::versioned(0x907, 2), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpci(cfg), frame| {
+            frame.set_param_u8(0, cfg.num_of_priorities);
+            frame.set_param_u32(16, cfg.options);
+        }
+        decode_operands |frame| {
+            Some(CreateDpci(DpciCreate {
+                num_of_priorities: frame.param_u8(0),
+                options: frame.param_u32(16),
+            }))
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPCI_CMDID_DESTROY`: `struct dpci_cmd_destroy` object id.
+    DestroyDpci(pub u32) as "destroy" of "dpci" = CommandId::v1(0x987), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpci(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpci(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPDCEI_CMDID_CREATE`: `struct dpdcei_cmd_create` (`fsl_dpdcei_cmd.h`);
+    /// reads back the new id.
+    CreateDpdcei(pub DpdceiCreate) as "create" of "dpdcei" = CommandId::v1(0x90d), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpdcei(cfg), frame| {
+            frame.set_param_u8(1, cfg.engine);
+            frame.set_param_u8(2, cfg.priority);
+        }
+        decode_operands |frame| {
+            Some(CreateDpdcei(DpdceiCreate {
+                engine: frame.param_u8(1),
+                priority: frame.param_u8(2),
+            }))
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPDCEI_CMDID_DESTROY`: `struct dpdcei_cmd_destroy` object id.
+    DestroyDpdcei(pub u32) as "destroy" of "dpdcei" = CommandId::v1(0x98d), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpdcei(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpdcei(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPDMAI_CMDID_CREATE` (`DPDMAI_CMD_V3`): `struct dpdmai_cmd_create`
+    /// (`fsl_dpdmai_cmd.h`); reads back the new id.
+    CreateDpdmai(pub DpdmaiCreate) as "create" of "dpdmai" = CommandId::versioned(0x90e, 3), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpdmai(cfg), frame| {
+            frame.set_param_u8(0, cfg.num_queues);
+            set_bytes(frame, 1, &cfg.priorities);
+            frame.set_param_u32(4, cfg.options);
+        }
+        decode_operands |frame| {
+            Some(CreateDpdmai(DpdmaiCreate {
+                num_queues: frame.param_u8(0),
+                priorities: [frame.param_u8(1), frame.param_u8(2)],
+                options: frame.param_u32(4),
+            }))
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPDMAI_CMDID_DESTROY`: `struct dpdmai_cmd_destroy` object id.
+    DestroyDpdmai(pub u32) as "destroy" of "dpdmai" = CommandId::v1(0x98e), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpdmai(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpdmai(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPRTC_CMDID_CREATE`, no operands (`fsl_dprtc_cmd.h`; `dprtc_create_v10`
+    /// sends none); reads back the new id.
+    CreateDprtc as "create" of "dprtc" = CommandId::v1(0x910), Capabilities::NET_ADMIN => u32 {
+        encode |_, _frame| {}
+        decode_operands |_frame| { Some(Self) }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPRTC_CMDID_DESTROY`: `struct dprtc_cmd_destroy` object id.
+    DestroyDprtc(pub u32) as "destroy" of "dprtc" = CommandId::v1(0x990), Capabilities::NET_ADMIN => () {
+        encode |DestroyDprtc(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDprtc(frame.param_u32(0))) }
+        decode |_response| {}
+    }
+
+    /// `DPDBG_CMDID_CREATE`: `struct dpdbg_cmd_create` (`fsl_dpdbg_cmd.h`);
+    /// reads back the new id.
+    CreateDpdbg(pub DpdbgCreate) as "create" of "dpdbg" = CommandId::v1(0x90f), Capabilities::NET_ADMIN => u32 {
+        encode |CreateDpdbg(cfg), frame| {
+            frame.set_param_u32(0, cfg.dpdbg_id);
+            frame.set_param_u32(4, cfg.dpdbg_container_id);
+        }
+        decode_operands |frame| {
+            Some(CreateDpdbg(DpdbgCreate {
+                dpdbg_id: frame.param_u32(0),
+                dpdbg_container_id: frame.param_u32(4),
+            }))
+        }
+        decode |response| { object_id(response) }
+    }
+
+    /// `DPDBG_CMDID_DESTROY`: `struct dpdbg_cmd_destroy` object id.
+    DestroyDpdbg(pub u32) as "destroy" of "dpdbg" = CommandId::v1(0x98f), Capabilities::NET_ADMIN => () {
+        encode |DestroyDpdbg(id), frame| {
+            frame.set_param_u32(0, *id);
+        }
+        decode_operands |frame| { Some(DestroyDpdbg(frame.param_u32(0))) }
         decode |_response| {}
     }
 }
@@ -2311,6 +2494,87 @@ mod tests {
         let mut expected = [0u8; 24];
         expected[4..6].copy_from_slice(&[0x02, 0x01]);
         assert_eq!(params, expected);
+    }
+
+    /// Synthetic: no tier-C capture is banked yet. Each arm carries its
+    /// catalogued word, places its operands at its header offsets, and decodes
+    /// back to itself (through `sent`).
+    #[test]
+    fn tier_c_child_arms_carry_the_catalogued_words_and_layouts() {
+        let fixtures: [(u16, &[u8], Frame); 12] = [
+            (
+                0x90a1,
+                &[1, 0, 0, 0, 2, 0, 0, 0],
+                sent(
+                    1,
+                    CreateDpaiop(DpaiopCreate {
+                        aiop_id: 1,
+                        aiop_container_id: 2,
+                    }),
+                ),
+            ),
+            (0x98a1, &[3, 0, 0, 0], sent(1, DestroyDpaiop(3))),
+            (
+                0x9072,
+                &[
+                    4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0,
+                ],
+                sent(
+                    1,
+                    CreateDpci(DpciCreate {
+                        num_of_priorities: 4,
+                        options: 0xc0,
+                    }),
+                ),
+            ),
+            (0x9871, &[5, 0, 0, 0], sent(1, DestroyDpci(5))),
+            (
+                0x90d1,
+                &[0, 1, 8],
+                sent(
+                    1,
+                    CreateDpdcei(DpdceiCreate {
+                        engine: 1,
+                        priority: 8,
+                    }),
+                ),
+            ),
+            (0x98d1, &[6, 0, 0, 0], sent(1, DestroyDpdcei(6))),
+            (
+                0x90e3,
+                &[2, 1, 2, 0, 0x04, 0x03, 0x02, 0x01],
+                sent(
+                    1,
+                    CreateDpdmai(DpdmaiCreate {
+                        num_queues: 2,
+                        priorities: [1, 2],
+                        options: 0x0102_0304,
+                    }),
+                ),
+            ),
+            (0x98e1, &[7, 0, 0, 0], sent(1, DestroyDpdmai(7))),
+            (0x9101, &[0, 0, 0, 0], sent(1, CreateDprtc)),
+            (0x9901, &[8, 0, 0, 0], sent(1, DestroyDprtc(8))),
+            (
+                0x90f1,
+                &[9, 0, 0, 0, 1, 0, 0, 0],
+                sent(
+                    1,
+                    CreateDpdbg(DpdbgCreate {
+                        dpdbg_id: 9,
+                        dpdbg_container_id: 1,
+                    }),
+                ),
+            ),
+            (0x98f1, &[10, 0, 0, 0], sent(1, DestroyDpdbg(10))),
+        ];
+        for (word, params, frame) in fixtures {
+            assert_eq!(frame.command_id().raw(), word, "{word:#06x}");
+            let sent: Vec<u8> = (0..56).map(|at| frame.param_u8(at)).collect();
+            let mut expected = [0u8; 56];
+            expected[..params.len()].copy_from_slice(params);
+            assert_eq!(sent, expected, "{word:#06x}");
+        }
     }
 
     #[test]

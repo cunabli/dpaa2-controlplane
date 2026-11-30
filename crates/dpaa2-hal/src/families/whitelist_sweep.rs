@@ -12,7 +12,10 @@ use crate::core::frame::{CommandId, Frame, ResponseFrame, STATUS_OK};
 use crate::core::handle::{COMMAND_ID_CLOSE, Carrier, Family, SESSION_REQUIRES};
 use crate::core::portal::TransportRefusal;
 use crate::core::verb::{Capabilities, encoded};
-use crate::{CommandName, Dpbp, Dpcon, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc, Dpseci, Dpsw};
+use crate::{
+    CommandName, Dpaiop, Dpbp, Dpci, Dpcon, Dpdcei, Dpdmai, Dpdmux, Dpio, Dpmac, Dpmcp, Dpni, Dprc,
+    Dprtc, Dpseci, Dpsw,
+};
 
 /// The kernel whitelist, exported by the interface-descriptor IR (ADR-0026).
 const WHITELIST_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
@@ -85,7 +88,7 @@ type FamilyVerbs = (
         &'static str,
     )],
 );
-pub(super) const FAMILY_VERBS: [FamilyVerbs; 10] = [
+pub(super) const FAMILY_VERBS: [FamilyVerbs; 15] = [
     ("dprc", super::dprc::VERBS),
     ("dpmac", super::dpmac::VERBS),
     ("dpbp", super::dpbp::VERBS),
@@ -96,6 +99,11 @@ pub(super) const FAMILY_VERBS: [FamilyVerbs; 10] = [
     ("dpsw", super::dpsw::VERBS),
     ("dpdmux", super::dpdmux::VERBS),
     ("dpseci", super::dpseci::VERBS),
+    ("dpaiop", super::dpaiop::VERBS),
+    ("dpci", super::dpci::VERBS),
+    ("dpdcei", super::dpdcei::VERBS),
+    ("dpdmai", super::dpdmai::VERBS),
+    ("dprtc", super::dprtc::VERBS),
 ];
 
 /// Every constructible command word, labelled for the failure message.
@@ -109,26 +117,47 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         );
     }
     words.extend([
+        ("OPEN dpaiop".to_owned(), Dpaiop::OPEN),
         ("OPEN dpbp".to_owned(), Dpbp::OPEN),
+        ("OPEN dpci".to_owned(), Dpci::OPEN),
         ("OPEN dpcon".to_owned(), Dpcon::OPEN),
+        ("OPEN dpdcei".to_owned(), Dpdcei::OPEN),
+        ("OPEN dpdmai".to_owned(), Dpdmai::OPEN),
         ("OPEN dpdmux".to_owned(), Dpdmux::OPEN),
         ("OPEN dpio".to_owned(), Dpio::OPEN),
         ("OPEN dpmac".to_owned(), Dpmac::OPEN),
         ("OPEN dpmcp".to_owned(), Dpmcp::OPEN),
         ("OPEN dpni".to_owned(), Dpni::OPEN),
         ("OPEN dprc".to_owned(), Dprc::OPEN),
+        ("OPEN dprtc".to_owned(), Dprtc::OPEN),
         ("OPEN dpseci".to_owned(), Dpseci::OPEN),
         ("OPEN dpsw".to_owned(), Dpsw::OPEN),
         ("CLOSE".to_owned(), COMMAND_ID_CLOSE),
     ]);
     let word = sent_word(|r| {
+        let _ = Dpaiop::api_version(r);
+    });
+    words.push(("GET_API_VERSION dpaiop".to_owned(), word));
+    let word = sent_word(|r| {
         let _ = Dpbp::api_version(r);
     });
     words.push(("GET_API_VERSION dpbp".to_owned(), word));
     let word = sent_word(|r| {
+        let _ = Dpci::api_version(r);
+    });
+    words.push(("GET_API_VERSION dpci".to_owned(), word));
+    let word = sent_word(|r| {
         let _ = Dpcon::api_version(r);
     });
     words.push(("GET_API_VERSION dpcon".to_owned(), word));
+    let word = sent_word(|r| {
+        let _ = Dpdcei::api_version(r);
+    });
+    words.push(("GET_API_VERSION dpdcei".to_owned(), word));
+    let word = sent_word(|r| {
+        let _ = Dpdmai::api_version(r);
+    });
+    words.push(("GET_API_VERSION dpdmai".to_owned(), word));
     let word = sent_word(|r| {
         let _ = Dpdmux::api_version(r);
     });
@@ -149,6 +178,10 @@ pub(super) fn every_word() -> Vec<(String, CommandId)> {
         let _ = Dpni::api_version(r);
     });
     words.push(("GET_API_VERSION dpni".to_owned(), word));
+    let word = sent_word(|r| {
+        let _ = Dprtc::api_version(r);
+    });
+    words.push(("GET_API_VERSION dprtc".to_owned(), word));
     let word = sent_word(|r| {
         let _ = Dpseci::api_version(r);
     });
@@ -220,7 +253,7 @@ fn every_verb_requires_what_its_row_states() {
         .map(|(label, id, requires)| format!("{label} = {:#06x}: declares {requires:?}", id.raw()))
         .collect();
     assert!(red.is_empty(), "capability drift: {red:#?}");
-    assert_eq!(checked.len(), 56 + 11);
+    assert_eq!(checked.len(), 77 + 16);
 }
 
 #[test]
@@ -236,9 +269,14 @@ fn the_sweep_covers_every_variant() {
         super::dpio::VERBS.len(),
         super::dpmcp::VERBS.len(),
         super::dpseci::VERBS.len(),
+        super::dpaiop::VERBS.len(),
+        super::dpci::VERBS.len(),
+        super::dpdcei::VERBS.len(),
+        super::dpdmai::VERBS.len(),
+        super::dprtc::VERBS.len(),
     ];
-    assert_eq!(counts, [34, 3, 6, 4, 3, 1, 1, 1, 1, 2]);
-    assert_eq!(every_word().len(), 56 + 11 + 9 + 1);
+    assert_eq!(counts, [46, 3, 6, 4, 3, 1, 1, 1, 1, 2, 3, 3, 1, 1, 1]);
+    assert_eq!(every_word().len(), 77 + 16 + 14 + 1);
 }
 
 // The kernel whitelist names 0x0a8 GET and 0x0a9 SET, the reverse of

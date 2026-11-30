@@ -22,7 +22,7 @@
 
 ## 2. Tier-C wire vocabulary
 
-- [ ] 2.1 Add the six `dpaa2-hal` `families/` sum modules (dpaiop all
+- [x] 2.1 Add the six `dpaa2-hal` `families/` sum modules (dpaiop all
       8 verbs, dpci, dpdcei, dpdmai, dprtc, dpdbg) with catalogued
       pinned versions — including dpdmai.create v3 (0x90e3),
       dpdcei.get_attr v2 (0x42), dpdmai.get_attr v3 (0x43); verify
