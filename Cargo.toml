@@ -10,7 +10,7 @@ edition = "2024"
 description = "A simple control plane to configure the DPAA2 dataplane of NXP's LX2160."
 repository = "https://github.com/cunabli/dpaa2-controlplane"
 license = "Apache-2.0"
-rust-version = "1.95"
+rust-version = "1.100"
 
 [workspace.dependencies]
 dpaa2-api = { path = "crates/dpaa2-api" }

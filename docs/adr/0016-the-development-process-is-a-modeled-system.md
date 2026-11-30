@@ -217,6 +217,19 @@ accumulated in-session judgment is re-derived from the written record or
 discarded. The gap between what the session believed and what a cold
 reader concludes is the measured drift.
 
+**The toolchain is pinned exactly, and its bump is the review point.**
+`rust-toolchain.toml` pins an exact stable release, and every
+environment (workstation, CI, board) builds with it, including the
+`aarch64-unknown-linux-gnu` target the Debian package cross-builds to.
+The toml also names the components (rust-src, clippy, rustfmt), and
+every environment installs exactly that set. The workspace
+`rust-version` equals the pin's minor and moves with it in the same
+change, so the MSRV claim holds by construction. Dependabot's
+`rust-toolchain` ecosystem proposes bumps. A bump PR is the single point
+where trybuild compile-fail output is reviewed and re-blessed by hand,
+never auto-blessed: blessing without review defeats the compile-fail
+suite.
+
 ### 4. Did we do a good job (audit and revisit)
 
 - 2026-09-13 — the first §3 triage ran: it binned 39 bead memory keys,
