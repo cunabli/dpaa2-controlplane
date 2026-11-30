@@ -659,7 +659,8 @@ mod tests {
         for &(family, backend) in projection {
             let seen: BTreeSet<&str> = rows
                 .iter()
-                .filter(|(f, _)| f == family.as_str())
+                // An unreachable row is a disposition, not a route (ADR-0026).
+                .filter(|(f, b)| f == family.as_str() && b != "unreachable")
                 .map(|(_, b)| b.as_str())
                 .collect();
             if seen != BTreeSet::from([name(backend)]) {
@@ -692,6 +693,16 @@ mod tests {
         ];
         let red = projection_drift(&[(Family::Dpni, Backend::Portal)], &rows);
         assert_eq!(red.len(), 2, "{red:#?}");
+    }
+
+    #[test]
+    fn an_unreachable_row_leaves_its_portal_family_unmixed() {
+        let rows = [
+            ("dpni".to_owned(), "portal".to_owned()),
+            ("dpni".to_owned(), "unreachable".to_owned()),
+        ];
+        let red = projection_drift(&[(Family::Dpni, Backend::Portal)], &rows);
+        assert!(red.is_empty(), "{red:#?}");
     }
 
     /// Every call a [`Tag`] took, in order: its carrier and, for a primitive leg, the
