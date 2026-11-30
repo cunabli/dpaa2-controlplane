@@ -671,7 +671,11 @@ mod tests {
             }
         }
         for (family, backend) in rows {
-            if backend == "portal" && !projection.iter().any(|(f, _)| f.as_str() == family) {
+            // dpmng rides the fixed startup assertion, outside ledger dispatch (ADR-0004 §4).
+            if backend == "portal"
+                && family != "dpmng"
+                && !projection.iter().any(|(f, _)| f.as_str() == family)
+            {
                 red.push(format!("{family}: portal in the ledger, not projected"));
             }
         }
@@ -690,9 +694,14 @@ mod tests {
             ("dpni".to_owned(), "portal".to_owned()),
             ("dpni".to_owned(), "restool".to_owned()),
             ("dpci".to_owned(), "portal".to_owned()),
+            ("dpmng".to_owned(), "portal".to_owned()),
         ];
         let red = projection_drift(&[(Family::Dpni, Backend::Portal)], &rows);
         assert_eq!(red.len(), 2, "{red:#?}");
+        assert!(
+            red.iter().all(|line| !line.starts_with("dpmng")),
+            "{red:#?}"
+        );
     }
 
     #[test]

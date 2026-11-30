@@ -2732,7 +2732,8 @@ mod tests {
     // (mc-portal-backend design D19; bead dpaa2-controlplane-lah.27.1).
     #[test]
     fn an_observed_dpni_carries_its_mac_and_mapped_attributes() {
-        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351` and `@L1359`.
+        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351`.
+        // evidence `V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1359`.
         const ATTR: [u8; 21] = [
             0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x10, 0x01, 0x00, 0x01, 0x00, 0x00, 0x40, 0x00,
             0x00, 0x00, 0x00, 0x38, 0x00, 0x0c, 0x01,
