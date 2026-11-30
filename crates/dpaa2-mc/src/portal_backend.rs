@@ -39,23 +39,27 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
-    CreateDpmac, CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp,
-    DestroyDpcon, DestroyDpdmux, DestroyDpio, DestroyDpmac, DestroyDpmcp, DestroyDpni,
-    DestroyDpseci, DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes, GetConnection,
-    GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
+    Assign, Connect, CreateContainer, CreateDpbp, CreateDpci, CreateDpcon, CreateDpdbg,
+    CreateDpdcei, CreateDpdmai, CreateDpdmux, CreateDpio, CreateDpmac, CreateDpmcp, CreateDpni,
+    CreateDprtc, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpaiop, DestroyDpbp,
+    DestroyDpci, DestroyDpcon, DestroyDpdbg, DestroyDpdcei, DestroyDpdmai, DestroyDpdmux,
+    DestroyDpio, DestroyDpmac, DestroyDpmcp, DestroyDpni, DestroyDprtc, DestroyDpseci, DestroyDpsw,
+    Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool,
+    GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
-    Asserted, AssertionRefusal, Carrier, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate,
-    DpmacCounter, Dpni, DpniAttributes, DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate,
-    DpswBroadcast, DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal,
-    McStatus, ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
+    Asserted, AssertionRefusal, Carrier, DpciCreate, DpdbgCreate, DpdceiCreate, DpdmaiCreate,
+    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni, DpniAttributes,
+    DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate, DpswBroadcast, DpswCreate,
+    DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus, ObjectType,
+    ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource, Provenance};
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{
-    self, ContainerCensus, NamedCarrier, PortalError, names, parent_in, send, session, settle, walk,
+    self, ContainerCensus, NamedCarrier, PortalError, listed_as, names, parent_in, send, session,
+    settle, walk,
 };
 use crate::portal_judgment::{
     EBUSY, ENAVAIL, ETIMEDOUT, HeldCapabilities, Refusal, Transport, errno_of,
@@ -644,6 +648,15 @@ impl<C: Carrier> PortalMc<C> {
 
     /// The container listing object `id` of family `F`, from one rows-only walk.
     fn parent_of<F: dpaa2_hal::Family>(&self, id: u32) -> Result<Option<u32>, Error> {
+        self.parent_where(id, listed_as::<F>)
+    }
+
+    /// The container whose `listed` row is object `id`, from one rows-only walk.
+    fn parent_where(
+        &self,
+        id: u32,
+        listed: impl Fn(&DprcObject) -> bool,
+    ) -> Result<Option<u32>, Error> {
         let containers: Vec<ContainerCensus> = walk(
             &mut *self.carrier.borrow_mut(),
             self.caps,
@@ -651,7 +664,7 @@ impl<C: Carrier> PortalMc<C> {
             |_, _, _| Ok(()),
         )
         .map_err(|e| self.refusal(e))?;
-        Ok(parent_in::<F>(&containers, id))
+        Ok(parent_in(&containers, id, listed))
     }
 }
 
@@ -671,33 +684,33 @@ impl<C: Carrier> CaptureSource for PortalMc<C> {
 // `send` a real actuation uses. Steps the portal has no verb for keep the typed
 // not-carried refusal, named per step shape.
 
-/// The hal object type a dprc verb names for `family`. `None` for the restool-forever
-/// families, which have no portal vocabulary at all.
-const fn object_type(family: Family) -> Option<ObjectType> {
+/// The hal object type a dprc verb names for `family`; every family has one since the
+/// tier-C families joined (tier-c-families design D8).
+const fn object_type(family: Family) -> ObjectType {
     match family {
-        Family::Dpbp => Some(ObjectType::Dpbp),
-        Family::Dpcon => Some(ObjectType::Dpcon),
-        Family::Dpdmux => Some(ObjectType::Dpdmux),
-        Family::Dpio => Some(ObjectType::Dpio),
-        Family::Dpmac => Some(ObjectType::Dpmac),
-        Family::Dpmcp => Some(ObjectType::Dpmcp),
-        Family::Dpni => Some(ObjectType::Dpni),
-        Family::Dprc => Some(ObjectType::Dprc),
-        Family::Dpseci => Some(ObjectType::Dpseci),
-        Family::Dpsw => Some(ObjectType::Dpsw),
-        Family::Dpaiop
-        | Family::Dpci
-        | Family::Dpdcei
-        | Family::Dpdmai
-        | Family::Dprtc
-        | Family::Dpdbg => None,
+        Family::Dpbp => ObjectType::Dpbp,
+        Family::Dpcon => ObjectType::Dpcon,
+        Family::Dpdmux => ObjectType::Dpdmux,
+        Family::Dpio => ObjectType::Dpio,
+        Family::Dpmac => ObjectType::Dpmac,
+        Family::Dpmcp => ObjectType::Dpmcp,
+        Family::Dpni => ObjectType::Dpni,
+        Family::Dprc => ObjectType::Dprc,
+        Family::Dpseci => ObjectType::Dpseci,
+        Family::Dpsw => ObjectType::Dpsw,
+        Family::Dpaiop => ObjectType::Dpaiop,
+        Family::Dpci => ObjectType::Dpci,
+        Family::Dpdcei => ObjectType::Dpdcei,
+        Family::Dpdmai => ObjectType::Dpdmai,
+        Family::Dprtc => ObjectType::Dprtc,
+        Family::Dpdbg => ObjectType::Dpdbg,
     }
 }
 
 /// The hal endpoint of a wire endpoint; the bare object is interface 0.
 fn hal_endpoint(endpoint: dpaa2_api::core::model::Endpoint) -> Option<Endpoint> {
     Some(Endpoint {
-        object: object_type(endpoint.object().family())?,
+        object: object_type(endpoint.object().family()),
         id: endpoint.object().ordinal(),
         interface: u16::try_from(endpoint.interface().unwrap_or(0)).ok()?,
     })
@@ -765,19 +778,36 @@ macro_rules! child_lifecycle {
         ) -> Option<Result<(), PortalError>> {
             match family {
                 $( Family::$family => Some(send(dprc, carrier, caps, $destroy(id))), )+
+                // The tier-C destroys ride the parent's token too (tier-c-families design D8).
+                Family::Dpaiop => Some(send(dprc, carrier, caps, DestroyDpaiop(id))),
+                Family::Dpci => Some(send(dprc, carrier, caps, DestroyDpci(id))),
+                Family::Dpdcei => Some(send(dprc, carrier, caps, DestroyDpdcei(id))),
+                Family::Dpdmai => Some(send(dprc, carrier, caps, DestroyDpdmai(id))),
+                Family::Dprtc => Some(send(dprc, carrier, caps, DestroyDprtc(id))),
+                Family::Dpdbg => Some(send(dprc, carrier, caps, DestroyDpdbg(id))),
                 _ => None,
             }
         }
 
         impl<C: Carrier> PortalMc<C> {
-            /// The container listing `family.id`, `None` outside the table, dprc, and dpmac.
+            /// The container listing `family.id`; every family has an arm.
             fn child_parent(&self, family: Family, id: u32) -> Option<Result<Option<u32>, Error>> {
                 match family {
                     $( Family::$family => Some(self.parent_of::<$hal>(id)), )+
                     Family::Dprc => Some(self.parent_of::<Dprc>(id)),
                     // No row: a dpmac destroys but has no flag-less create.
                     Family::Dpmac => Some(self.parent_of::<dpaa2_hal::Dpmac>(id)),
-                    _ => None,
+                    // No row: the tier-C creates are shaped only, and dpdbg has no handle
+                    // family, so the lookup matches the row's type field to the family.
+                    Family::Dpaiop
+                    | Family::Dpci
+                    | Family::Dpdcei
+                    | Family::Dpdmai
+                    | Family::Dprtc
+                    | Family::Dpdbg => Some(self.parent_where(id, |row| {
+                        row.obj_type.split(|&byte| byte == 0).next()
+                            == Some(family.as_str().as_bytes())
+                    })),
                 }
             }
         }
@@ -960,6 +990,87 @@ impl<C: Carrier> PortalMc<C> {
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpcon, id)))
             }
+            // The tier-C shapes follow the pool pattern: one create on the dprc token, no
+            // post-create programming (tier-c-families design D8). The typed shapes zero-fill
+            // the options words restool's client leaves uninitialized (DPCI-I2).
+            Primitive::Create {
+                family: Family::Dpci,
+                container,
+                shape: Some(CreateShape::Dpci(priorities)),
+                ..
+            } => {
+                let create = CreateDpci(DpciCreate {
+                    num_of_priorities: priorities.get(),
+                    options: 0,
+                });
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpci, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpdcei,
+                container,
+                shape: Some(CreateShape::Dpdcei(cfg)),
+                ..
+            } => {
+                // `enum dpdcei_engine`, the inverse of the attribute read's decode.
+                let engine = match cfg.engine {
+                    dpdcei::Engine::Compression => 0,
+                    dpdcei::Engine::Decompression => 1,
+                };
+                let create = CreateDpdcei(DpdceiCreate {
+                    engine,
+                    priority: cfg.priority.get(),
+                });
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpdcei, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpdmai,
+                container,
+                shape: Some(CreateShape::Dpdmai(cfg)),
+                ..
+            } => {
+                let create = CreateDpdmai(DpdmaiCreate {
+                    num_queues: cfg.num_queues.get(),
+                    priorities: cfg.priorities.map(dpdmai::Priority::get),
+                    options: 0,
+                });
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpdmai, id)))
+            }
+            Primitive::Create {
+                family: Family::Dprtc,
+                container,
+                shape: Some(CreateShape::Dprtc),
+                ..
+            } => {
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDprtc)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dprtc, id)))
+            }
+            // Root-pinned as `cmd_dpdbg_create` sends it: the root's token, id 0, and the
+            // root as its container, whatever container the step names
+            // (`restool/dpdbg_commands.c`:724-730).
+            Primitive::Create {
+                family: Family::Dpdbg,
+                shape: Some(CreateShape::Dpdbg),
+                ..
+            } => {
+                let create = CreateDpdbg(DpdbgCreate {
+                    dpdbg_id: 0,
+                    dpdbg_container_id: self.root,
+                });
+                let id =
+                    self.in_dprc(self.root, |dprc, carrier| send(dprc, carrier, caps, create))?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpdbg, id)))
+            }
             Primitive::Create {
                 family,
                 shape: Some(_),
@@ -986,8 +1097,7 @@ impl<C: Carrier> PortalMc<C> {
                 object,
                 plugged,
             } => {
-                let ty =
-                    object_type(object.family()).ok_or_else(|| not_carried("wire set plugged"))?;
+                let ty = object_type(object.family());
                 in_use_guard(&self.bus, &object.to_string(), "changed plugged state")?;
                 let target = container.into_inner();
                 self.in_dprc(target, |dprc, carrier| {
@@ -1005,7 +1115,7 @@ impl<C: Carrier> PortalMc<C> {
                 object,
                 child,
             } => {
-                let ty = object_type(object.family()).ok_or_else(|| not_carried("wire assign"))?;
+                let ty = object_type(object.family());
                 self.move_guard(*parent, *object)?;
                 self.in_dprc(parent.into_inner(), |dprc, carrier| {
                     send(
@@ -1022,8 +1132,7 @@ impl<C: Carrier> PortalMc<C> {
                 object,
                 child,
             } => {
-                let ty =
-                    object_type(object.family()).ok_or_else(|| not_carried("wire unassign"))?;
+                let ty = object_type(object.family());
                 self.move_guard(*child, *object)?;
                 self.in_dprc(parent.into_inner(), |dprc, carrier| {
                     send(
@@ -1086,7 +1195,7 @@ impl<C: Carrier> PortalMc<C> {
         object: ObjectRef,
         label: &ConstructName,
     ) -> Result<Applied, Error> {
-        let ty = object_type(object.family()).ok_or_else(|| not_carried("wire set label"))?;
+        let ty = object_type(object.family());
         let label = Label::try_from(label.as_str())
             .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
         let caps = self.caps;
@@ -1197,7 +1306,7 @@ impl<C: Carrier> PortalMc<C> {
     /// (`restool/dpdmux_commands.c`:316-366). A refused lookup prints no connection line in
     /// restool, so it reads unobservable.
     fn read_dprc_facts(&self, object: ObjectRef, interfaces: u32) -> Result<Readback, Error> {
-        let ty = object_type(object.family()).ok_or_else(|| not_carried("wire read dprc facts"))?;
+        let ty = object_type(object.family());
         let caps = self.caps;
         let containers = walk(
             &mut *self.carrier.borrow_mut(),
@@ -3470,20 +3579,6 @@ mod tests {
                 "wire create",
             ));
         }
-        for family in [
-            Family::Dpdbg,
-            Family::Dprtc,
-            Family::Dpci,
-            Family::Dpdmai,
-            Family::Dpdcei,
-        ] {
-            steps.push((
-                Primitive::Destroy {
-                    object: ObjectRef::new(family, 0),
-                },
-                "wire destroy",
-            ));
-        }
         let flags = || {
             Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
                 "--x".to_owned(),
@@ -3510,18 +3605,11 @@ mod tests {
             (
                 Primitive::Connect {
                     ancestor: DprcId::ROOT,
-                    a: api_endpoint(Family::Dpci, 0, None),
+                    // An interface past the hal endpoint's u16.
+                    a: api_endpoint(Family::Dpci, 0, Some(u32::from(u16::MAX) + 1)),
                     b: api_endpoint(Family::Dpni, 5, None),
                 },
                 "wire connect",
-            ),
-            (
-                Primitive::SetPlugged {
-                    container: DprcId::ROOT,
-                    object: ObjectRef::new(Family::Dpci, 0),
-                    plugged: true,
-                },
-                "wire set plugged",
             ),
         ]);
         for (step, name) in &steps {

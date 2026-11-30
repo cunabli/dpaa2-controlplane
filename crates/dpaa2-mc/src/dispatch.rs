@@ -615,6 +615,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::rc::Rc;
 
+    use dpaa2_api::core::family::ALL_FAMILIES;
     use dpaa2_api::families::dpdmux::KERNEL_CFG;
     use dpaa2_api::families::dpseci::OptionMask;
     use dpaa2_api::intent::compiled::Attributes;
@@ -1354,10 +1355,22 @@ mod tests {
     /// the dispatch altitude drops it here.
     const PENDING: [&str; 0] = [];
 
-    /// The families whose lone flip moves any call of each method onto the portal.
+    /// The tier-C families: off the ledger pin until their rows flip, and routing no
+    /// dispatch method, since no intent derives them (tier-c-families design D8).
+    const TIER_C: [Family; 6] = [
+        Family::Dpaiop,
+        Family::Dpci,
+        Family::Dpdcei,
+        Family::Dpdmai,
+        Family::Dprtc,
+        Family::Dpdbg,
+    ];
+
+    /// The families whose lone flip moves any call of each method onto the portal, swept
+    /// over every family so the unpinned tier-C rows re-derive their empty routing too.
     fn moves() -> BTreeMap<String, BTreeSet<&'static str>> {
         let mut moved: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
-        for (family, _) in LEDGER_PROJECTION {
+        for family in ALL_FAMILIES {
             let routes = named_routes(&dispatch(&[(family, Backend::Portal)], false));
             for (method, calls) in routes {
                 let entry = moved.entry(method).or_default();
@@ -1633,7 +1646,7 @@ mod tests {
     /// on the timeout.
     fn carried(routed: &BTreeMap<&str, BTreeSet<String>>) -> BTreeSet<String> {
         let mut carried = BTreeSet::new();
-        for (family, _) in LEDGER_PROJECTION {
+        for family in ALL_FAMILIES {
             let portal = crate::PortalMc::new(
                 Inert(0),
                 crate::portal_judgment::HeldCapabilities {
@@ -1801,7 +1814,10 @@ mod tests {
     }
 
     // The flip precondition over the exported ledger and over one synthetic portal row per
-    // family: the listed families flip clean, every other names what is not.
+    // family: the listed families flip clean, every other names what is not. The tier-C
+    // families route no method, so their composite lists are empty and flip clean, as
+    // flip(Dprc)==[] did (tier-c-families design D8); with nothing counted carried, every
+    // family that routes a method refuses.
     #[test]
     fn a_family_with_an_uncarried_routed_method_cannot_flip() {
         let routed = routed();
@@ -1826,13 +1842,26 @@ mod tests {
             Family::Dpdmux,
             Family::Dpseci,
         ];
-        for family in flippable {
+        for family in flippable.into_iter().chain(TIER_C) {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
-        for (family, _) in LEDGER_PROJECTION {
-            if !flippable.contains(&family) {
+        for family in ALL_FAMILIES {
+            if !flippable.contains(&family) && !TIER_C.contains(&family) {
                 assert!(!flip(family).is_empty(), "{family:?} flips uncarried");
             }
+        }
+        let none = BTreeSet::new();
+        for family in ALL_FAMILIES {
+            let row = (family.as_str().to_owned(), "portal".to_owned());
+            let refused = uncarried_flips(&[row], &routed, &none);
+            assert_eq!(
+                refused.is_empty(),
+                !routed.contains_key(family.as_str()),
+                "{family:?}: {refused:?}"
+            );
+        }
+        for family in TIER_C {
+            assert!(!routed.contains_key(family.as_str()), "{family:?} routes");
         }
     }
 
@@ -1862,7 +1891,7 @@ mod tests {
             Family::Dpseci,
             Family::Dprc,
         ];
-        for family in clean {
+        for family in clean.into_iter().chain(TIER_C) {
             assert_eq!(flip(family), Vec::<String>::new(), "{family:?}");
         }
     }

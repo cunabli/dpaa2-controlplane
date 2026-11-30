@@ -45,7 +45,7 @@
       field-for-field, design D4 precedent) and the remaining family
       read faces; verify contract tests pass identically on both
       backends.
-- [ ] 3.3 Replace the `portal_backend.rs` tier-C → `None` routing arms
+- [x] 3.3 Replace the `portal_backend.rs` tier-C → `None` routing arms
       with the carried arms and re-derive the flip preconditions;
       verify the precondition check compiles the empty-composite case
       (flip(Dprc)==[] precedent) and refuses a flip with an uncarried

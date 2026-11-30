@@ -30,9 +30,9 @@ use dpaa2_hal::families::dpni::{
     GetAttributes as DpniGetAttributes, GetLinkState, GetPrimaryMac, SetPrimaryMac,
 };
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateContainer, CreateDpbp, CreateDpcon, CreateDpdmux, CreateDpio,
-    CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpbp,
-    DestroyDpdmux, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
+    Assign, Connect, CreateContainer, CreateDpbp, CreateDpci, CreateDpcon, CreateDpdbg,
+    CreateDpdmux, CreateDpio, CreateDpmcp, CreateDpni, CreateDpseci, CreateDpsw, DestroyContainer,
+    DestroyDpbp, DestroyDpci, DestroyDpdmux, DestroyDpni, DestroyDpseci, DestroyDpsw, Disconnect,
     GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool, GetPoolCount,
     GetResCount, SetLocked, SetObjLabel, Unassign,
 };
@@ -67,7 +67,7 @@ const ENXIO: i32 = 6;
 const ENAVAIL: i32 = 119;
 
 /// The dprc verbs the fake answers with a bare success.
-const BARE_DPRC_VERBS: [CommandId; 12] = [
+const BARE_DPRC_VERBS: [CommandId; 13] = [
     SetObjLabel::ID,
     Assign::ID,
     Unassign::ID,
@@ -80,6 +80,7 @@ const BARE_DPRC_VERBS: [CommandId; 12] = [
     DestroyDpsw::ID,
     DestroyDpdmux::ID,
     DestroyDpseci::ID,
+    DestroyDpci::ID,
 ];
 
 /// One container row: type, id, label, and whether it is plugged.
@@ -104,6 +105,13 @@ const ROOT_ROWS: [Row; 12] = [
 
 /// The child dprc.2's rows, mirroring the shim's `dprc show dprc.2`.
 const CHILD_ROWS: [Row; 2] = [("dpni", 8, "lan1", false), ("dpbp", 4, "", true)];
+
+/// dprc.2's rows plus a synthetic unplugged dpci.5, for the tier-C destroy.
+const CHILD_ROWS_WITH_DPCI: [Row; 3] = [
+    ("dpni", 8, "lan1", false),
+    ("dpbp", 4, "", true),
+    ("dpci", 5, "", false),
+];
 
 /// mc.global's one row: the root container.
 const GLOBAL_ROWS: [Row; 1] = [("dprc", 1, "", false)];
@@ -227,6 +235,8 @@ struct FakeMc {
     dead_dpdmux_open: Option<i32>,
     /// What a destroyed dpseci's open answers: an errno, or `None` to open anyway.
     dead_dpseci_open: Option<i32>,
+    /// The rows dprc.2 lists.
+    child_rows: &'static [Row],
 }
 
 impl FakeMc {
@@ -241,6 +251,7 @@ impl FakeMc {
             silent_dpsw_destroy: false,
             dead_dpdmux_open: Some(ENAVAIL),
             dead_dpseci_open: Some(ENAVAIL),
+            child_rows: &CHILD_ROWS,
         }
     }
 
@@ -532,7 +543,7 @@ impl FakeMc {
     ) -> Result<(), TransportRefusal> {
         let rows: &[Row] = match container {
             0 => &GLOBAL_ROWS,
-            2 => &CHILD_ROWS,
+            2 => self.child_rows,
             _ => &ROOT_ROWS,
         };
         if word == GetObjCount::ID {
@@ -625,6 +636,11 @@ impl FakeMc {
             answer.set_param_u32(0, 2);
         } else if word == CreateDpcon::ID {
             answer.set_param_u32(0, 3);
+        } else if word == CreateDpci::ID {
+            // Synthetic dpci.9.
+            answer.set_param_u32(0, 9);
+        } else if word == CreateDpdbg::ID {
+            answer.set_param_u32(0, 0);
         } else if word == CreateContainer::ID {
             // `struct dprc_rsp_create_container` child id at params 8, synthetic dprc.3.
             answer.set_param_u32(8, 3);
@@ -980,6 +996,99 @@ fn an_uncarried_method_is_the_one_not_carried_refusal() {
         "got {err:?}"
     );
     assert_eq!(backend.carrier().sent, []);
+}
+
+// A tier-C create is the one shaped child create on the container's token: the priority
+// count carried, the options word zero-filled (DPCI-I2; tier-c-families design D8).
+#[test]
+fn a_shaped_dpci_create_sends_its_priorities_and_a_zero_options_word() {
+    use dpaa2_api::contract::{Applied, CreateShape, Primitive, WireControl};
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    use dpaa2_api::families::dpci::Priorities;
+    use dpaa2_hal::DpciCreate;
+    let mc = portal(FakeMc::new(State::Populated));
+    let a = mc.actuate(&Primitive::Create {
+        family: F::Dpci,
+        container: DprcId::new(2),
+        flags: None,
+        shape: Some(CreateShape::Dpci(Priorities::new(2).expect("in range"))),
+    });
+    assert!(
+        matches!(a.outcome, Ok(Ok(Applied::Created(o))) if o == ObjectRef::new(F::Dpci, 9)),
+        "{:?}",
+        a.outcome
+    );
+    let carrier = mc.carrier();
+    let create: Vec<&Frame> = carrier.sent_with(CreateDpci::ID).collect();
+    assert_eq!(create.len(), 1);
+    assert_eq!(create[0].token(), dprc_token(2));
+    assert_eq!(
+        CreateDpci::decode_operands(create[0]),
+        Some(CreateDpci(DpciCreate {
+            num_of_priorities: 2,
+            options: 0,
+        }))
+    );
+    assert_eq!(create[0].param_u8(0), 2);
+    assert_eq!(create[0].param_u32(16), 0);
+}
+
+// The dpdbg create is root-pinned as `cmd_dpdbg_create` sends it: the root's token, id 0,
+// and the root as its container, whatever container the step names
+// (`restool/dpdbg_commands.c`:724-730).
+#[test]
+fn a_dpdbg_create_rides_the_root_with_id_zero() {
+    use dpaa2_api::contract::{CreateShape, Primitive, WireControl};
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_hal::DpdbgCreate;
+    let mc = portal(FakeMc::new(State::Populated));
+    let a = mc.actuate(&Primitive::Create {
+        family: F::Dpdbg,
+        container: DprcId::new(2),
+        flags: None,
+        shape: Some(CreateShape::Dpdbg),
+    });
+    assert!(matches!(a.outcome, Ok(Ok(_))), "{:?}", a.outcome);
+    let carrier = mc.carrier();
+    let create: Vec<&Frame> = carrier.sent_with(CreateDpdbg::ID).collect();
+    assert_eq!(create.len(), 1);
+    assert_eq!(create[0].token(), ROOT_TOKEN);
+    assert_eq!(
+        CreateDpdbg::decode_operands(create[0]),
+        Some(CreateDpdbg(DpdbgCreate {
+            dpdbg_id: 0,
+            dpdbg_container_id: 1,
+        }))
+    );
+}
+
+// A tier-C destroy finds its parent in the walk and sends the family's destroy on the
+// parent's token (tier-c-families design D8).
+#[test]
+fn a_dpci_destroy_rides_its_parents_token() {
+    use dpaa2_api::contract::{Applied, Primitive, WireControl};
+    use dpaa2_api::core::family::Family as F;
+    use dpaa2_api::core::model::ObjectRef;
+    let mut fake = FakeMc::new(State::Populated);
+    fake.child_rows = &CHILD_ROWS_WITH_DPCI;
+    let mc = portal(fake);
+    let a = mc.actuate(&Primitive::Destroy {
+        object: ObjectRef::new(F::Dpci, 5),
+    });
+    assert!(
+        matches!(a.outcome, Ok(Ok(Applied::Done))),
+        "{:?}",
+        a.outcome
+    );
+    let carrier = mc.carrier();
+    let destroy: Vec<&Frame> = carrier.sent_with(DestroyDpci::ID).collect();
+    assert_eq!(destroy.len(), 1);
+    assert_eq!(destroy[0].token(), dprc_token(2));
+    assert_eq!(
+        DestroyDpci::decode_operands(destroy[0]),
+        Some(DestroyDpci(5))
+    );
 }
 
 /// The answered pairs a [`FakeMc`] saw, readable past the recording layer.

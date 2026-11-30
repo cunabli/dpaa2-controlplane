@@ -77,19 +77,23 @@ impl Census {
     /// recursive search.
     #[must_use]
     pub fn parent_of<F: Family>(&self, id: u32) -> Option<u32> {
-        parent_in::<F>(&self.containers, id)
+        parent_in(&self.containers, id, listed_as::<F>)
     }
 }
 
-/// The id of the container in `containers` that lists object `id` of family `F`.
-pub(crate) fn parent_in<F: Family>(containers: &[ContainerCensus], id: u32) -> Option<u32> {
+/// The id of the container in `containers` whose `listed` row is object `id`.
+pub(crate) fn parent_in(
+    containers: &[ContainerCensus],
+    id: u32,
+    listed: impl Fn(&DprcObject) -> bool,
+) -> Option<u32> {
     containers
         .iter()
         .find(|container| {
             container
                 .objects
                 .iter()
-                .any(|row| row.id == id && listed_as::<F>(row))
+                .any(|row| row.id == id && listed(row))
         })
         .map(|container| container.id)
 }

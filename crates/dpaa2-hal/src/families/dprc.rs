@@ -85,11 +85,23 @@ pub enum ObjectType {
     Dpseci,
     /// `"dpsw"`.
     Dpsw,
+    /// `"dpaiop"`.
+    Dpaiop,
+    /// `"dpci"`.
+    Dpci,
+    /// `"dpdcei"`.
+    Dpdcei,
+    /// `"dpdmai"`.
+    Dpdmai,
+    /// `"dprtc"`.
+    Dprtc,
+    /// `"dpdbg"`.
+    Dpdbg,
 }
 
 impl ObjectType {
     /// Every object type, for the name-to-type operand decode.
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 16] = [
         Self::Dpbp,
         Self::Dpcon,
         Self::Dpdmux,
@@ -100,6 +112,12 @@ impl ObjectType {
         Self::Dprc,
         Self::Dpseci,
         Self::Dpsw,
+        Self::Dpaiop,
+        Self::Dpci,
+        Self::Dpdcei,
+        Self::Dpdmai,
+        Self::Dprtc,
+        Self::Dpdbg,
     ];
 
     fn name(self) -> &'static str {
@@ -114,6 +132,12 @@ impl ObjectType {
             Self::Dprc => "dprc",
             Self::Dpseci => "dpseci",
             Self::Dpsw => "dpsw",
+            Self::Dpaiop => "dpaiop",
+            Self::Dpci => "dpci",
+            Self::Dpdcei => "dpdcei",
+            Self::Dpdmai => "dpdmai",
+            Self::Dprtc => "dprtc",
+            Self::Dpdbg => "dpdbg",
         }
     }
 }
@@ -3035,7 +3059,7 @@ mod tests {
         };
         // A name outside the closed object vocabulary.
         let mut frame = encoded(&Disconnect(dpni), 0);
-        set_bytes(&mut frame, 8, b"dpci");
+        set_bytes(&mut frame, 8, b"dpsparser");
         assert_eq!(Disconnect::decode_operands(&frame), None);
         // A wire interface id past u16.
         let mut frame = encoded(&Disconnect(dpni), 0);
