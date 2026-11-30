@@ -239,6 +239,32 @@ import (
 	}
 })
 
+// One refusal probe the verify harness fires (tier-c-families design D3; ruling
+// R-7.1-1 on bead dpaa2-controlplane-lvt1.16): a catalogued verb the board is
+// expected to refuse, with the MC status the tap must witness, or "unknown"
+// for a probe whose either outcome banks. "both" legs fire the portal frame
+// and the declared restool argv; "portal-only" names a verb restool cannot
+// put on the wire. A definition, so closed: an undeclared field refuses
+// (close() would refuse the conditional restool field too).
+#RefusalProbe: {
+	id!:     =~"^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+	family!: =~"^dp[a-z]+$"
+	verb!:   or([for k, _ in verbs {k}])
+	// The catalogue word the tap referee matches the probe's frame by.
+	word: verbs[verb].word
+	operands!: close({
+		aiop_id?:           uint32
+		aiop_container_id?: uint32
+		object_id?:         uint32
+	})
+	legs!:     "both" | "portal-only"
+	expected!: =~"^0x[0-9a-f]{1,2}$" | "unknown"
+	evidence!: list.MinItems(1) & [...#Evidence]
+	if legs == "both" {
+		restool!: ["restool", ...string]
+	}
+}
+
 // One restool invocation the adapter, model driver, or suite harness
 // renders, traced call by call to the MC command it emits (ADR-0026).
 #Invocation: {

@@ -5367,6 +5367,201 @@
             ]
         }
     },
+    "refusal_probes": {
+        "dpaiop-create": {
+            "id": "dpaiop-create",
+            "family": "dpaiop",
+            "restool": [
+                "restool",
+                "dpaiop",
+                "create",
+                "--aiop-container-id=dprc.1"
+            ],
+            "verb": "dpaiop.create",
+            "word": 37025,
+            "operands": {
+                "aiop_id": 0,
+                "aiop_container_id": 1
+            },
+            "legs": "both",
+            "expected": "0x6",
+            "evidence": [
+                {
+                    "anchor": "| DPAIOP-I1 |",
+                    "id": "baseline/dpaiop@A1",
+                    "file": "docs/baseline/dpaiop.md",
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
+        },
+        "dpaiop-open-absent": {
+            "id": "dpaiop-open-absent",
+            "family": "dpaiop",
+            "verb": "dpaiop.open",
+            "word": 32929,
+            "operands": {
+                "object_id": 0
+            },
+            "legs": "portal-only",
+            "expected": "0x8",
+            "evidence": [
+                {
+                    "anchor": "| DPAIOP-I1 |",
+                    "id": "baseline/dpaiop@A1",
+                    "file": "docs/baseline/dpaiop.md",
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/capture-deadopen-portal@L3",
+                    "file": "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
+        },
+        "dpaiop-destroy-absent": {
+            "id": "dpaiop-destroy-absent",
+            "family": "dpaiop",
+            "verb": "dpaiop.destroy",
+            "word": 39073,
+            "operands": {
+                "object_id": 0
+            },
+            "legs": "portal-only",
+            "expected": "0x8",
+            "evidence": [
+                {
+                    "anchor": "| DPAIOP-I1 |",
+                    "id": "baseline/dpaiop@A1",
+                    "file": "docs/baseline/dpaiop.md",
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-FLIP-DPSW-1/capture-deadopen-portal@L3",
+                    "file": "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
+        },
+        "dpaiop-api-version-token0": {
+            "id": "dpaiop-api-version-token0",
+            "family": "dpaiop",
+            "verb": "dpaiop.get_api_version",
+            "word": 41121,
+            "operands": {},
+            "legs": "portal-only",
+            "expected": "unknown",
+            "evidence": [
+                {
+                    "anchor": "| DPAIOP-I1 |",
+                    "id": "baseline/dpaiop@A1",
+                    "file": "docs/baseline/dpaiop.md",
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
+        },
+        "dprtc-create-second": {
+            "id": "dprtc-create-second",
+            "family": "dprtc",
+            "restool": [
+                "restool",
+                "dprtc",
+                "create",
+                "--container=dprc.1"
+            ],
+            "verb": "dprtc.create",
+            "word": 37121,
+            "operands": {},
+            "legs": "both",
+            "expected": "0x8",
+            "evidence": [
+                {
+                    "anchor": "| DPRTC-I1 |",
+                    "id": "baseline/dprtc@A1",
+                    "file": "docs/baseline/dprtc.md",
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                }
+            ]
+        }
+    },
     "whitelist": [
         {
             "name": "DPDBG_DUMP",
