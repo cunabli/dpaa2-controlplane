@@ -236,7 +236,7 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
 
 /// Leak class: an undecodable frame on a verb the ledger backs by the
 /// portal, or does not list at all, fails the cross-foot. The portal row is
-/// synthetic because every real row is restool-backed today.
+/// synthetic so the check holds whatever backend the real ledger gives a verb.
 #[test]
 fn an_undecodable_portal_verb_trips_the_ledger_cross_foot() {
     let portal = r#"{"ledger":{"dprc.create_cont":{"backend":"portal"}}}"#;

@@ -1,11 +1,12 @@
 //! The refusal differential over synthetic tapped pairs, and the errno corpus marks
 //! it banks against (tier-c-families task 4.2, design D6). The pairs take the
 //! V-FLIP-DPSW-1 dead-open wire shape: a dpsw.open refused with ENAVAIL. Synthetic
-//! evidence is named with `@A` placeholders, never a capture line id.
+//! evidence is named with `@A` placeholders, never a capture line id. The banked S1
+//! dpdbg second-create calibration re-proves the same verdict offline (tier-c-families task 6.3).
 
 use dpaa2_hal::{Capabilities, McStatus};
 use dpaa2_mc::portal_judgment::{HeldCapabilities, Refusal, Transport};
-use dpaa2_verify::board::capture::PortalStep;
+use dpaa2_verify::board::capture::{Corpus, PortalStep};
 use dpaa2_verify::board::refusal::{RefusalVerdict, referee_refusal};
 
 const ENXIO: i32 = 6;
@@ -199,5 +200,53 @@ fn the_corpus_marks_enxio_unwitnessed_and_keeps_the_enavail_precedent() {
                 55
             ),
         ]
+    );
+}
+
+/// The one refused step of a banked V-TIERC-S1-1 recreate-probe capture.
+fn banked_refusal(leg: &str) -> PortalStep {
+    let path = format!(
+        "{}/../../models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-{leg}.mc",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    let refused: Vec<PortalStep> = Corpus::parse(&text)
+        .unwrap()
+        .steps
+        .into_iter()
+        .filter(|s| s.ret == -i64::from(ENAVAIL))
+        .collect();
+    assert_eq!(refused.len(), 1, "{leg}");
+    assert_eq!(refused[0].cmd[6..8], [0xf1, 0x90], "{leg}");
+    refused[0].clone()
+}
+
+/// The dpdbg second-create calibration as banked: the refused pair carries a
+/// tap-witnessed 0x8 under ENAVAIL, and the inference admits it.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-portal@L4`.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-portal@L5`.
+#[test]
+fn the_banked_portal_second_create_refusal_agrees() {
+    assert_eq!(
+        verdict(&banked_refusal("portal")),
+        RefusalVerdict::Agreed {
+            witnessed: McStatus::NoResource,
+            inferred: NO_RESOURCE_OR_KERNEL,
+        }
+    );
+}
+
+/// The restool leg of the same calibration: the refused pair re-derives the
+/// same agreement.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-restool@L6`.
+/// evidence `V-TIERC-S1-1/capture-recreate-probe-restool@L7`.
+#[test]
+fn the_banked_restool_second_create_refusal_agrees() {
+    assert_eq!(
+        verdict(&banked_refusal("restool")),
+        RefusalVerdict::Agreed {
+            witnessed: McStatus::NoResource,
+            inferred: NO_RESOURCE_OR_KERNEL,
+        }
     );
 }

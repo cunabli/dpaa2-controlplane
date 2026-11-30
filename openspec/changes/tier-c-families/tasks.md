@@ -90,7 +90,7 @@
       tap, and bank the captures with the verdicts citing raw
       evidence; verify the sitting closes census-clean and every
       banked verdict cites its frames.
-- [ ] 6.3 Re-prove the refusal-verdict logic offline against the
+- [x] 6.3 Re-prove the refusal-verdict logic offline against the
       banked 0x8 calibration capture, then flip the dpci, dpdcei,
       dpdmai, and dpdbg ledger rows; verify the ledger check and the
       live-differential pass on the banked evidence.

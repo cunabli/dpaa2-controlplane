@@ -1,0 +1,33 @@
+{"kind":"observe","point":"anchor","attempt":1,"elapsed_ms":356,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"anchor","attempt":2,"elapsed_ms":1716,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"observe","point":"observe-restool","attempt":1,"elapsed_ms":365,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"observe-restool","attempt":2,"elapsed_ms":1728,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"observe","point":"observe-portal","attempt":1,"elapsed_ms":140,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"observe-portal","attempt":2,"elapsed_ms":1278,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"family":["observe_pool(dpdbg)"],"gaps":[],"kind":"observe-differential"}
+{"kind":"leg","run":"baseline","southbound":"ledger"}
+{"index":0,"title":"CreateObject { fam: Dpdbg, container: ObjRef { fam: Dprc, num: 1 } }","commands":["Create { family: Dpdbg, container: dprc.1, flags: None, shape: Some(Dpdbg) }"],"outcome":"created dpdbg.0","southbound":"ledger","raw":[{"argv":["--script","dpdbg","create"],"stdout":"dpdbg.0\n","stderr":"","code":0}],"awaited":null,"instruction":null,"created":"dpdbg.0","stderr":"","expected":{"object":{"fam":"Dpdbg","num":0},"present":true,"plugged":false,"endpoint":null,"driver_bound":null,"link_up":null},"observed":{"present":true,"plugged":false,"endpoint":null,"driver_bound":null,"link_up":null},"verdict":{"pass":true,"mismatches":[],"exit":{"ok":true}},"portal":[],"unbound":null,"rebound":null}
+{"kind":"observe","point":"baseline","attempt":1,"elapsed_ms":359,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"baseline","attempt":2,"elapsed_ms":1718,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"teardown","phase":"unbind","target":"dpdbg.0","outcome":"unbound confirmed","ok":true}
+{"kind":"teardown","phase":"unplug","target":"dpdbg.0","outcome":"applied","ok":true}
+{"kind":"teardown","phase":"destroy","target":"dpdbg.0","outcome":"applied","ok":true}
+{"kind":"observe","point":"floor after baseline","attempt":1,"elapsed_ms":359,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"floor after baseline","attempt":2,"elapsed_ms":1715,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"leg","run":"candidate","southbound":"ledger, dpdbg routed to portal"}
+{"index":0,"title":"CreateObject { fam: Dpdbg, container: ObjRef { fam: Dprc, num: 1 } }","commands":["Create { family: Dpdbg, container: dprc.1, flags: None, shape: Some(Dpdbg) }"],"outcome":"created dpdbg.0","southbound":"ledger, dpdbg routed to portal","raw":[],"awaited":null,"instruction":null,"created":"dpdbg.0","stderr":"","expected":{"object":{"fam":"Dpdbg","num":0},"present":true,"plugged":false,"endpoint":null,"driver_bound":null,"link_up":null},"observed":{"present":true,"plugged":false,"endpoint":null,"driver_bound":null,"link_up":null},"verdict":{"pass":true,"mismatches":[],"exit":{"ok":true}},"portal":[],"unbound":null,"rebound":null}
+{"kind":"observe","point":"candidate","attempt":1,"elapsed_ms":362,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"candidate","attempt":2,"elapsed_ms":1721,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"teardown","phase":"unbind","target":"dpdbg.0","outcome":"unbound confirmed","ok":true}
+{"kind":"teardown","phase":"unplug","target":"dpdbg.0","outcome":"applied","ok":true}
+{"kind":"teardown","phase":"destroy","target":"dpdbg.0","outcome":"applied","ok":true}
+{"kind":"observe","point":"floor after candidate","attempt":1,"elapsed_ms":360,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"floor after candidate","attempt":2,"elapsed_ms":1716,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"attempts":"untracked; the probe tap brackets carry the frames","cleanup":[],"family":"dpdbg","kind":"recreate-probe","pass":true,"portal":"refused: MC portal refused with errno 119 and no status copied back","restool":"refused: MC command refused with status 0x08"}
+{"candidate":"ledger, dpdbg routed to portal","findings":"[]","kind":"livediff","observe":{"family":["observe_pool(dpdbg)"],"gaps":[]},"pass":true,"refusals":"[]","uncounted":["dpdbg in the root container"],"verdict":"Equal"}
+{"agreed":0,"chatter":0,"error":null,"foreign":106,"kind":"referee","mismatched":0,"refused":0,"residue":0,"southbound":"ledger"}
+{"agreed":3,"chatter":0,"error":null,"foreign":102,"kind":"referee","mismatched":0,"refused":0,"residue":0,"southbound":"ledger, dpdbg routed to portal"}
+{"command":"00000100000051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","errno":null,"family":"dprc","kind":"attempt","response":"e8000000dc0051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","seq":0,"southbound":"ledger, dpdbg routed to portal","verb":"open"}
+{"command":"00000100dc00f1900000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","errno":null,"family":"dpdbg","kind":"attempt","response":"e8000000dc00f1900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","seq":1,"southbound":"ledger, dpdbg routed to portal","verb":"create"}
+{"command":"00000100dc0001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","errno":null,"family":"dprc","kind":"attempt","response":"e8000000dc0001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","seq":2,"southbound":"ledger, dpdbg routed to portal","verb":"close"}
+{"chatter":50,"clean":548,"error":null,"kind":"observe-bytes","undecodable":0}

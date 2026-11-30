@@ -48,11 +48,11 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 16] = [
     (Family::Dpsw, Backend::Portal),
     (Family::Dpdmux, Backend::Portal),
     (Family::Dpaiop, Backend::Restool),
-    (Family::Dpci, Backend::Restool),
-    (Family::Dpdcei, Backend::Restool),
-    (Family::Dpdmai, Backend::Restool),
+    (Family::Dpci, Backend::Portal),
+    (Family::Dpdcei, Backend::Portal),
+    (Family::Dpdmai, Backend::Portal),
     (Family::Dprtc, Backend::Restool),
-    (Family::Dpdbg, Backend::Restool),
+    (Family::Dpdbg, Backend::Portal),
 ];
 
 /// A dprc leg that follows a composed create (portal-carried-surface design D4). Each
@@ -1325,7 +1325,7 @@ mod tests {
             assert_eq!(wire_carrier(&mc, step), "portal", "{step:?}");
         }
         let on_restool = [Primitive::Create {
-            family: Family::Dpci,
+            family: Family::Dpaiop,
             container: DprcId::ROOT,
             flags: None,
             shape: None,

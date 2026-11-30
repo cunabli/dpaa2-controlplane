@@ -285,13 +285,17 @@ _evidence: {
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L698": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 698}
 	"V-HARVEST-1/capture-phase-4-dpio-dpseci@L762": {file: "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc", line: 762}
 	"V-HARVEST-1/capture-phase-5-dpseci-info@L241": {file: "models/board/V-HARVEST-1/corpus/capture-phase-5-dpseci-info.mc", line: 241}
+	"V-TIERC-S1-1/capture-recreate-probe-portal@L4": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-portal.mc", line: 4}
+	"V-TIERC-S1-1/capture-recreate-probe-portal@L5": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-portal.mc", line: 5}
+	"V-TIERC-S1-1/capture-recreate-probe-restool@L6": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-restool.mc", line: 6}
+	"V-TIERC-S1-1/capture-recreate-probe-restool@L7": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-restool.mc", line: 7}
 }
 
 // Whitelist row -> the citations of the verbs crossing it; the comment
 // carries each verb's command count in the corpus census, under restool's
 // verb name (fsl_*_cmd.h); the row name stays the kernel's.
 _armed: {
-	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2367, DPSECI CLOSE: 5, DPSW CLOSE: 5
+	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2394, DPSECI CLOSE: 5, DPSW CLOSE: 5
 	"CLOSE": [
 		"V-DPDMUX-4/capture-00-selftest@L202",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376",
@@ -325,7 +329,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L406",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L412",
 	]
-	// DPBP CREATE: 14, DPCON CREATE: 49, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMAC CREATE: 2, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
+	// DPBP CREATE: 14, DPCON CREATE: 49, DPDBG CREATE: 2, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMAC CREATE: 2, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
 	"CREATE": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991",
@@ -356,6 +360,10 @@ _armed: {
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L15",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L30",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L46",
+		"V-TIERC-S1-1/capture-recreate-probe-portal@L4",
+		"V-TIERC-S1-1/capture-recreate-probe-portal@L5",
+		"V-TIERC-S1-1/capture-recreate-probe-restool@L6",
+		"V-TIERC-S1-1/capture-recreate-probe-restool@L7",
 	]
 	// DPBP DESTROY: 9, DPCON DESTROY: 16, DPDMUX DESTROY: 1, DPIO DESTROY: 3, DPMAC DESTROY: 1, DPMCP DESTROY: 3, DPNI DESTROY: 14, DPSECI DESTROY: 3, DPSW DESTROY: 3
 	"DESTROY": [
@@ -416,7 +424,7 @@ _armed: {
 		"V-DPSW-5/capture-02-step-1-flat-converge@L222",
 		"V-DPSW-5/capture-05-step-4-converged-dry-run@L266",
 	]
-	// DPMNG GET_VERSION: 1777
+	// DPMNG GET_VERSION: 1786
 	"DPMNG_GET_VERSION": [
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L2",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L3",
@@ -467,12 +475,12 @@ _armed: {
 		"V-DPSW-5/capture-02-step-1-flat-converge@L5940",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L21462",
 	]
-	// DPRC CREATE_CONT: 9
+	// DPRC CREATE_CONT: 11
 	"DPRC_CREATE_CONT": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L12210",
 		"V-DPSW-5/capture-02-step-1-flat-converge@L4340",
 	]
-	// DPRC DESTROY_CONT: 9
+	// DPRC DESTROY_CONT: 11
 	"DPRC_DESTROY_CONT": [
 		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10332",
 		"V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L1966",
@@ -493,7 +501,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L228",
 		"V-DPSW-5/capture-04-step-3-switched-converge@L28603",
 	]
-	// DPRC GET_OBJ: 68461
+	// DPRC GET_OBJ: 69539
 	"DPRC_GET_OBJ": [
 		"V-DPDMUX-4/capture-00-selftest@L13",
 		"V-DPDMUX-4/capture-00-selftest@L139",
@@ -504,7 +512,7 @@ _armed: {
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18407",
 		"V-DPDMUX-4/capture-03-step-5-status-detail@L3433",
 	]
-	// DPRC GET_OBJ_COUNT: 1529
+	// DPRC GET_OBJ_COUNT: 1546
 	"DPRC_GET_OBJ_COUNT": [
 		"V-DPDMUX-4/capture-00-selftest@L6",
 		"V-DPDMUX-4/capture-00-selftest@L7",
@@ -532,7 +540,7 @@ _armed: {
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1037",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1124",
 	]
-	// DPRC SET_OBJ_LABEL: 121
+	// DPRC SET_OBJ_LABEL: 123
 	"DPRC_SET_OBJ_LABEL": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18700",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L5478",
@@ -602,7 +610,7 @@ _armed: {
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L972",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L973",
 	]
-	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 17, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 17, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 53, DPNI GET_ATTR: 49, DPRC GET_ATTR: 61, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
+	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 17, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 17, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 53, DPNI GET_ATTR: 49, DPRC GET_ATTR: 63, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
 	"GET_ATTR": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1350",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1351",
@@ -635,7 +643,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L404",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L410",
 	]
-	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2367, DPSECI OPEN: 5, DPSW OPEN: 5
+	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2394, DPSECI OPEN: 5, DPSW OPEN: 6
 	"OPEN": [
 		"V-DPDMUX-4/capture-00-selftest@L4",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1018",

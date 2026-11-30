@@ -236,6 +236,78 @@ _dprc_witness: {
 	"V-FLIP-DPRC-1/capture-lockprobe-portal@L1070": {file: "models/board/V-FLIP-DPRC-1/corpus/capture-lockprobe-portal.mc", line: 1070}
 }
 
+// The V-TIERC-S1-1 rev4 sitting's candidate-leg attempt line: the portal
+// sent dpci.create live and the referee paired it byte-equal with the tap.
+_dpci_sitting: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpci-transcript@L152"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpci-transcript.jsonl"
+	line:       152
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpci on the portal,
+// the board confirmation every dpci row links.
+_dpci_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpci-transcript@L32"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpci-transcript.jsonl"
+	line:       32
+	provenance: _pin
+}
+
+// The V-TIERC-S1-1 rev4 sitting's candidate-leg attempt line: the portal
+// sent dpdcei.create live and the referee paired it byte-equal with the tap.
+_dpdcei_sitting: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdcei-transcript@L148"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdcei-transcript.jsonl"
+	line:       148
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpdcei on the portal,
+// the board confirmation every dpdcei row links.
+_dpdcei_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdcei-transcript@L28"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdcei-transcript.jsonl"
+	line:       28
+	provenance: _pin
+}
+
+// The V-TIERC-S1-1 rev4 sitting's candidate-leg attempt line: the portal
+// sent dpdmai.create live and the referee paired it byte-equal with the tap.
+_dpdmai_sitting: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdmai-transcript@L58"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdmai-transcript.jsonl"
+	line:       58
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpdmai on the portal,
+// the board confirmation every dpdmai row links.
+_dpdmai_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdmai-transcript@L42"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdmai-transcript.jsonl"
+	line:       42
+	provenance: _pin
+}
+
+// The V-TIERC-S1-1 rev4 sitting's candidate-leg attempt line: the portal
+// sent dpdbg.create live and the referee paired it byte-equal with the tap.
+_dpdbg_sitting: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdbg-transcript@L31"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdbg-transcript.jsonl"
+	line:       31
+	provenance: _pin
+}
+
+// The same sitting's livediff verdict line: Equal with dpdbg on the portal,
+// the board confirmation every dpdbg row links.
+_dpdbg_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S1-1/rev4-dpdbg-transcript@L27"
+	file:       "models/board/V-TIERC-S1-1/verdicts/rev4-dpdbg-transcript.jsonl"
+	line:       27
+	provenance: _pin
+}
+
 // dprc.get_res_ids is encoded and gated, its instance owed: the verb is
 // harness-only, the encoder rests on its header-layout fixture, and the
 // corpus names the gap until a sitting banks a 0x15c frame.
@@ -275,34 +347,34 @@ _ledger_rows: {
 	"dpbp.get_api_version": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L226"], _dpbp_verdict]}
 	"dpbp.get_attr": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L224"], _dpbp_verdict]}
 	"dpbp.open": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L222"], _dpbp_verdict]}
-	"dpci.close": {backend: "restool"}
-	"dpci.create": {backend: "restool"}
-	"dpci.destroy": {backend: "restool"}
-	"dpci.get_api_version": {backend: "restool"}
-	"dpci.get_attr": {backend: "restool"}
-	"dpci.get_link_state": {backend: "restool"}
-	"dpci.get_peer_attr": {backend: "restool"}
-	"dpci.open": {backend: "restool"}
+	"dpci.close": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.create": {backend: "portal", evidence: [_dpci_sitting, _dpci_verdict]}
+	"dpci.destroy": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.get_api_version": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.get_attr": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.get_link_state": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.get_peer_attr": {backend: "portal", evidence: [_dpci_verdict]}
+	"dpci.open": {backend: "portal", evidence: [_dpci_verdict]}
 	"dpcon.close": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L208"], _dpcon_verdict]}
 	"dpcon.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6878"], _dpcon_sitting, _dpcon_verdict]}
 	"dpcon.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-5/capture-04-step-3-switched-converge@L10102"], _dpcon_verdict]}
 	"dpcon.get_api_version": {backend: "portal", evidence: [_evidence["V-FLIP-DPIO-1/capture-phase-vum-api-version@L728"], _dpcon_verdict]}
 	"dpcon.get_attr": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L206"], _dpcon_verdict]}
 	"dpcon.open": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-1-generate-dpl@L204"], _dpcon_verdict]}
-	"dpdbg.create": {backend: "restool"}
-	"dpdbg.destroy": {backend: "restool"}
-	"dpdcei.close": {backend: "restool"}
-	"dpdcei.create": {backend: "restool"}
-	"dpdcei.destroy": {backend: "restool"}
-	"dpdcei.get_api_version": {backend: "restool"}
-	"dpdcei.get_attr": {backend: "restool"}
-	"dpdcei.open": {backend: "restool"}
-	"dpdmai.close": {backend: "restool"}
-	"dpdmai.create": {backend: "restool"}
-	"dpdmai.destroy": {backend: "restool"}
-	"dpdmai.get_api_version": {backend: "restool"}
-	"dpdmai.get_attr": {backend: "restool"}
-	"dpdmai.open": {backend: "restool"}
+	"dpdbg.create": {backend: "portal", evidence: [_dpdbg_sitting, _dpdbg_verdict, _evidence["V-TIERC-S1-1/capture-recreate-probe-portal@L5"]]}
+	"dpdbg.destroy": {backend: "portal", evidence: [_dpdbg_verdict, _evidence["V-TIERC-S1-1/capture-recreate-probe-portal@L5"]]}
+	"dpdcei.close": {backend: "portal", evidence: [_dpdcei_verdict]}
+	"dpdcei.create": {backend: "portal", evidence: [_dpdcei_sitting, _dpdcei_verdict]}
+	"dpdcei.destroy": {backend: "portal", evidence: [_dpdcei_verdict]}
+	"dpdcei.get_api_version": {backend: "portal", evidence: [_dpdcei_verdict]}
+	"dpdcei.get_attr": {backend: "portal", evidence: [_dpdcei_verdict]}
+	"dpdcei.open": {backend: "portal", evidence: [_dpdcei_verdict]}
+	"dpdmai.close": {backend: "portal", evidence: [_dpdmai_verdict]}
+	"dpdmai.create": {backend: "portal", evidence: [_dpdmai_sitting, _dpdmai_verdict]}
+	"dpdmai.destroy": {backend: "portal", evidence: [_dpdmai_verdict]}
+	"dpdmai.get_api_version": {backend: "portal", evidence: [_dpdmai_verdict]}
+	"dpdmai.get_attr": {backend: "portal", evidence: [_dpdmai_verdict]}
+	"dpdmai.open": {backend: "portal", evidence: [_dpdmai_verdict]}
 	"dpdmux.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L2876"], _dpdmux_verdict]}
 	"dpdmux.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L18680"], _dpdmux_sitting, _dpdmux_verdict]}
 	"dpdmux.destroy": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916"], _dpdmux_verdict]}

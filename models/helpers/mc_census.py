@@ -32,7 +32,8 @@ ROOT = REPO.parent.parent
 UNATTR = "unattributed"
 AMBIG = object()  # token minted twice to different families
 
-LINE_RE = re.compile(r"^(CMD|RSP) (fd|ret)=(-?\d+) (.*)$")
+# v1 `CMD fd=<n> <frame>`, or v2 with ns/cpu/pid/tid before and comm after.
+LINE_RE = re.compile(r"^(CMD|RSP) (?:(?:ns|cpu|pid|tid)=\d+ )*(fd|ret)=(-?\d+) (?:comm=\S+ )?(.*)$")
 # #define DP<FAM>_CMDID_<VERB> <MACRO>(0xNNN)   (MACRO may be DPX_CMD, DPX_CMD_V2, DPX_CMD_V1 ...)
 DEF_RE = re.compile(r"#define\s+(\w+?)_CMDID_(\w+)\s+\w+\(\s*(0x[0-9a-fA-F]+|\d+)\s*\)")
 HEX2 = re.compile(r"[0-9a-fA-F]{2}")
