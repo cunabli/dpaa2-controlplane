@@ -80,7 +80,7 @@
       of the user-buffer echo; verify the parser replays the new
       program's output unchanged and an offline test shows a refused
       pair reaching a witnessed refusal verdict.
-- [ ] 6.1 Render the S1 suite: dpci pair create + root-ancestor
+- [x] 6.1 Render the S1 suite: dpci pair create + root-ancestor
       connect + link/peer reads + destroy; dpdcei lifecycle with the
       V-DPDCEI-1 probes riding; dpdmai explicit-shape lifecycle; dpdbg
       create + second-create refusal (0x8 calibration) + destroy with
