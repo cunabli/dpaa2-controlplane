@@ -1032,6 +1032,7 @@ mod tests {
                 Probe::DprtcAttributes { .. } => {
                     Readback::DprtcAttributes(dpaa2_api::families::dprtc::DprtcAttributes {
                         id: None,
+                        version: None,
                     })
                 }
             })

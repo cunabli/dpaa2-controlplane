@@ -16,7 +16,8 @@ use std::collections::HashSet;
 
 use crate::contract::{
     Actuated, Applied, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail,
-    DpswIfDetail, DpswIfFace, KernelControl, McControl, Primitive, WireControl,
+    DpswIfDetail, DpswIfFace, KernelControl, McControl, Primitive, Probe, Readback, WireControl,
+    WireRead,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -33,6 +34,7 @@ use crate::families::dpmac::{
 };
 use crate::families::dpni::{DpniCfg, DpniObservation, LinkState, NumQueues};
 use crate::families::dprc::{ContainerState, ObservedResident};
+use crate::families::dprtc::DprtcAttributes;
 use crate::families::dpseci::DpseciCfg;
 use crate::families::dpsw::{
     DpswCfg, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs, ObservedOpts,
@@ -1284,6 +1286,24 @@ impl McControl for FakeBackend {
 impl CaptureSource for FakeBackend {
     fn drain_captures(&self) -> Vec<Capture> {
         Vec::new()
+    }
+}
+
+/// The fake reads only the DPL-born dprtc.0, which every reference board holds (ruling
+/// R-7.1-4 on bead dpaa2-controlplane-lvt1.16); every other probe is not carried.
+impl WireRead for FakeBackend {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        match probe {
+            Probe::DprtcAttributes { dprtc } if dprtc.ordinal() == 0 => {
+                Ok(Readback::DprtcAttributes(DprtcAttributes {
+                    id: Some(0),
+                    version: Some((2, 0)),
+                }))
+            }
+            _ => Err(Error::NotCarried {
+                method: "fake wire read",
+            }),
+        }
     }
 }
 

@@ -53,6 +53,9 @@ use contract::State;
 /// `DPSECI_CMDID_GET_API_VERSION` (`restool/mc_v10/fsl_dpseci_cmd.h`), sent on token 0.
 const DPSECI_API_VERSION: CommandId = CommandId::v1(0xa09);
 
+/// `DPRTC_CMDID_GET_API_VERSION` (`restool/mc_v10/fsl_dprtc_cmd.h`), sent on token 0.
+const DPRTC_API_VERSION: CommandId = CommandId::v1(0xa10);
+
 /// `*_CMDID_CLOSE`, base 0x800 v1 in every `restool/mc_v10/fsl_*_cmd.h`.
 const CLOSE: CommandId = CommandId::v1(0x800);
 
@@ -334,6 +337,9 @@ impl Carrier for FakeMc {
         } else if word == DPSECI_API_VERSION {
             // `struct dpseci_rsp_get_api_version`: 5.4, as `fixtures/dpseci_info.txt` prints.
             answer.set_param_u32(0, 5 | 4 << 16);
+        } else if word == DPRTC_API_VERSION {
+            // `struct dprtc_rsp_get_api_version`: 2.1, as the shim's `dprtc info` prints.
+            answer.set_param_u32(0, 2 | 1 << 16);
         } else if word == Dpdmux::OPEN {
             let dead = self
                 .sent_with(DestroyDpdmux::ID)

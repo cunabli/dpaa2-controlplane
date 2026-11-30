@@ -640,6 +640,11 @@ pub fn parse_dprtc_info(stdout: &str) -> DprtcAttributes {
             .lines()
             .find_map(|line| line.trim().strip_prefix("dprtc id:"))
             .and_then(|r| r.trim().parse().ok()),
+        version: stdout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("dprtc version:"))
+            .and_then(|r| r.trim().split_once('.'))
+            .and_then(|(major, minor)| Some((major.parse().ok()?, minor.parse().ok()?))),
     }
 }
 
@@ -1295,5 +1300,12 @@ tx priorities: 2,2,2
         let dpdmai = parse_dpdmai_info("dpdmai.options value is: 0\n");
         assert_eq!((dpdmai.options, dpdmai.num_queues), (Some(0), None));
         assert_eq!(parse_dprtc_info("plugged state: plugged\n").id, None);
+        assert_eq!(
+            parse_dprtc_info("dprtc version: 2.0\ndprtc id: 0\nplugged state: plugged\n"),
+            DprtcAttributes {
+                id: Some(0),
+                version: Some((2, 0))
+            }
+        );
     }
 }

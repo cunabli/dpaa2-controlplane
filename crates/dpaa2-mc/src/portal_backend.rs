@@ -39,20 +39,20 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_hal::families::dpni::{GetAttributes, GetLinkState, SetPrimaryMac};
 use dpaa2_hal::families::dprc::{
-    Assign, Connect, CreateContainer, CreateDpbp, CreateDpci, CreateDpcon, CreateDpdbg,
-    CreateDpdcei, CreateDpdmai, CreateDpdmux, CreateDpio, CreateDpmac, CreateDpmcp, CreateDpni,
-    CreateDprtc, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpaiop, DestroyDpbp,
-    DestroyDpci, DestroyDpcon, DestroyDpdbg, DestroyDpdcei, DestroyDpdmai, DestroyDpdmux,
-    DestroyDpio, DestroyDpmac, DestroyDpmcp, DestroyDpni, DestroyDprtc, DestroyDpseci, DestroyDpsw,
-    Disconnect, GetAttributes as DprcGetAttributes, GetConnection, GetObj, GetObjCount, GetPool,
-    GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
+    Assign, Connect, CreateContainer, CreateDpaiop, CreateDpbp, CreateDpci, CreateDpcon,
+    CreateDpdbg, CreateDpdcei, CreateDpdmai, CreateDpdmux, CreateDpio, CreateDpmac, CreateDpmcp,
+    CreateDpni, CreateDprtc, CreateDpseci, CreateDpsw, DestroyContainer, DestroyDpaiop,
+    DestroyDpbp, DestroyDpci, DestroyDpcon, DestroyDpdbg, DestroyDpdcei, DestroyDpdmai,
+    DestroyDpdmux, DestroyDpio, DestroyDpmac, DestroyDpmcp, DestroyDpni, DestroyDprtc,
+    DestroyDpseci, DestroyDpsw, Disconnect, GetAttributes as DprcGetAttributes, GetConnection,
+    GetObj, GetObjCount, GetPool, GetPoolCount, GetResCount, SetLocked, SetObjLabel, Unassign,
 };
 use dpaa2_hal::{
-    Asserted, AssertionRefusal, Carrier, DpciCreate, DpdbgCreate, DpdceiCreate, DpdmaiCreate,
-    DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni, DpniAttributes,
-    DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate, DpswBroadcast, DpswCreate,
-    DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus, ObjectType,
-    ResourceType, ResponseFrame, TransportRefusal, Verb,
+    Asserted, AssertionRefusal, Carrier, DpaiopCreate, DpciCreate, DpdbgCreate, DpdceiCreate,
+    DpdmaiCreate, DpdmuxCreate, DpdmuxMethod, DpioChannelMode, DpioCreate, DpmacCounter, Dpni,
+    DpniAttributes, DpniCreate, Dprc, DprcConnection, DprcObject, DpseciCreate, DpswBroadcast,
+    DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus,
+    ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource, Provenance};
 
@@ -675,6 +675,69 @@ impl<C: Carrier> CaptureSource for PortalMc<C> {
 
     fn drain_attempts(&self) -> Vec<Attempt> {
         self.carrier.borrow_mut().inner.log.drain_attempts()
+    }
+}
+
+/// One frame a declared refusal probe fires through [`PortalMc::fire_probe`]
+/// (tier-c-families design D3; ruling R-7.1-1 on bead dpaa2-controlplane-lvt1.16).
+/// Closed: each arm is one dpaa2-hal typed sum, so the face sends nothing else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeAct {
+    /// `dpaiop.create` on the root's dprc token.
+    CreateDpaiop(DpaiopCreate),
+    /// `dpaiop.destroy` of this id on the root's dprc token.
+    DestroyDpaiop(u32),
+    /// `dpaiop.open` of this id, closed again if it opens.
+    OpenDpaiop(u32),
+    /// `dpaiop.get_api_version` on token 0.
+    DpaiopApiVersion,
+    /// `dprtc.create` on the root's dprc token.
+    CreateDprtc,
+}
+
+impl<C: Carrier> PortalMc<C> {
+    /// Fires one declared refusal probe; `Ok` renders the answer. The frames stay in
+    /// the capture log for [`CaptureSource::drain_captures`], holding this probe alone.
+    ///
+    /// # Errors
+    /// Returns the refusal as the api error.
+    pub fn fire_probe(&self, act: ProbeAct) -> Result<String, Error> {
+        let caps = self.caps;
+        let root = self.root;
+        match act {
+            ProbeAct::CreateDpaiop(cfg) => self
+                .in_dprc(root, |dprc, carrier| {
+                    send(dprc, carrier, caps, CreateDpaiop(cfg))
+                })
+                .map(|id| format!("created dpaiop.{id}")),
+            ProbeAct::DestroyDpaiop(id) => self
+                .in_dprc(root, |dprc, carrier| {
+                    send(dprc, carrier, caps, DestroyDpaiop(id))
+                })
+                .map(|()| format!("destroyed dpaiop.{id}")),
+            ProbeAct::CreateDprtc => self
+                .in_dprc(root, |dprc, carrier| send(dprc, carrier, caps, CreateDprtc))
+                .map(|id| format!("created dprtc.{id}")),
+            ProbeAct::OpenDpaiop(id) => {
+                let mut carrier = self.carrier.borrow_mut();
+                carrier.inner.log.drain();
+                session::<dpaa2_hal::Dpaiop, _, _>(&mut *carrier, caps, id, |_, _| Ok(()))
+                    .map(|()| format!("opened dpaiop.{id}"))
+                    .map_err(|e| self.refusal(e))
+            }
+            ProbeAct::DpaiopApiVersion => {
+                let mut carrier = self.carrier.borrow_mut();
+                carrier.inner.log.drain();
+                carrier.note("dpaiop", "get_api_version");
+                settle(
+                    dpaa2_hal::Dpaiop::api_version(&mut *carrier),
+                    dpaa2_hal::Capabilities::NONE,
+                    caps,
+                )
+                .map(|v| format!("api version {}.{}", v.major, v.minor))
+                .map_err(|e| self.refusal(e))
+            }
+        }
     }
 }
 
@@ -1651,9 +1714,36 @@ impl<C: Carrier> WireRead for PortalMc<C> {
                     options: Some(a.options),
                 }))
             }
-            Probe::DprtcAttributes { dprtc } => self
-                .read_one(*dprtc, dpaa2_hal::families::dprtc::GetAttributes)
-                .map(|a| Readback::DprtcAttributes(dprtc::DprtcAttributes { id: Some(a.id) })),
+            // One session, as `dprtc info` reads it: open, get_attr, the token-0
+            // get_api_version, close (ruling R-7.1-4 on bead dpaa2-controlplane-lvt1.16).
+            Probe::DprtcAttributes { dprtc } => {
+                let caps = self.caps;
+                let (attr, version) = session::<dpaa2_hal::Dprtc, _, _>(
+                    &mut *self.carrier.borrow_mut(),
+                    caps,
+                    dprtc.ordinal(),
+                    |handle, carrier| {
+                        let attr = send(
+                            handle,
+                            carrier,
+                            caps,
+                            dpaa2_hal::families::dprtc::GetAttributes,
+                        )?;
+                        carrier.note("dprtc", "get_api_version");
+                        let version = settle(
+                            dpaa2_hal::Dprtc::api_version(carrier),
+                            dpaa2_hal::Capabilities::NONE,
+                            caps,
+                        )?;
+                        Ok((attr, version))
+                    },
+                )
+                .map_err(|e| self.refusal(e))?;
+                Ok(Readback::DprtcAttributes(dprtc::DprtcAttributes {
+                    id: Some(attr.id),
+                    version: Some((version.major, version.minor)),
+                }))
+            }
         }
     }
 }
@@ -2853,6 +2943,49 @@ mod tests {
             FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
             Provenance::ObservedFake,
         )
+    }
+
+    // Each declared probe act sends its one hal frame beside the session chatter (ruling
+    // R-7.1-1 on bead dpaa2-controlplane-lvt1.16).
+    #[test]
+    fn each_probe_act_sends_its_one_frame() {
+        let backend = echo_portal(vec![]);
+        let create = DpaiopCreate {
+            aiop_id: 0,
+            aiop_container_id: 1,
+        };
+        for (act, word) in [
+            (ProbeAct::CreateDpaiop(create), CreateDpaiop::ID),
+            (ProbeAct::DestroyDpaiop(0), DestroyDpaiop::ID),
+            (ProbeAct::OpenDpaiop(0), CommandId::v1(0x80a)),
+            (ProbeAct::DpaiopApiVersion, CommandId::v1(0xa0a)),
+            (ProbeAct::CreateDprtc, CreateDprtc::ID),
+        ] {
+            let before = backend.carrier().verbs().len();
+            assert!(backend.fire_probe(act).is_ok(), "{act:?}");
+            let verbs = backend.carrier().verbs();
+            assert_eq!(verbs.len(), before + 1, "{act:?}");
+            assert_eq!(verbs[before].command_id(), word, "{act:?}");
+            if act == ProbeAct::DpaiopApiVersion {
+                assert_eq!(verbs[before].token(), 0, "get_api_version rides token 0");
+            }
+        }
+    }
+
+    // A refused probe comes back as the api error, its frame left in the capture log.
+    #[test]
+    fn a_refused_probe_is_an_error_with_its_frame_captured() {
+        let mut carrier = EchoMc::new(vec![]);
+        carrier.refuse = Some((CommandId::v1(0x80a), 0x8));
+        let backend = PortalMc::new(
+            carrier,
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1").with_devices_root("/nonexistent"),
+            Provenance::ObservedFake,
+        );
+        assert!(backend.fire_probe(ProbeAct::OpenDpaiop(0)).is_err());
+        assert_eq!(backend.drain_captures().len(), 1, "the open alone");
     }
 
     fn api_endpoint(

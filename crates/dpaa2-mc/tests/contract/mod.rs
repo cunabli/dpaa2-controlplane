@@ -833,13 +833,16 @@ pub fn wire_read_dpdmai_reads_the_attributes<M: WireRead>(b: &Backend<M>) {
     );
 }
 
-/// dprtc.0 reads its id.
+/// dprtc.0 reads its id and API version, as `dprtc info` prints both.
 pub fn wire_read_dprtc_reads_the_id<M: WireRead>(b: &Backend<M>) {
     let dprtc = ObjectRef::new(Family::Dprtc, 0);
     assert_eq!(
         (b.build)(State::Populated)
             .read(&Probe::DprtcAttributes { dprtc })
             .expect("dprtc read"),
-        Readback::DprtcAttributes(DprtcAttributes { id: Some(0) })
+        Readback::DprtcAttributes(DprtcAttributes {
+            id: Some(0),
+            version: Some((2, 1))
+        })
     );
 }
