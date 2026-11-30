@@ -95,8 +95,7 @@ fn render_toml(intent: &BTreeSet<MatchObject>) -> String {
         let rename = o
             .from
             .as_ref()
-            .map(|f| format!("renamed = {{ from = \"{f}\" }}\n"))
-            .unwrap_or_default();
+            .map_or_default(|f| format!("renamed = {{ from = \"{f}\" }}\n"));
         if let Some(dpmac) = o.anchor.iter().next() {
             let _ = write!(
                 s,
