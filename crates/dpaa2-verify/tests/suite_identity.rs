@@ -312,8 +312,8 @@ fn one_routed_family_moves_and_the_rest_ride_the_ledger() {
             .collect::<Vec<_>>()
     );
 
-    // A family outside the ledger has no portal leg to route onto.
-    assert!(Southbound::route(Family::Dpci, Backend::Portal).is_err());
+    // A tier-C ledger family routes onto its portal leg pre-flip; pins the rev1 route refusal.
+    assert!(Southbound::route(Family::Dpci, Backend::Portal).is_ok());
 }
 
 /// Suites and plans carry no transport: a `southbound` or `backend` key refuses at

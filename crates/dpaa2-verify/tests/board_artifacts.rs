@@ -1107,3 +1107,24 @@ fn a_route_differs_from_the_ledger_on_exactly_the_routed_family() {
         }
     }
 }
+
+/// A committed suite `--route` the driver would refuse fails here, not mid-sitting.
+#[test]
+fn every_committed_suite_route_is_admissible() {
+    use dpaa2_verify::board::driver::Southbound;
+
+    for script in board_files(".sh") {
+        let text = std::fs::read_to_string(&script).expect("suite script");
+        for line in text.lines() {
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            for pair in tokens.windows(2).filter(|pair| pair[0] == "--route") {
+                let spec = pair[1];
+                let (family, backend) = Southbound::parse_route(spec)
+                    .unwrap_or_else(|e| panic!("{}: `{spec}`: {e}", script.display()));
+                if let Err(e) = Southbound::route(family, backend) {
+                    panic!("{}: `{spec}`: {e}", script.display());
+                }
+            }
+        }
+    }
+}
