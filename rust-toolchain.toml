@@ -1,5 +1,9 @@
-# The compile-fail suite's blessed stderr embeds std source snippets,
-# which rustc renders only when rust-src is installed (ADR-0016).
+# The one place the toolchain, its components, and targets are named
+# (ADR-0016); CI and the Debian image install exactly this set.
+# rust-src: compile-fail blessed stderr embeds std source snippets.
+# The pin is exact so trybuild output matches everywhere; Dependabot moves it.
+# The arm64 target: the Debian package cross-builds to it.
 [toolchain]
-channel = "stable"
-components = ["rust-src"]
+channel = "1.100.1"
+components = ["rust-src", "clippy", "rustfmt"]
+targets = ["aarch64-unknown-linux-gnu"]

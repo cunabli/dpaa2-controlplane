@@ -369,13 +369,11 @@ pub fn from_batch(
     let steps: Vec<StepOutcome> = reports
         .iter()
         .map(|r| {
-            let exit_codes = read(&format!("step-{}-exit.txt", r.index))
-                .map(|t| {
-                    t.lines()
-                        .filter_map(|l| l.trim().parse::<i32>().ok())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let exit_codes = read(&format!("step-{}-exit.txt", r.index)).map_or_default(|t| {
+                t.lines()
+                    .filter_map(|l| l.trim().parse::<i32>().ok())
+                    .collect()
+            });
             let refusal = read(&format!("step-{}-err.txt", r.index))
                 .as_deref()
                 .and_then(mc_status);
@@ -402,9 +400,7 @@ pub fn from_batch(
         })
         .collect();
 
-    let created = read("created.txt")
-        .map(|t| parse_created(&t))
-        .unwrap_or_default();
+    let created = read("created.txt").map_or_default(|t| parse_created(&t));
 
     let mut files = list();
     files.sort();
@@ -457,13 +453,11 @@ pub fn from_fit(
         .iter()
         .zip(reports)
         .map(|(step, r)| {
-            let exit_codes = read(&format!("step-{}-exit.txt", r.index))
-                .map(|t| {
-                    t.lines()
-                        .filter_map(|l| l.trim().parse::<i32>().ok())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let exit_codes = read(&format!("step-{}-exit.txt", r.index)).map_or_default(|t| {
+                t.lines()
+                    .filter_map(|l| l.trim().parse::<i32>().ok())
+                    .collect()
+            });
             let judged = step.exit != ExitShape::Any;
             StepOutcome {
                 index: r.index,
