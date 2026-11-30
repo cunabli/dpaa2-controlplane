@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 const FSL_MC_DEVICES: &str = "/sys/bus/fsl-mc/devices";
 const FSL_MC_DRIVERS: &str = "/sys/bus/fsl-mc/drivers";
+const FSL_MC_BUS: &str = "/sys/bus/fsl-mc";
 
 /// The `dpaa2-eth` driver directory name under the drivers root.
 pub const ETH_DRIVER: &str = "fsl_dpaa2_eth";
@@ -19,6 +20,7 @@ pub struct FslMcSysfs {
     container: String,
     devices_root: PathBuf,
     drivers_root: PathBuf,
+    bus_root: PathBuf,
 }
 
 impl FslMcSysfs {
@@ -29,6 +31,7 @@ impl FslMcSysfs {
             container: container.into(),
             devices_root: PathBuf::from(FSL_MC_DEVICES),
             drivers_root: PathBuf::from(FSL_MC_DRIVERS),
+            bus_root: PathBuf::from(FSL_MC_BUS),
         }
     }
 
@@ -45,6 +48,24 @@ impl FslMcSysfs {
     pub fn with_drivers_root(mut self, root: impl Into<PathBuf>) -> Self {
         self.drivers_root = root.into();
         self
+    }
+
+    /// Overrides the sysfs bus root — `<root>/rescan` (for tests against a fixture tree).
+    #[must_use]
+    pub fn with_bus_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.bus_root = root.into();
+        self
+    }
+
+    /// Writes `1` to the bus `rescan` attribute, which rescans the root dprc
+    /// (`fsl-mc-bus.c` `rescan_store`). Parity with restool `dprc sync`, which runs
+    /// `echo 1 > /sys/bus/fsl-mc/rescan` (`restool/dprc_commands.c:457`).
+    ///
+    /// # Errors
+    ///
+    /// Propagates the write error verbatim — `NotFound` when the bus is absent.
+    pub fn rescan(&self) -> io::Result<()> {
+        std::fs::write(self.bus_root.join("rescan"), b"1")
     }
 
     /// Whether the `dpaa2-eth` driver exposes its bind attribute at all.
@@ -345,6 +366,25 @@ mod tests {
         );
         assert_eq!(bus.device_driver("dpni.8").unwrap(), None);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn rescan_writes_one_to_the_bus_rescan_attribute() {
+        let base = std::env::temp_dir().join("dpaa2-hal-rescan-test");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let bus = FslMcSysfs::new("dprc.1").with_bus_root(&base);
+        bus.rescan().unwrap();
+        assert_eq!(std::fs::read_to_string(base.join("rescan")).unwrap(), "1");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn rescan_propagates_a_missing_bus_root() {
+        let base = std::env::temp_dir().join("dpaa2-hal-rescan-missing-test");
+        let _ = std::fs::remove_dir_all(&base);
+        let bus = FslMcSysfs::new("dprc.1").with_bus_root(&base);
+        assert_eq!(bus.rescan().unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
