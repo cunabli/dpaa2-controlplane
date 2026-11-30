@@ -668,7 +668,7 @@ rest on source reading alone until their named witness runs:
   (`mc-sys.c:46-66,275-285`) — witness: the same 6.3 calibration.
 - bpftrace v0.23.2 accepts the new program (`buf()` on a kprobe arg
   and on a map value, the `(int32)retval` cast) — witness: the S1
-  pre-run self-test's "Attaching 4 probes..." banner and parse.
+  pre-run self-test's "Attaching 5 probes..." banner and parse.
 """)
 
     out.write_text("\n".join(L))

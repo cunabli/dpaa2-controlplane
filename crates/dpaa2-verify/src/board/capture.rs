@@ -529,9 +529,10 @@ impl BpftraceRecorder {
              nsecs, cpu, pid, tid, @fd[tid], comm, buf(arg1, 64)); }} \
              kretprobe:mc_send_command /@k[tid] != 0/ \
              {{ printf(\"RSP ns=%llu cpu=%d pid=%d tid=%d ret=%d comm=%s %r\\n\", \
-             nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); delete(@k[tid]); }} \
+             nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); @k[tid] = 0; }} \
              tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ \
-             {{ delete(@p[tid]); delete(@fd[tid]); delete(@k[tid]); }}"
+             {{ @p[tid] = 0; @fd[tid] = 0; @k[tid] = 0; }} \
+             END {{ clear(@p); clear(@fd); clear(@k); }}"
         )
     }
 
@@ -983,12 +984,17 @@ mod tests {
             "kprobe:mc_send_command /@p[tid] != 0/ { @k[tid] = arg1; printf(\"CMD ns=%llu cpu=%d pid=%d tid=%d fd=%d comm=%s %r\\n\"",
             "nsecs, cpu, pid, tid, @fd[tid], comm, buf(arg1, 64)); }",
             "kretprobe:mc_send_command /@k[tid] != 0/ { printf(\"RSP ns=%llu cpu=%d pid=%d tid=%d ret=%d comm=%s %r\\n\"",
-            "nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); delete(@k[tid]); }",
-            "tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ { delete(@p[tid]); delete(@fd[tid]); delete(@k[tid]); }",
+            "nsecs, cpu, pid, tid, (int32)retval, comm, buf(@k[tid], 64)); @k[tid] = 0; }",
+            "tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ { @p[tid] = 0; @fd[tid] = 0; @k[tid] = 0; }",
+            "END { clear(@p); clear(@fd); clear(@k); }",
         ] {
             assert!(p.contains(probe), "missing {probe:?} in {p}");
         }
         assert_eq!(p.matches("printf").count(), 2, "one CMD and one RSP line");
+        assert!(
+            !p.contains("delete("),
+            "delete of an absent key warns into stdout: {p}"
+        );
     }
 
     /// The `mc_send_command` tap's output: an answered pair and a refused one
@@ -1002,7 +1008,7 @@ mod tests {
         let get = frame(&[0, 0, 1, 0, 0, 0, 0x11, 0x83]);
         let answer = frame(&[0xd1, 0, 0, 0, 0, 0, 0x11, 0x83, 0x0a]);
         let text = [
-            "Attaching 4 probes...\n".to_owned(),
+            "Attaching 5 probes...\n".to_owned(),
             v2("CMD", 7, 0, "dpaa2-verify", &get),
             v2("RSP", 7, 0, "dpaa2-verify", &answer),
             v2("CMD", 7, 0, "dpaa2-verify", &open),
