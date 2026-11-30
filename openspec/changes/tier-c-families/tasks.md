@@ -56,7 +56,7 @@
 - [x] 4.1 Author the D15 byte-differentials for every tier-C verb with
       explicit operands on both backends; verify all rows replay
       byte-equal with no divergence exception.
-- [ ] 4.2 Author the refusal-differential verdict logic comparing at
+- [x] 4.2 Author the refusal-differential verdict logic comparing at
       tap level with the inferred-status cross-check, plus the errno
       corpus rows for the expected refusals (0x8↔ENAVAIL precedented;
       0x6 mapping marked unwitnessed pending S2); verify the corpus

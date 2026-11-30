@@ -25,6 +25,9 @@ pub mod mcstatus;
 /// The capture-tap referee: tap payloads against the journal's sent frames
 /// (mc-portal-backend design D10).
 pub mod referee;
+/// The refusal differential: a tapped refusal against the inferred status
+/// (tier-c-families design D6).
+pub mod refusal;
 pub mod replay;
 pub mod safety;
 pub mod snapshot;

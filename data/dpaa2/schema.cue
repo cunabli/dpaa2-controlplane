@@ -174,6 +174,9 @@ import (
 	rationale?: string
 	provenance!: [string, ...string]
 	evidence: [...#Evidence]
+	// A status-to-errno mapping no tap frame witnesses yet; present, it
+	// states why (tier-c-families design D6).
+	unwitnessed?: rationale!: string & !=""
 	// EPERM is the kernel capability gate or firmware NO_PRIVILEGE; the
 	// capability the process holds settles it.
 	if errno.name == "EPERM" {

@@ -47,7 +47,9 @@ error_surface: dpaa2.#ErrorSurface & {
 		{case: "ebusy", errno: {name: "EBUSY", number: 16}, restool: {guess: 0xa, message: "MC error: Device is busy (status 0xa)"}, verdict: "kernel-or-firmware-busy", candidates: transport: "busy", provenance: _chain},
 		{case: "etimedout", errno: {name: "ETIMEDOUT", number: 110}, restool: {guess: 0x7, message: "MC error: Operation timed out (status 0x7)"}, verdict: "kernel-or-firmware-timeout", candidates: transport: "timed-out", provenance: _chain},
 		{case: "eio", errno: {name: "EIO", number: 5}, restool: {guess: 0x5, message: "MC error: DMA or I/O error (status 0x5)"}, verdict: "ambiguity-preserved", provenance: _chain},
-		{case: "enxio", errno: {name: "ENXIO", number: 6}, restool: {guess: 0x6, message: "MC error: Configuration error (status 0x6)"}, verdict: "ambiguity-preserved", provenance: _chain},
+		{case: "enxio", errno: {name: "ENXIO", number: 6}, restool: {guess: 0x6, message: "MC error: Configuration error (status 0x6)"}, verdict: "ambiguity-preserved", provenance: _chain
+			unwitnessed: rationale: "tier-c-families design D6: no tap-witnessed 0x6 frame is banked; the S2 dpaiop create refusal is the witness candidate"
+		},
 		{case: "enavail", errno: {name: "ENAVAIL", number: 119}, restool: {guess: 0x8, message: "MC error: No resources (status 0x8)"}, verdict: "ambiguity-preserved", provenance: _chain
 			evidence: [_deadopen_capture, _deadopen_sitting]
 		},

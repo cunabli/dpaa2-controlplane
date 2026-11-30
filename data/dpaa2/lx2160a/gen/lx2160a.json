@@ -143,7 +143,10 @@
                     "restool d9fbfc6 restool.c:298-326 (flib_error_to_mc_status)",
                     "restool d9fbfc6 restool.c:332-353 (mc_status_to_string), common/utils.h:50-57 (ERROR_PRINTF)"
                 ],
-                "evidence": []
+                "evidence": [],
+                "unwitnessed": {
+                    "rationale": "tier-c-families design D6: no tap-witnessed 0x6 frame is banked; the S2 dpaiop create refusal is the witness candidate"
+                }
             },
             {
                 "case": "enavail",
