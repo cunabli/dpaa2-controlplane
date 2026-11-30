@@ -1,0 +1,241 @@
+{
+  "schema": "dpaa2-verify/promoted-trace/v1",
+  "name": "kitchen_sink",
+  "provenance": "synthetic",
+  "init": [
+    {
+      "obj": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "parent": null,
+      "plugged": true,
+      "bus_visible": false,
+      "bind": "Unbound",
+      "link_up": true
+    },
+    {
+      "obj": {
+        "fam": "Dpni",
+        "num": 1
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": false,
+      "bind": "Kernel",
+      "link_up": true
+    },
+    {
+      "obj": {
+        "fam": "Dpni",
+        "num": 2
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": false,
+      "bind": "Vfio",
+      "link_up": true
+    }
+  ],
+  "edges": [
+    [
+      {
+        "obj": {
+          "fam": "Dpni",
+          "num": 1
+        },
+        "port": 0
+      },
+      {
+        "obj": {
+          "fam": "Dpsw",
+          "num": 1
+        },
+        "port": 2
+      }
+    ]
+  ],
+  "journal": [
+    {
+      "record": {
+        "DpniCreated": {
+          "dpni": 1,
+          "container": null
+        }
+      },
+      "attempts": [
+        {
+          "seq": 0,
+          "command": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+          "outcome": {
+            "Answered": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c"
+          },
+          "family": "dpni",
+          "verb": "create",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 1,
+          "command": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+          "outcome": {
+            "Refused": {
+              "errno": -16
+            }
+          },
+          "family": "dpni",
+          "verb": "create",
+          "provenance": "observed-fake"
+        },
+        {
+          "seq": 2,
+          "command": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+          "outcome": {
+            "Answered": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dpni",
+          "verb": "create",
+          "provenance": "decoded-corpus"
+        }
+      ]
+    },
+    {
+      "record": {
+        "DprcCreated": {
+          "dprc": 2
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "PoolObjectCreated": {
+          "object": {
+            "fam": "Dpbp",
+            "num": 1
+          },
+          "container": 2
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DpseciCreated": {
+          "object": {
+            "fam": "Dpseci",
+            "num": 1
+          },
+          "container": null
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DpswCreated": {
+          "object": {
+            "fam": "Dpsw",
+            "num": 1
+          },
+          "container": 2
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DpdmuxCreated": {
+          "object": {
+            "fam": "Dpdmux",
+            "num": 1
+          },
+          "container": null
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "Connected": {
+          "ancestor": 1,
+          "dpni": 1,
+          "peer": {
+            "fam": "Dpmac",
+            "num": 3
+          }
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "SwitchPortConnected": {
+          "ancestor": 1,
+          "dpsw": {
+            "fam": "Dpsw",
+            "num": 1
+          },
+          "ifx": 2,
+          "peer": {
+            "fam": "Dpni",
+            "num": 2
+          }
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DpniBound": {
+          "dpni": 1
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DprcBound": {
+          "dprc": 2
+        }
+      },
+      "attempts": []
+    }
+  ],
+  "verdict": {
+    "lifecycle": [
+      {
+        "index": 0,
+        "action": "Act",
+        "unknowns": [
+          "Plugged"
+        ]
+      },
+      {
+        "index": 1,
+        "action": "Act",
+        "unknowns": []
+      }
+    ],
+    "orchestration": [
+      {
+        "index": 0,
+        "action": "Act",
+        "unknowns": []
+      },
+      {
+        "index": 1,
+        "action": "Act",
+        "unknowns": [
+          "Verdict",
+          "Containment"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "dpaa2-verify/promoted-trace/v1",
+  "name": "refuse",
+  "provenance": "synthetic",
+  "init": [],
+  "edges": [],
+  "journal": [
+    {
+      "record": {
+        "DpniBound": {
+          "dpni": 1
+        }
+      },
+      "attempts": [
+        {
+          "seq": 0,
+          "command": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Refused": {
+              "errno": 1
+            }
+          },
+          "family": "dpni",
+          "verb": "open",
+          "provenance": "synthetic"
+        }
+      ],
+      "extra": 1
+    }
+  ],
+  "verdict": {
+    "lifecycle": [],
+    "orchestration": []
+  }
+}

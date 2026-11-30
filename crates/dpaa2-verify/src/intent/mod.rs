@@ -55,6 +55,10 @@ pub mod orchestration_itf;
 /// Reader for frozen pool-lifecycle ITF traces (pool-objects task 4.1); the allocator-custody
 /// stepped-machine twin of [`dpni_itf`], replayed by `tests/pool_replay.rs`.
 pub mod pool_itf;
+/// Trace promotion and frozen replay (trace-consolidation task 5.1): an admitted run freezes
+/// with its verdict recorded, and replay re-derives it, a refusal gating as a regression
+/// (ADR-0025 §4).
+pub mod promotion;
 /// Reader, TOML emitter, and verdict matcher for frozen raw-conformance ITF
 /// traces (intent-layer task 3.3e).
 pub mod raw_itf;

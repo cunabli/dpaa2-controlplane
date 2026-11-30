@@ -1,0 +1,198 @@
+{
+  "schema": "dpaa2-verify/promoted-trace/v1",
+  "name": "fakeConvergeRun1",
+  "provenance": "observed-fake",
+  "init": [
+    {
+      "obj": {
+        "fam": "Dprc",
+        "num": 0
+      },
+      "parent": null,
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 0
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 3
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpbp",
+        "num": 3
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpcon",
+        "num": 3
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmcp",
+        "num": 3
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    }
+  ],
+  "edges": [],
+  "journal": [
+    {
+      "record": {
+        "DpniCreated": {
+          "dpni": 1,
+          "container": null
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "PoolObjectCreated": {
+          "object": {
+            "fam": "Dpbp",
+            "num": 0
+          },
+          "container": null
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "Connected": {
+          "ancestor": 1,
+          "dpni": 1,
+          "peer": {
+            "fam": "Dpmac",
+            "num": 3
+          }
+        }
+      },
+      "attempts": []
+    },
+    {
+      "record": {
+        "DpniBound": {
+          "dpni": 1
+        }
+      },
+      "attempts": []
+    }
+  ],
+  "verdict": {
+    "lifecycle": [
+      {
+        "index": 0,
+        "action": "CreateObject { fam: Dpni, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      },
+      {
+        "index": 1,
+        "action": "CreateObject { fam: Dpbp, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      },
+      {
+        "index": 2,
+        "action": "ConnectEdge { a: EndpointRef { obj: ObjRef { fam: Dpni, num: 1 }, port: 0 }, b: EndpointRef { obj: ObjRef { fam: Dpmac, num: 3 }, port: 0 } }",
+        "unknowns": []
+      },
+      {
+        "index": 3,
+        "action": "KernelBind { obj: ObjRef { fam: Dpni, num: 1 } }",
+        "unknowns": [
+          "Plugged",
+          "BusVisible",
+          "Draw(Dpmcp)",
+          "Draw(Dpbp)",
+          "Draw(Dpcon)"
+        ]
+      }
+    ],
+    "orchestration": [
+      {
+        "index": 0,
+        "action": "DoCreate(Dpni)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpni)",
+          "Pending(Dpni)",
+          "Refused(Dpni)",
+          "Companion",
+          "Containment",
+          "UnimplementedPending"
+        ]
+      },
+      {
+        "index": 1,
+        "action": "DoCreate(Dpbp)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpbp)",
+          "Pending(Dpbp)",
+          "Refused(Dpbp)",
+          "Containment",
+          "PoolBudget",
+          "GlobalBudget",
+          "UnimplementedPending"
+        ]
+      }
+    ]
+  }
+}

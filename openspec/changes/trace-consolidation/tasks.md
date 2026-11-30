@@ -60,7 +60,7 @@
 
 ## 5. Promotion and the first real journal (D8)
 
-- [ ] 5.1 Implement explicit trace promotion into the frozen replay
+- [x] 5.1 Implement explicit trace promotion into the frozen replay
       corpus with the admission verdict recorded, and the regression
       gate on frozen conformance traces; verify a promoted trace replays
       green and a seeded post-promotion refusal fails `cargo test`

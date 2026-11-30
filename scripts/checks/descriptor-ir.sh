@@ -8,7 +8,9 @@
 #   2. Fixture sweep: data/_fixtures/accept*.cue must vet -c green, and every
 #      data/_fixtures/refuse_*.cue must fail vet -c with its `// expect:`
 #      header substring in the vet output; the refuse set must hold exactly
-#      the known fixture count.
+#      the known fixture count. The promoted-trace JSON under
+#      dpaa2/lx2160a/conformance/ and its _fixtures/ get the same sweep
+#      against #PromotedTrace, expect substrings in .expect sidecars.
 #   3. cue export per package into the namespace's gen/ sibling, one JSON per
 #      package: dpaa2/gen/dpaa2.json and dpaa2/lx2160a/gen/lx2160a.json; then
 #      the generators rerun: mc_census.py --evidence (evidence.cue, needs the
@@ -55,6 +57,33 @@ for f in "$@"; do
   want=$(sed -n 's|^// expect: ||p' "$f")
   [ -n "$want" ] || fail "refuse fixture has no // expect: header: data/$f"
   if out=$(cue vet -c "$f" 2>&1); then
+    fail "refuse fixture vets clean: data/$f"
+  fi
+  case $out in
+    *"$want"*) ;;
+    *)
+      echo "$out"
+      fail "refuse fixture refused without its expect substring: data/$f"
+      ;;
+  esac
+done
+
+# The promoted-trace corpus is JSON, not package members: vet each file
+# against #PromotedTrace by hand. An empty corpus fails.
+conf=dpaa2/lx2160a/conformance
+set -- "$conf"/*.json
+[ -f "$1" ] || fail "no promoted traces under data/$conf"
+cue vet -c -d '#PromotedTrace' dpaa2/schema.cue "$@" "$conf/_fixtures/kitchen_sink.json" ||
+  fail "promoted trace or kitchen sink refused under data/$conf"
+# JSON carries no comments, so each refusal's expect substring sits in a
+# .expect sidecar; the same files feed PromotedTrace::parse in
+# tests/conformance_corpus.rs.
+set -- "$conf"/_fixtures/refuse_*.json
+[ $# -eq 4 ] && [ -f "$1" ] || fail "expected 4 promoted-trace refuse fixtures under data/$conf/_fixtures, found: $*"
+for f in "$@"; do
+  want=$(cat "${f%.json}.expect" 2>/dev/null) || fail "refuse fixture has no .expect sidecar: data/$f"
+  [ -n "$want" ] || fail "refuse fixture has an empty .expect sidecar: data/$f"
+  if out=$(cue vet -c -d '#PromotedTrace' dpaa2/schema.cue "$f" 2>&1); then
     fail "refuse fixture vets clean: data/$f"
   fi
   case $out in

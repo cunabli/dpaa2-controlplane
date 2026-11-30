@@ -225,6 +225,69 @@ import (
 // An invocation whose every call names a catalogued verb.
 #CataloguedInvocation: #Invocation & {calls: [...{verb: or([for k, _ in verbs {k}])}]}
 
+// A frozen conformance trace (ADR-0025 §4): journal-born evidence kept on
+// the data side as JSON under lx2160a/conformance/ (ADR-0026). This schema
+// and the DTOs in crates/dpaa2-verify/src/intent/promotion.rs are two
+// renderings of one shape; the shared refusal fixtures and the pinned
+// kitchen-sink file under conformance/_fixtures/ catch drift. Generating one
+// from the other waits for a third consumer or for fixture sync to become a
+// tax. Optional fields mirror serde reading an absent Option as None.
+#PromotedTrace: {
+	schema!:     "dpaa2-verify/promoted-trace/v1"
+	name!:       string
+	provenance!: #TraceProvenance
+	init!: [...{
+		obj!:         #TraceObj
+		parent?:      #TraceObj | null
+		plugged!:     bool
+		bus_visible!: bool
+		bind!:        "Unbound" | "Kernel" | "Vfio"
+		link_up!:     bool
+	}]
+	edges!: [...[#TraceEndpoint, #TraceEndpoint]]
+	journal!: [...{
+		record!: #TraceRecord
+		attempts!: [...{
+			seq!:     uint64
+			command!: #TraceFrame
+			outcome!: {Answered!: #TraceFrame} | {Refused!: {errno!: int32}}
+			family!:     string
+			verb!:       string
+			provenance!: #TraceProvenance
+		}]
+	}]
+	verdict!: {
+		lifecycle!: [...#TraceStep]
+		orchestration!: [...#TraceStep]
+	}
+}
+
+#TraceProvenance: "observed-live" | "observed-fake" | "decoded-corpus" | "synthetic"
+
+#TraceFamily: "Dprc" | "Dpni" | "Dpmac" | "Dpbp" | "Dpio" | "Dpcon" | "Dpmcp" | "Dpseci" |
+	"Dpsw" | "Dpdmux" | "Dpaiop" | "Dpci" | "Dpdcei" | "Dpdmai" | "Dprtc" | "Dpdbg"
+
+#TraceObj: {fam!: #TraceFamily, num!: uint32}
+
+#TraceEndpoint: {obj!: #TraceObj, port!: uint32}
+
+// One 64-byte MC frame as hex; the parser reads either case.
+#TraceFrame: =~"^[0-9a-fA-F]{128}$"
+
+// One actuation record, ids as raw numbers.
+#TraceRecord: {DpniCreated!: {dpni!: uint32, container?: uint32 | null}} |
+	{DprcCreated!: {dprc!: uint32}} |
+	{PoolObjectCreated!: {object!: #TraceObj, container?: uint32 | null}} |
+	{DpseciCreated!: {object!: #TraceObj, container?: uint32 | null}} |
+	{DpswCreated!: {object!: #TraceObj, container?: uint32 | null}} |
+	{DpdmuxCreated!: {object!: #TraceObj, container?: uint32 | null}} |
+	{Connected!: {ancestor!: uint32, dpni!: uint32, peer!: #TraceObj}} |
+	{SwitchPortConnected!: {ancestor!: uint32, dpsw!: #TraceObj, ifx!: uint32, peer!: #TraceObj}} |
+	{DpniBound!: {dpni!: uint32}} |
+	{DprcBound!: {dprc!: uint32}}
+
+#TraceStep: {index!: uint64, action!: string, unknowns!: [...string]}
+
 // The platform catalogue: the driven verbs, the raw probes no restool verb
 // emits (kept out of #Resolution; #ProbeIsolation holds that they match no
 // row), and the invocations, each call naming a catalogued verb (ADR-0026).

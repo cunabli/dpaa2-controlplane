@@ -373,7 +373,7 @@ fn from_hex(s: &str) -> Result<Vec<u8>, String> {
 
 /// Serde glue serializing the raw frames as hex strings so the committed
 /// corpus is a readable byte-level fixture (ADR-0004 §6).
-mod hexbytes {
+pub(crate) mod hexbytes {
     pub fn serialize<S: serde::Serializer>(bytes: &[u8], s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&super::to_hex(bytes))
     }

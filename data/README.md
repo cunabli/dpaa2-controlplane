@@ -19,6 +19,11 @@ reads CUE at build or run time.
   board capture-evidence rows that arm the whitelist, and `ledger.cue`,
   the authored migration ledger (one row per catalogued verb; a portal
   flip cites gate evidence).
+- `dpaa2/lx2160a/conformance/` — promoted conformance traces, journal-born
+  JSON typed by `#PromotedTrace` in `schema.cue` (ADR-0025 §4, ADR-0026).
+  Its `_fixtures/` holds `kitchen_sink.json`, the pinned drift file, and
+  `refuse_*.json` files, each with a `.expect` sidecar naming the vet
+  error; the Rust parse test refuses the same files.
 - `dpaa2/gen/`, `dpaa2/lx2160a/gen/` — generated JSON, one file per
   package. Never edit these; the gate re-exports and fails on a diff.
 - `_fixtures/` — vet fixtures: `accept*.cue` must vet green, each
