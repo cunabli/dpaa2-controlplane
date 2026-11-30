@@ -52,7 +52,7 @@ done
 # A count, not a name list: it catches a lost or an unswept fixture with one
 # number to bump when a fixture lands.
 set -- _fixtures/refuse_*.cue
-[ $# -eq 24 ] && [ -f "$1" ] || fail "expected 24 refuse fixtures under data/_fixtures, found: $*"
+[ $# -eq 25 ] && [ -f "$1" ] || fail "expected 25 refuse fixtures under data/_fixtures, found: $*"
 for f in "$@"; do
   want=$(sed -n 's|^// expect: ||p' "$f")
   [ -n "$want" ] || fail "refuse fixture has no // expect: header: data/$f"

@@ -203,6 +203,11 @@ enum Command {
         /// dpaa2-controlplane-4dy6.13). Judged offline; absent, nothing is journaled.
         #[arg(long)]
         journal: Option<PathBuf>,
+        /// A tier-C family whose driven creates carry their CUE create shape
+        /// (`data/dpaa2/lx2160a/operands.cue`; tier-c-families design D8, D15), e.g. `dpci`.
+        /// Repeatable.
+        #[arg(long, value_name = "FAM")]
+        shaped_create: Vec<String>,
     },
     /// Run the live differential (mc-portal-backend design D7, D8): one trace
     /// runs over the ledger, then again with one family routed, both legs under
@@ -242,6 +247,11 @@ enum Command {
         /// destroyed through the leg's own backend; the tap banks the frames. dprc only.
         #[arg(long)]
         lock_probe: bool,
+        /// A tier-C family whose driven creates carry their CUE create shape
+        /// (`data/dpaa2/lx2160a/operands.cue`; tier-c-families design D8, D15), e.g. `dpci`.
+        /// Repeatable.
+        #[arg(long, value_name = "FAM")]
+        shaped_create: Vec<String>,
     },
     /// Triage a journal witness offline (trace-conformance spec; ADR-0025 §3/§4, ADR-0028;
     /// bead dpaa2-controlplane-4dy6.15): an admitted run promotes into the corpus, a refusal
@@ -575,6 +585,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             southbound,
             southbound_route,
             journal,
+            shaped_create,
         } => {
             let southbound = match (southbound_route, southbound) {
                 (Some(spec), _) => {
@@ -585,6 +596,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 (None, SouthboundArg::Restool) => Southbound::Restool,
                 (None, SouthboundArg::Portal) => Southbound::Portal,
             };
+            let mut create = dpaa2_verify::board::adapter::CreateArgs::default();
+            for fam in &shaped_create {
+                create.shape(fam)?;
+            }
             let cfg = dpaa2_verify::board::driver::DriveConfig {
                 run: RunClass {
                     class: class.into(),
@@ -654,6 +669,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     drive_wire(
                         &parsed,
                         cfg,
+                        &create,
                         wire,
                         &mut board,
                         &mut StdinPrompt,
@@ -665,6 +681,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     drive_wire(
                         &parsed,
                         cfg,
+                        &create,
                         restool,
                         &mut board,
                         &mut StdinPrompt,
@@ -706,6 +723,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             probe,
             dead_open,
             lock_probe,
+            shaped_create,
         } => run_livediff(
             &trace,
             &route,
@@ -714,10 +732,15 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 flagged,
             },
             &transcript,
-            &create_args
-                .iter()
-                .map(|f| dpaa2_verify::board::adapter::CreateArgs::parse_flag(f))
-                .collect::<Result<_, String>>()?,
+            &shaped_create.iter().try_fold(
+                create_args
+                    .iter()
+                    .map(|f| dpaa2_verify::board::adapter::CreateArgs::parse_flag(f))
+                    .collect::<Result<_, String>>()?,
+                |mut create: dpaa2_verify::board::adapter::CreateArgs, fam| {
+                    create.shape(fam).map(|()| create)
+                },
+            )?,
             probe
                 .as_deref()
                 .map(dpaa2_verify::board::adapter::CreateArgs::parse_flag)
@@ -761,19 +784,20 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
 fn drive_wire<W: WireControl + CaptureSource>(
     trace: &dpaa2_verify::board::adapter::MbtTrace,
     cfg: dpaa2_verify::board::driver::DriveConfig,
+    create: &dpaa2_verify::board::adapter::CreateArgs,
     wire: W,
     board: &mut dyn dpaa2_verify::board::driver::BoardIo,
     prompt: &mut dyn dpaa2_verify::board::driver::Prompt,
     out: &mut dyn std::io::Write,
     journal: Option<(&Path, Provenance)>,
 ) -> Result<dpaa2_verify::board::driver::Outcome, String> {
-    use dpaa2_verify::board::driver::drive_trace;
+    use dpaa2_verify::board::driver::drive_trace_with;
     let Some((path, provenance)) = journal else {
-        return drive_trace(trace, cfg, &wire, board, prompt, out);
+        return drive_trace_with(trace, cfg, create, &wire, board, prompt, out);
     };
     let handle = dpaa2_api::contract::JournalHandle::default();
     let recorded = Recording::new(wire, std::rc::Rc::clone(&handle));
-    let outcome = drive_trace(trace, cfg, &recorded, board, prompt, out);
+    let outcome = drive_trace_with(trace, cfg, create, &recorded, board, prompt, out);
     let written =
         dpaa2_verify::intent::witness::to_json(provenance, &handle.borrow()).and_then(|t| {
             std::fs::write(path, t).map_err(|e| format!("writing {}: {e}", path.display()))
@@ -2388,6 +2412,7 @@ mod tests {
         let outcome = drive_wire(
             &two_creates(),
             cfg,
+            &dpaa2_verify::board::adapter::CreateArgs::default(),
             wire,
             &mut ShowBoard,
             &mut Answers(answers),

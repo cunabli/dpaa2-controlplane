@@ -1,4 +1,20 @@
 {
+    "create_operands": {
+        "dpci": {
+            "num_of_priorities": 2
+        },
+        "dpdcei": {
+            "engine": "decompression",
+            "priority": 3
+        },
+        "dpdmai": {
+            "priorities": [
+                4,
+                5
+            ],
+            "num_queues": 2
+        }
+    },
     "error_surface": {
         "errno": [
             {

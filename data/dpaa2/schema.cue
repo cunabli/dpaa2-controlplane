@@ -220,6 +220,25 @@ import (
 	_cases: list.UniqueItems()
 }
 
+// The operands the tier-C creates carry, pinned once so both
+// backends marshal the same bytes (tier-c-families design D8, D15). Closed:
+// only the operand-bearing creates; dprtc and dpdbg take none. Domains match
+// the typed shapes in dpaa2-api families/{dpci,dpdcei,dpdmai}.rs.
+#CreateOperands: close({
+	// fsl_dpci_cmd.h struct dpci_cmd_create num_of_priorities.
+	dpci!: num_of_priorities!: uint8 & >=1 & <=2
+	// fsl_dpdcei_cmd.h struct dpdcei_cmd_create engine, priority.
+	dpdcei!: {
+		engine!:   "compression" | "decompression"
+		priority!: uint8 & >=1 & <=8
+	}
+	// fsl_dpdmai_cmd.h struct dpdmai_cmd_create priorities[2], num_queues.
+	dpdmai!: {
+		priorities!: [uint8 & >=1 & <=8, uint8 & >=1 & <=8]
+		num_queues!: uint8 & >=1 & <=16
+	}
+})
+
 // One restool invocation the adapter, model driver, or suite harness
 // renders, traced call by call to the MC command it emits (ADR-0026).
 #Invocation: {

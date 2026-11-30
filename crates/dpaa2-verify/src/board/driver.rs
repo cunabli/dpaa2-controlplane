@@ -391,12 +391,7 @@ pub fn drive_trace(
     prompt: &mut dyn Prompt,
     transcript: &mut dyn std::io::Write,
 ) -> Result<Outcome, String> {
-    let witness = Witness {
-        records: &mut Vec::new(),
-        captures: &NoFrames,
-        recorder: None,
-    };
-    drive_trace_records(
+    drive_trace_with(
         trace,
         cfg,
         &CreateArgs::default(),
@@ -404,8 +399,30 @@ pub fn drive_trace(
         io,
         prompt,
         transcript,
-        witness,
     )
+}
+
+/// [`drive_trace`] with `create` carrying the run's create arguments, such as a
+/// `--shaped-create` opt-in.
+///
+/// # Errors
+///
+/// As [`drive_trace`].
+pub fn drive_trace_with(
+    trace: &MbtTrace,
+    cfg: DriveConfig,
+    create: &CreateArgs,
+    wire: &dyn WireControl,
+    io: &mut dyn BoardIo,
+    prompt: &mut dyn Prompt,
+    transcript: &mut dyn std::io::Write,
+) -> Result<Outcome, String> {
+    let witness = Witness {
+        records: &mut Vec::new(),
+        captures: &NoFrames,
+        recorder: None,
+    };
+    drive_trace_records(trace, cfg, create, wire, io, prompt, transcript, witness)
 }
 
 /// What a walk keeps beside its transcript (mc-portal-backend design D10).

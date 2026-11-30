@@ -30,9 +30,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::LazyLock;
 
-use dpaa2_api::contract::{Primitive, RestoolCreateFlags};
+use dpaa2_api::contract::{CreateShape, Primitive, RestoolCreateFlags};
 use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+use dpaa2_api::families::{dpci, dpdcei, dpdmai};
 use serde_json::Value;
 
 /// The 16 MC object families (object-model.md §3).
@@ -624,8 +626,12 @@ pub(crate) const AWAIT_LINK: &str =
 /// (via `family_serde`) because the foreign [`Family`] carries none of its own
 /// (design D10; restool-baseline); a transparent map with the key mapped through
 /// `family_from_variant` reproduces the committed on-disk form byte for byte.
+///
+/// The second field is the drive-time opt-in set: those tier-C families' driven creates
+/// carry their CUE create shape (tier-c-families design D8, D15). It never serializes, so
+/// batch plans and the committed suites stay unshaped.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CreateArgs(BTreeMap<Family, Vec<String>>);
+pub struct CreateArgs(BTreeMap<Family, Vec<String>>, BTreeSet<Family>);
 
 impl serde::Serialize for CreateArgs {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -676,6 +682,20 @@ impl CreateArgs {
         self.0.get(&fam).cloned().map(RestoolCreateFlags::new)
     }
 
+    /// Opts one `--shaped-create` family, by restool name, into its CUE create shape.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an unknown family or one with no create shape.
+    pub fn shape(&mut self, fam: &str) -> Result<(), String> {
+        let fam = family_from_str(fam.trim())?;
+        if tier_c_shape(fam)?.is_none() {
+            return Err(format!("no CUE create shape for {}", fam.as_str()));
+        }
+        self.1.insert(fam);
+        Ok(())
+    }
+
     /// Parses one `--create-args` value, `<fam>=<args>`, into the family
     /// and the whitespace-separated arguments it overrides the default
     /// table with (`dpio=--channel-mode=DPIO_NO_CHANNEL --num-priorities=8`).
@@ -702,7 +722,7 @@ impl CreateArgs {
 
 impl FromIterator<(Family, Vec<String>)> for CreateArgs {
     fn from_iter<I: IntoIterator<Item = (Family, Vec<String>)>>(it: I) -> Self {
-        Self(it.into_iter().collect())
+        Self(it.into_iter().collect(), BTreeSet::new())
     }
 }
 
@@ -789,6 +809,60 @@ pub(crate) fn hop(pre: &MachineView, obj: ObjRef, dst: ObjRef) -> Result<Hop, St
     }
 }
 
+/// The lx2160a IR export; its `create_operands` pin the tier-C create operands.
+const SILICON_JSON: &str = include_str!("../../../../data/dpaa2/lx2160a/gen/lx2160a.json");
+
+/// The CUE-pinned dpci, dpdcei, and dpdmai create shapes, parsed once through the typed
+/// constructors so an out-of-domain value refuses (tier-c-families design D8, D15).
+static CREATE_SHAPES: LazyLock<Result<[CreateShape; 3], String>> = LazyLock::new(|| {
+    let ir: Value = serde_json::from_str(SILICON_JSON).map_err(|e| e.to_string())?;
+    let ops = &ir["create_operands"];
+    let byte = |ptr: &str| {
+        ops.pointer(ptr)
+            .and_then(Value::as_u64)
+            .and_then(|v| u8::try_from(v).ok())
+            .ok_or_else(|| format!("create_operands{ptr} is not a byte"))
+    };
+    let typed = |e: dpaa2_api::core::error::Error| e.to_string();
+    let engine = match ops.pointer("/dpdcei/engine").and_then(Value::as_str) {
+        Some("compression") => dpdcei::Engine::Compression,
+        Some("decompression") => dpdcei::Engine::Decompression,
+        other => {
+            return Err(format!(
+                "create_operands/dpdcei/engine {other:?} is no engine"
+            ));
+        }
+    };
+    Ok([
+        CreateShape::Dpci(dpci::Priorities::new(byte("/dpci/num_of_priorities")?).map_err(typed)?),
+        CreateShape::Dpdcei(dpdcei::DpdceiCfg {
+            engine,
+            priority: dpdcei::Priority::new(byte("/dpdcei/priority")?).map_err(typed)?,
+        }),
+        CreateShape::Dpdmai(dpdmai::DpdmaiCfg {
+            priorities: [
+                dpdmai::Priority::new(byte("/dpdmai/priorities/0")?).map_err(typed)?,
+                dpdmai::Priority::new(byte("/dpdmai/priorities/1")?).map_err(typed)?,
+            ],
+            num_queues: dpdmai::NumQueues::new(byte("/dpdmai/num_queues")?).map_err(typed)?,
+        }),
+    ])
+});
+
+/// The CUE create shape of a tier-C family's create, which the portal carries shaped only;
+/// `None` for every other family.
+fn tier_c_shape(fam: Family) -> Result<Option<CreateShape>, String> {
+    Ok(match fam {
+        Family::Dprtc => Some(CreateShape::Dprtc),
+        Family::Dpdbg => Some(CreateShape::Dpdbg),
+        Family::Dpci | Family::Dpdcei | Family::Dpdmai => {
+            let shapes = CREATE_SHAPES.as_ref().map_err(Clone::clone)?;
+            shapes.iter().find(|s| s.family() == fam).cloned()
+        }
+        _ => None,
+    })
+}
+
 /// How the online driver takes a model action (mc-portal-backend design D16):
 /// a wire primitive on the MC, the kernel-side sysfs leg, or nothing at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -826,12 +900,26 @@ pub fn actuation(
             parent: names.container(*parent)?,
             flags: create.override_for(Family::Dprc),
         }),
-        ModelAction::CreateObject { fam, container } => wire(Primitive::Create {
-            family: *fam,
-            container: names.container(*container)?,
-            flags: create.override_for(*fam),
-            shape: None,
-        }),
+        ModelAction::CreateObject { fam, container } => {
+            let shape = if create.1.contains(fam) {
+                tier_c_shape(*fam)?
+            } else {
+                None
+            };
+            let flags = create.override_for(*fam);
+            if shape.is_some() && flags.is_some() {
+                return Err(format!(
+                    "create-args names {}, whose create operands are pinned in CUE",
+                    fam.as_str()
+                ));
+            }
+            wire(Primitive::Create {
+                family: *fam,
+                container: names.container(*container)?,
+                flags,
+                shape,
+            })
+        }
         ModelAction::PreplugMutate { obj } if obj.fam == Family::Dpni => wire(Primitive::SetMac {
             dpni: DpniId::new(names.object(*obj)?.ordinal()),
             mac: SCRATCH_MAC,
@@ -1685,6 +1773,123 @@ mod tests {
                 flags: None,
                 shape: None,
             })
+        );
+    }
+
+    /// An opted-in tier-C create carries its CUE create shape; the literals are the
+    /// byte-differential's rows (`tests/lifecycle_families_differential.rs`), so a CUE drift fails.
+    #[test]
+    fn opted_in_tier_c_creates_carry_their_pinned_shapes() {
+        let pre = state(None);
+        let names = Binding::seed(&pre);
+        let p = |v| dpdmai::Priority::new(v).unwrap();
+        let cases = [
+            (
+                Family::Dpci,
+                CreateShape::Dpci(dpci::Priorities::new(2).unwrap()),
+            ),
+            (
+                Family::Dpdcei,
+                CreateShape::Dpdcei(dpdcei::DpdceiCfg {
+                    engine: dpdcei::Engine::Decompression,
+                    priority: dpdcei::Priority::new(3).unwrap(),
+                }),
+            ),
+            (
+                Family::Dpdmai,
+                CreateShape::Dpdmai(dpdmai::DpdmaiCfg {
+                    priorities: [p(4), p(5)],
+                    num_queues: dpdmai::NumQueues::new(2).unwrap(),
+                }),
+            ),
+            (Family::Dprtc, CreateShape::Dprtc),
+            (Family::Dpdbg, CreateShape::Dpdbg),
+        ];
+        for (fam, shape) in cases {
+            let mut shaped = CreateArgs::default();
+            shaped.shape(fam.as_str()).unwrap();
+            let create = ModelAction::CreateObject {
+                fam,
+                container: dprc1(),
+            };
+            assert_eq!(
+                actuation(&create, &pre, &names, &shaped).unwrap(),
+                Actuation::Wire(Primitive::Create {
+                    family: fam,
+                    container: DprcId::ROOT,
+                    flags: None,
+                    shape: Some(shape),
+                }),
+                "{fam:?}"
+            );
+        }
+    }
+
+    /// Shaping is opt-in: without it a tier-C create stays shapeless, as committed.
+    #[test]
+    fn tier_c_create_is_shapeless_unless_opted_in() {
+        let pre = state(None);
+        let names = Binding::seed(&pre);
+        let create = ModelAction::CreateObject {
+            fam: Family::Dpci,
+            container: dprc1(),
+        };
+        let shape = |args: &CreateArgs| match actuation(&create, &pre, &names, args).unwrap() {
+            Actuation::Wire(Primitive::Create { shape, .. }) => shape,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(shape(&CreateArgs::default()), None);
+        let mut shaped = CreateArgs::default();
+        shaped.shape("dpci").unwrap();
+        assert_eq!(
+            shape(&shaped),
+            Some(CreateShape::Dpci(dpci::Priorities::new(2).unwrap()))
+        );
+    }
+
+    /// An opted-in create refuses a `--create-args` override: its operands are CUE-pinned.
+    #[test]
+    fn opted_in_tier_c_create_refuses_a_flag_override() {
+        let pre = state(None);
+        let names = Binding::seed(&pre);
+        let create = ModelAction::CreateObject {
+            fam: Family::Dpci,
+            container: dprc1(),
+        };
+        let mut args: CreateArgs = [(Family::Dpci, vec!["--num-priorities=1".to_owned()])]
+            .into_iter()
+            .collect();
+        args.shape("dpci").unwrap();
+        let err = actuation(&create, &pre, &names, &args).unwrap_err();
+        assert!(err.contains("pinned in CUE"), "{err}");
+    }
+
+    /// Families outside tier C keep the shapeless create.
+    #[test]
+    fn non_tier_c_creates_stay_shapeless() {
+        let pre = state(None);
+        let names = Binding::seed(&pre);
+        let create = ModelAction::CreateObject {
+            fam: Family::Dpni,
+            container: dprc1(),
+        };
+        assert_eq!(
+            actuation(&create, &pre, &names, &CreateArgs::default()).unwrap(),
+            Actuation::Wire(Primitive::Create {
+                family: Family::Dpni,
+                container: DprcId::ROOT,
+                flags: None,
+                shape: None,
+            })
+        );
+    }
+
+    /// Only a tier-C family has a create shape to opt into.
+    #[test]
+    fn opting_in_a_non_tier_c_family_errors() {
+        assert_eq!(
+            CreateArgs::default().shape("dpni"),
+            Err("no CUE create shape for dpni".to_owned())
         );
     }
 
