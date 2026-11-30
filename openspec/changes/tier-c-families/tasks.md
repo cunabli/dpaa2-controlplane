@@ -2,7 +2,7 @@
 
 ## 1. Foundations
 
-- [ ] 1.1 Amend ADR-0026 with the terminal `unreachable` backend value
+- [x] 1.1 Amend ADR-0026 with the terminal `unreachable` backend value
       ("which transport carries it, or proof none can"), resident in
       the lx2160a silicon export only; verify the ADR states the
       residence rule and the structural-evidence requirement.

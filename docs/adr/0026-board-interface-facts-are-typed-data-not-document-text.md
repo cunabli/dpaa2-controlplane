@@ -77,6 +77,23 @@ runs.
 firmware version), and a board-validated fact carries evidence
 references into the banked capture corpora.
 
+**The ledger backend field names a transport, or proves none can.** The
+migration ledger's backend value is a transport (`restool`, `portal`) or
+the terminal value `unreachable`: a ruling that the verb's required
+token cannot be minted on the silicon the export describes. The value
+obeys two rules the schema enforces. Residence: `unreachable` is legal
+only in a silicon export (`data/dpaa2/<soc>/…`), never in the
+platform-neutral verb catalogue — on silicon that carries the block the
+same rows are ordinary transport rows. Evidence: an `unreachable` row
+carries structural-proof evidence ids — an invariant plus a witnessed
+refusal — never captures of an act the silicon cannot perform; a row
+without them refuses at data entry. A disposition is not a route: an
+`unreachable` row has no runtime path and no rollback lever, and the
+verb stays encoded in the typed sums so the undercounted-verbs check
+still counts it. Minting instance: the four token-bearing dpaiop reads
+in the `lx2160a` export, proven by `DPAIOP-I1` plus the witnessed
+open-refusal (`V-DPAIOP-1`).
+
 **Documents are renderings.** Markdown under `docs/baseline/` that
 restates IR facts is generated from the IR. Code never parses a
 document.
