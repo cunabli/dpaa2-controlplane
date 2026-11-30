@@ -1,0 +1,10 @@
+timestamp: 2026-12-01T19:35:38Z
+invocation: scripts/archive-board-evidence.sh tier-c-s1 V-TIERC-S1-1-rev1 V-TIERC-S1-1-rev2 V-TIERC-S1-1-rev3 V-TIERC-S1-1-rev4
+dirs:
+  V-TIERC-S1-1-rev1 15 files
+  V-TIERC-S1-1-rev2 35 files
+  V-TIERC-S1-1-rev3 43 files
+  V-TIERC-S1-1-rev4 71 files
+tarball: /home/caguado/dpaa2-board-evidence/tier-c-s1-2026-12-01.tar.gz
+size: 703809 bytes
+sha256: 3c727ed3317765d3cd4c02f69579652da62ede0fbb9e9fa7297908458d997ca3

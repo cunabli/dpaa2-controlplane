@@ -43,15 +43,18 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 39, "banked capture files");
-    assert_eq!(commands, 101_107, "banked MC commands");
+    assert_eq!(files.len(), 41, "banked capture files");
+    assert_eq!(commands, 101_114, "banked MC commands");
     // The refused pairs ride inside the total, every one ENXIO but the
     // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11 and
     // the ENAVAIL of the V-FLIP-DPSW-1 rev1 dpsw open of the destroyed id 0,
-    // both echoed without copy-back.
-    let mut expected = [6; 80];
+    // both echoed without copy-back, and the two ENAVAIL of the V-TIERC-S1-1
+    // dpdbg second create, one per leg, each with its 0x8 copied back.
+    let mut expected = [6; 82];
     expected[76] = 19;
     expected[77] = 119;
+    expected[80] = 119;
+    expected[81] = 119;
     assert_eq!(refused, expected, "banked refused pairs");
 }
 
@@ -79,7 +82,9 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// dpaa2-controlplane-lah.26.7). The tier-C child creates and destroys
 /// compiled with no banked capture yet; their rows retire when the
 /// tier-c-families S1/S2 sittings bank the first frames
-/// (tier-c-families design D5). The tier-C token reads retire the same way,
+/// (tier-c-families design D5). The dpdbg `create` entry went stale when the
+/// V-TIERC-S1-1 recreate probe banked the first dpdbg create frames under the
+/// tap (tier-c-families task 6.3). The tier-C token reads retire the same way,
 /// when the S1/S2 sittings bank their frames
 /// (tier-c-families design D5).
 const UNCOVERED: &[(&str, &str)] = &[
@@ -94,7 +99,6 @@ const UNCOVERED: &[(&str, &str)] = &[
     ("dpdmai", "destroy"),
     ("dprtc", "create"),
     ("dprtc", "destroy"),
-    ("dpdbg", "create"),
     ("dpdbg", "destroy"),
     ("dpaiop", "get_attr"),
     ("dpaiop", "get_sl_version"),
@@ -161,16 +165,16 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 92_496,
+            clean: 92_498,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_611,
+            chatter: 8_616,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(101_107).expect("conservation laws");
-    assert_eq!(run.verb_frames, 92_496);
+    run.summary.check(101_114).expect("conservation laws");
+    assert_eq!(run.verb_frames, 92_498);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");

@@ -86,7 +86,7 @@
       create + second-create refusal (0x8 calibration) + destroy with
       the census-clean precondition; verify the vacuity lint passes
       and the preflight refuses on a stray dpdbg.
-- [ ] 6.2 Commit the pre-run record, run S1 on the board under the
+- [x] 6.2 Commit the pre-run record, run S1 on the board under the
       tap, and bank the captures with the verdicts citing raw
       evidence; verify the sitting closes census-clean and every
       banked verdict cites its frames.
