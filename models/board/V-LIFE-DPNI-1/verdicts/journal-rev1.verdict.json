@@ -1,0 +1,201 @@
+{
+  "suite": "V-LIFE-DPNI-1-journal",
+  "revision": 1,
+  "kind": "trace",
+  "source": "transcript.jsonl",
+  "source_hash": "fnv1a64:3af72cfaa687cc7e",
+  "reference": {
+    "mc_firmware": "10.39.0",
+    "kernel": "6.6.52",
+    "restool": "v2.4"
+  },
+  "date": "2026-11-30",
+  "pass": true,
+  "judged": 9,
+  "passed": 9,
+  "steps": [
+    {
+      "index": 0,
+      "title": "CreateObject { fam: Dpmcp, container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 1,
+      "title": "CreateObject { fam: Dpbp, container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 2,
+      "title": "CreateObject { fam: Dpcon, container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 3,
+      "title": "CreateObject { fam: Dpni, container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": false,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 4,
+      "title": "Plug { obj: ObjRef { fam: Dpmcp, num: 0 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 5,
+      "title": "Plug { obj: ObjRef { fam: Dpbp, num: 0 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 6,
+      "title": "Plug { obj: ObjRef { fam: Dpcon, num: 0 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 7,
+      "title": "Plug { obj: ObjRef { fam: Dpni, num: 0 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 8,
+      "title": "Rescan { container: ObjRef { fam: Dprc, num: 1 } }",
+      "conform": null,
+      "exit_codes": [],
+      "observed": null,
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 9,
+      "title": "KernelBind { obj: ObjRef { fam: Dpni, num: 0 } }",
+      "conform": true,
+      "exit_codes": [],
+      "observed": {
+        "present": null,
+        "plugged": null,
+        "endpoint": null,
+        "driver_bound": true,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    }
+  ],
+  "created": [
+    [
+      "step-0",
+      "dpmcp.53"
+    ],
+    [
+      "step-1",
+      "dpbp.1"
+    ],
+    [
+      "step-2",
+      "dpcon.16"
+    ],
+    [
+      "step-3",
+      "dpni.1"
+    ]
+  ],
+  "hook": []
+}

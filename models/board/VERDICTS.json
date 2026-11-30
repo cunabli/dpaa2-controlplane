@@ -1234,6 +1234,19 @@
       "refusals": []
     }
   },
+  "V-LIFE-DPNI-1-journal": {
+    "V-LIFE-DPNI-1-journal-rev1/transcript": {
+      "pass": true,
+      "date": "2026-11-30",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "9/9",
+      "source_hash": "fnv1a64:3af72cfaa687cc7e",
+      "hook": null,
+      "archive": "/home/caguado/dpaa2-board-evidence/trace-consolidation-2026-11-30.tar.gz",
+      "refusals": []
+    }
+  },
   "V-LIFE-DPSECI-1": {
     "V-LIFE-DPSECI-1": {
       "pass": false,

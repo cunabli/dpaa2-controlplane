@@ -1,0 +1,435 @@
+{
+  "schema": "dpaa2-verify/promoted-trace/v1",
+  "name": "vlifeDpni1-journal-rev1",
+  "provenance": "observed-live",
+  "init": [
+    {
+      "obj": {
+        "fam": "Dprc",
+        "num": 0
+      },
+      "parent": null,
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 0
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 3
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 4
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 5
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 6
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 7
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 8
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 9
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 10
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dpmac",
+        "num": 17
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    },
+    {
+      "obj": {
+        "fam": "Dprtc",
+        "num": 0
+      },
+      "parent": {
+        "fam": "Dprc",
+        "num": 1
+      },
+      "plugged": true,
+      "bus_visible": true,
+      "bind": "Unbound",
+      "link_up": false
+    }
+  ],
+  "edges": [],
+  "journal": [
+    {
+      "record": {
+        "PoolObjectCreated": {
+          "object": {
+            "fam": "Dpmcp",
+            "num": 53
+          },
+          "container": null
+        }
+      },
+      "attempts": [
+        {
+          "seq": 0,
+          "command": "00000100000051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "c10000005a0051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "open",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 1,
+          "command": "000001005a00b290ffffffff00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "c10000005a00b2903500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dpmcp",
+          "verb": "create",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 2,
+          "command": "000001005a0001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "f00000005a0001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "close",
+          "provenance": "observed-live"
+        }
+      ]
+    },
+    {
+      "record": {
+        "PoolObjectCreated": {
+          "object": {
+            "fam": "Dpbp",
+            "num": 1
+          },
+          "container": null
+        }
+      },
+      "attempts": [
+        {
+          "seq": 3,
+          "command": "00000100000051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "d1000000510351800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "open",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 4,
+          "command": "00000100510341900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "d1000000510341900100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dpbp",
+          "verb": "create",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 5,
+          "command": "00000100510301800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "d1000000510301800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "close",
+          "provenance": "observed-live"
+        }
+      ]
+    },
+    {
+      "record": {
+        "PoolObjectCreated": {
+          "object": {
+            "fam": "Dpcon",
+            "num": 16
+          },
+          "container": null
+        }
+      },
+      "attempts": [
+        {
+          "seq": 6,
+          "command": "00000100000051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "e1000000750151800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "open",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 7,
+          "command": "00000100750181900200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "e1000000750181901000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dpcon",
+          "verb": "create",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 8,
+          "command": "00000100750101800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "e1000000750101800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "close",
+          "provenance": "observed-live"
+        }
+      ]
+    },
+    {
+      "record": {
+        "DpniCreated": {
+          "dpni": 1,
+          "container": null
+        }
+      },
+      "attempts": [
+        {
+          "seq": 9,
+          "command": "00000100000051800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "f0000000a80251800100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "open",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 10,
+          "command": "00000100a80217900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "f0000000a80217900100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dpni",
+          "verb": "create",
+          "provenance": "observed-live"
+        },
+        {
+          "seq": 11,
+          "command": "00000100a80201800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "outcome": {
+            "Answered": "c8000000a80201800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "family": "dprc",
+          "verb": "close",
+          "provenance": "observed-live"
+        }
+      ]
+    }
+  ],
+  "verdict": {
+    "lifecycle": [
+      {
+        "index": 0,
+        "action": "CreateObject { fam: Dpmcp, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      },
+      {
+        "index": 1,
+        "action": "CreateObject { fam: Dpbp, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      },
+      {
+        "index": 2,
+        "action": "CreateObject { fam: Dpcon, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      },
+      {
+        "index": 3,
+        "action": "CreateObject { fam: Dpni, container: ObjRef { fam: Dprc, num: 1 } }",
+        "unknowns": [
+          "ContainerPerms",
+          "ContainerLock"
+        ]
+      }
+    ],
+    "orchestration": [
+      {
+        "index": 0,
+        "action": "DoCreate(Dpmcp)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpmcp)",
+          "Pending(Dpmcp)",
+          "Refused(Dpmcp)",
+          "Containment",
+          "PoolBudget",
+          "UnimplementedPending"
+        ]
+      },
+      {
+        "index": 1,
+        "action": "DoCreate(Dpbp)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpbp)",
+          "Pending(Dpbp)",
+          "Refused(Dpbp)",
+          "Containment",
+          "PoolBudget",
+          "GlobalBudget",
+          "UnimplementedPending"
+        ]
+      },
+      {
+        "index": 2,
+        "action": "DoCreate(Dpcon)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpcon)",
+          "Pending(Dpcon)",
+          "Refused(Dpcon)",
+          "Containment",
+          "PoolBudget",
+          "UnimplementedPending"
+        ]
+      },
+      {
+        "index": 3,
+        "action": "DoCreate(Dpni)",
+        "unknowns": [
+          "Verdict",
+          "Status(Dpni)",
+          "Pending(Dpni)",
+          "Refused(Dpni)",
+          "Companion",
+          "Containment",
+          "UnimplementedPending"
+        ]
+      }
+    ]
+  }
+}

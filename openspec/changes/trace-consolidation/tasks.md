@@ -65,7 +65,7 @@
       gate on frozen conformance traces; verify a promoted trace replays
       green and a seeded post-promotion refusal fails `cargo test`
       naming trace and step.
-- [ ] 5.2 Run the conformance check over a real portal-run journal and
+- [x] 5.2 Run the conformance check over a real portal-run journal and
       triage its result (admit-and-promote, sighting, or finding);
       verify the corpus, the catalog, or the finding bead records the
       outcome.
