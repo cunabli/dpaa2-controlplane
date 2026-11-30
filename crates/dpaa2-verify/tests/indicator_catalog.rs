@@ -46,7 +46,7 @@ fn the_exported_catalog_holds_the_minted_rows() {
 #[test]
 fn a_row_missing_its_revisit_trigger_fails_parse() {
     let json = r#"{"indicators": {"x-row": {"id": "x-row", "behavior": "b",
-        "evidence": [{"id": "s/c@L1"}], "sightings": [{"observed": {"id": "s/c@L1"}, "fw": "10.39.0"}]}}}"#;
+        "evidence": [{"id": "s/c@A1"}], "sightings": [{"observed": {"id": "s/c@A1"}, "fw": "10.39.0"}]}}}"#;
     let err = Catalog::parse(json).expect_err("a row without revisit must not parse");
     assert!(err.contains("revisit"), "{err}");
 }
