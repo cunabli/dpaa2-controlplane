@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// The lint's recorded reach, by suite name. A preflighted suite landing or leaving moves the
 /// discovered set; this pin is then bumped deliberately, never silently.
-const REACH: [&str; 2] = ["V-ROLLBACK-1", "V-TIERC-S1-1"];
+const REACH: [&str; 3] = ["V-ROLLBACK-1", "V-TIERC-S1-1", "V-TIERC-S2-1"];
 
 /// The recorded vacuity ruling of each tier-C family, naming its non-vacuous observable
 /// (tier-c-families mbt-harness requirement "Tier-C vacuity rulings precede the sittings"). A

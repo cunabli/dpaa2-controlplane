@@ -1,0 +1,19 @@
+{
+  "suite": "V-TIERC-S2-1-postboot",
+  "class": "lifecycle",
+  "steps": [
+    {
+      "label": "dprtc.0 restored by the DPL",
+      "cmd": ["restool", "dprc", "show", "dprc.1"],
+      "expect": "zero exit; dprtc.0 is listed again — the closing reboot re-creates the DPL-born singleton the S2 sitting destroyed through the portal",
+      "exit": "zero",
+      "readback": { "container": "dprc.1", "object": "dprtc.0", "presence": "present" }
+    },
+    {
+      "label": "kernel PTP restored",
+      "cmd": ["sh", "-c", "readlink /sys/bus/fsl-mc/devices/dprtc.0/driver && ls -l /dev/ptp*"],
+      "expect": "zero exit; the driver link ends in fsl_dpaa2_ptp and the /dev/ptpN chardev is back",
+      "exit": "zero"
+    }
+  ]
+}

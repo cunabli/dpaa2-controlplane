@@ -1,0 +1,6 @@
+dprc.1 contains 4 objects:
+object		label		plugged-state
+dpaiop.0				plugged
+dpmac.7				plugged
+dprtc.0				plugged
+dpio.0				plugged

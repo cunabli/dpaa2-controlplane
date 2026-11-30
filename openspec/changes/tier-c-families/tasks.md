@@ -97,7 +97,7 @@
 
 ## 7. Sitting S2 — refusal and destructive
 
-- [ ] 7.1 Render the S2 suite behind its gate (refuses until S1
+- [x] 7.1 Render the S2 suite behind its gate (refuses until S1
       evidence is banked and 6.3 is done): dpaiop refusal set (create
       0x6, open/destroy-of-nonexistent 0x8, token-0 get_api_version
       probe); dprtc reads + create-refusal + destroy scheduled as the
