@@ -168,4 +168,21 @@ userspace transport that bypasses the uapi whitelist.
 
 ## 4. Unresolved
 
-None. Every traced flib call resolved to a cmdid and a whitelist verdict.
+Every traced flib call resolved to a cmdid and a whitelist verdict.
+
+Four claims from the mc_send_command tap (tier-c-families task 6.0)
+rest on source reading alone until their named witness runs:
+
+- The uapi skips `copy_to_user` on a refusal, so only the kprobe tap
+  sees the firmware status (`fsl-mc-uapi.c:466-471`) — witness: the
+  tier-c-families 6.3 calibration re-proof against the S1-banked 0x8
+  capture.
+- `mc_read_response` writes the header into the command struct before
+  the status check, so the kretprobe reads a complete frame
+  (`mc-sys.c:134-145`) — witness: the same 6.3 calibration.
+- `mc_send_command` returns 0 or a negative errno and the uapi passes
+  it through, sign-compatible with the capture grammar's `ret=`
+  (`mc-sys.c:46-66,275-285`) — witness: the same 6.3 calibration.
+- bpftrace v0.23.2 accepts the new program (`buf()` on a kprobe arg
+  and on a map value, the `(int32)retval` cast) — witness: the S1
+  pre-run self-test's "Attaching 4 probes..." banner and parse.

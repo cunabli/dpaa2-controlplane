@@ -138,4 +138,7 @@
 
 ## Workflow follow-up
 
-- Run /epic-review tier-c-families, then archive the change.
+- Run /epic-review tier-c-families, then archive the change. The
+  review brief includes: hunt claims backed only by source reading
+  and verify each has a named witness (register row, sitting, or
+  calibration re-proof).
