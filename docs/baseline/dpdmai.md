@@ -141,9 +141,9 @@ the VPP port series has no qdma consumer today.
 
 | Id | Proposition | Observables | Status |
 |---|---|---|---|
-| DPDMAI-I1 | Create-frozen sizing: priorities/queues/options are immutable; reconciler repairs drift only by destroy+recreate (which unbinds the consumer) | attr readback vs desired | candidate |
-| DPDMAI-I2 | **Breaking:** the model must NOT assume the DPL path equals the create path — on pre-10.38.1 firmware DPL num_queues/options were silently defaulted while CREATE honored them; version-gate any DPL equivalence claim | firmware version vs DPL-created attr readback | candidate (corpus-proven for the window) |
-| DPDMAI-I3 | Consumer-shape coupling: a kernel-consumable dpdmai needs num_queues ≥ min(num_priorities, 2) — the driver walks queue_idx sized by the *priority* count | probe outcome of a 1-queue/2-priority object | unfalsifiable on the reference pair — the reference kernel registers no qdma driver (ADR-0008), so a bare dpdmai stays unbound with nothing to claim it (V-LIFE-DPDMAI-1 rev 2); re-anchored to `tier-c-families` (#13) with a qdma-capable kernel as its precondition |
+| DPDMAI-I1 | Create-frozen sizing: priorities/queues/options are immutable; reconciler repairs drift only by destroy+recreate (which unbinds the consumer) | attr readback vs desired | moot by construction: `DpdmaiCfg` states priorities and queue count at create only, and the port carries no dpdmai setter — create, destroy, open, close, get_attr and get_api_version are the whole verb set — so the only repair the tool can express is destroy+recreate; the consumer-unbind cost waits on DPDMAI-I3's trigger |
+| DPDMAI-I2 | **Breaking:** the model must NOT assume the DPL path equals the create path — on pre-10.38.1 firmware DPL num_queues/options were silently defaulted while CREATE honored them; version-gate any DPL equivalence claim | firmware version vs DPL-created attr readback | trigger-anchored: the reference board runs MC 10.39.0, outside the window (V-READBACK-1, 2026-08-25); reopens when firmware older than 10.38.1 joins the reference pair |
+| DPDMAI-I3 | Consumer-shape coupling: a kernel-consumable dpdmai needs num_queues ≥ min(num_priorities, 2) — the driver walks queue_idx sized by the *priority* count | probe outcome of a 1-queue/2-priority object | unfalsifiable on the reference pair — the reference kernel registers no qdma driver (ADR-0008), so a bare dpdmai stays unbound with nothing to claim it (V-LIFE-DPDMAI-1 rev 2); re-witnessed 2026-11-30 (V-TIERC-S1-1 rev4: the portal-created dpdmai.0 read back unbound, `models/board/V-TIERC-S1-1/verdicts/rev4-dpdmai-transcript.jsonl@L31`); trigger-anchored: reopens when a qdma-capable kernel joins the reference pair |
 | DPDMAI-I4 | **Breaking:** the model must NOT assume generate-dpl round-trips config — priorities value→count mangling plus dropped fields (worse than dpdcei/dpaiop: actively wrong, not just lossy) | regenerated node vs create args | verified 2026-08-29 (V-GENDPL-1 rev 1): `--priorities=2,4` came back as `priorities = <0x2>` — the count in the list's place |
 | DPDMAI-I5 | Unknown-default hazard: create without `--num-queues` yields an MC-chosen count no corpus documents; the model must treat it as unspecified, never as 1 | `info` after a bare create | verified 2026-08-29 (V-READBACK-1 rev 2, hook 10/10): the corrected hook confirms MC 10.39.0 chooses 1 queue and 2 priorities — the model keeps it unspecified, the number is now known |
 
@@ -153,9 +153,13 @@ the VPP port series has no qdma consumer today.
    resolved: 1 queue, 2 priorities, API 3.4 [board-observed 2026-08-25, V-READBACK-1].
 2. Kernel probe outcome for `num_of_queues < num_of_priorities`
    (decides DPDMAI-I3): loud MC error at get_rx_queue, or bogus FQID
-   failing at first transfer?
+   failing at first transfer? **Trigger-anchored** — reopens when a
+   qdma-capable kernel joins the reference pair (DPDMAI-I3).
 3. The MC-enforced queue ceiling on this SoC (changelog says core count
    = 16; restool clamps 16 client-side; unconfirmed).
+   **Trigger-anchored** — the typed `NumQueues` holds restool's 1..=16
+   window (`crates/dpaa2-api/src/families/dpdmai.rs`); reopens when a
+   typed queue count inside that window draws an MC refusal.
 4. Whether `dpaa2_qdma_shutdown`'s wrong-token destroy ever succeeds —
    i.e. does a created dpdmai persist across kernel shutdown? **Half
    answered** [V-DPDMAI-2 rev 1, 2026-08-29]: the *persistence* half is
@@ -164,8 +168,14 @@ the VPP port series has no qdma consumer today.
    does not outlive a reboot. The *shutdown-path* half is unanswerable on
    this BSP: no qdma driver ever binds a dpdmai (V-LIFE-DPDMAI-1,
    ADR-0008), so `dpaa2_qdma_shutdown` never runs and the wrong-token
-   destroy is never exercised.
+   destroy is never exercised. **Trigger-anchored** — the shutdown half
+   reopens when a qdma-capable kernel joins the reference pair.
 5. Whether `DPDMAI_OPT_CG_PER_PRIORITY` is accepted and reflected in
-   `info` (exercised by zero code anywhere).
+   `info` (exercised by zero code anywhere). **Moot by construction** —
+   `DpdmaiCfg` has no options slot
+   (`crates/dpaa2-api/src/families/dpdmai.rs`), so no create can state
+   the flag.
 6. Free-dpmcp headroom in the root container for a qdma probe after
-   existing drivers claim theirs.
+   existing drivers claim theirs. **Trigger-anchored** — reopens when a
+   qdma-capable kernel joins the reference pair; without a qdma driver
+   nothing probes.

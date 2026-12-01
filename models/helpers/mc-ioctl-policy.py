@@ -101,8 +101,9 @@ HARNESS = [
     ("dprc unassign", ["dprc_unassign"], "AssignChild pulled one hop up", V),
     ("dprc set-locked", ["dprc_set_locked"], "SetLocked", V),
     ("dprc destroy", ["dprc_destroy_container"], "Destroy of a dprc", V),
-    ("dpdbg create", ["dpdbg_create_v10"], "no args; pins container/id itself", R),
-    ("dpdbg destroy", ["dpdbg_destroy_v10"], "no args", R),
+    ("dpdbg create", ["dpdbg_create_v10"],
+     "no args; pins container/id itself; V-TIERC-S1-1 rev4", V),
+    ("dpdbg destroy", ["dpdbg_destroy_v10"], "no args; V-TIERC-S1-1 rev4", V),
     ("dpci create", ["dpci_create_v10"], "", V),
     ("dpci destroy", ["dpci_destroy_v10"], "", V),
     ("dpdmux create", ["dpdmux_create_v10"], "", V),
@@ -117,10 +118,10 @@ HARNESS = [
     ("dpseci destroy", ["dpseci_destroy_v10"], "", V),
     ("dpmac create", ["dpmac_create_v10"], "restool supports it; models never create dpmacs", R),
     ("dpmac destroy", ["dpmac_destroy_v10"], "", R),
-    ("dpaiop create", ["dpaiop_create_v10"], "", R),
-    ("dpaiop destroy", ["dpaiop_destroy_v10"], "", R),
-    ("dprtc create", ["dprtc_create_v10"], "", R),
-    ("dprtc destroy", ["dprtc_destroy_v10"], "", R),
+    ("dpaiop create", ["dpaiop_create_v10"], "refusal probe; V-TIERC-S2-1 rev1", V),
+    ("dpaiop destroy", ["dpaiop_destroy_v10"], "refusal probe; V-TIERC-S2-1 rev1", V),
+    ("dprtc create", ["dprtc_create_v10"], "refusal probe; V-TIERC-S2-1 rev1", V),
+    ("dprtc destroy", ["dprtc_destroy_v10"], "V-TIERC-S2-1 rev1", V),
     # suite harness (generate.rs preamble/postamble, readback) reads
     ("restool -m", ["mc_get_version"],
      "reference-pair assert; reuses the startup version query, opens no dprc", V),
@@ -163,7 +164,7 @@ HARNESS = [
      "postboot absence check only", R),
     ("dpaiop info", info_calls("dpaiop", ["dpaiop_get_sl_version_v10", "dpaiop_get_state_v10"]),
      "not created by committed suites", R),
-    ("dprtc info", info_calls("dprtc"), "not created by committed suites", R),
+    ("dprtc info", info_calls("dprtc"), "DPL-born dprtc.0; V-TIERC-S2-1 rev1", V),
 ]
 
 SUMMARIZE = {"dprc generate-dpl"}  # show distinct matched entries, not every call

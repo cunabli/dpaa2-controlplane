@@ -1252,8 +1252,8 @@
                     "verb": "dpdbg.create"
                 }
             ],
-            "claim": "read",
-            "note": "no args; pins container/id itself"
+            "claim": "verified",
+            "note": "no args; pins container/id itself; V-TIERC-S1-1 rev4"
         },
         {
             "key": "dpdbg destroy",
@@ -1264,8 +1264,8 @@
                     "verb": "dpdbg.destroy"
                 }
             ],
-            "claim": "read",
-            "note": "no args"
+            "claim": "verified",
+            "note": "no args; V-TIERC-S1-1 rev4"
         },
         {
             "key": "dpci create",
@@ -1444,8 +1444,8 @@
                     "verb": "dpaiop.create"
                 }
             ],
-            "claim": "read",
-            "note": ""
+            "claim": "verified",
+            "note": "refusal probe; V-TIERC-S2-1 rev1"
         },
         {
             "key": "dpaiop destroy",
@@ -1456,8 +1456,8 @@
                     "verb": "dpaiop.destroy"
                 }
             ],
-            "claim": "read",
-            "note": ""
+            "claim": "verified",
+            "note": "refusal probe; V-TIERC-S2-1 rev1"
         },
         {
             "key": "dprtc create",
@@ -1468,8 +1468,8 @@
                     "verb": "dprtc.create"
                 }
             ],
-            "claim": "read",
-            "note": ""
+            "claim": "verified",
+            "note": "refusal probe; V-TIERC-S2-1 rev1"
         },
         {
             "key": "dprtc destroy",
@@ -1480,8 +1480,8 @@
                     "verb": "dprtc.destroy"
                 }
             ],
-            "claim": "read",
-            "note": ""
+            "claim": "verified",
+            "note": "V-TIERC-S2-1 rev1"
         },
         {
             "key": "restool -m",
@@ -2032,8 +2032,8 @@
                     "verb": "dprtc.close"
                 }
             ],
-            "claim": "read",
-            "note": "not created by committed suites"
+            "claim": "verified",
+            "note": "DPL-born dprtc.0; V-TIERC-S2-1 rev1"
         }
     ]
 }

@@ -68,9 +68,9 @@ No link semantics; any dpmac named is from the unwired set.
 | V-DPAIOP-1 | `dpaiop create` refusal status on this platform; AIOP-flagged dprc create as a separate step | DPAIOP-I1, I2; dpaiop.md unknowns 1, 2 | none |
 | V-DPAIOP-2 | `/dev/dpaa2_aiop_console` open outcome with no AIOP | dpaiop.md unknown 3 | none |
 | V-DPCI-1 | GPP↔GPP pair: create ×2, connect, destroy-while-connected, asymmetric-priority connect, rescan visibility | DPCI-I3, I4; dpci.md unknowns 2, 3, 5 | none |
-| V-DPCI-2 | Options-discard hardware probe: OPR config on an object created "with" the flag | DPCI-I2; unknown 6 | none |
+| V-DPCI-2 | Options-discard hardware probe: OPR config on an object created "with" the flag — moot by construction: the typed create has no options slot, so no object can be created "with" the flag (dpci.md unknown 6) | DPCI-I2; unknown 6 | none |
 | V-DPDCEI-1 | `dpdcei create` probe (success now expected — hardware present per Table 2-1), GET_API_VERSION, dce_version read | DPDCEI-I1; dpdcei.md unknowns 1–3 | none |
-| V-DPDMAI-1 | Bare-create default (`num_queues=0` on the wire), queue ceiling, 1-queue/2-priority kernel probe outcome | DPDMAI-I3, I5; dpdmai.md unknowns 1–3 | none |
+| V-DPDMAI-1 | Bare-create default (`num_queues=0` on the wire), queue ceiling, 1-queue/2-priority kernel probe outcome — unknown 1 answered by V-READBACK-1; unknowns 2-3 trigger-anchored: the kernel probe outcome reopens when a qdma-capable kernel joins the reference pair, the queue ceiling when a typed queue count inside restool's 1..=16 window draws an MC refusal (dpdmai.md unknowns 2, 3) | DPDMAI-I3, I5; dpdmai.md unknowns 1–3 | none |
 | V-DPDMAI-2 | Shutdown wrong-token destroy: does a created dpdmai survive a kernel shutdown cycle? | dpdmai.md unknown 4 | none |
 | V-DPRTC-1 | Second `dprtc create` refusal: status code, and `dprc show` unchanged after (10.37 blast-radius fix observable) | DPRTC-I1; dprtc.md unknowns 1, 2 | none |
 | V-DPRTC-2 | Read-only observations: reported API version, paddr/little_endian vs DT, two-step-only manual claim vs one-step kernel path | dprtc.md unknowns 4, 5, 6 | none |

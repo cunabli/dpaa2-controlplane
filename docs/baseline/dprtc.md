@@ -140,10 +140,10 @@ never shared.
 | Id | Proposition | Observables | Status |
 |---|---|---|---|
 | DPRTC-I1 | Singleton: at most one dprtc exists system-wide; a second create is refused loudly (MC ≥ 10.31) | MC status of `dprtc create` with dprtc.0 present | verified 2026-08-24 (V-DPRTC-1): refused with MC No resources (status 0x8), restool exit 137 — the same status dpdbg's singleton refusal returns |
-| DPRTC-I2 | Ownership exclusivity: the dprtc belongs to exactly one stack (kernel via MMIO+IRQ, or a DPDK IEEE1588 build via MC) — the model must treat "both configured" as an invalid state, since hardware allows the silent fight | /dev/ptpN presence vs DPDK build flags | candidate |
+| DPRTC-I2 | Ownership exclusivity: the dprtc belongs to exactly one stack (kernel via MMIO+IRQ, or a DPDK IEEE1588 build via MC) — the model must treat "both configured" as an invalid state, since hardware allows the silent fight | /dev/ptpN presence vs DPDK build flags | trigger-anchored: the kernel owns dprtc.0 on the reference pair (`fsl_dpaa2_ptp` held it again after V-TIERC-S2-1 rev 1's closing reboot, `models/board/V-TIERC-S2-1/record/postboot.jsonl@L2`); reopens when a DPDK IEEE1588 build joins the reference pair |
 | DPRTC-I3 | **Breaking:** the model must NOT treat restool `info` success as clock health — the readable surface carries no time/frequency state | `info` on a stopped vs running clock | board-anchored 2026-08-24 (V-DPRTC-2): the full `--verbose` surface is version/id/plugged/regions/interrupts — no time, no frequency, anywhere |
 | DPRTC-I4 | Datapath independence: packet timestamping needs no dprtc in the consumer container — stamps originate at WRIOP/dpmac and ride frame annotations | VPP child has no dprtc; timestamps still present kernel-side | verified (reference DPC + 10.36 changelog) |
-| DPRTC-I5 | Create-config emptiness: like dpbp, two dprtcs would be interchangeable at create (options discarded) — identity is placement, not configuration | flib `(void)(cfg)` | candidate, anchored 2026-08-24 (V-DPRTC-3): the reboot-restored dprtc.0 reads back identical to the destroyed one — nothing about the object survived or needed to |
+| DPRTC-I5 | Create-config emptiness: like dpbp, two dprtcs would be interchangeable at create (options discarded) — identity is placement, not configuration | flib `(void)(cfg)` | moot by construction: `CreateShape::Dprtc` carries no operands (`crates/dpaa2-api/src/contract/wire.rs`), so no create can state a configuration to differ by; the reboot-restored dprtc.0 read back identical to the destroyed one (V-DPRTC-3, 2026-08-24) |
 
 ## Unknown / unverified register
 
@@ -178,7 +178,12 @@ never shared.
    2026-08-24: the DT node (a 0x100 register window) is recorded, and
    `info --verbose` reports zero mappable regions; the MC's paddr view
    stays unobservable through restool, which reads and discards it, so
-   the comparison needs a raw GET_ATTR probe.
+   the comparison needs a raw GET_ATTR probe. **Trigger-anchored** —
+   the portal's dprtc read agreed with restool's (V-TIERC-S2-1 rev 1,
+   `models/board/V-TIERC-S2-1/record/dprtc-transcript.jsonl@L8`), but
+   `DprtcAttributes` keeps the id and version only, and the kernel maps
+   the clock from DT; reopens when a consumer maps the dprtc window
+   from the MC's reported paddr instead of the DT `ptp-timer` node.
 6. ~~Manual Table 2-1 marks the DPRTC row "Two-step 1588 only", yet the
    changelog adds one-step/single-step APIs from 10.22.0 and the kernel
    carries a one-step SYNC path — stale manual comment or a real

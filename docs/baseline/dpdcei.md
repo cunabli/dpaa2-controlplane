@@ -118,24 +118,37 @@ DPDCEI-I1) rather than emitting an object nothing can drive.
 
 | Id | Proposition | Observables | Status |
 |---|---|---|---|
-| DPDCEI-I1 | Consumer-unreachable: the DCE block exists on this SoC (Table 2-1) but no software in the corpus can drive a dpdcei — the model refuses dpdcei intents on consumer absence, not hardware absence | manual Table 2-1; `dpdcei create` probe status (`0x0` expected now; `0xB`/`0x8` would re-open the hardware question) | modeled by the intent-layer's consumer-absence rule (`TenantAbsent`, models/intent/refuse.qnt, #3 delivered); the create face landed (V-LIFE-DPDCEI-1) and the DCE module reads linked at API 2.3 (V-READBACK-1, 2026-08-25); the consumer-absence probes stay open → V-DPDCEI-1 under `tier-c-families` (#13) |
+| DPDCEI-I1 | Consumer-unreachable: the DCE block exists on this SoC (Table 2-1) but no software in the corpus can drive a dpdcei — the model refuses dpdcei intents on consumer absence, not hardware absence | manual Table 2-1; `dpdcei create` probe status (`0x0` expected now; `0xB`/`0x8` would re-open the hardware question) | verified 2026-11-30 (V-TIERC-S1-1 rev4): the create probe answered `0x0` on both backends, so the hardware question stays closed — restool created dpdcei.0 (`models/board/V-TIERC-S1-1/verdicts/rev4-dpdcei-transcript.jsonl@L10`) and the portal's create frame came back status 0 (`@L148`); the DCE module reads linked at API 2.3 (V-READBACK-1, 2026-08-25); the refusal on consumer absence is the intent layer's `TenantAbsent` rule (`models/intent/refuse.qnt`) |
 | DPDCEI-I2 | **Breaking:** the model must NOT assume generate-dpl round-trips config — `priority` is write-only and silently dropped by the DPL emitter | diff DPL node vs create args | verified 2026-08-29 (V-GENDPL-1 rev 1): a dpdcei created `--priority=2` is emitted with `engine` only; the priority is absent from `dpdcei info` as well |
-| DPDCEI-I3 | **Breaking:** the model must NOT trust restool's destroy exit code in a non-root container — MC error is overwritten by dprc_close success | `$?` after a forced-fail destroy | candidate |
-| DPDCEI-I4 | Immutability: `engine` fixed at create; the only runtime-mutable state (rx-queue dest) is unreachable from restool, so restool-visible state is create-frozen | `dpdcei info` before/after any restool sequence | candidate |
+| DPDCEI-I3 | **Breaking:** the model must NOT trust restool's destroy exit code in a non-root container — MC error is overwritten by dprc_close success | `$?` after a forced-fail destroy | moot by construction: the ledger routes `dpdcei.destroy` to the portal, whose session returns the destroy's refusal ahead of the close's result (`session`, `crates/dpaa2-mc/src/portal.rs`); the non-root portal destroy ran in the scratch dprc.2 (V-TIERC-S1-1 rev4, `models/board/V-TIERC-S1-1/verdicts/rev4-dpdcei-transcript.jsonl@L22`), and restool stays the verify-side oracle only |
+| DPDCEI-I4 | Immutability: `engine` fixed at create; the only runtime-mutable state (rx-queue dest) is unreachable from restool, so restool-visible state is create-frozen | `dpdcei info` before/after any restool sequence | moot by construction: `DpdceiCfg` states engine and priority at create only, and the port carries no dpdcei setter — create, destroy, open, close, get_attr and get_api_version are the whole verb set — so no sequence the tool issues can mutate a dpdcei |
 
 ## Unknown / unverified register
 
-1. Does MC 10.39.0 on this SoC accept `DPDCEI_CREATE`? With the hardware
+1. ~~Does MC 10.39.0 on this SoC accept `DPDCEI_CREATE`? With the hardware
    confirmed present, success is now the expected outcome; a refusal
-   would mean the firmware build gates the module despite the silicon.
+   would mean the firmware build gates the module despite the silicon.~~
+   **Answered** — board suite V-LIFE-DPDCEI-1 rev 2, 2026-08-23, created
+   one through restool; V-TIERC-S1-1 rev4, 2026-11-30, created one on
+   both backends, the portal's create frame answering status 0
+   (`models/board/V-TIERC-S1-1/verdicts/rev4-dpdcei-transcript.jsonl@L148`).
 2. ~~Does `DPDCEI_GET_API_VERSION` (token-0, cheap probe) succeed even with
    no DCE hardware — i.e., is the module linked into this MC build?~~ —
    resolved: yes, `dpdcei info` reports API 2.3 (restool's header
    version) [board-observed 2026-08-25, V-READBACK-1].
 3. The `dce_version` value (fetched then discarded by restool) — would
-   identify the DCE generation if the block exists.
+   identify the DCE generation if the block exists. **Moot by
+   construction** — `DpdceiAttributes` has no version field
+   (`crates/dpaa2-api/src/families/dpdcei.rs`), so the tool never asks
+   for the value; unknown 5 carries the generation question.
 4. MC-side legal `priority` range (restool clamps 1..8 client-side; the
    firmware's own bounds are undocumented in the corpus).
+   **Trigger-anchored** — the typed `Priority` holds restool's 1..=8
+   window, and priorities 1, 2 and 3 were accepted (V-LIFE-DPDCEI-1,
+   V-GENDPL-1, V-TIERC-S1-1); reopens when a typed priority inside that
+   window draws an MC refusal.
 5. The DCE generation on this SoC (Table 2-1 answers presence, not
    revision) — the LX2160A SoC reference manual would say; it is not in
-   the corpus (unindexed).
+   the corpus (unindexed). **Trigger-anchored** — reopens when a dpdcei
+   consumer exists; the generation matters only to software that drives
+   the DCE.

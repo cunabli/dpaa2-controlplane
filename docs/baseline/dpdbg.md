@@ -136,8 +136,8 @@ DPDBG-I1), the same lazy pattern ls-debug uses today.
 
 | Id | Proposition | Observables | Status |
 |---|---|---|---|
-| DPDBG-I1 | Singleton, root-only: at most one dpdbg exists, only in the root container; create elsewhere or a second create is refused by firmware | MC status of second create / non-root create; firmware refusal string | singleton half verified 2026-08-24 (V-DPDBG-1): second create refused, MC No resources (status 0x8), restool exit 137. Non-root half is restool-unreachable — `cmd_dpdbg_create` hardcodes the root container and takes no arguments — so it stays corpus-attested pending a raw-command probe |
-| DPDBG-I2 | **Breaking:** the model must NOT treat debug state as readable — SET has no GET counterpart; the model can only track what it has itself written (and must tolerate unknown initial state) | absence of any get verb in flib 10.20–10.40 | candidate |
+| DPDBG-I1 | Singleton, root-only: at most one dpdbg exists, only in the root container; create elsewhere or a second create is refused by firmware | MC status of second create / non-root create; firmware refusal string | singleton half verified 2026-08-24 (V-DPDBG-1): second create refused, MC No resources (status 0x8), restool exit 137. re-witnessed 2026-11-30 (V-TIERC-S1-1 rev4): the recreate probe drew 0x8 under ENAVAIL on the portal leg (`models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-portal.mc@L5`). The non-root half is moot by construction: `cmd_dpdbg_create` hardcodes the root container, and the portal create marshals the root container and id 0 whatever the request names (`crates/dpaa2-mc/src/portal_backend.rs`), so no non-root create can be issued |
+| DPDBG-I2 | **Breaking:** the model must NOT treat debug state as readable — SET has no GET counterpart; the model can only track what it has itself written (and must tolerate unknown initial state) | absence of any get verb in flib 10.20–10.40 | trigger-anchored: the port's dpdbg verb catalogue holds create and destroy only (`crates/dpaa2-hal/src/families/dpdbg.rs`), so the tool writes no debug state; reopens when the debug facility is born |
 | DPDBG-I3 | **Breaking:** the model must NOT infer dump success from restool/ls-debug exit status — output goes to the MC log gated by console+level state set by a *different* command | dump with console off: exit 0, no output anywhere | board-anchored 2026-08-24 (V-DPDBG-1): both dumps exit 0 with nothing on stdout even after console/log/level were enabled — the artifact lives only in the MC log, unobserved with no console attached |
 | DPDBG-I4 | Object-family membership: a created dpdbg is visible in `dprc show` and enumerates on the fsl-mc bus driver-less — indistinguishable in listing mechanics from any other family | `dprc show`; /sys/bus/fsl-mc/devices | verified — `dprc show` face 2026-08-24 (V-DPDBG-1 driven trace: create/plug/destroy all read back); sysfs face 2026-09-14 (V-DPDBG-2 rev 1, 8/8, dprc-encapsulation task 6.1): the bus node was present right after create with no sync or rescan issued (root-container autorescan, the V-DPRC-4/V-DPRC-5 route), held no driver link either unplugged or plugged (modalias `fsl-mc:v00001957ddpdbg`, no driver for the type), and was gone in the post-destroy read-back |
 
@@ -156,16 +156,23 @@ DPDBG-I1), the same lazy pattern ls-debug uses today.
 3. Whether `--uart` rerouting is recoverable without reboot on a board
    where the MC UART is shared with the boot console (safety-envelope
    question before ls-debug parity testing, ADR-0003).
+   **Trigger-anchored** — reopens when the debug facility is born; the
+   port carries no `set` verb.
 4. Persistence across fsl-mc rescan and warm reset (nothing in the DPC
-   recreates it).
+   recreates it). **Trigger-anchored** — reopens when the debug facility
+   is born; until then every sitting creates and destroys its own dpdbg
+   inside one session.
 5. Confirm dump/set truly work unprivileged through the uapi (allowlist
    says yes; ls-debug needs root anyway for autorescan writes). Half
    answered 2026-08-24 (V-DPDBG-1): every set and dump verb works as
    root; the unprivileged half remains untested — the sitting ran under
-   sudo throughout.
+   sudo throughout. **Trigger-anchored** — the unprivileged half reopens
+   when the debug facility is born; the port carries no dump or set
+   verb.
 6. Two restool-surface laws the board run added (V-DPDBG-1, 2026-08-24):
    `dpdbg create` and `dpdbg destroy` take no arguments at all (container
    hardcoded to the root, id pinned to 0), and `dpdbg set` accepts
    exactly one module option per invocation — the option parser is an
    if/else-if chain, and a combined invocation is rejected client-side
-   with "Invalid options".
+   with "Invalid options". **Answered** by that sitting; both laws are
+   restool-surface facts, not open questions.

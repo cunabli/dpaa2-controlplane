@@ -145,8 +145,8 @@ must also name the userspace consumer, or be refused.
 
 | Id | Proposition | Observables | Status |
 |---|---|---|---|
-| DPCI-I1 | Pair symmetry: connection is one peer exactly, set only via dprc connect; Rx capacity is own priority count, Tx capacity is the peer's — asymmetric pairs give asymmetric directions | `dpci info` both ends; Tx FQID validity per priority | candidate |
-| DPCI-I2 | **Breaking:** the model must NOT carry `options` as configurable state — the flag is discarded on the wire by every flib and unreadable back; model dpci as options-less until a fixed flib exists | flib marshalling; GET_ATTR shape | candidate (corpus-proven) |
+| DPCI-I1 | Pair symmetry: connection is one peer exactly, set only via dprc connect; Rx capacity is own priority count, Tx capacity is the peer's — asymmetric pairs give asymmetric directions | `dpci info` both ends; Tx FQID validity per priority | moot by construction: a `DpciPair` holds one priorities value for both ends, so an asymmetric pair has no representation and the asymmetric-direction case cannot be asked (`crates/dpaa2-api/src/families/dpci.rs`); the one-peer half re-read on the portal leg, dpci.0 peered at dpci.1 with link down (V-TIERC-S1-1 rev4, `models/board/V-TIERC-S1-1/verdicts/rev4-dpci-transcript.jsonl@L24`) |
+| DPCI-I2 | **Breaking:** the model must NOT carry `options` as configurable state — the flag is discarded on the wire by every flib and unreadable back; model dpci as options-less until a fixed flib exists | flib marshalling; GET_ATTR shape | moot by construction: the typed create is options-less — `CreateShape::Dpci` carries the priority count alone (`crates/dpaa2-api/src/families/dpci.rs`), so no create can state the flag |
 | DPCI-I3 | **Breaking:** the model must NOT equate object existence with bus visibility — dpci create performs no rescan; MC state and sysfs state diverge until an explicit rescan | sysfs before/after `--rescan` | verified 2026-08-29 (V-DPRC-5 rev 1): the create triggers no rescan of its own; on this BSP `autorescan=1` had the root dpci on the bus before the explicit sync, so the divergence window is a kernel setting, not a constant |
 | DPCI-I4 | Exercisability without AIOP: create + connect of a GPP↔GPP pair succeeds on this DPC (no platform gate exists for dpci, unlike dpaiop) | create/connect/`link status` on the board | verified 2026-08-23 (V-DPCI-1 rev 2, 7/7): a bare GPP↔GPP pair in a scratch container was created and connected (the connect issued against the root ancestor) and read back peered at 1 priority each — no platform gate |
 | DPCI-I5 | Consumer-required liveness: link state reflects consumer enable, not mere connection — a restool-only pair may never leave link-down | `dpci info` after connect, before any enable | verified 2026-08-23 (V-LINK-1): the pair reads `link status: 0 - down` right after the connect and restool has no enable verb for the family, so link-up is the consumer's to grant — the intent-layer contract is decided |
@@ -179,7 +179,8 @@ must also name the userspace consumer, or be refused.
    refusal, their pools restored after the destroys; no pool in `dprc
    show mc.global --resources` names dpci. The ceiling, if any, is
    **above 64**; the walk is bounded on purpose (an open-ended loop is a
-   way to lose the board).
+   way to lose the board). **Trigger-anchored** — reopens when an
+   intent declares more than 64 dpcis.
 5. ~~Asymmetric-pair connect (2 vs 1 priorities): rejected at connect, or
    accepted with one direction short?~~ **Accepted, effective count
    unobservable** — V-DPCI-2 rev 1: a 1-priority dpci connected to a
@@ -189,5 +190,11 @@ must also name the userspace consumer, or be refused.
    whether the link runs one priority or two cannot be read from the
    control plane; only a traffic probe settles it. A typestate should
    refuse asymmetric pairs rather than trust the read-back.
+   **Moot by construction** — the typestate does: a `DpciPair` admits
+   one priorities value for both ends, so an asymmetric pair cannot be
+   stated (`crates/dpaa2-api/src/families/dpci.rs`).
 6. Indirect probe for DPCI-I2 on hardware: does OPR config succeed on an
    object created "with" the flag (proving MC defaulted it off)?
+   **Moot by construction** — the typed create has no options slot
+   (DPCI-I2), so no object can be created "with" the flag; OPR config is
+   a consumer's verb the tool does not carry.

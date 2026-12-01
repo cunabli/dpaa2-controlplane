@@ -94,10 +94,10 @@ invocations: [
 	{key: "dprc destroy", table: "harness", claim: "verified", note: "Destroy of a dprc", calls: [
 		{flib: "dprc_destroy_container", verb: "dprc.destroy_cont"},
 	]},
-	{key: "dpdbg create", table: "harness", claim: "read", note: "no args; pins container/id itself", calls: [
+	{key: "dpdbg create", table: "harness", claim: "verified", note: "no args; pins container/id itself; V-TIERC-S1-1 rev4", calls: [
 		{flib: "dpdbg_create_v10", verb: "dpdbg.create"},
 	]},
-	{key: "dpdbg destroy", table: "harness", claim: "read", note: "no args", calls: [
+	{key: "dpdbg destroy", table: "harness", claim: "verified", note: "no args; V-TIERC-S1-1 rev4", calls: [
 		{flib: "dpdbg_destroy_v10", verb: "dpdbg.destroy"},
 	]},
 	{key: "dpci create", table: "harness", claim: "verified", note: "", calls: [
@@ -142,16 +142,16 @@ invocations: [
 	{key: "dpmac destroy", table: "harness", claim: "read", note: "", calls: [
 		{flib: "dpmac_destroy_v10", verb: "dpmac.destroy"},
 	]},
-	{key: "dpaiop create", table: "harness", claim: "read", note: "", calls: [
+	{key: "dpaiop create", table: "harness", claim: "verified", note: "refusal probe; V-TIERC-S2-1 rev1", calls: [
 		{flib: "dpaiop_create_v10", verb: "dpaiop.create"},
 	]},
-	{key: "dpaiop destroy", table: "harness", claim: "read", note: "", calls: [
+	{key: "dpaiop destroy", table: "harness", claim: "verified", note: "refusal probe; V-TIERC-S2-1 rev1", calls: [
 		{flib: "dpaiop_destroy_v10", verb: "dpaiop.destroy"},
 	]},
-	{key: "dprtc create", table: "harness", claim: "read", note: "", calls: [
+	{key: "dprtc create", table: "harness", claim: "verified", note: "refusal probe; V-TIERC-S2-1 rev1", calls: [
 		{flib: "dprtc_create_v10", verb: "dprtc.create"},
 	]},
-	{key: "dprtc destroy", table: "harness", claim: "read", note: "", calls: [
+	{key: "dprtc destroy", table: "harness", claim: "verified", note: "V-TIERC-S2-1 rev1", calls: [
 		{flib: "dprtc_destroy_v10", verb: "dprtc.destroy"},
 	]},
 	{key: "restool -m", table: "harness", claim: "verified", note: "reference-pair assert; reuses the startup version query, opens no dprc", calls: [
@@ -286,7 +286,7 @@ invocations: [
 		{flib: "dpaiop_get_state_v10", verb: "dpaiop.get_state"},
 		{flib: "dpaiop_close_v10", verb: "dpaiop.close"},
 	]},
-	{key: "dprtc info", table: "harness", claim: "read", note: "not created by committed suites", calls: [
+	{key: "dprtc info", table: "harness", claim: "verified", note: "DPL-born dprtc.0; V-TIERC-S2-1 rev1", calls: [
 		{flib: "dprtc_open_v10", verb: "dprtc.open"},
 		{flib: "dprtc_get_attributes_v10", verb: "dprtc.get_attr"},
 		{flib: "dprtc_get_api_version_v10", verb: "dprtc.get_api_version"},

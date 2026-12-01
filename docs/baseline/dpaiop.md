@@ -125,8 +125,8 @@ dpdcei.
 |---|---|---|---|
 | DPAIOP-I1 | Platform-unsupported: LX2160 is absent from the DPAIOP row of manual Table 2-1, has no AIOP config surface, and MC ≥ 10.18.0 refuses create on AIOP-less silicon; the model refuses dpaiop intents | manual Table 2-1; `dpaiop create` probe MC status | verified 2026-08-29 (V-DPAIOP-1 rev 1): `dpaiop create` refused Configuration error (0x6), nothing created — the status the 10.18.0 gate never named; corpus-confirmed by manual + gate |
 | DPAIOP-I2 | **Breaking:** the model must NOT assume DPRC permission ⇒ create permission — OBJ_CREATE gates the container check, the platform gate lives inside the MC create handler | create refused in a container whose options allow OBJ_CREATE | verified 2026-08-29 (V-DPAIOP-1 rev 1): refused in the root container, which permits OBJ_CREATE — the gate is in the MC's dpaiop create handler, while `dprc create --options=…AIOP` was accepted the same sitting |
-| DPAIOP-I3 | **Breaking:** the model must NOT assume generate-dpl round-trips config — `aiop_container_id` is write-only and silently dropped | regenerated DPL node vs hand-written DPL | candidate |
-| DPAIOP-I4 | Two-object coupling: a functional dpaiop requires a *pair* (AIOP-flagged dprc + dpaiop referencing it) created in order; neither alone is meaningful | DPDK 22.11 `dynamic_AIOP_dpl.sh` sequence | candidate (unfalsifiable here) |
+| DPAIOP-I3 | **Breaking:** the model must NOT assume generate-dpl round-trips config — `aiop_container_id` is write-only and silently dropped | regenerated DPL node vs hand-written DPL | trigger-anchored: reopens when AIOP-bearing silicon joins the reference pair — no dpaiop can exist here to regenerate, since the create refuses 0x6 on both backends (V-TIERC-S2-1 rev 1, `models/board/V-TIERC-S2-1/record/dpaiop-transcript.jsonl@L4`) |
+| DPAIOP-I4 | Two-object coupling: a functional dpaiop requires a *pair* (AIOP-flagged dprc + dpaiop referencing it) created in order; neither alone is meaningful | DPDK 22.11 `dynamic_AIOP_dpl.sh` sequence | trigger-anchored: reopens when AIOP-bearing silicon joins the reference pair — the pair's second half refuses 0x6 on both backends (V-TIERC-S2-1 rev 1, `models/board/V-TIERC-S2-1/record/dpaiop-transcript.jsonl@L4`), so the load/run lifecycle cannot be falsified here |
 
 ## Unknown / unverified register
 
@@ -144,3 +144,6 @@ dpdcei.
    MC's dpaiop create handler, not the DPRC option.
 3. What `/dev/dpaa2_aiop_console` open returns with no AIOP (the magic
    check depends on DDR contents the code alone can't settle).
+   **Trigger-anchored** — reopens when a consumer of
+   `/dev/dpaa2_aiop_console` joins the tool; no surface opens the
+   console today, and no sitting has opened it.

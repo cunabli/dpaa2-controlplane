@@ -117,7 +117,7 @@
 
 ## 8. Close-out
 
-- [ ] 8.1 Run the register sweep: dispose every tier-C baseline
+- [x] 8.1 Run the register sweep: dispose every tier-C baseline
       unknown as answered-by-sitting, moot-by-construction, or
       trigger-anchored by a stated condition (never a roadmap number);
       verify each baseline's register shows exactly one disposition
