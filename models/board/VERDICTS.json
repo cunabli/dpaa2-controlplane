@@ -1182,6 +1182,54 @@
       "refusals": []
     }
   },
+  "V-TIERC-S2-1": {
+    "V-TIERC-S2-1/dpaiop": {
+      "pass": true,
+      "date": "2026-12-01",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "0/0",
+      "source_hash": "fnv1a64:62d3564accb1dec2",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/tier-c-s2-2026-12-01.tar.gz",
+      "refusals": []
+    },
+    "V-TIERC-S2-1/dprtc": {
+      "pass": true,
+      "date": "2026-12-01",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "0/0",
+      "source_hash": "fnv1a64:135e4c869a252946",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/tier-c-s2-2026-12-01.tar.gz",
+      "refusals": []
+    },
+    "V-TIERC-S2-1/dprtc-destroy": {
+      "pass": true,
+      "date": "2026-12-01",
+      "kind": "trace",
+      "revision": 1,
+      "steps": "1/1",
+      "source_hash": "fnv1a64:7b80f1c113cc23f3",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/tier-c-s2-2026-12-01.tar.gz",
+      "refusals": []
+    }
+  },
+  "V-TIERC-S2-1-postboot": {
+    "V-TIERC-S2-1/postboot": {
+      "pass": true,
+      "date": "2026-12-01",
+      "kind": "probes",
+      "revision": 1,
+      "steps": "2/2",
+      "source_hash": "fnv1a64:e6b82267f9288ccf",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/tier-c-s2-2026-12-01.tar.gz",
+      "refusals": []
+    }
+  },
   "V-GENDPL-1": {
     "V-GENDPL-1-rev1": {
       "pass": true,

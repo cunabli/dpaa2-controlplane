@@ -43,18 +43,26 @@ fn every_banked_capture_parses_and_the_totals_hold() {
     // These totals are the conservation baseline for rounds R2/R3: a later
     // round must decode the same files to the same command count
     // (mc-portal-backend 6.1 D7).
-    assert_eq!(files.len(), 41, "banked capture files");
-    assert_eq!(commands, 101_114, "banked MC commands");
+    assert_eq!(files.len(), 48, "banked capture files");
+    assert_eq!(commands, 101_133, "banked MC commands");
     // The refused pairs ride inside the total, every one ENXIO but the
     // ENODEV of the V-FLIP-DPMAC-1 probe rev1 dpmac create for mac id 11 and
     // the ENAVAIL of the V-FLIP-DPSW-1 rev1 dpsw open of the destroyed id 0,
     // both echoed without copy-back, and the two ENAVAIL of the V-TIERC-S1-1
-    // dpdbg second create, one per leg, each with its 0x8 copied back.
-    let mut expected = [6; 82];
+    // dpdbg second create, one per leg, each with its 0x8 copied back. The
+    // V-TIERC-S2-1 probes add four ENAVAIL with 0x8 copied back (the dpaiop
+    // token-0 API version read, the absent dpaiop destroy, the dprtc second
+    // create on both legs) and three ENXIO with 0x6 copied back (the dpaiop
+    // create on both legs, the absent dpaiop open).
+    let mut expected = [6; 89];
     expected[76] = 19;
     expected[77] = 119;
     expected[80] = 119;
     expected[81] = 119;
+    expected[82] = 119;
+    expected[84] = 119;
+    expected[86] = 119;
+    expected[88] = 119;
     assert_eq!(refused, expected, "banked refused pairs");
 }
 
@@ -84,20 +92,19 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// tier-c-families S1/S2 sittings bank the first frames
 /// (tier-c-families design D5). The dpdbg `create` entry went stale when the
 /// V-TIERC-S1-1 recreate probe banked the first dpdbg create frames under the
-/// tap (tier-c-families task 6.3). The tier-C token reads retire the same way,
+/// tap (tier-c-families task 6.3). The dpaiop `create` and `destroy` and the
+/// dprtc `create` entries went stale when the V-TIERC-S2-1 refusal probes banked
+/// their first frames under the tap (tier-c-families task 7.2). The tier-C token reads retire the same way,
 /// when the S1/S2 sittings bank their frames
 /// (tier-c-families design D5).
 const UNCOVERED: &[(&str, &str)] = &[
     ("dprc", "get_res_ids"),
-    ("dpaiop", "create"),
-    ("dpaiop", "destroy"),
     ("dpci", "create"),
     ("dpci", "destroy"),
     ("dpdcei", "create"),
     ("dpdcei", "destroy"),
     ("dpdmai", "create"),
     ("dpdmai", "destroy"),
-    ("dprtc", "create"),
     ("dprtc", "destroy"),
     ("dpdbg", "destroy"),
     ("dpaiop", "get_attr"),
@@ -165,16 +172,16 @@ fn the_banked_corpus_conserves_every_frame() {
     assert_eq!(
         run.summary,
         Summary {
-            clean: 92_498,
+            clean: 92_503,
             diverged: 0,
             undecodable: 0,
-            chatter: 8_616,
+            chatter: 8_630,
             out_of_gate: 0,
             unattributed: 0,
         }
     );
-    run.summary.check(101_114).expect("conservation laws");
-    assert_eq!(run.verb_frames, 92_498);
+    run.summary.check(101_133).expect("conservation laws");
+    assert_eq!(run.verb_frames, 92_503);
     assert_eq!(run.summary.clean + run.summary.undecodable, run.verb_frames);
     assert_eq!(run.undecodable, BTreeMap::new());
     check_uncovered(&run.covered, UNCOVERED).expect("uncovered law");

@@ -289,13 +289,27 @@ _evidence: {
 	"V-TIERC-S1-1/capture-recreate-probe-portal@L5": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-portal.mc", line: 5}
 	"V-TIERC-S1-1/capture-recreate-probe-restool@L6": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-restool.mc", line: 6}
 	"V-TIERC-S1-1/capture-recreate-probe-restool@L7": {file: "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-restool.mc", line: 7}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L2": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-api-version-token0.mc", line: 2}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L3": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-api-version-token0.mc", line: 3}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L4": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc", line: 4}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc", line: 5}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L4": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-destroy-absent.mc", line: 4}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L5": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-destroy-absent.mc", line: 5}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L2": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc", line: 2}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc", line: 3}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L4": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dprtc-create-second.mc", line: 4}
+	"V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L5": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dprtc-create-second.mc", line: 5}
+	"V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L6": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc", line: 6}
+	"V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc", line: 7}
+	"V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L6": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dprtc-create-second.mc", line: 6}
+	"V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L7": {file: "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dprtc-create-second.mc", line: 7}
 }
 
 // Whitelist row -> the citations of the verbs crossing it; the comment
 // carries each verb's command count in the corpus census, under restool's
 // verb name (fsl_*_cmd.h); the row name stays the kernel's.
 _armed: {
-	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2394, DPSECI CLOSE: 5, DPSW CLOSE: 5
+	// DPBP CLOSE: 3, DPCON CLOSE: 17, DPDMUX CLOSE: 3, DPIO CLOSE: 17, DPMAC CLOSE: 558, DPMCP CLOSE: 53, DPNI CLOSE: 49, DPRC CLOSE: 2399, DPSECI CLOSE: 5, DPSW CLOSE: 5
 	"CLOSE": [
 		"V-DPDMUX-4/capture-00-selftest@L202",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1376",
@@ -329,7 +343,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L406",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L412",
 	]
-	// DPBP CREATE: 14, DPCON CREATE: 49, DPDBG CREATE: 2, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMAC CREATE: 2, DPMCP CREATE: 40, DPNI CREATE: 17, DPSECI CREATE: 3, DPSW CREATE: 4
+	// DPAIOP CREATE: 2, DPBP CREATE: 14, DPCON CREATE: 49, DPDBG CREATE: 2, DPDMUX CREATE: 1, DPIO CREATE: 5, DPMAC CREATE: 2, DPMCP CREATE: 40, DPNI CREATE: 17, DPRTC CREATE: 2, DPSECI CREATE: 3, DPSW CREATE: 4
 	"CREATE": [
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13990",
 		"V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L13991",
@@ -364,8 +378,16 @@ _armed: {
 		"V-TIERC-S1-1/capture-recreate-probe-portal@L5",
 		"V-TIERC-S1-1/capture-recreate-probe-restool@L6",
 		"V-TIERC-S1-1/capture-recreate-probe-restool@L7",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L4",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L4",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L5",
+		"V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L6",
+		"V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7",
+		"V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L6",
+		"V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L7",
 	]
-	// DPBP DESTROY: 9, DPCON DESTROY: 16, DPDMUX DESTROY: 1, DPIO DESTROY: 3, DPMAC DESTROY: 1, DPMCP DESTROY: 3, DPNI DESTROY: 14, DPSECI DESTROY: 3, DPSW DESTROY: 3
+	// DPAIOP DESTROY: 1, DPBP DESTROY: 9, DPCON DESTROY: 16, DPDMUX DESTROY: 1, DPIO DESTROY: 3, DPMAC DESTROY: 1, DPMCP DESTROY: 3, DPNI DESTROY: 14, DPSECI DESTROY: 3, DPSW DESTROY: 3
 	"DESTROY": [
 		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L10916",
 		"V-DPDMUX-4/capture-06-step-7-typed-teardown@L12962",
@@ -385,6 +407,8 @@ _armed: {
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L410",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L698",
 		"V-HARVEST-1/capture-phase-4-dpio-dpseci@L762",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L4",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L5",
 	]
 	// DPDMUX IF_GET_COUNTER: 108
 	"DPDMUX_GET_COUNTER": [
@@ -424,7 +448,7 @@ _armed: {
 		"V-DPSW-5/capture-02-step-1-flat-converge@L222",
 		"V-DPSW-5/capture-05-step-4-converged-dry-run@L266",
 	]
-	// DPMNG GET_VERSION: 1786
+	// DPMNG GET_VERSION: 1788
 	"DPMNG_GET_VERSION": [
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L2",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L3",
@@ -584,7 +608,7 @@ _armed: {
 		"V-DPSW-2/capture-03-DPSW-I3-I9--pre-bind-dpsw-info--reset-scope-BEFORE----bou@L262",
 		"V-DPSW-2/capture-07-FDB-budget--dpsw.md-unknown-6--create-visible-half---a-ti@L768",
 	]
-	// DPBP GET_API_VERSION: 3, DPCON GET_API_VERSION: 1, DPDMUX GET_API_VERSION: 3, DPIO GET_API_VERSION: 1, DPMAC GET_API_VERSION: 558, DPMCP GET_API_VERSION: 1, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
+	// DPAIOP GET_API_VERSION: 1, DPBP GET_API_VERSION: 3, DPCON GET_API_VERSION: 1, DPDMUX GET_API_VERSION: 3, DPIO GET_API_VERSION: 1, DPMAC GET_API_VERSION: 558, DPMCP GET_API_VERSION: 1, DPNI GET_API_VERSION: 45, DPSECI GET_API_VERSION: 4, DPSW GET_API_VERSION: 5
 	"GET_API_VERSION": [
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1352",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1353",
@@ -609,6 +633,8 @@ _armed: {
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L729",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L972",
 		"V-FLIP-DPIO-1/capture-phase-vum-api-version@L973",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L2",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L3",
 	]
 	// DPBP GET_ATTR: 3, DPCON GET_ATTR: 17, DPDMUX GET_ATTR: 3, DPIO GET_ATTR: 17, DPMAC GET_ATTR: 558, DPMCP GET_ATTR: 53, DPNI GET_ATTR: 49, DPRC GET_ATTR: 63, DPSECI GET_ATTR: 5, DPSW GET_ATTR: 5
 	"GET_ATTR": [
@@ -643,7 +669,7 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L404",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L410",
 	]
-	// DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2394, DPSECI OPEN: 5, DPSW OPEN: 6
+	// DPAIOP OPEN: 1, DPBP OPEN: 3, DPCON OPEN: 17, DPDMUX OPEN: 3, DPIO OPEN: 17, DPMAC OPEN: 558, DPMCP OPEN: 53, DPNI OPEN: 49, DPRC OPEN: 2399, DPSECI OPEN: 5, DPSW OPEN: 6
 	"OPEN": [
 		"V-DPDMUX-4/capture-00-selftest@L4",
 		"V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1018",
@@ -675,6 +701,8 @@ _armed: {
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L396",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L402",
 		"V-HARVEST-1/capture-phase-1-generate-dpl@L408",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L2",
+		"V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3",
 	]
 }
 

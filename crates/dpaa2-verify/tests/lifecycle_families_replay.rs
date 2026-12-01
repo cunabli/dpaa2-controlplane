@@ -31,3 +31,30 @@ fn the_rev4_transcripts_rederive_the_banked_verdicts() {
         assert_eq!((verdict.judged, verdict.passed), (steps, steps), "{family}");
     }
 }
+
+/// V-TIERC-S2-1 rev 1: the probe passes, the attended dprtc destroy, and the postboot
+/// probes re-derive their banked verdicts from the byte-identical record copies
+/// (tier-c-families task 7.2).
+#[test]
+fn the_s2_records_rederive_the_banked_verdicts() {
+    let index = parse_index(&read_repo("models/board/VERDICTS.json")).expect("parse VERDICTS.json");
+    for (suite, label, name, steps) in [
+        ("V-TIERC-S2-1", "dpaiop", "dpaiop-transcript.jsonl", 0),
+        ("V-TIERC-S2-1", "dprtc", "dprtc-transcript.jsonl", 0),
+        (
+            "V-TIERC-S2-1",
+            "dprtc-destroy",
+            "dprtc-destroy-transcript.jsonl",
+            1,
+        ),
+        ("V-TIERC-S2-1-postboot", "postboot", "postboot.jsonl", 2),
+    ] {
+        let text = read_repo(&format!("models/board/V-TIERC-S2-1/record/{name}"));
+        let label = format!("V-TIERC-S2-1/{label}");
+        assert_eq!(fnv1a64(&text), index[suite][&label].source_hash, "{label}");
+        let verdict = from_transcript(Some(&label), name, &text, 1, String::new())
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(verdict.pass, "{label}");
+        assert_eq!((verdict.judged, verdict.passed), (steps, steps), "{label}");
+    }
+}

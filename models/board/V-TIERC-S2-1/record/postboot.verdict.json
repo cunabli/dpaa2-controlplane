@@ -1,0 +1,52 @@
+{
+  "suite": "V-TIERC-S2-1-postboot",
+  "revision": 1,
+  "kind": "probes",
+  "source": "postboot.jsonl",
+  "source_hash": "fnv1a64:e6b82267f9288ccf",
+  "reference": {
+    "mc_firmware": "10.39.0",
+    "kernel": "6.6.52",
+    "restool": "v2.4"
+  },
+  "date": "2026-12-01",
+  "pass": true,
+  "judged": 2,
+  "passed": 2,
+  "steps": [
+    {
+      "index": 0,
+      "title": "dprtc.0 restored by the DPL",
+      "conform": true,
+      "exit_codes": [
+        0
+      ],
+      "observed": {
+        "present": true,
+        "plugged": true,
+        "endpoint": null,
+        "driver_bound": null,
+        "link_up": null
+      },
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    },
+    {
+      "index": 1,
+      "title": "kernel PTP restored",
+      "conform": true,
+      "exit_codes": [
+        0
+      ],
+      "observed": null,
+      "mismatches": [],
+      "refusal": null,
+      "expected_refusal": null,
+      "skipped": false
+    }
+  ],
+  "created": [],
+  "hook": []
+}

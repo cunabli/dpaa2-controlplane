@@ -159,10 +159,59 @@
                     "restool d9fbfc6 restool.c:298-326 (flib_error_to_mc_status)",
                     "restool d9fbfc6 restool.c:332-353 (mc_status_to_string), common/utils.h:50-57 (ERROR_PRINTF)"
                 ],
-                "evidence": [],
-                "unwitnessed": {
-                    "rationale": "tier-c-families design D6: no tap-witnessed 0x6 frame is banked; the S2 dpaiop create refusal is the witness candidate"
-                }
+                "evidence": [
+                    {
+                        "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5",
+                        "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc",
+                        "line": 5,
+                        "provenance": {
+                            "kernel": {
+                                "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                                "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                                "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                            },
+                            "restool": {
+                                "tag": "lf-6.6.52-2.2.0",
+                                "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                            },
+                            "mc_fw_version": "10.39.0"
+                        }
+                    },
+                    {
+                        "id": "V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7",
+                        "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc",
+                        "line": 7,
+                        "provenance": {
+                            "kernel": {
+                                "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                                "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                                "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                            },
+                            "restool": {
+                                "tag": "lf-6.6.52-2.2.0",
+                                "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                            },
+                            "mc_fw_version": "10.39.0"
+                        }
+                    },
+                    {
+                        "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3",
+                        "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc",
+                        "line": 3,
+                        "provenance": {
+                            "kernel": {
+                                "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                                "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                                "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                            },
+                            "restool": {
+                                "tag": "lf-6.6.52-2.2.0",
+                                "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                            },
+                            "mc_fw_version": "10.39.0"
+                        }
+                    }
+                ]
             },
             {
                 "case": "enavail",
@@ -5414,7 +5463,7 @@
                 "object_id": 0
             },
             "legs": "portal-only",
-            "expected": "0x8",
+            "expected": "0x6",
             "evidence": [
                 {
                     "anchor": "| DPAIOP-I1 |",
@@ -5436,6 +5485,23 @@
                 {
                     "id": "V-FLIP-DPSW-1/capture-deadopen-portal@L3",
                     "file": "models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc",
                     "line": 3,
                     "provenance": {
                         "kernel": {
@@ -10115,6 +10181,40 @@
                         },
                         "mc_fw_version": "10.39.0"
                     }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L2",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc",
+                    "line": 2,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
                 }
             ]
         },
@@ -10530,6 +10630,40 @@
                         },
                         "mc_fw_version": "10.39.0"
                     }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L2",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-api-version-token0.mc",
+                    "line": 2,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L3",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-api-version-token0.mc",
+                    "line": 3,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
                 }
             ]
         },
@@ -10848,6 +10982,40 @@
                     "id": "V-HARVEST-1/capture-phase-4-dpio-dpseci@L762",
                     "file": "models/board/V-HARVEST-1/corpus/capture-phase-4-dpio-dpseci.mc",
                     "line": 762,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L4",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-destroy-absent.mc",
+                    "line": 4,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L5",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-destroy-absent.mc",
+                    "line": 5,
                     "provenance": {
                         "kernel": {
                             "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
@@ -11432,6 +11600,142 @@
                 {
                     "id": "V-TIERC-S1-1/capture-recreate-probe-restool@L7",
                     "file": "models/board/V-TIERC-S1-1/corpus/capture-recreate-probe-restool.mc",
+                    "line": 7,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L4",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc",
+                    "line": 4,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc",
+                    "line": 5,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L4",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dprtc-create-second.mc",
+                    "line": 4,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L5",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dprtc-create-second.mc",
+                    "line": 5,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L6",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc",
+                    "line": 6,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc",
+                    "line": 7,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L6",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dprtc-create-second.mc",
+                    "line": 6,
+                    "provenance": {
+                        "kernel": {
+                            "describe": "lf-6.6.52-2.2.0-34-gfcd6a9d468fb",
+                            "head": "fcd6a9d468fb9a2fe0a14229ef2ccff32c6bc207",
+                            "uapi_commit": "a2ad5533f862c7f7718edf8ff06c779b997fe651"
+                        },
+                        "restool": {
+                            "tag": "lf-6.6.52-2.2.0",
+                            "commit": "d9fbfc68018c8dbe33bdf236dc6b4c02f15aa6e1"
+                        },
+                        "mc_fw_version": "10.39.0"
+                    }
+                },
+                {
+                    "id": "V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L7",
+                    "file": "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dprtc-create-second.mc",
                     "line": 7,
                     "provenance": {
                         "kernel": {

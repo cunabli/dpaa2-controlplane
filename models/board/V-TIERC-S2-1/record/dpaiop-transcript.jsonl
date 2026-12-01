@@ -1,0 +1,25 @@
+{"kind":"observe","point":"anchor","attempt":1,"elapsed_ms":359,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"anchor","attempt":2,"elapsed_ms":1719,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"attempts":"untracked; the probe tap brackets carry the frames","expected":"unknown","family":"dpaiop","kind":"declared-refusal-probe","pass":true,"portal":"MC portal refused with errno 119 and no status copied back","probe":"dpaiop-api-version-token0","restool":null,"verb":"dpaiop.get_api_version"}
+{"attempts":"untracked; the probe tap brackets carry the frames","expected":"0x6","family":"dpaiop","kind":"declared-refusal-probe","pass":true,"portal":"MC portal refused with errno 6 and no status copied back","probe":"dpaiop-create","restool":"exit 250: MC error: Configuration error (status 0x6)\n","verb":"dpaiop.create"}
+{"attempts":"untracked; the probe tap brackets carry the frames","expected":"0x8","family":"dpaiop","kind":"declared-refusal-probe","pass":true,"portal":"MC portal refused with errno 119 and no status copied back","probe":"dpaiop-destroy-absent","restool":null,"verb":"dpaiop.destroy"}
+{"attempts":"untracked; the probe tap brackets carry the frames","expected":"0x8","family":"dpaiop","kind":"declared-refusal-probe","pass":true,"portal":"MC portal refused with errno 6 and no status copied back","probe":"dpaiop-open-absent","restool":null,"verb":"dpaiop.open"}
+{"kind":"observe","point":"observe-restool","attempt":1,"elapsed_ms":361,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"observe-restool","attempt":2,"elapsed_ms":1724,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"observe","point":"observe-portal","attempt":1,"elapsed_ms":140,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"observe-portal","attempt":2,"elapsed_ms":1278,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"family":["observe_pool(dpaiop)"],"gaps":[],"kind":"observe-differential"}
+{"kind":"leg","run":"baseline","southbound":"ledger"}
+{"kind":"observe","point":"baseline","attempt":1,"elapsed_ms":358,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"baseline","attempt":2,"elapsed_ms":1715,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"observe","point":"floor after baseline","attempt":1,"elapsed_ms":355,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"floor after baseline","attempt":2,"elapsed_ms":1712,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"leg","run":"candidate","southbound":"ledger, dpaiop routed to portal"}
+{"kind":"observe","point":"candidate","attempt":1,"elapsed_ms":359,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"candidate","attempt":2,"elapsed_ms":1719,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"kind":"observe","point":"floor after candidate","attempt":1,"elapsed_ms":355,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":false}
+{"kind":"observe","point":"floor after candidate","attempt":2,"elapsed_ms":1715,"hash":"74a5a5155880087f","rows":24,"error":null,"settled":true}
+{"candidate":"ledger, dpaiop routed to portal","findings":"[]","kind":"livediff","observe":{"family":["observe_pool(dpaiop)"],"gaps":[]},"pass":true,"refusals":"[]","uncounted":[],"verdict":"Equal"}
+{"agreed":0,"chatter":0,"error":null,"foreign":0,"kind":"referee","mismatched":0,"refused":0,"residue":0,"southbound":"ledger"}
+{"agreed":0,"chatter":0,"error":null,"foreign":0,"kind":"referee","mismatched":0,"refused":0,"residue":0,"southbound":"ledger, dpaiop routed to portal"}
+{"chatter":50,"clean":548,"error":null,"kind":"observe-bytes","undecodable":0}

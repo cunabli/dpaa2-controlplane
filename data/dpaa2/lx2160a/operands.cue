@@ -44,14 +44,16 @@ refusal_probes: "dpaiop-create": {
 	evidence: [_dpaiop_i1]
 }
 
-// restool has no bare open, so only the portal leg reaches the firmware.
+// restool has no bare open, so only the portal leg reaches the firmware. An
+// open of a never-created object refuses 0x6 (V-TIERC-S2-1 rev1); the 0x8
+// dead-open precedent is the open of a destroyed id.
 refusal_probes: "dpaiop-open-absent": {
 	family: "dpaiop"
 	verb:   "dpaiop.open"
 	operands: object_id: 0
 	legs:     "portal-only"
-	expected: "0x8"
-	evidence: [_dpaiop_i1, _deadopen_capture]
+	expected: "0x6"
+	evidence: [_dpaiop_i1, _deadopen_capture, _enxio_open_absent]
 }
 
 // restool refuses the same destroy client-side (find_obj), so only the

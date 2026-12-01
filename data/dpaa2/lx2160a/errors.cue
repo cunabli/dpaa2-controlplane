@@ -36,6 +36,32 @@ _deadopen_sitting: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-TIERC-S2-1 rev1 dpaiop create on LX2160, which has no AIOP: the RSP
+// carries the firmware-written 0x6 under ENXIO on both legs, and restool
+// printed "Configuration error (status 0x6)".
+_enxio_create_portal: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5"
+	file:       "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-create.mc"
+	line:       5
+	provenance: _pin
+}
+
+_enxio_create_restool: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7"
+	file:       "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-restool-dpaiop-create.mc"
+	line:       7
+	provenance: _pin
+}
+
+// The same sitting's portal open of the never-created dpaiop.0: 0x6 under
+// ENXIO, unlike the 0x8 dead open of a destroyed id.
+_enxio_open_absent: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3"
+	file:       "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-portal-dpaiop-open-absent.mc"
+	line:       3
+	provenance: _pin
+}
+
 error_surface: dpaa2.#ErrorSurface & {
 	errno: [
 		{case: "eacces", errno: {name: "EACCES", number: 13}, restool: {guess: 0x3, message: "MC error: Authentication error (status 0x3)"}, verdict: "equal", provenance: _chain},
@@ -48,7 +74,7 @@ error_surface: dpaa2.#ErrorSurface & {
 		{case: "etimedout", errno: {name: "ETIMEDOUT", number: 110}, restool: {guess: 0x7, message: "MC error: Operation timed out (status 0x7)"}, verdict: "kernel-or-firmware-timeout", candidates: transport: "timed-out", provenance: _chain},
 		{case: "eio", errno: {name: "EIO", number: 5}, restool: {guess: 0x5, message: "MC error: DMA or I/O error (status 0x5)"}, verdict: "ambiguity-preserved", provenance: _chain},
 		{case: "enxio", errno: {name: "ENXIO", number: 6}, restool: {guess: 0x6, message: "MC error: Configuration error (status 0x6)"}, verdict: "ambiguity-preserved", provenance: _chain
-			unwitnessed: rationale: "tier-c-families design D6: no tap-witnessed 0x6 frame is banked; the S2 dpaiop create refusal is the witness candidate"
+			evidence: [_enxio_create_portal, _enxio_create_restool, _enxio_open_absent]
 		},
 		{case: "enavail", errno: {name: "ENAVAIL", number: 119}, restool: {guess: 0x8, message: "MC error: No resources (status 0x8)"}, verdict: "ambiguity-preserved", provenance: _chain
 			evidence: [_deadopen_capture, _deadopen_sitting]

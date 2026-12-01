@@ -104,7 +104,7 @@
       final act with the closing reboot; verify the gate refuses when
       the S1 bank is absent and the schedule shows nothing after the
       dprtc destroy.
-- [ ] 7.2 Commit the pre-run record, run S2 under the tap (dprtc:
+- [x] 7.2 Commit the pre-run record, run S2 under the tap (dprtc:
       sysfs unbind → portal destroy → read-back absent → closing
       reboot restores dprtc.0), and bank the captures including the
       0x6↔errno mapping as a finding; verify the reboot restored the

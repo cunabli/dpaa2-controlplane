@@ -2,7 +2,8 @@
 //! it banks against (tier-c-families task 4.2, design D6). The pairs take the
 //! V-FLIP-DPSW-1 dead-open wire shape: a dpsw.open refused with ENAVAIL. Synthetic
 //! evidence is named with `@A` placeholders, never a capture line id. The banked S1
-//! dpdbg second-create calibration re-proves the same verdict offline (tier-c-families task 6.3).
+//! dpdbg second-create calibration re-proves the same verdict offline (tier-c-families task 6.3),
+//! and the banked S2 probe refusals re-prove theirs (tier-c-families task 7.2).
 
 use dpaa2_hal::{Capabilities, McStatus};
 use dpaa2_mc::portal_judgment::{HeldCapabilities, Refusal, Transport};
@@ -169,25 +170,39 @@ fn errno_row(case: &str) -> serde_json::Value {
         .clone()
 }
 
-/// The 0x6 mapping stays marked unwitnessed with its rationale; the 0x8 row keeps
-/// its two dead-open evidence rows, pinned by file and line because a quoted
-/// evidence id in crate code is harvested as a capture citation.
-#[test]
-fn the_corpus_marks_enxio_unwitnessed_and_keeps_the_enavail_precedent() {
-    let enxio = errno_row("enxio");
-    let rationale = enxio["unwitnessed"]["rationale"].as_str().unwrap();
-    assert!(
-        rationale.contains("tier-c-families design D6"),
-        "{rationale}"
-    );
-    let enavail = errno_row("enavail");
-    assert!(enavail.get("unwitnessed").is_none());
-    let evidence: Vec<(&str, u64)> = enavail["evidence"]
+/// The evidence rows of an errno row as (file, line).
+fn evidence_of(row: &serde_json::Value) -> Vec<(String, u64)> {
+    row["evidence"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| (e["file"].as_str().unwrap(), e["line"].as_u64().unwrap()))
-        .collect();
+        .map(|e| {
+            let file = e["file"].as_str().unwrap().to_owned();
+            (file, e["line"].as_u64().unwrap())
+        })
+        .collect()
+}
+
+/// The 0x6 mapping carries its V-TIERC-S2-1 witnesses; the 0x8 row keeps its two
+/// dead-open evidence rows. Both are pinned by file and line because a quoted
+/// evidence id in crate code is harvested as a capture citation.
+#[test]
+fn the_corpus_cites_the_enxio_witnesses_and_keeps_the_enavail_precedent() {
+    let enxio = errno_row("enxio");
+    assert!(enxio.get("unwitnessed").is_none());
+    let corpus = "models/board/V-TIERC-S2-1/corpus/capture-refusal-probes";
+    assert_eq!(
+        evidence_of(&enxio),
+        [
+            (format!("{corpus}-portal-dpaiop-create.mc"), 5),
+            (format!("{corpus}-restool-dpaiop-create.mc"), 7),
+            (format!("{corpus}-portal-dpaiop-open-absent.mc"), 3),
+        ]
+    );
+    let enavail = errno_row("enavail");
+    assert!(enavail.get("unwitnessed").is_none());
+    let evidence = evidence_of(&enavail);
+    let evidence: Vec<(&str, u64)> = evidence.iter().map(|(f, l)| (f.as_str(), *l)).collect();
     assert_eq!(
         evidence,
         [
@@ -283,7 +298,7 @@ fn the_declared_probes_parse_with_their_legs_and_statuses() {
                 false,
                 status(0x8)
             ),
-            ("dpaiop-open-absent".to_owned(), 0x80a1, false, status(0x8)),
+            ("dpaiop-open-absent".to_owned(), 0x80a1, false, status(0x6)),
             ("dprtc-create-second".to_owned(), 0x9101, true, status(0x8)),
         ]
     );
@@ -377,4 +392,122 @@ fn an_answered_or_missing_probe_frame_is_no_pass() {
     assert_eq!(verdict.pass(), Some(false));
     let (probe, bracket) = banked_probe(0x9101, ExpectedStatus::Status(McStatus::NoResource));
     assert!(referee_probe(&probe, &bracket, Capabilities::NONE, HELD).is_err());
+}
+
+/// The one refused step of a banked V-TIERC-S2-1 probe bracket, on `word`.
+fn banked_s2_refusal(bracket: &str, word: u16, errno: i32) -> PortalStep {
+    let path = format!(
+        "{}/../../models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-{bracket}.mc",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    let refused: Vec<PortalStep> = Corpus::parse(&text)
+        .unwrap()
+        .steps
+        .into_iter()
+        .filter(|s| s.ret == -i64::from(errno))
+        .collect();
+    assert_eq!(refused.len(), 1, "{bracket}");
+    assert_eq!(refused[0].cmd[6..8], word.to_le_bytes(), "{bracket}");
+    refused[0].clone()
+}
+
+/// The ENXIO inference: firmware `CONFIG_ERROR` or a kernel refusal.
+const CONFIG_ERROR_OR_KERNEL: Refusal = Refusal::Ambiguous {
+    firmware: Some(McStatus::ConfigError),
+    transport: Transport::Kernel(ENXIO),
+};
+
+/// The dpaiop create and the open of the never-created dpaiop.0 as banked: each
+/// refused pair carries a tap-witnessed 0x6 under ENXIO, and the inference admits it.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L4`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-create@L5`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L6`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-restool-dpaiop-create@L7`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L2`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-open-absent@L3`.
+#[test]
+fn the_banked_s2_config_error_refusals_agree() {
+    for (bracket, word) in [
+        ("portal-dpaiop-create", 0x90a1),
+        ("restool-dpaiop-create", 0x90a1),
+        ("portal-dpaiop-open-absent", 0x80a1),
+    ] {
+        assert_eq!(
+            verdict(&banked_s2_refusal(bracket, word, ENXIO)),
+            RefusalVerdict::Agreed {
+                witnessed: McStatus::ConfigError,
+                inferred: CONFIG_ERROR_OR_KERNEL,
+            },
+            "{bracket}"
+        );
+    }
+}
+
+/// The absent dpaiop destroy, the token-0 dpaiop API version read, and the dprtc
+/// second create as banked: each refused pair carries a tap-witnessed 0x8 under
+/// ENAVAIL, and the inference admits it.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L4`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L5`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L2`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L3`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L4`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L5`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L6`.
+/// evidence `V-TIERC-S2-1/capture-refusal-probes-restool-dprtc-create-second@L7`.
+#[test]
+fn the_banked_s2_no_resource_refusals_agree() {
+    for (bracket, word) in [
+        ("portal-dpaiop-destroy-absent", 0x98a1),
+        ("portal-dpaiop-api-version-token0", 0xa0a1),
+        ("portal-dprtc-create-second", 0x9101),
+        ("restool-dprtc-create-second", 0x9101),
+    ] {
+        assert_eq!(
+            verdict(&banked_s2_refusal(bracket, word, ENAVAIL)),
+            RefusalVerdict::Agreed {
+                witnessed: McStatus::NoResource,
+                inferred: NO_RESOURCE_OR_KERNEL,
+            },
+            "{bracket}"
+        );
+    }
+}
+
+/// Every declared S2 probe, refereed at the tap over its banked brackets: each
+/// declared status is the witnessed one, and the token-0 read banks its 0x8.
+#[test]
+fn the_declared_probes_pass_on_their_banked_brackets() {
+    for probe in [Family::Dpaiop, Family::Dprtc]
+        .into_iter()
+        .flat_map(|f| refusal_probes(f).unwrap())
+    {
+        let legs: &[&str] = if probe.restool.is_some() {
+            &["portal", "restool"]
+        } else {
+            &["portal"]
+        };
+        for leg in legs {
+            let path = format!(
+                "{}/../../models/board/V-TIERC-S2-1/corpus/capture-refusal-probes-{leg}-{}.mc",
+                env!("CARGO_MANIFEST_DIR"),
+                probe.id
+            );
+            let text =
+                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+            let bracket = Corpus::parse(&text).unwrap();
+            let verdict = referee_probe(&probe, &bracket, Capabilities::NONE, HELD).unwrap();
+            match probe.expected {
+                ExpectedStatus::Status(_) => assert_eq!(verdict.pass(), Some(true), "{path}"),
+                ExpectedStatus::Unknown => assert_eq!(
+                    verdict,
+                    ProbeVerdict::Banked {
+                        ret: -i64::from(ENAVAIL),
+                        status: 0x8
+                    },
+                    "{path}"
+                ),
+            }
+        }
+    }
 }
