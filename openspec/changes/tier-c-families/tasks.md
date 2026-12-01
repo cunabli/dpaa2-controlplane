@@ -122,7 +122,7 @@
       trigger-anchored by a stated condition (never a roadmap number);
       verify each baseline's register shows exactly one disposition
       per unknown.
-- [ ] 8.2 Add the "Restool endgame" section to docs/ROADMAP.md
+- [x] 8.2 Add the "Restool endgame" section to docs/ROADMAP.md
       (feature-complete = #13 → #14 dpl-generation → debug-facility
       thin row; quality debts listed non-gating with their bead
       homes) and sync the #13 row; verify docs build and the section
