@@ -71,20 +71,13 @@ path SHALL spawn restool to rescan the bus.
 
 ### Requirement: The migration ledger is an IR resident, checked, and drives the default
 The family×verb×backend migration ledger SHALL live as an IR resident
-under `data/` (ADR-0026), keyed `family.verb` with one row per catalogued
-adapter and harness verb — read and observation verbs included — carrying
-each row's pinned command version, authored backend, and gate-evidence
-ids, and compile into the per-family dispatch default. The backend field
-SHALL mean "which transport carries it, or proof none can": beside
-`restool` and `portal` it admits the terminal value `unreachable`,
-ruled only in the lx2160a silicon export — never the platform-neutral
-verb catalogue — for a verb whose required token is unmintable on this
-silicon, with structural-proof evidence ids (an invariant plus a
-witnessed refusal), never fabricated captures. A `cargo test`
-SHALL fail when a row flips to portal without its gates, re-deriving rows
-from the compiled sums rather than trusting the data file — a migrated
-family with an unencoded read verb is a red row — and SHALL fail equally
-when an `unreachable` row lacks its structural evidence ids.
+under `data/` (ADR-0026): one row per catalogued adapter and harness
+verb, keyed `family.verb`, carrying the pinned command version,
+authored backend, and gate-evidence ids, compiled into the per-family
+dispatch default. The backend field SHALL mean "which transport
+carries it, or proof none can" — beside `restool` and `portal` it
+admits the terminal `unreachable`. A `cargo test` SHALL re-derive
+every row from the compiled sums, never trusting the data file.
 
 #### Scenario: A premature flip fails the build
 - **WHEN** a ledger row is flipped to portal without linked gate evidence
@@ -99,8 +92,9 @@ when an `unreachable` row lacks its structural evidence ids.
 #### Scenario: An unreachable ruling needs structural proof
 - **WHEN** a ledger row is set to `unreachable` without evidence ids
   naming the invariant and the witnessed refusal that prove the token
-  unmintable
-- **THEN** the ledger check fails `cargo test`
+  unmintable on this silicon
+- **THEN** the ledger check fails `cargo test` — the evidence is
+  structural proof, never a fabricated capture
 
 #### Scenario: The ruling stays in the silicon export
 - **WHEN** the platform-neutral verb catalogue is read
@@ -108,23 +102,27 @@ when an `unreachable` row lacks its structural evidence ids.
   lives only in the lx2160a export, where the silicon proof holds
 
 ### Requirement: The not-carried surface at campaign end is exactly the ruled classes
-The portal SHALL carry the complete consumed `McControl` surface once the
-migration ledger shows no restool default remaining, and the production
-engine SHALL converge, observe, and tear down the board with restool
-absent from the filesystem — restool remains the verify-side oracle
-only. A not-carried refusal from the portal SHALL remain producible only
-from the named ruled surfaces: (1) the bare `PortalMc` intent-port
-methods, until their composites move into core choreography (bead
-dpaa2-controlplane-t4s); and (2) the operand-override refusals design
-D16 keeps deliberately — restool `create_args` flag strings and the
-non-default dpio create shape — built only when a campaign suite needs
-portal-side overrides (bead dpaa2-controlplane-lah.22.3, closed
-wont-do). The typed not-carried variant outlives the campaign.
+The portal SHALL carry the complete consumed `McControl` surface once
+the migration ledger shows no restool default remaining, and the
+production engine SHALL converge, observe, and tear down the board
+with restool absent from the filesystem — restool remains the
+verify-side oracle only. A not-carried refusal from the portal SHALL
+remain producible only from the two ruled surfaces: the bare
+`PortalMc` intent-port methods (bead dpaa2-controlplane-t4s), and the
+design-D16 operand-override refusals. The typed not-carried variant
+outlives the campaign.
 
 #### Scenario: The final flip leaves only the ruled refusal surfaces
 - **WHEN** the last family's rows flip and the full-portal suite runs
 - **THEN** every remaining not-carried producer in the portal is one of
-  the named ruled surfaces and nothing else
+  the two ruled surfaces and nothing else: the intent-port methods,
+  until their composites move into core choreography, and the D16
+  overrides — restool `create_args` flag strings and the non-default
+  dpio create shape (built only when a campaign suite needs
+  portal-side overrides; bead dpaa2-controlplane-lah.22.3, closed
+  wont-do), and a wire operand the hal cannot carry: the wire
+  create, connect, disconnect, and destroy refusals, which the
+  portal answers typed by D16's ruling
 
 #### Scenario: The engine runs with no restool binary
 - **WHEN** the ledger shows no restool default and a converge, observe,

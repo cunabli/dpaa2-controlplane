@@ -132,7 +132,7 @@
       from the filesystem, and the full-portal suite showing only the
       ruled not-carried classes; verify the scripted run's archived
       record shows no restool spawn.
-- [ ] 8.4 Run `scripts/checks/quality-floor.sh` and sync the delta
+- [x] 8.4 Run `scripts/checks/quality-floor.sh` and sync the delta
       specs; verify all gates green and `openspec validate --strict`
       passes.
 
