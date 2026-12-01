@@ -47,11 +47,11 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 16] = [
     (Family::Dpseci, Backend::Portal),
     (Family::Dpsw, Backend::Portal),
     (Family::Dpdmux, Backend::Portal),
-    (Family::Dpaiop, Backend::Restool),
+    (Family::Dpaiop, Backend::Portal),
     (Family::Dpci, Backend::Portal),
     (Family::Dpdcei, Backend::Portal),
     (Family::Dpdmai, Backend::Portal),
-    (Family::Dprtc, Backend::Restool),
+    (Family::Dprtc, Backend::Portal),
     (Family::Dpdbg, Backend::Portal),
 ];
 
@@ -1292,11 +1292,14 @@ mod tests {
     // projection routes to restool stays there (mc-portal-backend design D8, D16).
     #[test]
     fn primitives_route_by_the_owning_family() {
+        // The ledger routes no family to restool any more, so dpaiop stands in for one.
         let flipped = LEDGER_PROJECTION.map(|(family, backend)| {
             (
                 family,
                 if family == Family::Dpni {
                     Backend::Portal
+                } else if family == Family::Dpaiop {
+                    Backend::Restool
                 } else {
                     backend
                 },
@@ -1372,8 +1375,8 @@ mod tests {
     /// the dispatch altitude drops it here.
     const PENDING: [&str; 0] = [];
 
-    /// The tier-C families: off the ledger pin until their rows flip, and routing no
-    /// dispatch method, since no intent derives them (tier-c-families design D8).
+    /// The tier-C families: unpinned and routing no dispatch method, since no intent
+    /// derives them (tier-c-families design D8).
     const TIER_C: [Family; 6] = [
         Family::Dpaiop,
         Family::Dpci,

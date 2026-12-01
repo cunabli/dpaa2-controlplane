@@ -308,6 +308,44 @@ _dpdbg_verdict: dpaa2.#Evidence & {
 	provenance: _pin
 }
 
+// The V-TIERC-S2-1 rev1 sitting's livediff verdict line: Equal with dpaiop on
+// the portal, after every declared dpaiop refusal landed under its tap bracket.
+_dpaiop_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/dpaiop-transcript@L22"
+	file:       "models/board/V-TIERC-S2-1/record/dpaiop-transcript.jsonl"
+	line:       22
+	provenance: _pin
+}
+
+// The token-bearing dpaiop reads never reach the firmware: no AIOP means no
+// object, and the open that would mint the token refuses 0x6.
+_dpaiop_untokened: [_dpaiop_i1, _enxio_open_absent]
+
+// The same sitting's dprtc livediff verdict line: Equal with dprtc on the portal.
+_dprtc_verdict: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/dprtc-transcript@L19"
+	file:       "models/board/V-TIERC-S2-1/record/dprtc-transcript.jsonl"
+	line:       19
+	provenance: _pin
+}
+
+// The same sitting's observe differential: the dprtc.0 attribute read, one
+// open, get_attr, get_api_version, close session, agreed on both backends.
+_dprtc_observe: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/dprtc-transcript@L8"
+	file:       "models/board/V-TIERC-S2-1/record/dprtc-transcript.jsonl"
+	line:       8
+	provenance: _pin
+}
+
+// The same sitting's attended portal destroy of the DPL-born dprtc.0, applied.
+_dprtc_destroy: dpaa2.#Evidence & {
+	id:         "V-TIERC-S2-1/dprtc-destroy-transcript@L1"
+	file:       "models/board/V-TIERC-S2-1/record/dprtc-destroy-transcript.jsonl"
+	line:       1
+	provenance: _pin
+}
+
 // dprc.get_res_ids is encoded and gated, its instance owed: the verb is
 // harness-only, the encoder rests on its header-layout fixture, and the
 // corpus names the gap until a sitting banks a 0x15c frame.
@@ -333,14 +371,14 @@ _dprc_res_ids_owed: [
 ]
 
 _ledger_rows: {
-	"dpaiop.close": {backend: "restool"}
-	"dpaiop.create": {backend: "restool"}
-	"dpaiop.destroy": {backend: "restool"}
-	"dpaiop.get_api_version": {backend: "restool"}
-	"dpaiop.get_attr": {backend: "restool"}
-	"dpaiop.get_sl_version": {backend: "restool"}
-	"dpaiop.get_state": {backend: "restool"}
-	"dpaiop.open": {backend: "restool"}
+	"dpaiop.close": {backend: "unreachable", evidence: _dpaiop_untokened}
+	"dpaiop.create": {backend: "portal", evidence: [_enxio_create_portal, _dpaiop_verdict]}
+	"dpaiop.destroy": {backend: "portal", evidence: [_evidence["V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-destroy-absent@L5"], _dpaiop_verdict]}
+	"dpaiop.get_api_version": {backend: "portal", evidence: [_evidence["V-TIERC-S2-1/capture-refusal-probes-portal-dpaiop-api-version-token0@L3"], _dpaiop_verdict]}
+	"dpaiop.get_attr": {backend: "unreachable", evidence: _dpaiop_untokened}
+	"dpaiop.get_sl_version": {backend: "unreachable", evidence: _dpaiop_untokened}
+	"dpaiop.get_state": {backend: "unreachable", evidence: _dpaiop_untokened}
+	"dpaiop.open": {backend: "portal", evidence: [_enxio_open_absent, _dpaiop_verdict]}
 	"dpbp.close": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-06-DPSW-I5-bpid-law--dpbp-info-on-the-BOUND-switch-s-own-dpb@L228"], _dpbp_verdict]}
 	"dpbp.create": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-02-step-2-shared-uplink-converge@L6608"], _dpbp_sitting, _dpbp_verdict]}
 	"dpbp.destroy": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-09-teardown--label-scoped--judged---allocator-unbind---unplu@L756"], _dpbp_verdict]}
@@ -433,12 +471,12 @@ _ledger_rows: {
 	"dprc.set_locked": {backend: "portal", evidence: [_dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L642"], _dprc_lockprobe, _dprc_verdict]}
 	"dprc.set_obj_label": {backend: "portal", evidence: [_evidence["V-DPSW-2/capture-01-create---label-scratch-child-dprc-as-vdpsw2@L212"], _dprc_witness["V-FLIP-DPRC-1/capture-lockprobe-portal@L218"], _dprc_lockprobe, _dprc_verdict]}
 	"dprc.unassign": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-3-dprc-wiring@L72"], _dprc_witness["V-FLIP-DPRC-1/rev2-transcript@L182"], _dprc_verdict]}
-	"dprtc.close": {backend: "restool"}
-	"dprtc.create": {backend: "restool"}
-	"dprtc.destroy": {backend: "restool"}
-	"dprtc.get_api_version": {backend: "restool"}
-	"dprtc.get_attr": {backend: "restool"}
-	"dprtc.open": {backend: "restool"}
+	"dprtc.close": {backend: "portal", evidence: [_dprtc_observe, _dprtc_verdict]}
+	"dprtc.create": {backend: "portal", evidence: [_evidence["V-TIERC-S2-1/capture-refusal-probes-portal-dprtc-create-second@L5"], _dprtc_verdict]}
+	"dprtc.destroy": {backend: "portal", evidence: [_dprtc_destroy, _dprtc_verdict]}
+	"dprtc.get_api_version": {backend: "portal", evidence: [_dprtc_observe, _dprtc_verdict]}
+	"dprtc.get_attr": {backend: "portal", evidence: [_dprtc_observe, _dprtc_verdict]}
+	"dprtc.open": {backend: "portal", evidence: [_dprtc_observe, _dprtc_verdict]}
 	"dpseci.close": {backend: "portal", evidence: [_evidence["V-DPDMUX-4/capture-03-step-5-status-detail@L3846"], _dpseci_verdict]}
 	"dpseci.create": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L14"], _dpseci_sitting, _dpseci_verdict]}
 	"dpseci.destroy": {backend: "portal", evidence: [_evidence["V-HARVEST-1/capture-phase-4-dpio-dpseci@L410"], _dpseci_verdict]}

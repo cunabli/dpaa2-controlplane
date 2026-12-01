@@ -109,7 +109,7 @@
       reboot restores dprtc.0), and bank the captures including the
       0x6↔errno mapping as a finding; verify the reboot restored the
       DPL-born dprtc.0 and the finding cites its raw frames.
-- [ ] 7.3 Flip the dpaiop create/destroy/open/get_api_version and
+- [x] 7.3 Flip the dpaiop create/destroy/open/get_api_version and
       dprtc ledger rows on the banked refusal-differential evidence,
       and set the four dpaiop token-bearing reads `unreachable` citing
       DPAIOP-I1 plus the witnessed open-refusal; verify the ledger
