@@ -127,7 +127,7 @@
       thin row; quality debts listed non-gating with their bead
       homes) and sync the #13 row; verify docs build and the section
       matches the scoping record.
-- [ ] 8.3 Script and run the restool-absent acceptance: a converge,
+- [x] 8.3 Script and run the restool-absent acceptance: a converge,
       observe, and teardown cycle on the board with restool absent
       from the filesystem, and the full-portal suite showing only the
       ruled not-carried classes; verify the scripted run's archived

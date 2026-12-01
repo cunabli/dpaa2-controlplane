@@ -1,0 +1,1 @@
+PASS tap: no restool spawn in the window

@@ -1,0 +1,1 @@
+PASS hide: no restool on PATH (/usr/bin/restool moved aside)

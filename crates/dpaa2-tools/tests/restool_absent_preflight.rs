@@ -208,6 +208,30 @@ fn fixture(name: &str) -> String {
     format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
+/// A file of the banked rev1 record (models/board/V-HAL-1/record/).
+fn banked(name: &str) -> String {
+    format!(
+        "{}/../../models/board/V-HAL-1/record/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+/// Repo rule 6, the twin-side re-derivation (tier-c-families task 8.3): the suite's own
+/// `tap_verdict` re-judges the banked rev1 capture and must reach the PASS the board printed,
+/// never trusting the banked verdict line alone; and the banked census pair is byte-identical.
+#[test]
+fn the_banked_rev1_record_re_derives_its_pass() {
+    let pass = "PASS tap: no restool spawn in the window";
+    assert_eq!(
+        tap_verdict(&banked("execve-tap.txt")),
+        (pass.to_owned(), true)
+    );
+    let printed = std::fs::read_to_string(banked("tap-verdict.txt")).expect("banked verdict");
+    assert_eq!(printed.trim_end(), pass);
+    let census = |n: &str| std::fs::read(banked(n)).expect("banked census");
+    assert_eq!(census("step-0-out.txt"), census("step-7-out.txt"));
+}
+
 /// A restool exec, even a failed PATH probe, fails; dpaa2ctl-only passes, the hidden rename
 /// path included; an empty capture fails, since a tap that saw nothing proves nothing.
 #[test]

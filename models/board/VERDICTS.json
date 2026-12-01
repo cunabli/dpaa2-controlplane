@@ -1230,6 +1230,19 @@
       "refusals": []
     }
   },
+  "V-HAL-1": {
+    "V-HAL-1-rev1": {
+      "pass": true,
+      "date": "2026-12-01",
+      "kind": "batch",
+      "revision": 1,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:c138f56dffc663d7",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/tier-c-hal-2026-12-01.tar.gz",
+      "refusals": []
+    }
+  },
   "V-GENDPL-1": {
     "V-GENDPL-1-rev1": {
       "pass": true,
