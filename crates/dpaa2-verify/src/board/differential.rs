@@ -453,29 +453,24 @@ pub fn check_uncovered(
     Ok(())
 }
 
-/// The ledger cross-foot: every undecodable verb is a restool-backed row of
-/// the IR ledger (`ledger` is the lx2160a export's JSON; ADR-0026), so no
-/// portal-backed verb carries a frame its vocabulary cannot express.
+/// The ledger cross-foot: no verb carries a frame its vocabulary cannot
+/// express, whatever its backend in the IR ledger (`ledger` is the lx2160a
+/// export's JSON; ADR-0026). The ledger holds no restool row, so no backend
+/// earns an allowance.
 ///
 /// # Errors
 ///
-/// Names an undecodable verb with no ledger row or a non-restool backend, or
-/// a ledger that does not parse.
+/// Names the first undecodable verb with its ledger backend, or a ledger that
+/// does not parse.
 pub fn check_ledger<'a>(
     undecodable: impl IntoIterator<Item = (&'a str, &'a str)>,
     ledger: &str,
 ) -> Result<(), String> {
     let ir: serde_json::Value = serde_json::from_str(ledger).map_err(|e| e.to_string())?;
-    for (subject, name) in undecodable {
+    if let Some((subject, name)) = undecodable.into_iter().next() {
         let id = format!("{subject}.{name}");
-        match ir["ledger"][&id]["backend"].as_str() {
-            Some("restool") => {}
-            other => {
-                return Err(format!(
-                    "undecodable {id} is backed by {other:?}, not restool"
-                ));
-            }
-        }
+        let backend = ir["ledger"][&id]["backend"].as_str();
+        return Err(format!("undecodable {id} is backed by {backend:?}"));
     }
     Ok(())
 }

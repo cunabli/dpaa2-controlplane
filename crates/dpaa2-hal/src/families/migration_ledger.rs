@@ -19,7 +19,8 @@ struct LedgerRow {
     id: String,
     version: u8,
     backend: String,
-    evidence: usize,
+    /// The file each evidence citation points at.
+    evidence: Vec<String>,
 }
 
 /// Catalogued verb id to its command word.
@@ -42,7 +43,12 @@ fn ledger() -> Vec<LedgerRow> {
             id: row["id"].as_str().unwrap().to_owned(),
             version: u8::try_from(row["version"].as_u64().unwrap()).unwrap(),
             backend: row["backend"].as_str().unwrap().to_owned(),
-            evidence: row["evidence"].as_array().unwrap().len(),
+            evidence: row["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["file"].as_str().unwrap().to_owned())
+                .collect(),
         })
         .collect()
 }
@@ -100,17 +106,34 @@ fn encoded() -> Encoded {
 fn premature_flips(ledger: &[LedgerRow]) -> Vec<String> {
     ledger
         .iter()
-        .filter(|row| row.backend == "portal" && row.evidence == 0)
+        .filter(|row| row.backend == "portal" && row.evidence.is_empty())
         .map(|row| row.id.clone())
         .collect()
 }
 
 /// Unreachable rows short of their structural proof: an invariant plus a
-/// witnessed refusal (ADR-0026).
+/// witnessed refusal (ADR-0026). The invariant is a docs/baseline/ citation.
 fn unproven_unreachables(ledger: &[LedgerRow]) -> Vec<String> {
     ledger
         .iter()
-        .filter(|row| row.backend == "unreachable" && row.evidence < 2)
+        .filter(|row| {
+            row.backend == "unreachable"
+                && (row.evidence.len() < 2
+                    || !row
+                        .evidence
+                        .iter()
+                        .any(|file| file.starts_with("docs/baseline/")))
+        })
+        .map(|row| row.id.clone())
+        .collect()
+}
+
+/// Rows still routed to restool. The campaign is terminal: tier-c-families
+/// flipped the last family, so any such row is a flip-back.
+fn restool_rows(ledger: &[LedgerRow]) -> Vec<String> {
+    ledger
+        .iter()
+        .filter(|row| row.backend == "restool")
         .map(|row| row.id.clone())
         .collect()
 }
@@ -177,12 +200,16 @@ fn rowless_verbs(ledger: &[LedgerRow]) -> Vec<String> {
         .collect()
 }
 
-fn row(id: &str, version: u8, backend: &str, evidence: usize) -> LedgerRow {
+/// Synthetic evidence files: a board capture and a structural invariant.
+const CAPTURE: &str = "models/board/fixture.mc";
+const BASELINE: &str = "docs/baseline/fixture.md";
+
+fn row(id: &str, version: u8, backend: &str, evidence: &[&str]) -> LedgerRow {
     LedgerRow {
         id: id.to_owned(),
         version,
         backend: backend.to_owned(),
-        evidence,
+        evidence: evidence.iter().map(|&file| file.to_owned()).collect(),
     }
 }
 
@@ -211,6 +238,11 @@ fn the_exported_ledger_rules_no_verb_unreachable_without_proof() {
 }
 
 #[test]
+fn the_exported_ledger_routes_no_verb_to_restool() {
+    assert_eq!(restool_rows(&ledger()), Vec::<String>::new());
+}
+
+#[test]
 fn every_portal_family_has_every_catalogued_verb_encoded() {
     let red = undercounted_verbs(&ledger(), &catalogue(), &encoded());
     assert!(red.is_empty(), "catalogued but not encoded: {red:#?}");
@@ -225,8 +257,8 @@ fn the_exported_ledger_pins_the_encoded_versions() {
 #[test]
 fn a_portal_row_without_evidence_trips_the_premature_flip_check() {
     let ledger = [
-        row("dpbp.open", 1, "portal", 0),
-        row("dpbp.close", 1, "portal", 1),
+        row("dpbp.open", 1, "portal", &[]),
+        row("dpbp.close", 1, "portal", &[CAPTURE]),
     ];
     assert_eq!(premature_flips(&ledger), ["dpbp.open"]);
 }
@@ -234,10 +266,23 @@ fn a_portal_row_without_evidence_trips_the_premature_flip_check() {
 #[test]
 fn an_unreachable_row_without_both_proofs_trips_the_unproven_check() {
     let ledger = [
-        row("dpaiop.get_attributes", 1, "unreachable", 1),
-        row("dpaiop.get_state", 1, "unreachable", 2),
+        row("dpaiop.get_attributes", 1, "unreachable", &[BASELINE]),
+        row("dpaiop.get_state", 1, "unreachable", &[BASELINE, CAPTURE]),
+        row("dpaiop.close", 1, "unreachable", &[CAPTURE, CAPTURE]),
     ];
-    assert_eq!(unproven_unreachables(&ledger), ["dpaiop.get_attributes"]);
+    assert_eq!(
+        unproven_unreachables(&ledger),
+        ["dpaiop.get_attributes", "dpaiop.close"]
+    );
+}
+
+#[test]
+fn a_restool_row_trips_the_flip_back_check() {
+    let ledger = [
+        row("dpbp.open", 1, "portal", &[CAPTURE]),
+        row("dpbp.close", 1, "restool", &[]),
+    ];
+    assert_eq!(restool_rows(&ledger), ["dpbp.close"]);
 }
 
 #[test]
@@ -252,8 +297,8 @@ fn a_ledger_missing_a_compiled_verb_names_it_in_the_rowless_check() {
 #[test]
 fn a_portal_family_verb_absent_from_the_sums_trips_the_undercount_check() {
     let ledger = [
-        row("dpbp.open", 1, "portal", 1),
-        row("dpcon.open", 1, "restool", 0),
+        row("dpbp.open", 1, "portal", &[CAPTURE]),
+        row("dpcon.open", 1, "restool", &[]),
     ];
     let catalogue = Catalogue::from([
         ("dpbp.open".to_owned(), 0x8041),
@@ -271,8 +316,8 @@ fn a_portal_family_verb_absent_from_the_sums_trips_the_undercount_check() {
 #[test]
 fn a_ledger_version_the_sums_disagree_with_trips_the_version_check() {
     let ledger = [
-        row("dpni.get_attr", 1, "restool", 0),
-        row("dpbp.get_attr", 1, "restool", 0),
+        row("dpni.get_attr", 1, "restool", &[]),
+        row("dpbp.get_attr", 1, "restool", &[]),
     ];
     let catalogue = Catalogue::from([
         ("dpni.get_attr".to_owned(), 0x0041),
@@ -286,8 +331,9 @@ fn a_ledger_version_the_sums_disagree_with_trips_the_version_check() {
     );
 }
 
-// Restool-backed families sit outside the undercount gate, so their words are
-// pinned to the catalogue here, verb by verb (tier-c-families design D8).
+// Pins each tier-C verb's command word to the catalogue, verb by verb, with
+// the 36/36 census. It backs up the undercount gate and names each drifted
+// id (tier-c-families design D8).
 #[test]
 fn every_tier_c_verb_carries_its_catalogued_word() {
     const TIER_C: [&str; 6] = ["dpaiop", "dpci", "dpdcei", "dpdmai", "dprtc", "dpdbg"];

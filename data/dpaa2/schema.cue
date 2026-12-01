@@ -5,6 +5,7 @@ package dpaa2
 import (
 	"list"
 	"math/bits"
+	"strings"
 )
 
 // The single MC firmware the portal is built for (ADR-0004 §4).
@@ -128,9 +129,11 @@ import (
 		evidence: list.MinItems(1)
 	}
 	// The token is unmintable on this silicon: an invariant plus a witnessed
-	// refusal prove it (ADR-0026).
+	// refusal prove it (ADR-0026). The invariant is a docs/baseline/ citation.
 	if backend == "unreachable" {
 		evidence: list.MinItems(2)
+		_invariants: [for e in evidence if strings.HasPrefix(e.file, "docs/baseline/") {e.id}]
+		_invariants: list.MinItems(1)
 	}
 }
 

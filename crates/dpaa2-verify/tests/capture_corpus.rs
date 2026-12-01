@@ -88,14 +88,13 @@ const LEDGER: &str = include_str!("../../../data/dpaa2/lx2160a/gen/lx2160a.json"
 /// dpmac `create` and `destroy` entries went stale when the V-FLIP-DPMAC-1
 /// probe rev1 banked the first dpmac destroy and recreate (bead
 /// dpaa2-controlplane-lah.26.7). The tier-C child creates and destroys
-/// compiled with no banked capture yet; their rows retire when the
-/// tier-c-families S1/S2 sittings bank the first frames
-/// (tier-c-families design D5). The dpdbg `create` entry went stale when the
-/// V-TIERC-S1-1 recreate probe banked the first dpdbg create frames under the
+/// compiled with no banked capture yet; their rows retire when a future
+/// sitting banks an .mc bracket for those verbs (tier-c-families design D5).
+/// The dpdbg `create` entry went stale when the V-TIERC-S1-1 recreate probe banked the first dpdbg create frames under the
 /// tap (tier-c-families task 6.3). The dpaiop `create` and `destroy` and the
 /// dprtc `create` entries went stale when the V-TIERC-S2-1 refusal probes banked
 /// their first frames under the tap (tier-c-families task 7.2). The tier-C token reads retire the same way,
-/// when the S1/S2 sittings bank their frames
+/// when a future sitting banks an .mc bracket for them
 /// (tier-c-families design D5).
 const UNCOVERED: &[(&str, &str)] = &[
     ("dprc", "get_res_ids"),
@@ -163,9 +162,9 @@ fn run(corpora: &[Corpus]) -> Run {
 
 /// The conservation law over the whole banked corpus: every frame lands in
 /// one bucket, the buckets foot to the R1 pinned total, nothing diverges,
-/// no residue remains, the uncovered set is the allowlist, and every
-/// undecodable verb is a restool-backed ledger row (mc-portal-backend design
-/// D15; bead dpaa2-controlplane-lah.21).
+/// no residue remains, the uncovered set is the allowlist, and no verb is
+/// undecodable, whatever its ledger backend (mc-portal-backend design D15;
+/// bead dpaa2-controlplane-lah.21).
 #[test]
 fn the_banked_corpus_conserves_every_frame() {
     let run = run(&banked());
@@ -242,13 +241,15 @@ fn losing_a_covered_verb_trips_the_uncovered_law() {
 }
 
 /// Leak class: an undecodable frame on a verb the ledger backs by the
-/// portal, or does not list at all, fails the cross-foot. The portal row is
-/// synthetic so the check holds whatever backend the real ledger gives a verb.
+/// portal or restool, or does not list at all, fails the cross-foot. The rows
+/// are synthetic so the check holds whatever backend the real ledger gives a verb.
 #[test]
 fn an_undecodable_portal_verb_trips_the_ledger_cross_foot() {
     let portal = r#"{"ledger":{"dprc.create_cont":{"backend":"portal"}}}"#;
     let err = check_ledger([("dprc", "create_cont")], portal).unwrap_err();
     assert!(err.contains("portal"), "{err}");
+    let restool = r#"{"ledger":{"dprc.create_cont":{"backend":"restool"}}}"#;
+    assert!(check_ledger([("dprc", "create_cont")], restool).is_err());
     assert!(check_ledger([("dprc", "no_such_verb")], LEDGER).is_err());
 }
 

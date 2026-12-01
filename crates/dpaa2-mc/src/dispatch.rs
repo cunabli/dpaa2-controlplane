@@ -682,6 +682,7 @@ mod tests {
         let unprojected: BTreeSet<&str> = rows
             .iter()
             // dpmng rides the fixed startup assertion (ADR-0004 §4); all-unreachable is a disposition, not a route (ADR-0026).
+            // dpmng has no projection entry to drift against; the hal zero-restool ledger gate catches a flip-back.
             .filter(|(f, b)| {
                 b != "unreachable"
                     && f != "dpmng"
