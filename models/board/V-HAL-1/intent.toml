@@ -1,0 +1,27 @@
+# The operand of suite V-HAL-1 (tier-c-families task 8.3; ruling R-8.3-2 on
+# bead dpaa2-controlplane-lvt1.21): the smallest intent that still runs a full
+# converge, observe and teardown cycle through every MC verb family the child
+# path touches — one userspace child dprc holding one dpni on dpmac.5, its
+# derived companions and dpio seats, VFIO-bound. V-MVP-1's router half, sized
+# down; no kernel port, so no root-pool grow.
+#
+# Sizing: the 10G rate class gives T = 1 main + 2 workers = 3, so the child
+# derives 6 dpio, 3 dpcon, 2 dpbp and 1 dpmcp (pinned by
+# crates/dpaa2-tools/tests/restool_absent_preflight.rs). The root derives
+# nothing, so admission draws only the MC-global rows, far under the
+# reference board's free counts (bp 62, dpcon 96 in V-MVP-1 rev 7's
+# dry-run), and the suite needs no operator staging — staging spawns restool.
+# 10G is within dpmac.5's 25G ceiling; the port is unwired and lifecycle-safe,
+# never asserted link-up (ADR-0003 §4), so the rate class only sizes threads.
+
+[intent]
+schema = 1
+
+[tenant.hal]
+dataplane = "userspace-poll"
+max_cores = 4
+
+[port.hal0]
+dpmac = "dpmac.5"
+rate = 10000
+tenant = "hal"
