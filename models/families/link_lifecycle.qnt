@@ -154,7 +154,7 @@ module link_lifecycle {
   pure def mcAcceptedInvisibleEnd(container: ObjId): ObjState =
     existingEnd(container).with("busVisible", false)
 
-  pure def containerState(id: int): ContainerState =
+  pure def containerState(id: int): DprcAttributes =
     { icid: id, perms: Set(Spawn, Alloc, ObjCreate, IrqCfg, TopologyChanges),
       locked: false }
 

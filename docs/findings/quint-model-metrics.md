@@ -159,3 +159,9 @@ Nodes are the 125 modules under `models/`. Edges come from the `import` and
 - **write-intermediate through `--apalache-config`** is ignored on 0.56.1, as
   described above. The metric was taken through the env-var route instead, so
   it is not missing.
+
+## Deltas
+
+| bead | change | IR MB main / link / dpio / dpbp (before → after) |
+|---|---|---|
+| dpaa2-controlplane-1if | core record `ContainerState` renamed `DprcAttributes`; the dprc lifecycle sum keeps its name | 157.17 / 116.64 / 105.33 / 104.95 → 157.17 / 116.64 / 105.33 / 104.95 |
