@@ -76,7 +76,7 @@ module invariants {
         | Some(p) => s.dprcs.keys().contains(p)
         | None => true
       }),
-    // ContainerState exists exactly for the dprc population
+    // DprcAttributes exists exactly for the dprc population
     s.dprcs.keys() == s.objs.keys().filter(o => o.fam == Dprc),
     // driver bound ⇒ bus-visible (existence is implicit: o ∈ objs)
     s.objs.keys().forall(o =>

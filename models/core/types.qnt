@@ -73,7 +73,7 @@ module types {
   }
 
   // dprc-only state (§1): identity and permissions fixed at create.
-  type ContainerState = {
+  type DprcAttributes = {
     icid: int,        // IOMMU isolation context — VFIO groups by container
     perms: Set[Permission],
     locked: bool,     // set-locked strips ops from the sub-hierarchy (DPRC-I11)
@@ -123,7 +123,7 @@ module types {
   // CoreState -> CoreState transforms.
   type CoreState = {
     objs: ObjId -> ObjState,
-    dprcs: ObjId -> ContainerState,
+    dprcs: ObjId -> DprcAttributes,
     conns: Set[(Endpoint, Endpoint)],
     nextNum: Family -> int,  // restool id space, per family
     nextHw: int,             // MC hardware-id space (§6.4)
