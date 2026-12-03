@@ -147,6 +147,11 @@ checker for the spec". This is a quint-side embedding defect: the program accept
 a type-correct Quint spec and then rejects it. A rename in either model would likely
 avoid it, but no rename was made because it was not approved.
 
+Note (2026-12-03): the core record is now named `DprcAttributes` (bead
+dpaa2-controlplane-1if), so the name collision described above no longer exists in
+the models. Whether the Lean embedding now gets past F2 is untested until the Veil
+re-probe; the text above stays as the record of what was measured.
+
 ### F3. Embedding defect: nominal record and sum types (Target C)
 
 The intent tree hits a different class of failure. The embedding mints distinct
