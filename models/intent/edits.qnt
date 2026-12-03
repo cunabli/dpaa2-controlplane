@@ -23,18 +23,27 @@
 //   matchInjective      — a re-match binds no row twice
 //                         (design D3; matcher-unification, the traversal arm).
 //
-// Same-construct siblings and co-location (design D3; matcher-unification): a
-// construct may own several rows under one name (addSibling, each row wired to
-// its own member or unwired, configs equal by construction), and a construct's
-// rows may move into another container (colocateConstruct). Edits and renames
-// apply to every row of the construct. A board row's wire may drift
-// (driftPeer, wiped or swapped with a sibling's) so the wire disagrees with the
-// handle order and the peer rung decides (design D1; matcher-unification).
-// A construct may also be a dpsw, which holds one row by construction; the board
-// may grow an environment-made duplicate of such a row (duplicateRow). The match
-// refuses while it stands, so the only perturbation then is the operator removing
-// a duplicate (resolveDuplicate), and renameSelfNeutralizes is owed only on a
-// board carrying none (design D4; matcher-unification).
+// Multi-valued constructs and co-location (design D3; matcher-unification): a
+// dpni construct is multi-valued and may own several objects under one name
+// (addForwarderPort, each wired to its own member or unwired, configs equal by
+// construction), and a construct's objects may move into a tenant container
+// (colocateConstruct). Edits and renames apply to every object of the construct.
+// A board object's wire may drift (driftPeer, wiped or swapped with another
+// object's of the same construct) so the wire disagrees with the handle order
+// and the peer rung decides (design D1; matcher-unification).
+// A construct may also be a dpsw or a dpdmux: a single-valued family, where each
+// construct maps to exactly one board object. A dpsw stays at the root
+// (design D5 row 15; matcher-unification); a dpdmux may live in a tenant
+// container (design D5 row 16; matcher-unification). The board may grow an
+// environment-made duplicate of such an object (duplicateRow). The match refuses
+// while it stands, so the only perturbation then is the operator removing a
+// duplicate (resolveDuplicate), and renameSelfNeutralizes is owed only on a board
+// carrying none (design D4; matcher-unification).
+//
+// Two step relations share this alphabet. `step` draws from all of it and feeds
+// the composite-key leg (crates/dpaa2-verify/tests/intent_key_replay.rs).
+// `stepTomlSpellable` draws only what operator TOML can spell and feeds the
+// parser round-trip leg (crates/dpaa2-verify/tests/intent_edit_replay.rs).
 //
 // Rename edits keep the input rule-(i)-clean (ADR-0015 decision 10, parsed at
 // task 6.3): a plain Rename replaces old with new, so the old name is gone (no
@@ -53,14 +62,14 @@
 // alternation drifts at most one construct per converge (its rows share one
 // config, so the drift is repaired hitless), so ambiguity is unreachable in the sweep and
 // is covered by ambiguityRefusesTest (intent/match.qnt) — a recorded unknown,
-// and so is the label-collision refusal (collisionRefusesTest): siblings carry
-// equal configs by construction, so their collisions always take the fungible
-// arm in the sweep; and so is the labelConfigRung narrowing arm
-// (collisionConfigKeyTest): it binds a claimant to the colliding row of its own
-// config, a shape the sweep's equal-config siblings never present;
+// and so is the label-collision refusal (collisionRefusesTest): the objects of a
+// multi-valued construct carry equal configs by construction, so their collisions
+// always take the fungible arm in the sweep; and so is the labelConfigRung
+// narrowing arm (collisionConfigKeyTest): it binds a claimant to the colliding
+// row of its own config, a shape the sweep's equal-config objects never present;
 // exactly as intent/alphabet.qnt records wForeignAnchor.
 module intent_edits {
-  import types.* from "../core/types"            // Family (Dpni, Dpsw)
+  import types.* from "../core/types"            // Family (Dpni, Dpsw, Dpdmux)
   import intent_observed.* from "./observed"     // CompiledObject, Observed, ObservedBoard, ...
   import intent_match.* from "./match"           // matchRelation, converge, the four laws
 
@@ -74,10 +83,9 @@ module intent_edits {
 
   // Three construct names plus one spare rename target — enough for a swap
   // (2 names) with a third construct standing by as the frame law's untouched
-  // sibling, and a spare so a lone Rename has a fresh name to move to. All are
-  // Dpni: the ladder matches construct-objects, and one family keeps the sweep
-  // small (the anchor/label rungs are family-agnostic — anchorRenameFreeTest and
-  // the directed runs exercise the family split).
+  // sibling, and a spare so a lone Rename has a fresh name to move to. A
+  // construct is a dpni (multi-valued) or a dpsw or dpdmux (single-valued);
+  // only a dpni is ever anchored (addConstruct).
   pure val NAMES: Set[str] = Set("wan0", "e0", "lan0")
   pure val SPARE: Set[str] = Set("wan1")
   pure val ALL_NAMES: Set[str] = NAMES.union(SPARE)
@@ -115,7 +123,7 @@ module intent_edits {
   // assumes anchors are unique (decision 9) — so the alphabet never mints one.
   action addConstruct = {
     nondet nm = ALL_NAMES.oneOf()
-    nondet fam = Set(Dpni, Dpsw).oneOf()
+    nondet fam = Set(Dpni, Dpsw, Dpdmux).oneOf()
     nondet an = ANCHORS.oneOf()
     nondet cfg = CONFIGS.oneOf()
     all {
@@ -186,10 +194,11 @@ module intent_edits {
     }
   }
 
-  // Add a sibling row to a declared unanchored construct: same name, container,
-  // and config, the next row number, and a member end no other row holds (one
-  // wired end holds one object) or unwired.
-  action addSibling = {
+  // Add a forwarder port to a declared unanchored dpni construct: one more object
+  // with its own member end (design D5 row 8; matcher-unification). It keeps the
+  // construct's name, container, and config, takes the next row number, and holds
+  // a member end no other object holds (one wired end holds one object) or none.
+  action addForwarderPort = {
     nondet nm = ALL_NAMES.oneOf()
     nondet pr = PEERS.oneOf()
     all {
@@ -205,14 +214,16 @@ module intent_edits {
     }
   }
 
-  // Move every row of a declared unanchored construct into another container,
-  // beside whatever already lives there.
+  // Move every object of a declared unanchored construct into another container,
+  // beside whatever already lives there. A dpsw never moves: it lives at the root
+  // (design D5 row 15; matcher-unification); a dpdmux may
+  // (design D5 row 16; matcher-unification).
   action colocateConstruct = {
     nondet nm = ALL_NAMES.oneOf()
     nondet k = CONTAINERS.oneOf()
     all {
       phase == "perturb",
-      intent.exists(c => c.name == nm and c.anchor == Set() and c.container != k),
+      intent.exists(c => c.name == nm and c.anchor == Set() and c.family != Dpsw and c.container != k),
       intent' = intent.map(c => if (c.name == nm) c.with("container", k) else c),
       touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
     }
@@ -299,10 +310,37 @@ module intent_edits {
       not(boardDuplicate(board)),
       any {
         addConstruct, removeConstruct, editConstructConfig, renameConstruct, swapConstructs,
-        addSibling, colocateConstruct, driftLabel, driftPeer, duplicateRow,
+        addForwarderPort, colocateConstruct, driftLabel, driftPeer, duplicateRow,
       },
     },
     resolveDuplicate, convergeStep,
+  }
+
+  // Add a dpni at the root, unwired, as row 0, anchored or not; otherwise the
+  // guards of addConstruct.
+  action addSpellableConstruct = {
+    nondet nm = ALL_NAMES.oneOf()
+    nondet an = ANCHORS.oneOf()
+    nondet cfg = CONFIGS.oneOf()
+    all {
+      phase == "perturb",
+      not(intentNames(intent).contains(nm)),
+      an == Set() or not(intent.exists(c => c.anchor == an)),
+      intent.size() < 3,
+      intent' = intent.union(Set({ family: Dpni, name: nm, row: 0, container: "", anchor: an, peer: "", config: cfg, from: "" })),
+      touched' = Set(nm), preBoard' = board, phase' = "converge", board' = board,
+    }
+  }
+
+  // Everything operator TOML can spell: an anchored dpni at the root is a port
+  // (design D5 row 1; matcher-unification), an unanchored unwired dpni at the root
+  // is a cross-connect end (design D5 row 3; matcher-unification).
+  // `pnpm model:freeze-edits` selects this step with `--step`, so the parser
+  // round-trip leg (crates/dpaa2-verify/tests/intent_edit_replay.rs) is fed only
+  // what it can carry.
+  action stepTomlSpellable = any {
+    addSpellableConstruct, removeConstruct, editConstructConfig, renameConstruct,
+    swapConstructs, driftLabel, convergeStep,
   }
 
   // ---- the rung: the four identity laws over every synced state ----
@@ -332,19 +370,20 @@ module intent_edits {
     intent.exists(a => intent.exists(b =>
       a.name != b.name and a.from == b.name and b.from == a.name))
   val wDriftPresent = board.exists(o => o.label == "")
-  // A construct owns two or more rows under one name.
-  val wSiblingPresent =
+  // A multi-valued construct owns two or more objects under one name.
+  val wMultiValuedPresent =
     intent.exists(a => intent.exists(b => a.name == b.name and a.row != b.row))
-  // Two sibling rows are both wired, each to its own member end.
-  val wWiredSiblings =
+  // Two objects of one multi-valued construct are both wired, each to its own
+  // member end.
+  val wMultiValuedWired =
     intent.exists(a => intent.exists(b =>
       a.name == b.name and a.row != b.row and a.peer != "" and b.peer != ""))
   // Two different constructs share a tenant container.
   val wColocatedPresent =
     intent.exists(a => intent.exists(b =>
       a.name != b.name and a.container == b.container and a.container != ""))
-  // The board has settled a sibling: two rows carrying one label.
-  val wBoardSiblings =
+  // The board has settled a multi-valued construct: two objects carrying one label.
+  val wMultiValuedOnBoard =
     board.exists(a => board.exists(b => a.id != b.id and a.label == b.label and a.label != ""))
   // A board row's wire disagrees with every row of its construct in its container:
   // a drifted wire the converge must reassert.

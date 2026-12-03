@@ -18,9 +18,12 @@
 //!   invisible to this diff: both the intent projection and the board decode read
 //!   [`ConfigFacet::Anchored`] whatever the int, so the two always compare equal. A
 //!   documented ceiling, not fixed here.
-//! - **Anchor empty ⇒ [`ConfigFacet::Link`]** with ends `(kernel, cfg<int>)` — the SAME
-//!   "a then b" order the intent projection uses (`interface_a` = kernel, `interface_b` =
-//!   cfgN). One flipped tuple diffs every state, so the order is pinned here.
+//! - **Anchor empty ⇒ [`ConfigFacet::Link`]** with ends `(kernel, cfg<int>)`, whatever the
+//!   family (dpni, dpsw, or dpdmux). The facet carries the model's config number, so equal
+//!   numbers compare equal and different numbers compare unequal; it does not claim the
+//!   object is a link. The ends keep the SAME "a then b" order the intent projection uses
+//!   (`interface_a` = kernel, `interface_b` = cfgN). One flipped tuple diffs every state, so
+//!   the order is pinned here.
 //!
 //! The model spells `from` and `label` as a bare `str`; `""` decodes to `None`, matching
 //! the neutral `renamed`/`label` slots (`intent_itf.rs` `opt_name` idiom). `row`,
@@ -67,8 +70,8 @@ pub struct EditState {
     pub pre_board: BTreeSet<BoardObject>,
 }
 
-/// The [`Family`] whose ITF constructor tag this is (`edits.qnt` is Dpni-only, but the
-/// decode stays family-general like `intent_itf.rs`; the shared
+/// The [`Family`] whose ITF constructor tag this is (`edits.qnt` mints dpni, dpsw, and
+/// dpdmux; the decode stays family-general like `intent_itf.rs`, the shared
 /// [`crate::itf::family_of_tag`] scan).
 fn family(v: &Value) -> Result<Family, String> {
     let t = tag(v)?;
@@ -85,8 +88,8 @@ fn anchor(v: &Value) -> Result<BTreeSet<DpmacId>, String> {
 
 /// The config facet from the anchor emptiness and the model's config int, branching on
 /// anchor-emptiness FIRST (the facet mapping in the module docs): anchored ⇒
-/// [`ConfigFacet::Anchored`] (int discarded); unanchored ⇒ [`ConfigFacet::Link`] with
-/// ends `(kernel, cfgN)`.
+/// [`ConfigFacet::Anchored`] (int discarded); unanchored, of any family ⇒
+/// [`ConfigFacet::Link`] with ends `(kernel, cfgN)`, a carrier of the config number.
 fn facet(anchor: &BTreeSet<DpmacId>, config: &Value) -> Result<ConfigFacet, String> {
     if anchor.is_empty() {
         let n = int64(config)?;
