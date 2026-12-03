@@ -1,9 +1,11 @@
 //! The edit-alphabet MBT replay CI rung (task 6.7): every committed `editsSweep*` trace
-//! (frozen from `models/intent/edits.qnt`) drives the model's own converge through the
-//! shipped `dpaa2-config` parser and the Rust `converge_match`, and the board is diffed
-//! against the model's. An edit clause the model has and Rust forgot — a rename the parser
-//! drops, a config the projection loses — fails here loudly. Regenerate with
-//! `pnpm model:freeze-edits` and reconcile the transcription.
+//! (frozen by `pnpm model:freeze-edits` from the `stepTomlSpellable` step of
+//! `models/intent/edits.qnt`) drives the model's own converge through the shipped
+//! `dpaa2-config` parser and the Rust `converge_match`, and the board is diffed against
+//! the model's. The leg covers what operator TOML spells: an anchored dpni at the root
+//! (design D5 row 1; matcher-unification) and an unanchored unwired dpni at the root
+//! (design D5 row 3; matcher-unification). An edit clause the model has and Rust forgot
+//! — a rename the parser drops, a config the projection loses — fails here loudly.
 //!
 //! At each `converge`→`perturb` transition (one `convergeStep`): the pre-state's intent is
 //! RENDERED as TOML, parsed with `dpaa2_config::parse_str`, projected into
@@ -12,7 +14,8 @@
 //! identity laws are asserted with that state's `touched`/`preBoard`, mirroring the model's
 //! `identityLaws`.
 //!
-//! TOML mapping (transcribed as task 6.5 did — anchored = port, unanchored = link):
+//! TOML mapping (transcribed as intent-layer task 6.5 did; it holds for the step's
+//! dpni-only output):
 //! - anchored `{anchor:{N}}` → `[port.<name>]` on `dpmac.N`, a fixed valid rate, the
 //!   reserved kernel tenant; `renamed = { from }` when the model stamped one. The model's
 //!   config int maps to [`ConfigFacet::Anchored`] (which carries no attribute), so the port

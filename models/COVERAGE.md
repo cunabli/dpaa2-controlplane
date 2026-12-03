@@ -467,14 +467,14 @@ names and the table forgets, or a table name the model does not name, fails in C
 | Injective | matchInjective | simulate (directed `injectiveTraversalTest`) + property + itf-replay (`intent_key_replay`) | ADR-0015 decision 15 (the label passes claim injectively); design D3 (matcher-unification) |
 
 Counted sweep (`pnpm model:coverage` third leg: `models/intent/edits.qnt`, seed
-20260905, 16 steps, 2000 samples; run 2026-11-05). No law was violated. Every
-interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1339,
-`wIntentThree` 510, `wBoardTwo` 1647, `wAnchoredPresent` 1151, `wUnanchoredPresent`
-1916, `wRenamePresent` 1384, `wSwapPresent` 386, `wDriftPresent` 1195,
-`wPendingCreate` 1151, `wPendingRemove` 1749. The six witnesses of the extended
-edit alphabet (design D3; matcher-unification) are reached too: `wSiblingPresent`
-275, `wWiredSiblings` 35, `wColocatedPresent` 24, `wBoardSiblings` 988,
-`wPeerDrift` 18, `wBoardDuplicate` 744.
+20260905, 16 steps, 2000 samples; run 2026-12-03). No law was violated. Every
+interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1261,
+`wIntentThree` 462, `wBoardTwo` 1655, `wAnchoredPresent` 891, `wUnanchoredPresent`
+1945, `wRenamePresent` 1391, `wSwapPresent` 373, `wDriftPresent` 1223,
+`wPendingCreate` 891, `wPendingRemove` 1773. The six witnesses of the extended
+edit alphabet (design D3; matcher-unification) are reached too: `wMultiValuedPresent`
+173, `wMultiValuedWired` 11, `wColocatedPresent` 10, `wMultiValuedOnBoard` 1092,
+`wPeerDrift` 10, `wBoardDuplicate` 959.
 
 - **Ambiguity refusal directed-only (decision 11, a recorded unknown)**: the
   ambiguity refusal needs two unanchored same-family objects drifted with differing
@@ -514,8 +514,8 @@ reach-asserted over the frozen traces by `key_traces_reach_every_verdict_arm`
 | anchorRung | the anchor binds whatever the name | `run:anchorRenameFreeTest` `twin:anchored_rename_free` `sweep:wAnchoredPresent` |
 | anchorRung | a moved anchor falls to create + remove | `run:rewireIsDisruptiveTest` `twin:rewire_is_disruptive` |
 | peerRung | the wire beats the min-handle tie-break | `run:peerSelectsTest` `twin:peer_selects` `sweep:wPeerDrift` |
-| peerRung | each claimant takes its own wire, injectively | `run:injectiveTraversalTest` `twin:injective_traversal` `sweep:wWiredSiblings` |
-| labelPass1 | one-config candidates bind by min handle | `run:collisionFungibleTest` `twin:collision_fungible` `sweep:wBoardSiblings` |
+| peerRung | each claimant takes its own wire, injectively | `run:injectiveTraversalTest` `twin:injective_traversal` `sweep:wMultiValuedWired` |
+| labelPass1 | one-config candidates bind by min handle | `run:collisionFungibleTest` `twin:collision_fungible` `sweep:wMultiValuedOnBoard` |
 | labelPass1 | mixed-config candidates defer | `run:collisionConfigKeyTest` `twin:collision_config_key` |
 | labelPass2 | the rename widening binds and records `renamed` | `run:plainRenameBoundaryTest` `twin:plain_rename_boundary` `sweep:wRenamePresent` |
 | labelPass2 | bounded: the least handle of a duplicated source | `run:renameBoundTest` `twin:rename_pass_binds_least_handle` |

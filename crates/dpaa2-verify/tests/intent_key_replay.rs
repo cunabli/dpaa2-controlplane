@@ -1,8 +1,8 @@
 //! The composite-key replay CI rung (design D3; matcher-unification): every committed
 //! `editsKeySweep*` trace (frozen from the extended `models/intent/edits.qnt` by
 //! `pnpm model:freeze-edits-keys`) reaches the rows the operator TOML cannot spell —
-//! sibling rows of one construct, rows wired to members, rows moved into a tenant
-//! container — so this leg skips the parser that `intent_edit_replay.rs` round-trips
+//! the objects of a multi-valued construct, rows wired to members, rows moved into a
+//! tenant container — so this leg skips the parser that `intent_edit_replay.rs` round-trips
 //! through and drives the decoded intent straight into the Rust matcher.
 //!
 //! At each `converge`→`perturb` transition the verdict is re-derived twin-side: the Rust
@@ -11,7 +11,7 @@
 //! wire (the peer rung). [`converge_match`] must then reproduce the model's frozen board
 //! up to handle renaming (a refused verdict must leave the board as it stood). At each
 //! synced state the identity laws hold, plus injectivity (`edits.qnt` `identityLaws`); a
-//! re-match may refuse only while the board carries a singleton-family duplicate.
+//! re-match may refuse only while the board carries a single-valued family duplicate.
 //!
 //! Handles are compared out (ADR-0015 decision 8; design D2; matcher-unification): any
 //! sound bijection over interchangeable rows is the relation, and the model folds its
@@ -225,10 +225,10 @@ fn key_traces_replay_green() {
     }
 }
 
-/// The traces reach the grown key: some intent owns sibling rows, some row is wired,
-/// some row lives in a tenant container, and some row's wire drifted from every row of
-/// its construct (`edits.qnt` `wPeerDrift`), and some board carries a singleton
-/// duplicate (`edits.qnt` `wBoardDuplicate`) — so the leg is not vacuous.
+/// The traces reach the grown key: some intent owns a construct with two objects, some
+/// row is wired, some row lives in a tenant container, and some row's wire drifted from
+/// every row of its construct (`edits.qnt` `wPeerDrift`), and some board carries a single-valued
+/// family duplicate (`edits.qnt` `wBoardDuplicate`) — so the leg is not vacuous.
 #[test]
 fn key_traces_reach_the_grown_key() {
     let states: Vec<EditState> = TRACES
@@ -256,13 +256,13 @@ fn key_traces_reach_the_grown_key() {
             rows().next().is_some() && rows().all(|c| c.peer != o.peer)
         })
     });
-    assert!(siblings, "no trace reaches sibling rows");
+    assert!(siblings, "no trace reaches a construct with two objects");
     assert!(drifted, "no trace reaches a drifted wire");
     assert!(wired, "no trace reaches a wired row");
     assert!(tenant, "no trace reaches a tenant container");
     assert!(
         states.iter().any(|s| board_duplicate(&s.board)),
-        "no trace reaches a singleton duplicate"
+        "no trace reaches a single-valued family duplicate"
     );
 }
 
