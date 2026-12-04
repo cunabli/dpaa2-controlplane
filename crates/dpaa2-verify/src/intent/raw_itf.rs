@@ -10,7 +10,7 @@
 //! The harness that drives it lives in `tests/raw_conformance.rs`.
 //!
 //! Two encodings are reconciled here, nowhere else:
-//! - the raw surface: keyed maps for tenant/port/link/fabric/extra (a duplicate key
+//! - the raw surface: keyed maps for tenant/port/link/fabric/shared_uplink/extra (a duplicate key
 //!   is a TOML parse error, so the model spells them as maps — task 3.3d keyed ports
 //!   and links too, ADR-0015 decision 1, so only a cross-family name collision still
 //!   reaches DuplicateName), an array for crypto (genuinely anonymous, declaration
@@ -104,6 +104,19 @@ pub struct RawFabric {
     pub from: ConstructName,
 }
 
+/// A `[shared_uplink.<name>]` value (bead dpaa2-controlplane-dla.4).
+#[derive(Clone, Debug)]
+pub struct RawSharedUplink {
+    /// The tenant that steers the demux.
+    pub steered_by: TenantName,
+    /// The declared port whose dpmac the demux shares.
+    pub uplink: ConstructName,
+    /// The consumer tenants, in declaration order.
+    pub consumers: Vec<TenantName>,
+    /// The `renamed.from` prior name, or `""` when absent (omitted).
+    pub from: ConstructName,
+}
+
 /// A `[[crypto]]` value.
 #[derive(Clone, Debug)]
 pub struct RawCrypto {
@@ -125,6 +138,8 @@ pub struct RawIntent {
     pub links: BTreeMap<ConstructName, RawLink>,
     /// `[fabric.<name>]` tables, keyed.
     pub fabrics: BTreeMap<ConstructName, RawFabric>,
+    /// `[shared_uplink.<name>]` tables, keyed.
+    pub shared_uplinks: BTreeMap<ConstructName, RawSharedUplink>,
     /// `[[crypto]]` array.
     pub crypto: Vec<RawCrypto>,
     /// `[extra.<tenant>]` tables: tenant → (family token → count), keyed twice.
@@ -134,7 +149,7 @@ pub struct RawIntent {
 // ---- the model verdict mirror (intent_raw.qnt Parsed / RawRefusal) ----
 
 /// One model refusal, mirroring `intent_raw.qnt`'s `RawRefusal`. The `FromCompile`
-/// wrapper is flattened: its three reused variants sit alongside the raw-surface ones.
+/// wrapper is flattened: its reused variants sit alongside the raw-surface ones.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum RawRefusal {
     /// A construct naming an undeclared tenant (`FromCompile(TenantAbsent)`).
@@ -198,6 +213,27 @@ pub enum RawRefusal {
         /// The `from`-target that would be claimed twice.
         from: ConstructName,
     },
+    /// A shared uplink's `steered_by` naming no tenant (`FromCompile(SteeringTenantUnresolved)`).
+    SteeringTenantUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The unresolved steering tenant.
+        tenant: TenantName,
+    },
+    /// A shared uplink's `uplink` naming no declared port (`FromCompile(UplinkUnresolved)`).
+    UplinkUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The unresolved port.
+        port: ConstructName,
+    },
+    /// A shared uplink consumer naming no tenant (`FromCompile(ConsumerUnresolved)`).
+    ConsumerUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The unresolved consumer tenant.
+        tenant: TenantName,
+    },
 }
 
 /// The near-miss dimension a [`RawRefusal`] belongs to, for corpus coverage. One
@@ -224,6 +260,12 @@ pub enum Kind {
     UnknownExtraFamily,
     /// `RenamedFromDeclared` — a rename from a declared, not-itself-renamed construct.
     RenamedFromDeclared,
+    /// `SteeringTenantUnresolved` — an unknown shared-uplink steering tenant.
+    SteeringTenantUnresolved,
+    /// `UplinkUnresolved` — a shared uplink naming an undeclared port.
+    UplinkUnresolved,
+    /// `ConsumerUnresolved` — a shared-uplink consumer naming no tenant.
+    ConsumerUnresolved,
 }
 
 impl RawRefusal {
@@ -240,6 +282,9 @@ impl RawRefusal {
             RawRefusal::RawMemberUnresolved { .. } => Kind::RawMemberUnresolved,
             RawRefusal::UnknownExtraFamily { .. } => Kind::UnknownExtraFamily,
             RawRefusal::RenamedFromDeclared { .. } => Kind::RenamedFromDeclared,
+            RawRefusal::SteeringTenantUnresolved { .. } => Kind::SteeringTenantUnresolved,
+            RawRefusal::UplinkUnresolved { .. } => Kind::UplinkUnresolved,
+            RawRefusal::ConsumerUnresolved { .. } => Kind::ConsumerUnresolved,
         }
     }
 
@@ -282,6 +327,18 @@ impl RawRefusal {
             // a construct cannot be claimed twice" (task 6.3).
             RawRefusal::RenamedFromDeclared { from, .. } => {
                 e.contains("not itself renamed") && e.contains(from.as_str())
+            }
+            // convert_shared_uplink: "shared uplink `<u>` sets `steered_by` to `<t>`, ...".
+            RawRefusal::SteeringTenantUnresolved { tenant, .. } => {
+                e.contains("sets `steered_by` to") && e.contains(tenant.as_str())
+            }
+            // convert_shared_uplink: "shared uplink `<u>` sets `uplink` to `<p>`, ...".
+            RawRefusal::UplinkUnresolved { port, .. } => {
+                e.contains("sets `uplink` to") && e.contains(port.as_str())
+            }
+            // convert_shared_uplink: "shared uplink `<u>` lists `<t>` in `consumers`, ...".
+            RawRefusal::ConsumerUnresolved { tenant, .. } => {
+                e.contains("in `consumers`") && e.contains(tenant.as_str())
             }
         }
     }
@@ -372,6 +429,17 @@ pub fn to_toml(raw: &RawIntent) -> String {
         let _ = writeln!(s, "members = [{}]", members.join(", "));
         if !f.from.as_str().is_empty() {
             let _ = writeln!(s, "renamed = {{ from = \"{}\" }}", f.from);
+        }
+    }
+
+    for (name, u) in &raw.shared_uplinks {
+        let _ = writeln!(s, "\n[shared_uplink.{}]", bare_key(name.as_str()));
+        let _ = writeln!(s, "steered_by = \"{}\"", u.steered_by);
+        let _ = writeln!(s, "uplink = \"{}\"", u.uplink);
+        let consumers: Vec<String> = u.consumers.iter().map(|c| format!("\"{c}\"")).collect();
+        let _ = writeln!(s, "consumers = [{}]", consumers.join(", "));
+        if !u.from.as_str().is_empty() {
+            let _ = writeln!(s, "renamed = {{ from = \"{}\" }}", u.from);
         }
     }
 
@@ -467,6 +535,18 @@ fn raw_fabric(v: &Value) -> Result<RawFabric, String> {
     })
 }
 
+fn raw_shared_uplink(v: &Value) -> Result<RawSharedUplink, String> {
+    Ok(RawSharedUplink {
+        steered_by: tname(field(v, "steeredBy")?)?,
+        uplink: cname(field(v, "uplink")?)?,
+        consumers: list_items(field(v, "consumers")?)?
+            .iter()
+            .map(tname)
+            .collect::<Result<_, _>>()?,
+        from: cname(field(v, "from")?)?,
+    })
+}
+
 fn raw_crypto(v: &Value) -> Result<RawCrypto, String> {
     Ok(RawCrypto {
         tenant: tname(field(v, "tenant")?)?,
@@ -499,16 +579,16 @@ fn raw_intent(v: &Value) -> Result<RawIntent, String> {
         }
         extras.insert(tname(&pair[0])?, inner);
     }
-    // The mirror has no shared-uplink table yet, so a non-empty value fails here
-    // rather than vanish from the emitted TOML (bead dpaa2-controlplane-dla.2).
-    if !map_items(field(v, "sharedUplinks")?)?.is_empty() {
-        return Err("raw `sharedUplinks` is non-empty; the raw mirror cannot carry it".into());
+    let mut shared_uplinks = BTreeMap::new();
+    for pair in map_items(field(v, "sharedUplinks")?)? {
+        shared_uplinks.insert(cname(&pair[0])?, raw_shared_uplink(&pair[1])?);
     }
     Ok(RawIntent {
         tenants,
         ports,
         links,
         fabrics,
+        shared_uplinks,
         crypto: list_items(field(v, "crypto")?)?
             .iter()
             .map(raw_crypto)
@@ -518,8 +598,8 @@ fn raw_intent(v: &Value) -> Result<RawIntent, String> {
 }
 
 fn raw_refusal(v: &Value) -> Result<RawRefusal, String> {
-    // `TenantAbsent` arrives wrapped in `FromCompile` (the one compile refusal the
-    // raw surface still reuses); the two pool contradictions are raw-native tags
+    // `TenantAbsent` and the three shared-uplink refusals arrive wrapped in
+    // `FromCompile` (the compile refusals the raw surface reuses); the two pool contradictions are raw-native tags
     // now (vocabulary-v2 D1). Unwrap one level for `FromCompile`, then read the tag;
     // a top-level pool refusal reads its own tag directly.
     let (outer, payload) = match tag(v)? {
@@ -562,6 +642,18 @@ fn raw_refusal(v: &Value) -> Result<RawRefusal, String> {
         "RenamedFromDeclared" => RawRefusal::RenamedFromDeclared {
             construct: cname(field(payload, "construct")?)?,
             from: cname(field(payload, "from")?)?,
+        },
+        "SteeringTenantUnresolved" => RawRefusal::SteeringTenantUnresolved {
+            shared_uplink: cname(field(payload, "sharedUplink")?)?,
+            tenant: tname(field(payload, "tenant")?)?,
+        },
+        "UplinkUnresolved" => RawRefusal::UplinkUnresolved {
+            shared_uplink: cname(field(payload, "sharedUplink")?)?,
+            port: cname(field(payload, "port")?)?,
+        },
+        "ConsumerUnresolved" => RawRefusal::ConsumerUnresolved {
+            shared_uplink: cname(field(payload, "sharedUplink")?)?,
+            tenant: tname(field(payload, "tenant")?)?,
         },
         t => return Err(format!("unknown raw refusal `{t}`")),
     })
@@ -690,6 +782,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // one case per refusal variant
     fn matcher_anchors_each_variant_on_its_parse_rs_spelling() {
         // The exact spellings from crates/dpaa2-config/src/parse.rs.
         let cases: &[(RawRefusal, &str, bool)] = &[
@@ -759,6 +852,33 @@ mod tests {
                 },
                 "`[port.e0]` declares `renamed = { from = \"wan0\" }` but `wan0` is currently \
                  declared and not itself renamed; a construct cannot be claimed twice",
+                true,
+            ),
+            (
+                RawRefusal::SteeringTenantUnresolved {
+                    shared_uplink: "up0".into(),
+                    tenant: "ghost".into(),
+                },
+                "shared uplink `up0` sets `steered_by` to `ghost`, which is neither a declared \
+                 tenant nor `kernel`; accepted values: c1, c2, kernel",
+                true,
+            ),
+            (
+                RawRefusal::UplinkUnresolved {
+                    shared_uplink: "up0".into(),
+                    port: "ghost".into(),
+                },
+                "shared uplink `up0` sets `uplink` to `ghost`, which is not a declared port; \
+                 accepted values: p1",
+                true,
+            ),
+            (
+                RawRefusal::ConsumerUnresolved {
+                    shared_uplink: "up0".into(),
+                    tenant: "ghost".into(),
+                },
+                "shared uplink `up0` lists `ghost` in `consumers`, which is neither a declared \
+                 tenant nor `kernel`; accepted values: c1, c2, kernel",
                 true,
             ),
             // A member-unresolved message must NOT read as a TenantAbsent ("not a

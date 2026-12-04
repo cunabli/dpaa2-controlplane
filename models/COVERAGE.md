@@ -369,7 +369,10 @@ CryptoFlowsOverDevice fires (task 2.6e).
   `ConsumerUnresolved`, `EmptySharedUplink` and `DuplicateConsumer`, plus the
   structure witnesses `wSharedUplinkPresent` and `wDpdmuxAccepted`; directed
   coverage lives in `intent/main.qnt` `sharedUplinkRefusalsTest`, with the seeded
-  trace census to be refreshed on its next run.
+  trace census to be refreshed on its next run. The frozen `sharedUplinkAcceptedTrace`
+  (Ok) and `sharedUplinkRefusedTrace` (`EmptySharedUplink`) replay a non-empty
+  `sharedUplinks` through the Rust `compile` (`intent/replay.qnt`,
+  `crates/dpaa2-verify/tests/intent_replay.rs`; bead dpaa2-controlplane-dla.4).
 - **Shared-uplink tenancy and envelope** (`dpdmux-typestate` task 3.2, design D5): the
   `addSharedUplink` draws reach `UplinkTenantMismatch`; `ConsumerOverflow` is reached
   through the alphabet's bounded instantiation (`ALPHABET_NUM_IFS_ENVELOPE` = 2, the
@@ -431,6 +434,13 @@ was violated.
   `rawDuplicateNameTest` (a port and a fabric of one name, `intent_raw.qnt`) and
   its frozen `rawDuplicateNameTrace` — never a silent gap, the same honesty
   mechanism `wForeignAnchor` uses on the intent side.
+
+- **Shared-uplink stanza (directed, frozen)**: `rawSharedUplinkAcceptedTrace`
+  (accepted), `rawSteeringTenantUnresolvedTrace` (`SteeringTenantUnresolved`) and
+  `rawUplinkAndConsumerUnresolvedTrace` (`UplinkUnresolved` and
+  `ConsumerUnresolved`) carry a non-empty `[shared_uplink.<name>]` through the raw
+  mirror; `raw_conformance` requires the three kinds in the corpus (bead
+  dpaa2-controlplane-dla.4).
 
 - **`wKernelDeclared` 1583, `wRawPortPresent` 1671, `wRawLinkPresent` 1669,
   `wRawFabricPresent` 1645, `wRawExtraPresent` 1679 (structure-dimension
