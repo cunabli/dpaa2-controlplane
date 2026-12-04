@@ -4,24 +4,18 @@ This repo builds a declarative, intent-based control plane for NXP LX2160's DPAA
 
 The goal is to replace the restool CLI interface (all scripts and entry points shipped via ls-main, such as ls-addni, ls-listmac, ls-delete), and eventually restool itself, with typestate-correct Rust that makes an invalid hardware topology unrepresentable and converges the board to the stated intent idempotently, level-triggered, with no persisted state.
 
-## Rules
+## What we build
 
-1. Follow the directions provided in the prompt and stop and ask when the how to do something is not prescriptive.
-2. Code quality starts with architecture, the code MUST be structured at all times to ensure encapsulation will not require heavy rewrites.
-3. When using openspec, DO NOT DO all tasks in parallel and follow their dependency structure so learnings from one task can be reapplied.
-4. When using openspec with beads, ABSOLUTELY DO ONE TASK AT A TIME and through completion of acceptance criteria before moving to dependent tasks.
-5. When using openspec and writing tests for an implementation, those tests MUST match the spec. You can consider the spec a Gherkin behavioral test.
-6. Every judgment the engine renders ships with its self-application checks: a fixpoint test (the judgment applied to its own converged output yields the identity verdict) and a twin-side verdict re-derivation in replay (the harness re-derives the verdict it replays, never trusts structure alone). Instances: the converged-intent re-admits fixpoint tests (`crates/dpaa2-verify/tests/admission_oracle.rs`) and the `check_pair` verdict re-derivation (`crates/dpaa2-verify/tests/orchestration_replay.rs`).
+### Tenets
 
-## Idioms and tenets
+1. Open specifications design the tool. Each specification works backwards from a business outcome stated as direct benefits and gaps. ADRs record the fundamental definitions and agreements.
+2. The repository is self-contained in information. It expects these tools on the system: pnpm, uv, git, openspec, cue.
+3. The crates manage hardware resources through the fslmc kernel module, so performance and correctness are by construction. The code is Rust and follows 2026 best common practices.
+4. The architecture is sans-io and hexagonal. Core crates carry few dependencies and are opinionated about the business problem of managing the DPAA2 Management Complex; adapters fan out to the best library or wire the tool into a concrete ecosystem.
+5. The tool serves developer experience. Each spec and its implementation define and attain backtesting through TDD and named invariants.
+6. Code favors clarity and long-term thinking: interfaces are modular and abstract; traits, generics and macros keep business structure apart from details.
 
-1. This tool is designed through open specifications. Those specifications must always work backwards from a business outcome, which must be clearly articulated in terms of direct benefits and gaps. The fundamental definitions and agreements the tool implements are described as architectural decision records.
-2. The repository is self contained in information but some tools will be expected to be present in the system: pnpm, uv, git, openspec, cue are all expected.
-3. These crates express interfaces to manage hardware resources via the kernel module for fslmc so performance and correctness must be by construct. Rust is the language of choice and the code base should follow 2026 best common practices including clippy, fmt, docs, unit tests, and integration tests.
-4. This repository follows sans-io/hexagonal approach to its software architecture. The core crates are low in dependency numbers and opinionated about the structure of the business problem of managing the DPAA2 management complex, and fan out to the best library to implement them or wire the tool up in a concrete ecosystem of tools.
-5. This tool covers a developer experience space and backtesting through TDD and invariant definition is a goal each spec and its implementation must define and attain.
-
-## Structure
+### Structure
 
 This rust monorepo stores the following crates/:
 
@@ -39,19 +33,38 @@ The repository also contains:
 - README.md: succinct and clear presentation of the problem, the solution and an example of use
 - CHANGELOG.md: semver-style description of the sequence of changes and entirely managed with cliff automatically
 
-## Team standards and conventions
+## How work is done
 
-- Code favors clarity and long-term thinking: the interface is modular and abstract and traits, generics, and macros are favored to keep business structure from details
-- Specs are documented with annotations anchored to ADRs.
-- Code is documented with annotations tagged to ADRs.
-- Explanations are active voice and 3rd person and succinct.
-- Unit and integration tests follow rust idioms and are separate.
-- TDD is used to drive spec tasks and part of the later.
-- Development workflow is complete when `cargo build | fmt | clippy | clippy --tests | doc` all pass, mechanized as `scripts/checks/quality-floor.sh`
-- Git commits messages are conventional and include assistance authorship, reference to spec phase, and describe why the change takes place succinctly and simple words; message mechanics (title/body bounds and required `Change:`/`BeadId:` trailers) are enforced by the `.githooks` commit-msg hook
-- Git commit content is self standing, it is amendable until sealed, and branches may be forked off to help reordering commits for independent review
-- docs/{adr,ROADMAP.md} are always kept up to date after changes
+Rules keep their number wherever they sit; ADRs, specs and code cite them by it.
 
+### Before starting
+
+- **Rule 1.** Follow the directions in the prompt. Stop and ask when the how is not prescribed.
+- Work is organized by outcome: a result someone benefits from, stated with how it is known to be done. Each outcome in flight has one record: what done means, the steps in order and the current one, what each step needs from the user, the decisions taken, and what landed with its evidence. The tracker is only the vehicle; in beads the record is an epic labelled `campaign` with the steps as child beads.
+- **Rule 7.** Resume from the outcome's record, not from the prompt. Before stating what is next: read the record and the current step in full (a truncated preview is not a read), compare its order with what can start and what waits, check the step's premises against the repository, and say what was not read or verified.
+
+### While working
+
+- **Rule 2.** Architecture comes first: the code MUST be structured at all times so that encapsulation never requires a heavy rewrite.
+- **Rule 3.** With openspec, follow the tasks' dependency structure and never run all tasks in parallel, so learnings from one task reapply to the next.
+- **Rule 4.** With openspec and beads, do ONE TASK AT A TIME, through its acceptance criteria, before any dependent task.
+- **Rule 5.** TDD drives spec tasks. Tests written for an openspec implementation MUST match the spec; read the spec as a Gherkin behavioral test.
+- **Rule 6.** Every judgment the engine renders ships with its self-application checks: a fixpoint test (the judgment applied to its own converged output yields the identity verdict) and a twin-side verdict re-derivation in replay (the harness re-derives the verdict it replays, never trusts structure alone). Instances: the converged-intent re-admits fixpoint tests (`crates/dpaa2-verify/tests/admission_oracle.rs`) and the `check_pair` verdict re-derivation (`crates/dpaa2-verify/tests/orchestration_replay.rs`).
+- **Rule 8.** A sentence tracks nothing. Record a decision on the outcome in the turn it is made; make an order that matters a dependency with its reason; turn work found on the way into a tracked step or a recorded drop before the current step closes.
+- Keep unit and integration tests separate, following Rust idioms.
+- Anchor annotations in specs and code to ADRs.
+- Write explanations in active voice, third person, succinctly.
+
+### Done means
+
+- A step is done when its acceptance is met with evidence, not when its code is written.
+- `scripts/checks/quality-floor.sh` passes: cargo build, fmt, clippy, clippy --tests, test --workspace, doc.
+- docs/adr and docs/ROADMAP.md are up to date with the change.
+
+### Commits
+
+- Commit messages are conventional, carry assistance authorship and a reference to the spec phase, and say why the change takes place in few, simple words. The `.githooks` commit-msg hook enforces the mechanics (title and body bounds, `Change:` and `BeadId:` trailers).
+- Each commit stands alone and is amendable until sealed; branches may be forked to reorder commits for independent review.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:6cd5cc61 -->
 ## Beads Issue Tracker
