@@ -20,7 +20,8 @@
 // extra family, dangling tenant reference, both isolation/pool contradictions),
 // and one dirty-mix document where several near-misses coincide so the replayer
 // exercises the DEVIATION — `parse.rs` short-circuits with one error while the
-// model carries the whole set. The Rust harness (crates/dpaa2-verify/tests/
+// model carries the whole set. Three shared-uplink documents (bead
+// dpaa2-controlplane-dla.4) cover the accepted stanza and its three unresolved refusals. The Rust harness (crates/dpaa2-verify/tests/
 // raw_conformance.rs) asserts near-miss coverage over the corpus, not by hand.
 //
 // Named invariants: none — conformance is the replayer's diff. Apalache-marked
@@ -116,4 +117,17 @@ module intent_raw_replay {
     emptyRaw.with("ports", Map(
       "wan0" -> { dpmac: 7, rate: 10000, tenant: "", from: "wan1" },
       "wan1" -> { dpmac: 8, rate: 10000, tenant: "", from: "wan0" })))
+
+  // The shared-uplink stanza (bead dpaa2-controlplane-dla.4), reusing intent_raw's
+  // directed documents: accepted, an unknown steering owner, and a dangling uplink
+  // port plus a dangling consumer.
+  run rawSharedUplinkAcceptedTrace = feed(rawSharedUplink)
+
+  run rawSteeringTenantUnresolvedTrace = feed(
+    rawSharedUplink.with("sharedUplinks", Map("up0" ->
+      { steeredBy: "ghost", uplink: "p1", consumers: ["c1", "c2"], from: "" })))
+
+  run rawUplinkAndConsumerUnresolvedTrace = feed(
+    rawSharedUplink.with("sharedUplinks", Map("up0" ->
+      { steeredBy: "c1", uplink: "ghost", consumers: ["c1", "ghost"], from: "" })))
 }

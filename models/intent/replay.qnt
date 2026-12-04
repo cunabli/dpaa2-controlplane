@@ -14,7 +14,8 @@
 // Coverage: one Ok per scenario family and every refused twin, so both arms
 // of `compile` replay — fabric (Ok / CoreBudgetExceeded), vfabric (Ok /
 // Infeasible over its own twinInventory), router (Ok / DoubleClaimed),
-// vwire (Ok / PoolDataplaneMismatch), reference (Ok).
+// vwire (Ok / PoolDataplaneMismatch), reference (Ok), shared uplink (Ok /
+// EmptySharedUplink; bead dpaa2-controlplane-dla.4).
 //
 // Named invariants: none — conformance is the replayer's diff (dpaa2-verify
 // crates/dpaa2-verify/tests/intent_replay.rs). Apalache-marked subset: none.
@@ -58,4 +59,9 @@ module intent_replay {
   // poll tenant terminating seven 25G ports derives T = 36 numQueues past the
   // dpni.qnt envelope, so compile refuses QueueEnvelopeExceeded.
   run queueEnvelopeRefusedTrace = feed(main::queueEnvelopeIntent, main::invSeven25G)
+  // A non-empty sharedUplinks on both compile arms (bead dpaa2-controlplane-dla.4):
+  // the kernel-steered uplink compiles; the same shape with no consumers is refused.
+  run sharedUplinkAcceptedTrace = feed(main::kernelSteeredIntent, REF_INVENTORY)
+  run sharedUplinkRefusedTrace =
+    feed(main::sharedUplinkIntent([main::kernel16, main::vpp], main::upPort, "kernel", []), REF_INVENTORY)
 }

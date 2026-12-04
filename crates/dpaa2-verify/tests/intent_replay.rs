@@ -5,7 +5,8 @@
 //! and reconcile the transcription.
 //!
 //! Coverage: one Ok per scenario family and every refused twin, so both arms of
-//! `compile` replay (models/intent/replay.qnt).
+//! `compile` replay (models/intent/replay.qnt), plus a non-empty shared uplink on
+//! both arms (bead dpaa2-controlplane-dla.4).
 
 use dpaa2_verify::intent::intent_itf::parse_case;
 
@@ -21,6 +22,8 @@ const TRACES: &[(&str, Arm)] = &[
     ("vwireRefusedTrace", Arm::Refused),
     ("referenceAcceptedTrace", Arm::Ok),
     ("queueEnvelopeRefusedTrace", Arm::Refused),
+    ("sharedUplinkAcceptedTrace", Arm::Ok),
+    ("sharedUplinkRefusedTrace", Arm::Refused),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,6 +73,18 @@ fn replay_detects_a_diverging_outcome() {
         case.rust_outcome(),
         case.outcome,
         "a starved budget must diverge from the frozen Ok"
+    );
+}
+
+#[test]
+fn replay_detects_a_diverging_shared_uplink() {
+    // Dropping a consumer leaves one downlink, so the frozen Ok no longer matches.
+    let mut case = parse_case(&load("sharedUplinkAcceptedTrace")).expect("parse");
+    case.intent.shared_uplinks[0].consumers.pop();
+    assert_ne!(
+        case.rust_outcome(),
+        case.outcome,
+        "sharedUplinkAcceptedTrace: a dropped consumer must diverge from the frozen Ok"
     );
 }
 

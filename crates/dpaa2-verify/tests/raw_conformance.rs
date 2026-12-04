@@ -9,7 +9,8 @@
 //! Coverage is asserted over the corpus, not by hand: the union of near-miss kinds
 //! the frozen model verdicts carry must cover every dimension the dirty alphabet
 //! reaches. A missing kind — an unpaired near-miss — is the gqf.39 hole shape and
-//! fails the harness.
+//! fails the harness. Three traces carry a non-empty shared uplink: accepted and
+//! its three unresolved refusals (bead dpaa2-controlplane-dla.4).
 
 use std::collections::BTreeSet;
 
@@ -31,12 +32,16 @@ const TRACES: &[&str] = &[
     "rawDirtyMixTrace",
     "rawRenamedFromDeclaredTrace",
     "rawRenameSwapTrace",
+    "rawSharedUplinkAcceptedTrace",
+    "rawSteeringTenantUnresolvedTrace",
+    "rawUplinkAndConsumerUnresolvedTrace",
 ];
 
 /// Every near-miss dimension the corpus must exercise (the task 3.3e list): reserved
 /// kernel, duplicate name, self-loop link, unresolved member, unknown family, dangling
 /// tenant reference (`TenantAbsent`), both isolation/pool contradictions, and a
 /// `renamed = { from }` naming a declared-and-not-itself-renamed construct (task 6.3).
+/// The three unresolved shared-uplink references join them (bead dpaa2-controlplane-dla.4).
 const REQUIRED_KINDS: &[Kind] = &[
     Kind::ReservedKernel,
     Kind::DuplicateName,
@@ -47,6 +52,9 @@ const REQUIRED_KINDS: &[Kind] = &[
     Kind::PoolWithoutRestricted,
     Kind::RestrictedWithoutPool,
     Kind::RenamedFromDeclared,
+    Kind::SteeringTenantUnresolved,
+    Kind::UplinkUnresolved,
+    Kind::ConsumerUnresolved,
 ];
 
 fn load(file: &str) -> String {
@@ -133,9 +141,29 @@ fn conformance_detects_a_diverging_intent() {
 }
 
 #[test]
-fn conformance_refuses_a_raw_missing_or_carrying_shared_uplinks() {
-    // A stale trace that lacks a model field must fail to decode, and a non-empty value
-    // the raw mirror cannot emit must fail rather than vanish from the TOML.
+fn conformance_detects_a_diverging_shared_uplink() {
+    // Dropping a consumer still parses, but the Intent no longer equals the frozen one.
+    let mut case = parse_raw_case(&load("rawSharedUplinkAcceptedTrace")).expect("parse");
+    let ModelVerdict::Ok(model_intent) = &case.verdict else {
+        panic!("rawSharedUplinkAcceptedTrace is not accepted");
+    };
+    for u in case.raw.shared_uplinks.values_mut() {
+        u.consumers.pop();
+    }
+    let mut rust_intent = parse_str(&to_toml(&case.raw)).expect("still parses");
+    let mut model_intent = (**model_intent).clone();
+    normalize(&mut rust_intent);
+    normalize(&mut model_intent);
+    assert_ne!(
+        rust_intent, model_intent,
+        "rawSharedUplinkAcceptedTrace: a dropped consumer must diverge from the frozen Intent"
+    );
+}
+
+#[test]
+fn conformance_refuses_a_raw_missing_shared_uplinks_or_a_malformed_one() {
+    // A stale trace that lacks a model field must fail to decode, and so must a shared
+    // uplink entry missing one of its fields.
     let trace: serde_json::Value = serde_json::from_str(&load("rawAcceptedTrace")).expect("json");
     let mut missing = trace.clone();
     missing["states"][0]["raw"]
@@ -146,10 +174,10 @@ fn conformance_refuses_a_raw_missing_or_carrying_shared_uplinks() {
         .err()
         .expect("a missing key must not decode");
     assert!(error.contains("sharedUplinks"), "{error}");
-    let mut carrying = trace;
-    carrying["states"][0]["raw"]["sharedUplinks"] = serde_json::json!({ "#map": [["up0", {}]] });
-    let error = parse_raw_case(&carrying.to_string())
+    let mut malformed = trace;
+    malformed["states"][0]["raw"]["sharedUplinks"] = serde_json::json!({ "#map": [["up0", {}]] });
+    let error = parse_raw_case(&malformed.to_string())
         .err()
-        .expect("a non-empty value must not decode");
-    assert!(error.contains("sharedUplinks"), "{error}");
+        .expect("a malformed shared uplink must not decode");
+    assert!(error.contains("steeredBy"), "{error}");
 }
