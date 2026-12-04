@@ -27,7 +27,7 @@ run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings
 run cargo clippy --workspace --tests -- -D warnings
-run cargo test -q -p dpaa2-verify --test capture_corpus
+run cargo test -q --workspace
 run cargo doc --workspace --no-deps
 run sh "$here/suite-vacuity.sh"
 
