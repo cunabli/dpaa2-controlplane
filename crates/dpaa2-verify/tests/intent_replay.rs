@@ -102,3 +102,21 @@ fn replay_refuses_a_trace_missing_shared_uplinks() {
         .expect("a missing key must not decode");
     assert!(error.contains("sharedUplinks"), "{error}");
 }
+
+#[test]
+fn replay_refuses_a_trace_missing_a_derived_family_ceiling() {
+    // A trace whose ceilings lack a derived family must fail to decode (bead dpaa2-controlplane-dla.5).
+    let mut trace: serde_json::Value =
+        serde_json::from_str(&load("fabricAcceptedTrace")).expect("json");
+    trace["states"][0]["inv"]["ceilings"]["#map"]
+        .as_array_mut()
+        .expect("ceilings map")
+        .retain(|pair| pair[0]["tag"] != "Dpdmux");
+    let error = parse_case(&trace.to_string())
+        .err()
+        .expect("a missing ceiling must not decode");
+    assert!(
+        error.contains("ceilings") && error.contains("Dpdmux"),
+        "{error}"
+    );
+}
