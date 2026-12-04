@@ -131,3 +131,25 @@ fn conformance_detects_a_diverging_intent() {
         "a bumped crypto flows must diverge from the frozen accepted Intent"
     );
 }
+
+#[test]
+fn conformance_refuses_a_raw_missing_or_carrying_shared_uplinks() {
+    // A stale trace that lacks a model field must fail to decode, and a non-empty value
+    // the raw mirror cannot emit must fail rather than vanish from the TOML.
+    let trace: serde_json::Value = serde_json::from_str(&load("rawAcceptedTrace")).expect("json");
+    let mut missing = trace.clone();
+    missing["states"][0]["raw"]
+        .as_object_mut()
+        .expect("raw record")
+        .remove("sharedUplinks");
+    let error = parse_raw_case(&missing.to_string())
+        .err()
+        .expect("a missing key must not decode");
+    assert!(error.contains("sharedUplinks"), "{error}");
+    let mut carrying = trace;
+    carrying["states"][0]["raw"]["sharedUplinks"] = serde_json::json!({ "#map": [["up0", {}]] });
+    let error = parse_raw_case(&carrying.to_string())
+        .err()
+        .expect("a non-empty value must not decode");
+    assert!(error.contains("sharedUplinks"), "{error}");
+}

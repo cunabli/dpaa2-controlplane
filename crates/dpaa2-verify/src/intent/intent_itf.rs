@@ -380,15 +380,10 @@ pub(crate) fn intent(v: &Value) -> Result<Intent, String> {
             .iter()
             .map(extra)
             .collect::<Result<_, _>>()?,
-        // Traces frozen before the shared uplink joined the vocabulary carry no
-        // `sharedUplinks` key; it reads as the empty list (design D5 (dpdmux-typestate)).
-        shared_uplinks: match v.get("sharedUplinks") {
-            Some(u) => list_items(u)?
-                .iter()
-                .map(shared_uplink)
-                .collect::<Result<_, _>>()?,
-            None => Vec::new(),
-        },
+        shared_uplinks: list_items(field(v, "sharedUplinks")?)?
+            .iter()
+            .map(shared_uplink)
+            .collect::<Result<_, _>>()?,
     })
 }
 

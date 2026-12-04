@@ -247,3 +247,25 @@ fn replay_detects_a_diverging_board() {
         "a forgotten intent must diverge from the frozen board"
     );
 }
+
+#[test]
+fn replay_refuses_a_trace_missing_an_object_key() {
+    // A stale trace that lacks a model field must fail to decode, never read a default.
+    let trace: serde_json::Value = serde_json::from_str(&load("editsSweep1")).expect("json");
+    let position = trace["states"]
+        .as_array()
+        .expect("states")
+        .iter()
+        .position(|s| !s["intent"]["#set"].as_array().expect("set").is_empty())
+        .expect("a state with an intent object");
+    for key in ["row", "container", "peer"] {
+        let mut stale = trace.clone();
+        stale["states"][position]["intent"]["#set"][0]
+            .as_object_mut()
+            .expect("intent object")
+            .remove(key);
+        let error =
+            parse_edits_trace(&stale.to_string()).expect_err("a missing key must not decode");
+        assert!(error.contains(key), "{key}: {error}");
+    }
+}
