@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use dpaa2_api::core::family::{Family, Permission};
+use dpaa2_api::core::family::{DERIVED_FAMILIES, Family, Permission};
 use dpaa2_api::core::inventory::{
     Availability, Ceiling, DpmacLinkType, DpmacOffer, EthInterface, Inventory,
 };
@@ -462,6 +462,12 @@ fn inventory(v: &Value) -> Result<Inventory, String> {
     let mut ceilings = BTreeMap::new();
     for pair in map_items(field(v, "ceilings")?)? {
         ceilings.insert(family(&pair[0])?, ceiling(&pair[1])?);
+    }
+    // The model's ceilings domain is every derived family; a gap is a stale trace (bead dpaa2-controlplane-dla.5).
+    if let Some(missing) = DERIVED_FAMILIES.iter().find(|f| !ceilings.contains_key(*f)) {
+        return Err(format!(
+            "inventory `ceilings` lacks derived family `{missing:?}`"
+        ));
     }
     Ok(Inventory {
         cpus: num(field(v, "cpus")?)?,
