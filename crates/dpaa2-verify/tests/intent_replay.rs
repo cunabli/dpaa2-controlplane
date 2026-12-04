@@ -72,3 +72,18 @@ fn replay_detects_a_diverging_outcome() {
         "a starved budget must diverge from the frozen Ok"
     );
 }
+
+#[test]
+fn replay_refuses_a_trace_missing_shared_uplinks() {
+    // A stale trace that lacks a model field must fail to decode, never read a default.
+    let mut trace: serde_json::Value =
+        serde_json::from_str(&load("fabricAcceptedTrace")).expect("json");
+    trace["states"][0]["intent"]
+        .as_object_mut()
+        .expect("intent record")
+        .remove("sharedUplinks");
+    let error = parse_case(&trace.to_string())
+        .err()
+        .expect("a missing key must not decode");
+    assert!(error.contains("sharedUplinks"), "{error}");
+}

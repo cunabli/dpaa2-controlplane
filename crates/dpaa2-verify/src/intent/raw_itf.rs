@@ -499,6 +499,11 @@ fn raw_intent(v: &Value) -> Result<RawIntent, String> {
         }
         extras.insert(tname(&pair[0])?, inner);
     }
+    // The mirror has no shared-uplink table yet, so a non-empty value fails here
+    // rather than vanish from the emitted TOML (bead dpaa2-controlplane-dla.2).
+    if !map_items(field(v, "sharedUplinks")?)?.is_empty() {
+        return Err("raw `sharedUplinks` is non-empty; the raw mirror cannot carry it".into());
+    }
     Ok(RawIntent {
         tenants,
         ports,

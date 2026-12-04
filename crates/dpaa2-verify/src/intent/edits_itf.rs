@@ -28,7 +28,7 @@
 //! The model spells `from` and `label` as a bare `str`; `""` decodes to `None`, matching
 //! the neutral `renamed`/`label` slots (`intent_itf.rs` `opt_name` idiom). `row`,
 //! `container` (`""` ⇒ [`Container::Root`]) and `peer` (`""` ⇒ `None`) decode the same
-//! way and default to row 0, root, unwired when a trace predates them (design D3; matcher-unification).
+//! way; every state carries all three keys, and a missing key is a decode error.
 
 use std::collections::BTreeSet;
 
@@ -104,22 +104,17 @@ fn facet(anchor: &BTreeSet<DpmacId>, config: &Value) -> Result<ConfigFacet, Stri
     }
 }
 
-/// A field a trace frozen before it existed lacks — `None` then, decoded otherwise.
-fn opt_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    v.get(key)
-}
-
 fn row(v: &Value) -> Result<u32, String> {
-    opt_field(v, "row").map_or(Ok(0), num)
+    num(field(v, "row")?)
 }
 
 fn container(v: &Value) -> Result<Container, String> {
-    let k: Option<TenantName> = opt_field(v, "container").map_or(Ok(None), opt_name)?;
+    let k: Option<TenantName> = opt_name(field(v, "container")?)?;
     Ok(k.map_or(Container::Root, Container::Child))
 }
 
 fn peer(v: &Value) -> Result<Option<ConstructName>, String> {
-    opt_field(v, "peer").map_or(Ok(None), opt_name)
+    opt_name(field(v, "peer")?)
 }
 
 /// One `intent` element (`edits.qnt` `CompiledObject`) as a [`MatchObject`].
