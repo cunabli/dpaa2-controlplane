@@ -42,7 +42,7 @@ const GLOBAL_ROWS: [Family; 2] = [Family::Dpbp, Family::Dpdmux];
 /// An orchestration action the journal projection reaches (`pipeline.qnt:521` `doCreate`,
 /// `pipeline.qnt:525` `doWire`). It carries no verbs: the census projection emits none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OrchAction {
+pub enum OrchestrationAction {
     /// `doCreate(f)`, the step that appends `JCreate(f)` (`pipeline.qnt:408` `applyCreate`).
     DoCreate(Family),
     /// `doWire`, the step that appends `JWire` (`pipeline.qnt:446` `applyWire`).
@@ -55,7 +55,7 @@ pub struct ProjectedStep {
     /// The record's position in the journal.
     pub index: usize,
     /// The projected action.
-    pub action: OrchAction,
+    pub action: OrchestrationAction,
 }
 
 /// A journal record the model's projection leaves out (`pipeline.qnt:80-83`): a plain edge or
@@ -88,15 +88,15 @@ pub fn lift(journal: &RunJournal) -> Projection {
     };
     for (index, record) in journal.iter().enumerate() {
         let action = match *record {
-            ActuationRecord::DpniCreated { .. } => OrchAction::DoCreate(Family::Dpni),
-            ActuationRecord::DprcCreated { .. } => OrchAction::DoCreate(Family::Dprc),
+            ActuationRecord::DpniCreated { .. } => OrchestrationAction::DoCreate(Family::Dpni),
+            ActuationRecord::DprcCreated { .. } => OrchestrationAction::DoCreate(Family::Dprc),
             ActuationRecord::PoolObjectCreated { object, .. }
             | ActuationRecord::DpseciCreated { object, .. }
             | ActuationRecord::DpswCreated { object, .. }
             | ActuationRecord::DpdmuxCreated { object, .. } => {
-                OrchAction::DoCreate(object.family())
+                OrchestrationAction::DoCreate(object.family())
             }
-            ActuationRecord::SwitchPortConnected { .. } => OrchAction::DoWire,
+            ActuationRecord::SwitchPortConnected { .. } => OrchestrationAction::DoWire,
             ActuationRecord::Connected { .. }
             | ActuationRecord::DpniBound { .. }
             | ActuationRecord::DprcBound { .. } => {
@@ -201,7 +201,7 @@ pub struct StepVerdict {
     /// The step's position in the journal.
     pub index: usize,
     /// The admitted action.
-    pub action: OrchAction,
+    pub action: OrchestrationAction,
     /// The honest-unknown conjuncts, in guard order.
     pub unknowns: Vec<UnknownConjunct>,
 }
@@ -233,7 +233,7 @@ pub struct Refusal {
     /// The refusing step's position in the journal.
     pub index: usize,
     /// The refused action.
-    pub action: OrchAction,
+    pub action: OrchestrationAction,
     /// The false conjunct.
     pub reason: RefusalReason,
 }
@@ -259,8 +259,8 @@ pub fn check(steps: &[ProjectedStep]) -> Result<Admission, Refusal> {
     let mut admitted = Vec::with_capacity(steps.len());
     for step in steps {
         let verdict = match step.action {
-            OrchAction::DoCreate(fam) => create(fam),
-            OrchAction::DoWire => wire(&mut wired),
+            OrchestrationAction::DoCreate(fam) => create(fam),
+            OrchestrationAction::DoWire => wire(&mut wired),
         };
         match verdict {
             Ok(unknowns) => admitted.push(StepVerdict {
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(run(&admitted).unwrap().steps.len(), 2);
         let refusal = run(&[admitted[0], admitted[1], wired()]).unwrap_err();
         assert_eq!(refusal.index, 2);
-        assert_eq!(refusal.action, OrchAction::DoWire);
+        assert_eq!(refusal.action, OrchestrationAction::DoWire);
         assert_eq!(refusal.admitted.len(), 2);
         assert!(refusal.to_string().starts_with("step 2 "));
     }

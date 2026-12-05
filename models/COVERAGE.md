@@ -582,7 +582,7 @@ The resource-aware-orchestration change's own ensure-pipeline obligations
 baseline family-document candidates, so they carry their own section here rather
 than a row in the candidate table above (the convention the Pool/Intent/Raw law
 sections follow). ORCH-I1/I2/I3/I5/I7 ride the `stateInvariants` conjunction
-(Apalache-marked, `pnpm model:verify` at `--max-steps=1`, ~11 s for this model —
+(Apalache-marked, `pnpm model:verify` at `--max-steps=1`, 32.6 s wall for this model under quint 0.35.0 and Apalache 0.62.4 —
 no bound trim needed at the 5→9 family growth) and the simulate rung
 (`pnpm model:simulate`, 20 steps × 200 samples). ORCH-I4 is liveness — stated in
 the model header as the bounded-convergence claim under eventual-environment-
@@ -591,7 +591,7 @@ quiescence fairness (ADR-0023 design D7) and witnessed by `convergeTest`, not a
 only as `ORCH_I6_pairwise` (`pnpm model:confluence`, in `model:validation` after
 `model:retro-orch`), deliberately NOT in `stateInvariants` — the full treatment
 stays behind the ADR-0023 revisit trigger (resource-aware-orchestration task 7.1).
-The nine directed runs are frozen for ITF replay (`pnpm model:freeze-orch`,
+Fourteen directed runs are frozen for ITF replay (`pnpm model:freeze-orch`,
 in `models/traces/orchestration/`); the dpaa2-verify registry
 twin replays them against the engine's pass schedule at
 resource-aware-orchestration task 3.2, and on every verdict transition it
@@ -604,20 +604,34 @@ the lane that stands the re-derivation trip wire. `teardownPruneTest` closes the
 prune-lane gap (orchestration-hardening design D3) — the `envOrphan` environment
 action withdraws an intent's claim on a converged construct, so the prune fires
 and the container dprc drains only once its resident is gone (ORCH-I7's teardown
-half, no longer vacuous). The model also carries the mid-run failure dispositions
+half, no longer vacuous). A pool object placed at root is plugged and
+allocator-claimed, so `pruneEnabledOn` does not reach its orphan: it stands as residue
+(ADR-0020 decision 4, the engine's `RootScope` prune), witnessed by
+`rootPoolOrphanStandsTest`. The model also carries the mid-run failure dispositions
 (plan-rollback design D6/D8): `doRollback` (the default policy) unwinds the
 run-journal projection — the current loop's executed actuations (creates and the
 switch-port wire), `applyCreate`/`applyWire` appending and `observe` resetting — in
-fixed reverse order, netting the reversible rows and the wire to identity (portWired
-back to false) and leaving the irreversible dpio seat as typed `residue`
-(ADR-0003 §7); `doAbort` stops and leaves the executed prefix (the wire stays wired). Both fire only on an
+fixed reverse order. The reversal follows placement, as the engine's `reverse` does
+(ADR-0020 decisions 1-3; bead dpaa2-controlplane-t799.7): the plan places each
+construct (`parent`, seeded from `CHILD_HOMED`; `setParent` moves a missing family of
+`PLAN_PLACED` — dpni, the four pool families and dpdmux; the dprc and the dpsw stay at
+root — before admission, and each `JCreate` records the placement).
+`rootDpniWithoutContainerTest` places dpbp and dpni at root, where both converge while
+the dprc is still Missing. A pool create placed in
+the root is typed `residue` (the object, its drawn plan and its budgets stand); every
+other create is destroyed and its draw returned (a dpio returns no pool draw). The wire
+clears only when the same journal holds the dpsw create; on an earlier dpsw the edge
+stays wired, as the engine reports it unreversed. `doAbort` stops and leaves the
+executed prefix (the wire stays wired). Both fire only on an
 `anyOvercommit` state (every create guard but the budget draw) under their policy.
-`overcommitRollbackTest`/`overcommitAbortTest` witness the two lanes end-to-end; the
-overcommit-rollback run is now frozen in `models/traces/orchestration/`
+`overcommitRollbackTest` (child dpio and dprc unwind, no residue)/`overcommitAbortTest`
+witness the two lanes end-to-end, `rootPoolResidueRollbackTest` the root-placed dpbp
+kept as residue, and `earlierSwitchWireRollbackTest` the wire on a loop-1 dpsw kept;
+all four are frozen in `models/traces/orchestration/`
 (plan-rollback design D8/D10) and the dpaa2-verify twin replays it through
 `check_pair`, re-deriving both the admitted verdict and the next-admission refusal
-through the Rust `admit` (`orchestration_replay.rs`), so the replay's exact-dir pin
-now stands at the nine below. The abort lane stays a simulator witness; its offline
+through the Rust `admit` and the rollback step through the engine's `reverse` (`orchestration_replay.rs`), so the replay's exact-dir pin
+now stands at the fourteen below. The abort lane's further offline
 evidence is the fake-MC drain simulation (`crates/dpaa2-verify/tests/rollback_overcommit.rs`,
 which drives both dispositions). The occupancy environment actions (envOccMac,
 envOccFree, envOccSwitch) and envDrift carry no directed run of their own
@@ -640,19 +654,20 @@ an eaten-pool squeeze consumes the slack before admission refuses. Guards carry 
 census-read/live-read discipline (ADR-0023 design D9): exactly one guard is
 live-read — the dpmac occupancy gating the switch-port wire — read from the live
 `occ`, never the `censusOcc` snapshot; all budget counts are census-read with the
-firmware backstop. `setPolicy` rides no frozen trace (it fires only in the
-unfrozen abort run, and the ITF reader skips the `policy` var); the simulator and
-the Rust `FailurePolicy`/CLI tests cover it.
+firmware backstop. `setPolicy` rides the frozen `overcommitAbortTest` and `setParent`
+the frozen `rootPoolResidueRollbackTest`, `rootPoolOrphanStandsTest` and
+`rootDpniWithoutContainerTest`; the simulator and the Rust
+`FailurePolicy`/CLI tests cover them too.
 
 | Invariant | Name | CI rung | Anchors / ties |
 |-----------|------|---------|----------------|
 | ORCH-I1 | `ORCH_I1` completeness / no dead family + `unimplementedRefusesTest` | simulate + apalache | ADR-0023 design D3/D10; the dpsw-typestate gap class (bead dpaa2-controlplane-dbf.19); masking retro-oracle at resource-aware-orchestration task 2.1 |
 | ORCH-I2 | `ORCH_I2` order as guards (live-read handover) + `handoverSafeTest` | simulate + apalache | ADR-0023 design D4/D9; docs/upstream/phylink-dpni-churn-crash.md; the reachable-without-live-read half at resource-aware-orchestration task 2.2 |
-| ORCH-I3 | `ORCH_I3` admission soundness, restated under rollback (budget never negative AND `reverted implies verdict == Unjudged`, so a rolled-back run cannot re-dispatch before re-admission — no apply/rollback oscillation) + `admissionRefusesTest`/`stableRefusalTest`/`fdbRefusesTest` (the FDB-side refusal lane) + `overcommitRollbackTest`/`overcommitAbortTest` (the two mid-run dispositions end-to-end, net identity up to the typed dpio-seat residue, next admission refuses at planning time) + the Rust `admit` verdict re-derivation on every frozen transition (orchestration-hardening design D2) | simulate + apalache + itf-replay | ADR-0023 design D5/D8 (gross draw, stable refusal); plan-rollback design D8 (rollback action, ORCH-I3 restated); ADR-0011 budgets; the MC-global bp row (`globalPoolFree`) is drawn by dpbp and dpdmux creates alike (`GLOBAL_ROWS = Set(Dpbp, Dpdmux)`, 1 per dpdmux create per V-DPDMUX-3 rev 1; the Rust `admission.rs` `GLOBAL_ROW_OF` twin keys the refusal by the row); V-DPSW-2 (the FDB bracket is dpsw-object-granular — a switch-port wire draws no unit); ADR-0003 §7 (dpio spent headroom, exempt from the pool fold; the irreversible rollback residue); the offline rollback suites `crates/dpaa2-verify/tests/rollback_overcommit.rs` (the fake-MC drain simulation, both the rollback and the abort disposition), `crates/dpaa2-tools/tests/rollback_cli.rs` (the operator-report wording pins) and `crates/dpaa2-tools/tests/rollback_preflight.rs` (the V-ROLLBACK-1 operand, staging and grep-string pin); the board suite V-ROLLBACK-1 — its machinery board-proven (rev 3), its live mid-run witness deferred to a second portal transport (ADR-0024), with the `models/board/README.md` ledger row the authority; the adjacent aged-board ceiling conflation (bead dpaa2-controlplane-b4c) resolved by the plan-rollback capacity-census delta (task 12.2) |
+| ORCH-I3 | `ORCH_I3` admission soundness, restated under rollback (budget never negative AND `reverted implies verdict == Unjudged`, so a rolled-back run cannot re-dispatch before re-admission — no apply/rollback oscillation) + `admissionRefusesTest`/`stableRefusalTest`/`fdbRefusesTest` (the FDB-side refusal lane) + `overcommitRollbackTest`/`overcommitAbortTest` (the two mid-run dispositions end-to-end, next admission refuses at planning time) + `rootPoolResidueRollbackTest`/`earlierSwitchWireRollbackTest` (net identity up to the root pool residue and an edge on an earlier dpsw) + the Rust `admit` verdict re-derivation on every frozen transition (orchestration-hardening design D2) | simulate + apalache + itf-replay | ADR-0023 design D5/D8 (gross draw, stable refusal); plan-rollback design D8 (rollback action, ORCH-I3 restated); ADR-0011 budgets; the MC-global bp row (`globalPoolFree`) is drawn by dpbp and dpdmux creates alike (`GLOBAL_ROWS = Set(Dpbp, Dpdmux)`, 1 per dpdmux create per V-DPDMUX-3 rev 1; the Rust `admission.rs` `GLOBAL_ROW_OF` twin keys the refusal by the row); V-DPSW-2 (the FDB bracket is dpsw-object-granular — a switch-port wire draws no unit); ADR-0003 §7 (dpio spent headroom, exempt from the pool fold); ADR-0020 decisions 1-2 (a root pool object is the irreversible rollback residue) and decision 3 (a child one is destroyed); the offline rollback suites `crates/dpaa2-verify/tests/rollback_overcommit.rs` (the fake-MC drain simulation, both the rollback and the abort disposition), `crates/dpaa2-tools/tests/rollback_cli.rs` (the operator-report wording pins) and `crates/dpaa2-tools/tests/rollback_preflight.rs` (the V-ROLLBACK-1 operand, staging and grep-string pin); the board suite V-ROLLBACK-1 — its machinery board-proven (rev 3), its live mid-run witness deferred to a second portal transport (ADR-0024), with the `models/board/README.md` ledger row the authority; the adjacent aged-board ceiling conflation (bead dpaa2-controlplane-b4c) resolved by the plan-rollback capacity-census delta (task 12.2) |
 | ORCH-I4 | bounded convergence (liveness) + `convergeTest` | simulate (directed) | ADR-0023 design D7 (eventual-environment-quiescence fairness); stated in the model header, not a `--max-steps=1` conjunct |
 | ORCH-I5 | `ORCH_I5` quiescence / no churn | simulate + apalache | ADR-0023 "Quiescence"; ADR-0008 level-triggered idempotence |
 | ORCH-I6 | `ORCH_I6_pairwise` confluence (bounded pairwise diamond over the engine-pass alphabet) | simulate (`pnpm model:confluence`, 20 steps × 200 samples; 37-pass alphabet → 666 distinct pass-pairs judged per state, the PPrune pairs now non-vacuous since `envOrphan` makes Orphan reachable; the pass alphabet is unchanged — the orphaning action joins the env set, not the alphabet) | ADR-0023 design "ORCH-I6"; orchestration-hardening design D3; resource-aware-orchestration task 7.1; simulator-only (not `stateInvariants`); full treatment stays behind the ADR-0023 revisit trigger |
-| ORCH-I7 | `ORCH_I7` containment order (a child-homed family dpni/dpbp/dpio/dpcon/dpmcp is converged-or-drifted only while its container dprc is converged) + `convergeTest`/`handoverSafeTest` (create order: dprc before its residents) + `teardownPruneTest` (the teardown half: an orphaned construct pruned, the dprc draining only once its resident is gone — no longer vacuous) | simulate + apalache + itf-replay | ADR-0023 design D4 (companions ≺ object ≺ edges; reverse on teardown); orchestration-hardening design D3 (Orphan reachable via `envOrphan`); ADR-0004 containment (child-homed families home inside the child dprc) |
+| ORCH-I7 | `ORCH_I7` containment order (a construct the plan places in the child dprc, `parent`, is converged-or-drifted only while its container dprc is converged; `CHILD_HOMED` dpni/dpbp/dpio/dpcon/dpmcp is the default placement) + `convergeTest`/`handoverSafeTest` (create order: dprc before its residents) + `teardownPruneTest` (the teardown half: an orphaned construct pruned, the dprc draining only once its resident is gone — no longer vacuous) + `rootDpniWithoutContainerTest` (root-placed dpbp and dpni converge without the dprc) + `rootPoolOrphanStandsTest` (a root pool orphan stands, ADR-0020 decision 4) | simulate + apalache + itf-replay | ADR-0023 design D4 (companions ≺ object ≺ edges; reverse on teardown); orchestration-hardening design D3 (Orphan reachable via `envOrphan`); ADR-0004 containment (child-placed constructs home inside the child dprc); ADR-0020 decisions 1-3 (placement) |
 | Mask-a-family retro-oracle | `orchestration/retro_oracle.qnt` `ORCH_I1_maskNone` (unmasked baseline, green) + `ORCH_I1_maskDprc/Dpni/Dpbp/Dpio/Dpcon/Dpmcp/Dpsw/Dpmac/Dpseci/Dpdmux` (each masked table row red — the full derived vocabulary plus dpmac) driven by `models/helpers/orch-retro-oracle.py` (`pnpm model:retro-orch`) | simulate (expect-red) | ADR-0023 design D3/D10; the dpsw-typestate/dpseci gap class (bead dpaa2-controlplane-dbf.19); resource-aware-orchestration task 2.1 |
 | Handover live-read pair | `orchestration/retro_oracle.qnt` `handoverSafe` over the shipped `step` (switch-wire-over-MacHeld unreachable, green) vs `stepCensus` (live-read replaced by the `censusOcc` snapshot, reachable, red) via `pnpm model:retro-orch` | simulate (expect-red) | ADR-0023 design D9; docs/upstream/phylink-dpni-churn-crash.md; resource-aware-orchestration task 2.2 |
 | Rollback re-apply pair | `orchestration/retro_oracle.qnt` `ORCH_I3` over the shipped `step` (a rollback resets the verdict to Unjudged, re-dispatch waits on re-admission, green) vs `stepReapply` (`doRollbackReapply` leaves the verdict Admitted — re-applying the drained plan without re-admission, reachable, red) via `pnpm model:retro-orch` | simulate (expect-red) | plan-rollback design D8 (ORCH-I3 restated, no apply/rollback oscillation) |

@@ -9,7 +9,8 @@ transport")
 The rollback-on-overcommit machinery of the orchestration model (ADR-0023)
 is proven offline. The `plan-rollback` change carries its oracles — the
 guarded-action model's rollback action, ORCH-I3 restated as net identity up
-to the typed dpio-seat residue with no apply/rollback oscillation reachable,
+to the typed residue of pool objects created at root (ADR-0020) with no
+apply/rollback oscillation reachable,
 and the frozen overcommit-rollback trace replayed through the Rust `admit` —
 and the `rollback_preflight` pin tests fix the operator-facing render of a
 mid-run overcommit disposition in observed data terms (openspec change

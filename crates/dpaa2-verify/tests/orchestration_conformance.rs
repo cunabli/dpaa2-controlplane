@@ -14,7 +14,7 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use dpaa2_verify::intent::orchestration::{
-    OrchAction, RefusalReason, UnknownConjunct as U, check, lift,
+    OrchestrationAction, RefusalReason, UnknownConjunct as U, check, lift,
 };
 
 /// The 4-row converge run of `tests/conformance_replay.rs`: create dpni, create dpbp, connect
@@ -39,8 +39,8 @@ fn the_converged_run_projects_and_admits_with_named_unknowns() {
     assert_eq!(
         actions,
         vec![
-            (0, OrchAction::DoCreate(Family::Dpni)),
-            (1, OrchAction::DoCreate(Family::Dpbp)),
+            (0, OrchestrationAction::DoCreate(Family::Dpni)),
+            (1, OrchestrationAction::DoCreate(Family::Dpbp)),
         ]
     );
     let skipped: Vec<_> = proj.skipped.iter().map(|s| s.index).collect();
@@ -99,7 +99,10 @@ fn a_seeded_dpseci_create_refuses_as_unimplemented() {
     );
     let refusal = check(&lift(&journal).steps).expect_err("dpseci has no create pass");
     assert_eq!(refusal.index, 4);
-    assert_eq!(refusal.action, OrchAction::DoCreate(Family::Dpseci));
+    assert_eq!(
+        refusal.action,
+        OrchestrationAction::DoCreate(Family::Dpseci)
+    );
     assert!(matches!(
         refusal.reason,
         RefusalReason::Unimplemented {

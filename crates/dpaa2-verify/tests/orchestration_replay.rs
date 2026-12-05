@@ -7,7 +7,7 @@
 //! The orchestration model is an interface projection (ADR-0023 design D11), so the replayable
 //! Rust truth is the dispatch table plus the judgments its dispositions derive, NOT the engine's
 //! IO passes. The ITF carries each census-schema state but not the action between two states, so
-//! the replayer reduces each state to its [`OrchState`] and asserts, per consecutive pair, that
+//! the replayer reduces each state to its [`OrchestrationState`] and asserts, per consecutive pair, that
 //! the dispatch agrees with what the trace shows for the seams Rust owns:
 //!
 //!   - every family reaching `Converged` (a create or a reconcile) has an `Execute` dispatch row;
@@ -19,8 +19,12 @@
 //!   - any trace family with no dispatch row is exactly dpmac, the twin's one sanctioned
 //!     asymmetry (ADR-0023 design D10/D11);
 //!   - the run state (journal, policy, residue, revert flag) moves only as the model's actions
-//!     move it, a rollback re-derived from the state before it and its journal, and each refused
-//!     step re-derived from the state before it (bead dpaa2-controlplane-dla.3).
+//!     move it, a rollback re-derived from the state before it and its journal through the
+//!     engine's reversal table, and each refused step re-derived from the state before it (bead
+//!     dpaa2-controlplane-dla.3; bead dpaa2-controlplane-t799.7);
+//!   - the plan's placement (`parent`) changes only as `setParent` changes it (a missing
+//!     `PLAN_PLACED` family at the loop boundary), and each journaled
+//!     create carries the placement it was created at.
 //!
 //! The registry twin ([`row_set_findings`]) is checked against the real `pipeline.qnt` and the
 //! real dispatch table here; its negative (mutated-input) cases live beside the comparator in
@@ -34,14 +38,18 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Ceiling;
+use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
 use dpaa2_api::plan::admission::{GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, FdbBudget, GlobalBudget, PoolBudget, PoolHeadroom};
 use dpaa2_api::plan::dispatch::{self, Disposition};
-use dpaa2_api::plan::rollback::FailurePolicy;
-use dpaa2_verify::intent::orchestration::{CHILD_HOMED, OrchAction, ProjectedStep, check};
+use dpaa2_api::plan::rollback::{
+    ActuationRecord, FailurePolicy, Reversal, RunJournal, UndoVerb, reverse,
+};
+use dpaa2_api::plan::rollback_exec::switch_port_cleared_by_teardown;
+use dpaa2_verify::intent::orchestration::{OrchestrationAction, ProjectedStep, check};
 use dpaa2_verify::intent::orchestration_itf::{
-    Occupancy, OrchState, Status, Verdict, parse_model_table, parse_orchestration_trace,
-    row_set_findings,
+    Container, Occupancy, OrchestrationEntry, OrchestrationState, PLAN_PLACED, Status, Verdict,
+    parse_model_table, parse_orchestration_trace, row_set_findings,
 };
 
 /// Every committed trace under `models/traces/orchestration/`, with the behavior it pins.
@@ -82,6 +90,26 @@ const TRACES: &[(&str, &str)] = &[
         "overcommitRollbackTest",
         "ORCH-I3 (plan-rollback design D8): admission passes, the environment drains the MC-global bp row while the census shows headroom — the overcommit — the run rolls back to Unjudged, and the next admission re-judges the still-drained budget and refuses, no apply/rollback oscillation (both verdicts re-derived by check_pair)",
     ),
+    (
+        "overcommitAbortTest",
+        "ORCH-I3 (plan-rollback design D6): under the abort policy the overcommitted run stops, the executed prefix stands, and the next admission refuses",
+    ),
+    (
+        "rootPoolResidueRollbackTest",
+        "ORCH-I3 (ADR-0020 decisions 1-2): the plan places dpbp in the root, and the rollback destroys the child dpio and the dprc but keeps the root dpbp as residue",
+    ),
+    (
+        "earlierSwitchWireRollbackTest",
+        "ORCH-I3 (plan-rollback design D5): the wire on a dpsw created in an earlier loop stays wired through the rollback",
+    ),
+    (
+        "rootPoolOrphanStandsTest",
+        "ADR-0020 decision 4: a root dpbp the intent withdraws stands as an orphan, the prune does not reach it and no draw returns",
+    ),
+    (
+        "rootDpniWithoutContainerTest",
+        "ORCH-I7 (ADR-0020 decisions 1-3): the plan places dpbp and dpni at root, and both converge while the dprc is still Missing",
+    ),
 ];
 
 fn load(file: &str) -> String {
@@ -119,7 +147,7 @@ fn row_for(f: Family) -> Option<&'static Disposition> {
 /// on the shipped per-row global draw — dpbp plus dpdmux pending (`GLOBAL_ROWS = Set(Dpbp, Dpdmux)`,
 /// V-DPDMUX-3 rev 1), so a global-drained verdict is derivable without over-counting (plan-rollback design D9; plan-rollback review M5; bead
 /// dpaa2-controlplane-97v). Returns true iff the plan admits.
-fn rust_admits(prev: &OrchState) -> bool {
+fn rust_admits(prev: &OrchestrationState) -> bool {
     let base = GrossDraw::from_pending(&prev.pending);
     let reclaimable: i64 = base
         .pool
@@ -168,7 +196,7 @@ fn rust_admits(prev: &OrchState) -> bool {
 }
 
 /// The per-pair obligations: the dispatch agrees step by step with what the trace shows.
-fn check_pair(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
+fn check_pair(file: &str, i: usize, prev: &OrchestrationState, cur: &OrchestrationState) {
     for (f, disp) in dispatch::TABLE {
         let name = f.variant_name();
 
@@ -269,26 +297,78 @@ fn check_pair(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
     }
 }
 
-/// Re-derives `applyRollback` from the state before it: the reverse journal folds through
-/// `undoOne`, each undone create returning the draw the Rust [`GrossDraw`] prices for it. The
-/// Rust reversal table is not used: it reverses a child dpio, which `undoOne` keeps as residue.
-fn rolled_back(prev: &OrchState) -> OrchState {
+/// The engine record a journal entry stands for (bead dpaa2-controlplane-t799.7): synthetic ids,
+/// one construct per family; the root placement is no container, the child placement dprc.2.
+fn record_of(entry: OrchestrationEntry) -> ActuationRecord {
+    let OrchestrationAction::DoCreate(f) = entry.action else {
+        return ActuationRecord::SwitchPortConnected {
+            ancestor: DprcId::ROOT,
+            dpsw: ObjectRef::new(Family::Dpsw, 1),
+            ifx: 0,
+            peer: ObjectRef::new(Family::Dpmac, 1),
+        };
+    };
+    let container = (entry.parent == Some(Container::Child)).then(|| DprcId::new(2));
+    let object = ObjectRef::new(f, 1);
+    match f {
+        Family::Dprc => ActuationRecord::DprcCreated {
+            dprc: DprcId::new(2),
+        },
+        Family::Dpni => ActuationRecord::DpniCreated {
+            dpni: DpniId::new(1),
+            container,
+        },
+        Family::Dpbp | Family::Dpio | Family::Dpcon | Family::Dpmcp => {
+            ActuationRecord::PoolObjectCreated { object, container }
+        }
+        Family::Dpseci => ActuationRecord::DpseciCreated { object, container },
+        Family::Dpsw => ActuationRecord::DpswCreated { object, container },
+        Family::Dpdmux => ActuationRecord::DpdmuxCreated { object, container },
+        other => panic!("the model journals no create of {}", other.variant_name()),
+    }
+}
+
+/// Re-derives `applyRollback` from the state before it through the engine's reversal table
+/// (ADR-0020 decisions 1-3; bead dpaa2-controlplane-t799.7): the reverse journal asks
+/// [`reverse`] per entry. A reversible create is undone, returning the draw the Rust
+/// [`GrossDraw`] prices for it (a dpio returns no pool unit, as the model's `poolFree` never
+/// counts it); an irreversible one is residue and its object stands. The wire asks
+/// [`switch_port_cleared_by_teardown`]. A standing child resident keeps the dprc, mirroring the
+/// model's kept `undoOne` branch.
+fn rolled_back(prev: &OrchestrationState) -> OrchestrationState {
+    let records: Vec<ActuationRecord> = prev.journal.iter().copied().map(record_of).collect();
+    let mut journal = RunJournal::new();
+    for record in &records {
+        journal.append(*record, Vec::new());
+    }
     let mut s = prev.clone();
-    for e in prev.journal.iter().rev() {
-        match *e {
-            OrchAction::DoWire => s.port_wired = false,
-            // Spent headroom never returns (ADR-0003 §7).
-            OrchAction::DoCreate(Family::Dpio) => s.residue += 1,
-            // A standing resident blocks its container's teardown (ORCH-I7).
-            OrchAction::DoCreate(Family::Dprc)
-                if CHILD_HOMED
-                    .iter()
-                    .any(|c| matches!(s.status[c], Status::Converged | Status::Drifted)) => {}
-            OrchAction::DoCreate(f) => {
+    for (entry, record) in prev.journal.iter().zip(&records).rev() {
+        match reverse(record) {
+            Reversal::Irreversible { .. } => s.residue += 1,
+            Reversal::Reversible {
+                undo: UndoVerb::DisconnectSwitchPort { dpsw, .. },
+                ..
+            } => {
+                if switch_port_cleared_by_teardown(&journal, &dpsw) {
+                    s.port_wired = false;
+                }
+            }
+            Reversal::Reversible {
+                undo: UndoVerb::DestroyDprc(_),
+                ..
+            } if s.status.iter().any(|(f, st)| {
+                s.parent[f] == Container::Child && matches!(st, Status::Converged | Status::Drifted)
+            }) => {}
+            Reversal::Reversible { .. } => {
+                let OrchestrationAction::DoCreate(f) = entry.action else {
+                    unreachable!("only a create reverses to a destroy")
+                };
                 let draw = GrossDraw::from_pending(&BTreeMap::from([(f, 1)]));
                 s.status.insert(f, Status::Missing);
                 *s.pending.get_mut(&f).expect("every family pends") += 1;
-                s.pool_free += draw.pool.values().sum::<i64>();
+                if f != Family::Dpio {
+                    s.pool_free += draw.pool.values().sum::<i64>();
+                }
                 s.fdb_free += draw.fdb;
                 s.global_free += draw.global.get(&Family::Dpbp).copied().unwrap_or(0);
             }
@@ -302,12 +382,15 @@ fn rolled_back(prev: &OrchState) -> OrchState {
 
 /// The run state per pair (plan-rollback design D5/D6/D8; bead dpaa2-controlplane-dla.3): the
 /// journal, policy, residue and revert flag move only as the model's actions move them.
-fn check_run(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
+fn check_run(file: &str, i: usize, prev: &OrchestrationState, cur: &OrchestrationState) {
     let steps: Vec<ProjectedStep> = cur
         .journal
         .iter()
         .enumerate()
-        .map(|(index, &action)| ProjectedStep { index, action })
+        .map(|(index, entry)| ProjectedStep {
+            index,
+            action: entry.action,
+        })
         .collect();
     if let Err(r) = check(&steps) {
         panic!("{file} step {i}: the Rust step relation refuses the journal: {r}");
@@ -334,20 +417,29 @@ fn check_run(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
         return;
     }
 
-    // `applyCreate` and `applyWire` append exactly their entry; a run end empties the journal.
-    let mut executed: Vec<OrchAction> = prev
+    check_parent(file, i, prev, cur);
+
+    // `applyCreate` and `applyWire` append exactly their entry, a create with the placement it
+    // was created at; a run end empties the journal.
+    let mut executed: Vec<OrchestrationEntry> = prev
         .status
         .iter()
         .filter(|(f, s)| **s == Status::Missing && cur.status[*f] == Status::Converged)
-        .map(|(f, _)| OrchAction::DoCreate(*f))
+        .map(|(f, _)| OrchestrationEntry {
+            action: OrchestrationAction::DoCreate(*f),
+            parent: Some(prev.parent[f]),
+        })
         .collect();
     if !prev.port_wired && cur.port_wired {
-        executed.push(OrchAction::DoWire);
+        executed.push(OrchestrationEntry {
+            action: OrchestrationAction::DoWire,
+            parent: None,
+        });
     }
     if cur.journal.is_empty() && executed.is_empty() {
         if !prev.journal.is_empty() {
             // A run end without a revert is `observe` or `applyAbort`: the census stands.
-            let stands = OrchState {
+            let stands = OrchestrationState {
                 journal: Vec::new(),
                 verdict: Verdict::Unjudged,
                 census_occ: cur.census_occ,
@@ -389,9 +481,33 @@ fn check_run(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
     }
 }
 
+/// `setParent` moves a missing `PLAN_PLACED` family's parent at the loop boundary and nothing else
+/// (bead dpaa2-controlplane-t799.7).
+fn check_parent(file: &str, i: usize, prev: &OrchestrationState, cur: &OrchestrationState) {
+    if cur.parent != prev.parent {
+        for (f, parent) in &cur.parent {
+            if *parent != prev.parent[f] {
+                assert!(
+                    prev.status[f] == Status::Missing && PLAN_PLACED.contains(f),
+                    "{file} step {i}: the parent of {} changes outside `setParent`",
+                    f.variant_name()
+                );
+            }
+        }
+        let moved = OrchestrationState {
+            parent: cur.parent.clone(),
+            ..prev.clone()
+        };
+        assert!(
+            prev.verdict == Verdict::Unjudged && cur == &moved,
+            "{file} step {i}: the parent changes outside `setParent`"
+        );
+    }
+}
+
 /// A refused step (bead dpaa2-controlplane-dla.3). The trace does not name the action the model
 /// attempted, so the state before it must itself refuse a class of action the Rust side judges.
-fn check_refused(file: &str, i: usize, before: &OrchState) {
+fn check_refused(file: &str, i: usize, before: &OrchestrationState) {
     // A standing admission refusal fires no create and no wire (`createGuardsOn`, `wireEnabledOn`).
     let standing = before.verdict == Verdict::AdmissionRefused;
     if standing {
@@ -453,6 +569,7 @@ fn replay(file: &str, face: &str, json: &str) {
             ("status", s.status.keys().copied().collect::<BTreeSet<_>>()),
             ("pending", s.pending.keys().copied().collect()),
             ("refused", s.refused.keys().copied().collect()),
+            ("parent", s.parent.keys().copied().collect()),
         ] {
             assert_eq!(
                 keys, fams,
@@ -536,8 +653,8 @@ fn every_committed_trace_is_listed() {
 }
 
 /// A minimal prior census for the [`rust_admits`] cases: only the budget fields are read.
-fn census(pending: &[(Family, i64)], pool_free: i64, global_free: i64) -> OrchState {
-    OrchState {
+fn census(pending: &[(Family, i64)], pool_free: i64, global_free: i64) -> OrchestrationState {
+    OrchestrationState {
         status: BTreeMap::new(),
         pending: pending.iter().copied().collect(),
         refused: BTreeMap::new(),
@@ -552,6 +669,7 @@ fn census(pending: &[(Family, i64)], pool_free: i64, global_free: i64) -> OrchSt
         policy: FailurePolicy::Rollback,
         residue: 0,
         reverted: false,
+        parent: BTreeMap::new(),
     }
 }
 
@@ -680,4 +798,42 @@ fn refused_step_on_an_admitting_census_fails_replay() {
         s[3]["poolFree"] = serde_json::json!({ "#bigint": "4" });
     });
     replay("admissionRefusesTest", "perturbed", &json);
+}
+
+/// Bead dpaa2-controlplane-t799.7: the run places dpbp in the child instead (every `parent` from
+/// the `setParent` step on, and the journaled create), so the engine's table destroys it and the
+/// frozen root residue no longer re-derives.
+#[test]
+#[should_panic(
+    expected = "the rollback re-derived from the state before it and its journal disagrees"
+)]
+fn flipped_journal_placement_fails_replay() {
+    let json = perturbed("rootPoolResidueRollbackTest", |s| {
+        for (i, state) in s.as_array_mut().unwrap().iter_mut().enumerate() {
+            if i >= 1 {
+                for pair in state["parent"]["#map"].as_array_mut().unwrap() {
+                    if pair[0]["tag"] == "Dpbp" {
+                        pair[1]["tag"] = "Child".into();
+                    }
+                }
+            }
+            if (6..=9).contains(&i) {
+                state["journal"][2]["value"]["parent"]["tag"] = "Child".into();
+            }
+        }
+    });
+    replay("rootPoolResidueRollbackTest", "perturbed", &json);
+}
+
+/// Bead dpaa2-controlplane-t799.7: the edge on an earlier dpsw has no undo verb, so a rollback
+/// that clears it does not re-derive.
+#[test]
+#[should_panic(
+    expected = "the rollback re-derived from the state before it and its journal disagrees"
+)]
+fn cleared_earlier_switch_wire_fails_replay() {
+    let json = perturbed("earlierSwitchWireRollbackTest", |s| {
+        s[11]["portWired"] = false.into();
+    });
+    replay("earlierSwitchWireRollbackTest", "perturbed", &json);
 }

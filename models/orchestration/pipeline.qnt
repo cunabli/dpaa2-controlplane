@@ -33,10 +33,10 @@
 // models/COVERAGE.md, "Orchestration invariants" section):
 //   ORCH-I1 completeness/no-dead-family; ORCH-I2 order-as-guards (the live-read
 //   handover example); ORCH-I3 admission soundness; ORCH-I5 quiescence/no-churn;
-//   ORCH-I7 containment order — a child-homed family (dpni/dpbp/dpio/dpcon/dpmcp)
-//   homes inside the child dprc, so it is converged-or-drifted only while its
-//   container dprc is converged (ADR-0004 containment; the dprc's instance of
-//   ADR-0023 design D4 "companions ≺ object ≺ edges; reverse on teardown").
+//   ORCH-I7 containment order — a construct the plan places in the child dprc
+//   (`parent`) is converged-or-drifted only while its container dprc is converged
+//   (ADR-0004 containment; the dprc's instance of ADR-0023 design D4
+//   "companions ≺ object ≺ edges; reverse on teardown").
 //   ORCH-I4 (bounded convergence) is liveness — stated above, witnessed by
 //   `convergeTest`, not a max-steps=1 safety conjunct. ORCH-I6 (confluence) is
 //   stated here and checked by `ORCH_I6_pairwise` — a bounded pairwise diamond
@@ -75,12 +75,18 @@ module orchestration {
   // deliberately NOT a model value.
   type Policy = Rollback | Abort
 
+  // Where the plan places a construct: in the root container or in the child dprc; the twin of
+  // the engine's `Container` without the tenant name, as the model has one child.
+  // A planning-time fact, like `policy` (ADR-0020 decisions 1-3; ADR-0004 containment).
+  type Container = Root | Child
+
   // A run-journal entry (plan-rollback design D8): a faithful witness of an executed
-  // actuation, not only its budget draw. `JCreate(f)` is a family create (draws, so undo
-  // returns the draw); `JWire` is the switch-port wire (draws no FDB unit, V-DPSW-2, so undo
-  // returns nothing and only clears the edge). The Rust twin (group 5) journals wires/binds
-  // too, so the two must not diverge on what counts as an actuation.
-  type JEntry = JCreate(Family) | JWire
+  // actuation, not only its budget draw. `JCreate` is a family create with the placement it
+  // was created at (draws, so undo returns the draw unless the placement makes it residue);
+  // `JWire` is the switch-port wire (draws no FDB unit, V-DPSW-2, so undo returns nothing and
+  // only clears the edge). The Rust twin (group 5) journals wires/binds too, so the two must
+  // not diverge on what counts as an actuation.
+  type JEntry = JCreate({ family: Family, parent: Container }) | JWire
 
   // The family table: parametric over core `Family`, no fork. It carries the full
   // derived vocabulary (`core/types.qnt` `DERIVED_FAMILIES`: dprc, dpni, dpbp,
@@ -105,10 +111,14 @@ module orchestration {
   )
   pure val TABLE_FAMS: Set[Family] = TABLE.keys()
 
-  // The families whose plan entries home inside the child dprc (ADR-0004
-  // containment): their object waits on the container, and the container drains
-  // only once they are gone. The dprc's instance of ADR-0023 design D4 ordering.
+  // The default placement (ADR-0004 containment): these families start in the child
+  // dprc, every other family in the root container. `init` seeds `parent` from it, and
+  // `setParent` may move a missing `PLAN_PLACED` family.
   pure val CHILD_HOMED: Set[Family] = Set(Dpni, Dpbp, Dpio, Dpcon, Dpmcp)
+
+  // The creatable families the plan may place at root or in the child (ADR-0020 decisions 1-3).
+  // The container itself and the dpsw stay at root; a dpdmux may live in a tenant container.
+  pure val PLAN_PLACED: Set[Family] = Set(Dpni, Dpbp, Dpio, Dpcon, Dpmcp, Dpdmux)
 
   // The compiled plan wants the switch port wired (the I2 edge). A plan flag, not
   // a construct row — the wire is a cross-family edge pass (ADR-0023 design D4).
@@ -131,12 +141,13 @@ module orchestration {
   // not just the budget-drawing subset. Reset at each loop boundary (`observe`); unwound by `doRollback`.
   var journal: List[JEntry]
   var policy: Policy                  // the per-run mid-run failure policy (plan-rollback design D6)
-  var residue: int                    // typed irreversible residue: spent dpio seats (ADR-0003 §7)
+  var residue: int                    // typed irreversible residue: root pool objects (ADR-0020 decisions 1-2; ADR-0003 §7)
+  var parent: Family -> Container       // the plan's placement of each construct (ADR-0020 decisions 1-3)
   // Set by a rollback, cleared by the re-admission (`observe`/`admit`): forbids any
   // re-dispatch of a rolled-back run before it is re-judged (ORCH-I3 restated, no oscillation).
   var reverted: bool
 
-  // The nine vars bundled as one record (ADR-0023 design D11): the pure pass
+  // The vars bundled as one record (ADR-0023 design D11): the pure pass
   // twins and the ORCH-I6 pairwise diamond read and transform `State`, and `cur`
   // lifts the live vars into it, so the actions and the confluence check share
   // one transition definition (resource-aware-orchestration task 7.1).
@@ -145,12 +156,14 @@ module orchestration {
     occ: Occupancy, censusOcc: Occupancy, portWired: bool,
     poolFree: int, globalPoolFree: int, fdbFree: int, verdict: Verdict, refused: Family -> bool,
     journal: List[JEntry], policy: Policy, residue: int, reverted: bool,
+    parent: Family -> Container,
   }
   val cur: State = {
     status: status, pending: pending, occ: occ, censusOcc: censusOcc,
     portWired: portWired, poolFree: poolFree, globalPoolFree: globalPoolFree, fdbFree: fdbFree,
     verdict: verdict, refused: refused,
     journal: journal, policy: policy, residue: residue, reverted: reverted,
+    parent: parent,
   }
 
   // ---- family-table helpers (ADR-0023 design D10/D11) ----
@@ -197,16 +210,16 @@ module orchestration {
   pure def companionsReady(f: Family, st: Family -> Status): bool =
     if (f == Dpni) st.get(Dpbp) == Converged else true
 
-  // Containment order (ADR-0023 design D4; ADR-0004): a child-homed family's
-  // object waits on its container dprc converging first. Census-read (same MC
+  // Containment order (ADR-0023 design D4; ADR-0004): a construct placed in the child
+  // waits on its container dprc converging first. Census-read (same MC
   // authority, ADR-0023 design D9) — no live-read.
-  pure def containmentReady(f: Family, st: Family -> Status): bool =
-    CHILD_HOMED.contains(f) implies st.get(Dprc) == Converged
+  pure def containmentReady(f: Family, st: Family -> Status, parent: Family -> Container): bool =
+    parent.get(f) == Child implies st.get(Dprc) == Converged
 
-  // A live resident still homes in the dprc (ORCH-I7): a child-homed family that
-  // is converged or drifted. The container cannot drift or drain under one.
-  pure def childLive(st: Family -> Status): bool =
-    CHILD_HOMED.exists(c => st.get(c) == Converged or st.get(c) == Drifted)
+  // A live resident still homes in the dprc (ORCH-I7): a construct placed in the child
+  // that is converged or drifted. The container cannot drift or drain under one.
+  pure def childLive(st: Family -> Status, parent: Family -> Container): bool =
+    TABLE_FAMS.exists(c => parent.get(c) == Child and (st.get(c) == Converged or st.get(c) == Drifted))
 
   // Gross draw (ADR-0023 design D8): the pending creates' draw, planned frees
   // uncounted. dpio is exempt from the pool fold — its seats are spent headroom
@@ -245,7 +258,7 @@ module orchestration {
     s.pending.get(f) > 0,
     not(s.refused.get(f)),
     companionsReady(f, s.status),
-    containmentReady(f, s.status),
+    containmentReady(f, s.status, s.parent),
     budgetOkOn(s, f),
     noUnimplementedPendingOn(s),
   }
@@ -263,7 +276,7 @@ module orchestration {
     s.pending.get(f) > 0,
     not(s.refused.get(f)),
     companionsReady(f, s.status),
-    containmentReady(f, s.status),
+    containmentReady(f, s.status, s.parent),
     noUnimplementedPendingOn(s),
     not(budgetOkOn(s, f)),
   }
@@ -274,10 +287,12 @@ module orchestration {
   def reconcileEnabled(f: Family): bool = reconcileEnabledOn(cur, f)
 
   // Teardown reverses create (ADR-0023 design D4; ORCH-I7): the container dprc
-  // drains only once every child-homed family is gone.
+  // drains only once every construct placed in the child is gone. A pool object at root is
+  // plugged and allocator-claimed, so it is residue and its orphan stands (ADR-0020 decision 4).
   pure def pruneEnabledOn(s: State, f: Family): bool = and {
     s.status.get(f) == Orphan,
-    (f == Dprc) implies CHILD_HOMED.forall(c => s.status.get(c) == Missing),
+    not(execKind(f) == Some(PoolDraw) and s.parent.get(f) == Root),
+    (f == Dprc) implies TABLE_FAMS.forall(c => s.parent.get(c) == Child implies s.status.get(c) == Missing),
   }
   def pruneEnabled(f: Family): bool = pruneEnabledOn(cur, f)
 
@@ -352,6 +367,7 @@ module orchestration {
     policy' = Rollback,
     residue' = 0,
     reverted' = false,
+    parent' = TABLE_FAMS.mapBy(f => if (CHILD_HOMED.contains(f)) Child else Root),
   }
 
   // ---- observation (the loop boundary) ----
@@ -366,7 +382,7 @@ module orchestration {
     poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, refused' = refused,
     // A new loop is a new run: empty journal, revert flag cleared. Residue is grow-only
     // across loops (plan-rollback design D5); the policy persists until re-chosen.
-    journal' = [], reverted' = false, policy' = policy, residue' = residue,
+    journal' = [], reverted' = false, policy' = policy, residue' = residue, parent' = parent,
   }
 
   // ---- admission (ADR-0023 design D5/D8: gross draw vs observed headroom) ----
@@ -389,7 +405,7 @@ module orchestration {
       portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
       // Admission is the re-judgement: it clears the revert flag (the drained budget is
       // re-judged here), carrying the journal/policy/residue (plan-rollback design D8).
-      journal' = journal, policy' = policy, residue' = residue, reverted' = false,
+      journal' = journal, policy' = policy, residue' = residue, reverted' = false, parent' = parent,
     }
   }
 
@@ -413,7 +429,7 @@ module orchestration {
     // (plan-rollback design D2/D9): the two ledgers move together on a root draw.
     globalPoolFree: if (drawsGlobal(f)) s.globalPoolFree - 1 else s.globalPoolFree,
     fdbFree: if (execKind(f) == Some(FdbDraw)) s.fdbFree - 1 else s.fdbFree,
-    journal: s.journal.append(JCreate(f)),
+    journal: s.journal.append(JCreate({ family: f, parent: s.parent.get(f) })),
   }
 
   // Reconcile a drifted construct back to converged (no draw — it exists).
@@ -450,33 +466,34 @@ module orchestration {
 
   // ---- rollback / abort dispositions (plan-rollback design D6/D8) ----
 
-  // Undo one journaled actuation. The reversal table (plan-rollback design D5) is total:
-  //   - JWire returns nothing (a wire draws no FDB unit, V-DPSW-2) and only clears the edge;
-  //   - a reversible JCreate destroys the construct, restores its plan entry, and returns its
-  //     budget draw (the forward ordering guards reversed collapse to one atomic status step
-  //     in the census projection);
-  //   - the irreversible JCreate(Dpio) is spent headroom that never returns (ADR-0003 §7), so
-  //     it contributes typed residue instead of undoing (its object and drawn-down plan stand);
-  //   - a container JCreate(Dprc) is left unreversed while a resident still stands (ORCH-I7; the
-  //     MC refuses a dprc destroy with live residents — plan-rollback design D5 ResidentsDrained
-  //     reversed-ordering plus plan-rollback design D6 unreversed-and-continue), so an irreversible
-  //     dpio seat strands its dprc Converged too: containment holds, a resident never outlives its dprc.
+  // Undo one journaled actuation. The reversal follows placement, as the engine's `reverse`
+  // does (ADR-0020 decisions 1-3; plan-rollback design D5):
+  //   - JWire returns nothing (a wire draws no FDB unit, V-DPSW-2). It clears the edge only when
+  //     this journal also holds the dpsw create, whose teardown severs it; on an earlier dpsw the
+  //     edge stays wired, as the engine reports it unreversed (rollback_exec.rs `execute`);
+  //   - a pool create placed in the root is irreversible residue: the kernel allocator claims it
+  //     and only a reboot returns it (ADR-0020 decisions 1-2; ADR-0003 section 7 for the dpio seat),
+  //     so its object, drawn-down plan and budgets stand;
+  //   - every other create is destroyed: status back to Missing, plan entry restored, budget
+  //     draw returned (a dpio returns no pool draw, as it never drew one).
   pure def undoOne(s: State, e: JEntry): State =
     match e {
-      | JWire => { ...s, portWired: false }
-      | JCreate(f) =>
-        if (f == Dpio)
+      | JWire =>
+        val switchCreated = s.journal.foldl(false, (found, x) =>
+          found or (match x { | JCreate(c) => c.family == Dpsw | JWire => false }))
+        if (switchCreated) { ...s, portWired: false } else s
+      | JCreate(c) =>
+        val f = c.family
+        if (execKind(f) == Some(PoolDraw) and c.parent == Root)
           { ...s, residue: s.residue + 1 }
-        else if (f == Dprc and childLive(s.status))
-          // The container's teardown is blocked while a resident stands: dprc stays Converged with
-          // its create unreversed — no status/plan/budget return — mirroring `pruneEnabled(Dprc)`'s
-          // all-children-Missing guard (ORCH-I7; plan-rollback design D5/D6).
+        else if (f == Dprc and childLive(s.status, s.parent))
+          // Unreached: the model has no refused undo; bead dpaa2-controlplane-t799.8 models it.
           s
         else
           { ...s,
             status: s.status.set(f, Missing),
             pending: s.pending.set(f, s.pending.get(f) + 1),
-            poolFree: if (execKind(f) == Some(PoolDraw)) s.poolFree + 1 else s.poolFree,
+            poolFree: if (execKind(f) == Some(PoolDraw) and f != Dpio) s.poolFree + 1 else s.poolFree,
             // The reverse journal returns the MC-global draw too (plan-rollback design D2/D9).
             globalPoolFree: if (drawsGlobal(f)) s.globalPoolFree + 1 else s.globalPoolFree,
             fdbFree: if (execKind(f) == Some(FdbDraw)) s.fdbFree + 1 else s.fdbFree,
@@ -516,6 +533,7 @@ module orchestration {
     policy' = ns.policy,
     residue' = ns.residue,
     reverted' = ns.reverted,
+    parent' = ns.parent,
   }
 
   action doCreate(f: Family): bool = all { execEnabled(f), commitState(applyCreate(cur, f)) }
@@ -542,7 +560,21 @@ module orchestration {
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
-    journal' = journal, residue' = residue, reverted' = reverted,
+    journal' = journal, residue' = residue, reverted' = reverted, parent' = parent,
+  }
+
+  // The plan places a missing construct of a `PLAN_PLACED` family in the root or in the child
+  // dprc, at the loop boundary before admission, after the `setPolicy` precedent (ADR-0020
+  // decisions 1-3); a standing object never changes parent.
+  action setParent(f: Family, c: Container): bool = all {
+    verdict == Unjudged,
+    status.get(f) == Missing,
+    PLAN_PLACED.contains(f),
+    parent' = parent.set(f, c),
+    status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
+    portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
+    verdict' = verdict, refused' = refused,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
   }
 
   // ---- environment adversary (ADR-0023 design D7) ----
@@ -556,7 +588,7 @@ module orchestration {
     status' = status, pending' = pending, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // A driver releases the dpmac back to free.
@@ -566,7 +598,7 @@ module orchestration {
     status' = status, pending' = pending, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // The switch driver takes over the dpmac once the port is wired (the handover
@@ -577,7 +609,7 @@ module orchestration {
     status' = status, pending' = pending, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // A converged construct drifts under the environment (spec scenario: the
@@ -586,22 +618,22 @@ module orchestration {
     isCreate(f), status.get(f) == Converged,
     // Containment (ADR-0023 design D4 reverse-on-teardown; ORCH-I7): the container
     // dprc never drifts out from under a live resident.
-    (f == Dprc) implies not(childLive(status)),
+    (f == Dprc) implies not(childLive(status, parent)),
     status' = status.set(f, Drifted),
     pending' = pending, occ' = occ, censusOcc' = censusOcc, portWired' = portWired,
     poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // The environment withdraws an intent's claim on a converged construct, orphaning it
   // (ADR-0023 design D7) so the prune lane fires; the dprc never orphans under a live resident.
   action envOrphan(f: Family): bool = all {
     isCreate(f), status.get(f) == Converged,
-    (f == Dprc) implies not(childLive(status)),
+    (f == Dprc) implies not(childLive(status, parent)),
     status' = status.set(f, Orphan),
     pending' = pending, occ' = occ, censusOcc' = censusOcc, portWired' = portWired,
     poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // A concurrent writer eats free budget headroom (never below zero — the board
@@ -611,13 +643,13 @@ module orchestration {
     poolFree > 0, poolFree' = poolFree - 1,
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
   action envEatFdb = all {
     fdbFree > 0, fdbFree' = fdbFree - 1,
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   // A create in another container draws the MC-global pool without moving the root
@@ -627,14 +659,14 @@ module orchestration {
     globalPoolFree > 0, globalPoolFree' = globalPoolFree - 1,
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   action stutter = all {
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
-    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
   }
 
   action doEnv = any {
@@ -655,6 +687,7 @@ module orchestration {
     doRollback,
     doAbort,
     nondet p = Set(Rollback, Abort).oneOf() setPolicy(p),
+    nondet f = TABLE_FAMS.oneOf() nondet c = Set(Root, Child).oneOf() setParent(f, c),
     doEnv,
     stutter,
   }
@@ -689,9 +722,10 @@ module orchestration {
   // Admitted) and the masked-global-row variant (`doRollbackGlobalBlind`: census-blind re-admission
   // re-admits the global-drained plan, the rev-3 oscillation); the shipped rollback resets to
   // Unjudged and reads the global row, so both stay green. Net identity holds up to the typed
-  // residue (`residue`) and the container a standing resident blocks from teardown (an irreversible
-  // dpio seat strands its dprc Converged, ORCH-I7) — the effects a rolled-back run leaves;
-  // `overcommitRollbackTest` (the global-ledger drain) and `overcommitAbortTest` (the census drain)
+  // residue (`residue`: the root pool objects, ADR-0020 decisions 1-2) and a switch-port edge on an
+  // earlier dpsw — the effects a rolled-back run leaves; `overcommitRollbackTest` (the
+  // global-ledger drain), `rootPoolResidueRollbackTest` (a root dpbp as residue),
+  // `earlierSwitchWireRollbackTest` (the edge kept) and `overcommitAbortTest` (the census drain)
   // witness the dispositions.
   val ORCH_I3: bool =
     poolFree >= 0 and fdbFree >= 0 and globalPoolFree >= 0 and (reverted implies verdict == Unjudged)
@@ -700,14 +734,14 @@ module orchestration {
   // drift — at the fixed point nothing fires.
   val ORCH_I5: bool = anyPassEnabled implies hasWork
 
-  // ORCH-I7 containment order: a child-homed family (dpni/dpbp/dpio/dpcon/dpmcp)
-  // is converged or drifted only while its container dprc is converged — the
+  // ORCH-I7 containment order: a construct placed in the child dprc (`parent`) is
+  // converged or drifted only while its container dprc is converged — the
   // dprc's instance of ADR-0023 design D4 "companions ≺ object ≺ edges; reverse on
   // teardown" (ADR-0004 containment). The create guard (`containmentReady`) builds
   // the forward order, the prune/drift guards the reverse.
   val ORCH_I7: bool =
-    CHILD_HOMED.forall(f =>
-      (status.get(f) == Converged or status.get(f) == Drifted)
+    TABLE_FAMS.forall(f =>
+      (parent.get(f) == Child and (status.get(f) == Converged or status.get(f) == Drifted))
         implies status.get(Dprc) == Converged)
 
   // Apalache-marked subset (ladder bounds): I1, I2, I3, I5, I7. ORCH-I4 (bounded
@@ -908,12 +942,12 @@ module orchestration {
   // ANOTHER container drains the MC-global bp row (`envEatGlobalPool`) without moving the root census
   // — the hardware-side drain the census cannot see. A pending dpbp create then overcommits on the
   // global row though its census row has headroom (the mid-run guard bites on the global ledger
-  // alone). Under the rollback policy the run unwinds: the reversible dpsw create and the wire net
-  // to identity — status back to Missing, plan entry restored, dpsw's FDB draw returned, portWired
-  // false — while the irreversible dpio seat stands as typed residue (ADR-0003 §7) and strands its
-  // container dprc Converged (ORCH-I7; the MC refuses a dprc destroy with a live resident). The
-  // revert flag plus Unjudged verdict force a re-admission, which re-judges the still-drained GLOBAL
-  // row and refuses at planning time on it (census still has headroom): no apply/rollback oscillation.
+  // alone). Under the rollback policy the run unwinds to identity: the wire (its dpsw is in this
+  // journal), the dpsw, the child dpio (a child pool object is destroyed, ADR-0020 decision 3) and
+  // then its dprc — status back to Missing, plan entries restored, dpsw's FDB draw returned,
+  // portWired false, no residue. The revert flag plus Unjudged verdict force a re-admission,
+  // which re-judges the still-drained GLOBAL row and refuses at planning time on it (census
+  // still has headroom): no apply/rollback oscillation.
   // NOTE: frozen in models/traces/orchestration/ and re-frozen with the global vector, replayed by
   // orchestration_replay.rs — see plan-rollback design D10.
   run overcommitRollbackTest =
@@ -928,7 +962,10 @@ module orchestration {
       // The journal witnesses every executed actuation — the three creates AND the wire. dpbp is
       // deliberately NOT created: it is the pending create the global drain overcommits.
       .expect(and {
-        journal == [JCreate(Dprc), JCreate(Dpio), JCreate(Dpsw), JWire],
+        journal == [
+          JCreate({ family: Dprc, parent: Root }), JCreate({ family: Dpio, parent: Child }),
+          JCreate({ family: Dpsw, parent: Root }), JWire,
+        ],
         poolFree == 4, fdbFree == 1, globalPoolFree == 4, portWired,
       })
       .then(envEatGlobalPool)
@@ -944,16 +981,14 @@ module orchestration {
         overcommitAt(cur, Dpbp), not(execEnabled(Dpbp)),
       })
       .then(doRollback)
-      // Net identity up to the dpio residue AND its stranded container: the reversible dpsw create
-      // and the wire unwind — portWired false, dpsw's FDB draw returned — while the irreversible
-      // dpio seat stands as typed residue. That live resident blocks its container's teardown
-      // (ORCH-I7; the MC refuses a dprc destroy with a resident), so dprc stays Converged with its
-      // create unreversed — containment holds: dpio Converged implies dprc Converged. The census
-      // pool is untouched; the global drain persists.
+      // Net identity: the wire, the dpsw, the child dpio and its dprc all unwind — portWired false,
+      // dpsw's FDB draw returned, no residue. A dpio returns no pool draw, so the census pool is
+      // untouched; the global drain persists.
       .expect(and {
-        reverted, verdict == Unjudged, journal == [], residue == 1,
+        reverted, verdict == Unjudged, journal == [], residue == 0,
         portWired == false,
-        status.get(Dpio) == Converged, status.get(Dprc) == Converged, pending.get(Dprc) == 0,
+        status.get(Dpio) == Missing, pending.get(Dpio) == 1,
+        status.get(Dprc) == Missing, pending.get(Dprc) == 1,
         status.get(Dpsw) == Missing, pending.get(Dpsw) == 1, pending.get(Dpbp) == 1,
         poolFree == 4, fdbFree == 2, globalPoolFree == 0,
       })
@@ -994,6 +1029,95 @@ module orchestration {
       .then(observe)
       .then(admit)
       .expect(verdict == AdmissionRefused and refused.get(Dpcon))
+
+  // The root-placement lane (ADR-0020 decisions 1-2; bead dpaa2-controlplane-t799.7): the plan places
+  // dpbp in the root before admission. The run creates the dprc, a child dpio and the root dpbp,
+  // then a census-pool drain overcommits the pending dpcon create. The rollback destroys the dpio
+  // and the dprc (a root dpbp is no resident) but keeps the root dpbp as residue: it stands
+  // Converged with its plan entry still drained and no draw returned.
+  run rootPoolResidueRollbackTest =
+    init
+      .then(setParent(Dpbp, Root))
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dprc))
+      .then(doCreate(Dpio))
+      .then(doCreate(Dpbp))
+      .expect(and {
+        journal == [
+          JCreate({ family: Dprc, parent: Root }), JCreate({ family: Dpio, parent: Child }),
+          JCreate({ family: Dpbp, parent: Root }),
+        ],
+        poolFree == 3, globalPoolFree == 3,
+      })
+      .then(envEatPool)
+      .then(envEatPool)
+      .then(envEatPool)
+      .expect(and { poolFree == 0, overcommitAt(cur, Dpcon), not(execEnabled(Dpcon)) })
+      .then(doRollback)
+      .expect(and {
+        reverted, verdict == Unjudged, journal == [], residue == 1,
+        status.get(Dpio) == Missing, pending.get(Dpio) == 1,
+        status.get(Dprc) == Missing, pending.get(Dprc) == 1,
+        status.get(Dpbp) == Converged, pending.get(Dpbp) == 0,
+        poolFree == 0, globalPoolFree == 3,
+      })
+      .then(observe)
+      .then(admit)
+      .expect(verdict == AdmissionRefused and refused.get(Dpcon))
+
+  // The edge on an earlier switch (rollback_exec.rs `execute`; bead dpaa2-controlplane-t799.7): the
+  // dpsw is created in loop 1 and the wire fires in loop 2, so the loop-2 journal holds the wire but
+  // not the dpsw create. A global-row drain overcommits the root dpdmux create and rolls loop 2
+  // back; no verb severs that edge, so the port stays wired and the dpsw Converged.
+  run earlierSwitchWireRollbackTest =
+    init
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dpsw))
+      .then(observe)
+      .then(admit)
+      .then(doWire)
+      .expect(journal == [JWire])
+      .then(envEatGlobalPool)
+      .then(envEatGlobalPool)
+      .then(envEatGlobalPool)
+      .then(envEatGlobalPool)
+      .expect(and { globalPoolFree == 0, overcommitAt(cur, Dpdmux) })
+      .then(doRollback)
+      .expect(and {
+        reverted, verdict == Unjudged, journal == [], residue == 0,
+        portWired, status.get(Dpsw) == Converged, pending.get(Dpsw) == 0, fdbFree == 1,
+      })
+
+  // The root orphan stands (ADR-0020 decision 4): a root dpbp is plugged and allocator-claimed,
+  // so when the intent withdraws it the prune does not reach it and no draw returns.
+  run rootPoolOrphanStandsTest =
+    init
+      .then(setParent(Dpbp, Root))
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dpbp))
+      .then(envOrphan(Dpbp))
+      .expect(and {
+        status.get(Dpbp) == Orphan, not(pruneEnabled(Dpbp)),
+        poolFree == 3, globalPoolFree == 3,
+      })
+
+  // The plan places dpbp and dpni at root (ADR-0020 decisions 1-3): both converge while the
+  // dprc is still Missing, and containment holds because neither is a resident.
+  run rootDpniWithoutContainerTest =
+    init
+      .then(setParent(Dpbp, Root))
+      .then(setParent(Dpni, Root))
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dpbp))
+      .then(doCreate(Dpni))
+      .expect(and {
+        status.get(Dpbp) == Converged, status.get(Dpni) == Converged,
+        status.get(Dprc) == Missing, ORCH_I7,
+      })
 
   // Preview face (ADR-0023 dual-mode law; bead dpaa2-controlplane-eim): on a fresh board the
   // preview projection reports the switch-port edge waiting on its dpsw peer and changes nothing.

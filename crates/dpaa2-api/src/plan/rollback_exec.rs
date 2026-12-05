@@ -8,7 +8,6 @@
 //! vocabulary ([`crate::plan::rollback`]), which stays the pure value side.
 
 use crate::contract::{KernelControl, McControl};
-use std::collections::BTreeSet;
 
 use crate::core::error::Error;
 use crate::core::model::ObjectRef;
@@ -49,7 +48,6 @@ pub fn execute<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
 ) -> RollbackReport {
-    let created_switches = switches_created_this_run(journal);
     let mut report = RollbackReport::default();
     for record in journal.iter().rev() {
         match reverse(record) {
@@ -63,7 +61,7 @@ pub fn execute<M: McControl, K: KernelControl>(
                 undo: UndoVerb::DisconnectSwitchPort { dpsw, .. },
                 ..
             } => {
-                if created_switches.contains(&dpsw) {
+                if switch_port_cleared_by_teardown(journal, &dpsw) {
                     report.unwound.push(*record);
                 } else {
                     report.unreversed.push(*record);
@@ -81,16 +79,13 @@ pub fn execute<M: McControl, K: KernelControl>(
     report
 }
 
-/// The dpsw objects this run created (plan-rollback design D5): a switch-port edge whose dpsw is in
-/// this set is cleared by that dpsw's own teardown row, so the edge's no-verb undo is complete.
-fn switches_created_this_run(journal: &RunJournal) -> BTreeSet<ObjectRef> {
-    journal
-        .iter()
-        .filter_map(|record| match record {
-            ActuationRecord::DpswCreated { object, .. } => Some(*object),
-            _ => None,
-        })
-        .collect()
+/// Whether `journal` holds the create of `dpsw` (plan-rollback design D5): a switch-port edge on that
+/// switch is then cleared by the switch's own teardown row, so the edge's no-verb undo is complete.
+#[must_use]
+pub fn switch_port_cleared_by_teardown(journal: &RunJournal, dpsw: &ObjectRef) -> bool {
+    journal.iter().any(
+        |record| matches!(record, ActuationRecord::DpswCreated { object, .. } if object == dpsw),
+    )
 }
 
 /// How a mid-run verb failure was handled under the run's [`FailurePolicy`], folded into the run's
