@@ -1,5 +1,5 @@
 //! The seat-typed dpio surface — the Rust twin of the Quint model
-//! `models/families/dpio.qnt` (`module dpio` + `module dpio_lifecycle`; ADR-0019
+//! `models/families/dpio_lifecycle.qnt` (`module dpio` + `module dpio_lifecycle`; ADR-0019
 //! pattern P3, the seat-typed variant; pool-objects design D1/D4).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpio.rs`
@@ -121,19 +121,19 @@ impl SeatRegime {
 
 // ---- the priorities newtype: the MC 1..=8 range (model `numPriorities` gate) ----
 
-/// `num_priorities` refined to the MC create range `1..=8` (`dpio.qnt` `createDpioAt`'s
+/// `num_priorities` refined to the MC create range `1..=8` (`dpio_lifecycle.qnt` `createDpioAt`'s
 /// `numPriorities >= 1 and numPriorities <= 8` gate; `docs/baseline/dpio.md` "Option
 /// inventory": 1–8, default 8).
 ///
 /// Unlike the dpni [`ranged_option!`](crate::families::dpni) fields there is no `0`
 /// MC-default sentinel — the dpio create gate admits `1..=8` only, so the newtype has no
 /// constructor for `0` or `9`. `8` is the create default and the anchor of
-/// [`DpioSeat::eight_priority`] (`dpio.qnt` `dpioEightPriority`).
+/// [`DpioSeat::eight_priority`] (`dpio_lifecycle.qnt` `dpioEightPriority`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Priorities(u8);
 
 impl Priorities {
-    /// The inclusive lower bound of the MC create range (`dpio.qnt` `createDpioAt`).
+    /// The inclusive lower bound of the MC create range (`dpio_lifecycle.qnt` `createDpioAt`).
     pub const MIN: u8 = 1;
     /// The inclusive upper bound of the MC create range — the create default
     /// (`docs/baseline/dpio.md` "Option inventory").
@@ -141,7 +141,7 @@ impl Priorities {
 
     /// Builds the refined value, refusing anything outside the MC create range `1..=8`.
     /// `0` (no MC-default sentinel here) and `9..` have no path — the refusal is a
-    /// type-boundary error, not a board rejection (`dpio.qnt` `createDpioAt` 1..8 gate).
+    /// type-boundary error, not a board rejection (`dpio_lifecycle.qnt` `createDpioAt` 1..8 gate).
     ///
     /// # Errors
     /// [`Error::Config`] naming the field and its `1..=8` range when `v` is out of range.
@@ -185,7 +185,7 @@ pub struct DpioCfg {
     pub priorities: Priorities,
 }
 
-/// A dpio seat — the Rust twin of the `dpio.qnt` `DpioSeat` record
+/// A dpio seat — the Rust twin of the `dpio_lifecycle.qnt` `DpioSeat` record
 /// (`{ mode, numPriorities, regime, probed }`; pool-objects design D4).
 ///
 /// The record splits three ways by lifetime, which is the shape of the facet evidence:
@@ -203,7 +203,7 @@ pub struct DpioSeat {
 }
 
 impl DpioSeat {
-    /// Creates a seat from an immutable cfg and its regime — the `dpio.qnt` `createDpioAt`
+    /// Creates a seat from an immutable cfg and its regime — the `dpio_lifecycle.qnt` `createDpioAt`
     /// record, with `probed: false` (the seat is unprobed until a consumer probes it).
     ///
     /// The seat-ceiling gate is [`admit_seat`] (the `-ERANGE` refusal); this constructor
@@ -224,20 +224,20 @@ impl DpioSeat {
         self.cfg
     }
 
-    /// The seat regime (the structural seat type; `dpio.qnt` `DpioSeat.regime`).
+    /// The seat regime (the structural seat type; `dpio_lifecycle.qnt` `DpioSeat.regime`).
     #[must_use]
     pub const fn regime(self) -> SeatRegime {
         self.regime
     }
 
-    /// Whether the kernel driver has probed the seat (`dpio.qnt` `DpioSeat.probed`) — the
+    /// Whether the kernel driver has probed the seat (`dpio_lifecycle.qnt` `DpioSeat.probed`) — the
     /// observation-side flag, set once the driver drew this seat's dpmcp.
     #[must_use]
     pub const fn probed(self) -> bool {
         self.probed
     }
 
-    /// Records that the driver has probed the seat — the `dpio.qnt` `probeDpioAt` `probed`
+    /// Records that the driver has probed the seat — the `dpio_lifecycle.qnt` `probeDpioAt` `probed`
     /// flip, and ONLY that flip. The dpmcp draw the model's `markAllocated` performs
     /// alongside it stays adapter-procedural (`dpaa2-mc`, phase 3; see the module-level
     /// probe-draw note): this method touches no pool and draws nothing — it is an
@@ -246,7 +246,7 @@ impl DpioSeat {
         self.probed = true;
     }
 
-    /// Notification capability — the `dpio.qnt` `dpioNotifyCapable` (`num_priorities != 0`;
+    /// Notification capability — the `dpio_lifecycle.qnt` `dpioNotifyCapable` (`num_priorities != 0`;
     /// DPIO-I3, Breaking). Reads `priorities` ALONE, never `channel_mode`, so the mode is
     /// dead: a `NoChannel` seat with priorities reports capable exactly as a `LocalChannel`
     /// one (`docs/baseline/dpio.md` "Kernel-side behavior"; V-READBACK-1). A validly
@@ -256,7 +256,7 @@ impl DpioSeat {
         self.cfg.priorities.get() != 0
     }
 
-    /// Eight-priority mode — the `dpio.qnt` `dpioEightPriority` (`num_priorities == 8`;
+    /// Eight-priority mode — the `dpio_lifecycle.qnt` `dpioEightPriority` (`num_priorities == 8`;
     /// DPIO-I3). Mode-independent for the same reason as [`notify_capable`](Self::notify_capable):
     /// the driver reads the reported count, not the channel mode.
     #[must_use]
@@ -267,7 +267,7 @@ impl DpioSeat {
 
 // ---- seat arithmetic: regime-typed ceiling, census, and the -ERANGE gate (DPIO-I2) ----
 
-/// The seat ceiling for a regime — the `dpio.qnt` `seatCeiling` with the model's fixed
+/// The seat ceiling for a regime — the `dpio_lifecycle.qnt` `seatCeiling` with the model's fixed
 /// `NUM_CPUS`/`NUM_THREADS` lifted to parameters: [`SeatRegime::KernelSeat`] ⇒ `cpus`
 /// (one dpio per online CPU), [`SeatRegime::DpdkSeat`] ⇒ `2 * threads` (a general and an
 /// ethernet-rx portal per thread; DPIO-I2, ADR-0012). `cpus` is the online-CPU count and
@@ -280,7 +280,7 @@ pub const fn seat_ceiling(regime: SeatRegime, cpus: i64, threads: i64) -> i64 {
     }
 }
 
-/// The seat census for a regime — the `dpio.qnt` `dpioSeatCount` (the count of seats
+/// The seat census for a regime — the `dpio_lifecycle.qnt` `dpioSeatCount` (the count of seats
 /// whose regime matches). The seat, not a pool, is the census unit (DPIO-I2).
 #[must_use]
 pub fn seat_count(seats: &[DpioSeat], regime: SeatRegime) -> i64 {
@@ -350,7 +350,7 @@ pub enum SeatDisposition {
     RebootRequired(SeatResidue),
 }
 
-/// The grow-only seat disposition for a regime — the `dpio.qnt` `seatDisposition`
+/// The grow-only seat disposition for a regime — the `dpio_lifecycle.qnt` `seatDisposition`
 /// (`if observed <= required Converged else RebootRequired`; pool-objects design D4/D10). A
 /// surplus is reported, never reclaimed: the seat teardown the race forbids has no verb to
 /// reach, so the reconciliation path is the ADR-0003 §7 reboot.
@@ -371,7 +371,7 @@ pub const fn seat_disposition(regime: SeatRegime, observed: i64, required: i64) 
 }
 
 /// The typed refusal a create past the regime's seat ceiling raises — the Rust twin of the
-/// disabled `dpio.qnt` `createDpioAt` guard (`dpioSeatCount < seatCeiling`), the `-ERANGE`
+/// disabled `dpio_lifecycle.qnt` `createDpioAt` guard (`dpioSeatCount < seatCeiling`), the `-ERANGE`
 /// shape (`docs/baseline/dpio.md` "Kernel-side behavior": "Number of DPIOs exceeds
 /// `NR_CPUS`"; DPIO-I2). A seat past the ceiling is a disabled create, never a recorded
 /// over-ceiling state — it surfaces to the operator by regime and counts.
@@ -414,7 +414,7 @@ impl From<SeatCeilingExceeded> for Error {
     }
 }
 
-/// The seat-bound create gate — the `dpio.qnt` `createDpioAt` guard
+/// The seat-bound create gate — the `dpio_lifecycle.qnt` `createDpioAt` guard
 /// `dpioSeatCount(dpioSeats, regime) < seatCeiling(regime)` (DPIO-I2). A create is
 /// admitted while the regime's seats are below its ceiling; at the ceiling it is refused
 /// [`SeatCeilingExceeded`] (the `-ERANGE` shape), naming the regime and counts.
@@ -446,7 +446,7 @@ pub fn admit_seat(
 
 #[cfg(test)]
 mod tests {
-    //! Parity of the seat-typed surface with `models/families/dpio.qnt` `dpio_lifecycle`:
+    //! Parity of the seat-typed surface with `models/families/dpio_lifecycle.qnt` `dpio_lifecycle`:
     //! the regime-typed ceilings (`seatCeiling`), the seat census (`dpioSeatCount`), the
     //! seat-bound `-ERANGE` gate (`seatBoundRefusedTest`), the `1..=8` priorities gate
     //! (`createDpioAt`), the mode-dead capability judgment (`DPIO_I3_modeDead` /
@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn seat_disposition_reports_surplus_as_reboot_required() {
-        // dpio.qnt seatResidueReportedTest: two kernel seats vs required one ⇒ reboot-required; equal ⇒ converged.
+        // dpio_lifecycle.qnt seatResidueReportedTest: two kernel seats vs required one ⇒ reboot-required; equal ⇒ converged.
         assert_eq!(
             seat_disposition(SeatRegime::KernelSeat, 2, 1),
             SeatDisposition::RebootRequired(SeatResidue {

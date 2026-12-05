@@ -21,7 +21,7 @@ module intent_main {
   import intent_derive.* from "./derive"
   import intent_refuse.* from "./refuse"
   import intent_invariants.* from "./invariants"
-  import dpdmux_lifecycle as dmx from "../families/dpdmux"
+  import dpdmux_lifecycle as dmx from "../families/dpdmux_lifecycle"
 
   // ---- shared helpers for the derivation runs (task 1.2) ----
 

@@ -1,11 +1,11 @@
 //! The dpsw create surface as compile-time-refined types — the Rust twin of the Quint
-//! create-configure state machine (`models/families/dpsw.qnt` module `dpsw_lifecycle`).
+//! create-configure state machine (`models/families/dpsw_lifecycle.qnt` module `dpsw_lifecycle`).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpsw.rs`
-//! path mirrors that `models/families/dpsw.qnt` quint twin one-to-one (ADR-0018). The
+//! path mirrors that `models/families/dpsw_lifecycle.qnt` quint twin one-to-one (ADR-0018). The
 //! twin lives in module `dpsw_lifecycle`, not `module dpsw`: the thin params face keeps
 //! the generic create-surface names (`CreateCfg`, `Refusal`) out of the corpus-wide `.*`
-//! import, so this Rust module mirrors `dpsw_lifecycle` (model header, `dpsw.qnt`).
+//! import, so this Rust module mirrors `dpsw_lifecycle` (model header, `dpsw_lifecycle.qnt`).
 //!
 //! Authored model-first (quint-is-the-spec, ADR-0002 §3): the sums, payloads and refined
 //! ranges here are structurally isomorphic to the Quint sums — same cases, same payloads,
@@ -29,23 +29,23 @@
 //!
 //! [`DpswCfg::new`] is the only writer. The per-field range envelope is enforced upstream
 //! by the refined newtypes ([`NumIfs`], [`MaxFdbs`], …), which refuse an out-of-envelope
-//! value by name before a record exists; `new` then applies the `dpsw.qnt` `classify`
+//! value by name before a record exists; `new` then applies the `dpsw_lifecycle.qnt` `classify`
 //! verdict in the model's order — the DPSW-I2 ls-addsw vendor shape first (so a vendor
 //! recipe, which is also unbindable, is named by its own refusal), then the general
 //! DPSW-I1 unbindable refusal — and only a kernel-bindable record becomes a [`DpswCfg`]
-//! (`dpsw.qnt` `classify` / `createAt` accepted branch; V-DPSW-4 banked).
+//! (`dpsw_lifecycle.qnt` `classify` / `createAt` accepted branch; V-DPSW-4 banked).
 
 use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::core::error::Error;
 
-// ---- the refined range envelope (dpni `ranged_option!` idiom; `dpsw.qnt` `CreateCfg`) ----
+// ---- the refined range envelope (dpni `ranged_option!` idiom; `dpsw_lifecycle.qnt` `CreateCfg`) ----
 
 /// Mints one refined create-field range type — a `u16` newtype whose only constructor
 /// refuses anything outside the restool create envelope `LO..=HI`.
 ///
-/// This is the range envelope the model documents on the `dpsw.qnt` `CreateCfg` record
+/// This is the range envelope the model documents on the `dpsw_lifecycle.qnt` `CreateCfg` record
 /// fields (restool `--num-ifs`/`--max-fdbs`/…). One distinct type per field so a value
 /// for one field can never be passed for another at [`DpswCfg::new`] (the crate's
 /// newtype-per-slot idiom).
@@ -65,7 +65,7 @@ macro_rules! ranged {
             pub const HI: u16 = $hi;
 
             /// Builds the refined value, refusing anything outside the restool create
-            /// envelope `LO..=HI` (the `dpsw.qnt` `CreateCfg` field range — the range
+            /// envelope `LO..=HI` (the `dpsw_lifecycle.qnt` `CreateCfg` field range — the range
             /// envelope the model documents per field).
             ///
             /// # Errors
@@ -95,35 +95,35 @@ macro_rules! ranged {
 
 ranged! {
     /// `--num-ifs` 1..=65535 — the immutable port count switch-port membership is bounded
-    /// by (`dpsw.qnt` `numIfs`; DPSW-I10). `0` has no MC-default meaning here and is refused.
+    /// by (`dpsw_lifecycle.qnt` `numIfs`; DPSW-I10). `0` has no MC-default meaning here and is refused.
     NumIfs, 1, 65535, "num_ifs"
 }
 ranged! {
-    /// `--max-vlans` 0..=65535 (`0` = MC default) (`dpsw.qnt` `maxVlans`).
+    /// `--max-vlans` 0..=65535 (`0` = MC default) (`dpsw_lifecycle.qnt` `maxVlans`).
     MaxVlans, 0, 65535, "max_vlans"
 }
 ranged! {
-    /// `--max-fdbs` 0..=255 (`dpsw.qnt` `maxFdbs`; the DPSW-I1 bindability law reads
+    /// `--max-fdbs` 0..=255 (`dpsw_lifecycle.qnt` `maxFdbs`; the DPSW-I1 bindability law reads
     /// `max_fdbs >= num_ifs`).
     MaxFdbs, 0, 255, "max_fdbs"
 }
 ranged! {
-    /// `--max-fdb-entries` 0..=65535 (`dpsw.qnt` `maxFdbEntries`).
+    /// `--max-fdb-entries` 0..=65535 (`dpsw_lifecycle.qnt` `maxFdbEntries`).
     MaxFdbEntries, 0, 65535, "max_fdb_entries"
 }
 ranged! {
-    /// `--fdb-aging-time` 0..=65535 (`dpsw.qnt` `fdbAgingTime`).
+    /// `--fdb-aging-time` 0..=65535 (`dpsw_lifecycle.qnt` `fdbAgingTime`).
     FdbAgingTime, 0, 65535, "fdb_aging_time"
 }
 ranged! {
-    /// `--max-fdb-mc-groups` 0..=65535 (`dpsw.qnt` `maxFdbMcGroups`).
+    /// `--max-fdb-mc-groups` 0..=65535 (`dpsw_lifecycle.qnt` `maxFdbMcGroups`).
     MaxFdbMcGroups, 0, 65535, "max_fdb_mc_groups"
 }
 
-// ---- the option vocabulary and the enumerated create fields (`dpsw.qnt` `type DpswOpt` /
+// ---- the option vocabulary and the enumerated create fields (`dpsw_lifecycle.qnt` `type DpswOpt` /
 //      `ComponentType` / `FloodingCfg` / `BroadcastCfg`) ----
 
-/// The seven MC option flags restool exposes for dpsw (`dpsw.qnt` `type DpswOpt`;
+/// The seven MC option flags restool exposes for dpsw (`dpsw_lifecycle.qnt` `type DpswOpt`;
 /// `docs/baseline/dpsw.md` "Option inventory" `--options` row). Only [`CtrlIfDis`](Self::CtrlIfDis)
 /// is load-bearing here: it gates the control interface the kernel bindability predicate
 /// reads (DPSW-I1). The other six are carried for parity with the create surface, never
@@ -146,7 +146,7 @@ pub enum DpswOpt {
     LagDis,
 }
 
-/// The [`DpswOpt`] variant names, in declaration order — the Rust copy of the `dpsw.qnt`
+/// The [`DpswOpt`] variant names, in declaration order — the Rust copy of the `dpsw_lifecycle.qnt`
 /// `type DpswOpt` cases (ADR-0014: an enumeration that restates the model is a linted
 /// copy, kept honest by the exhaustive `match` in [`DpswOpt::name`]).
 pub const DPSW_OPT_VARIANTS: [&str; 7] = [
@@ -160,7 +160,7 @@ pub const DPSW_OPT_VARIANTS: [&str; 7] = [
 ];
 
 impl DpswOpt {
-    /// The whole MC vocabulary — the Rust copy of the `dpsw.qnt` `MC_VOCABULARY` set (the
+    /// The whole MC vocabulary — the Rust copy of the `dpsw_lifecycle.qnt` `MC_VOCABULARY` set (the
     /// seven named flags, no more). A flag outside this array has no variant.
     pub const MC_VOCABULARY: [Self; 7] = [
         Self::FloodingDis,
@@ -187,7 +187,7 @@ impl DpswOpt {
     }
 }
 
-/// The dpsw component type (`dpsw.qnt` `type ComponentType`; restool `--component-type`).
+/// The dpsw component type (`dpsw_lifecycle.qnt` `type ComponentType`; restool `--component-type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ComponentType {
     /// A customer-VLAN bridge component (`C_VLAN`).
@@ -197,7 +197,7 @@ pub enum ComponentType {
 }
 
 /// The [`ComponentType`] variant names, in declaration order — the Rust copy of the
-/// `dpsw.qnt` `type ComponentType` cases (ADR-0014, kept honest by [`ComponentType::name`]).
+/// `dpsw_lifecycle.qnt` `type ComponentType` cases (ADR-0014, kept honest by [`ComponentType::name`]).
 pub const COMPONENT_TYPE_VARIANTS: [&str; 2] = ["CVlan", "SVlan"];
 
 impl ComponentType {
@@ -211,7 +211,7 @@ impl ComponentType {
     }
 }
 
-/// The flooding domain (`dpsw.qnt` `type FloodingCfg`; restool `--flooding-cfg`). The kernel
+/// The flooding domain (`dpsw_lifecycle.qnt` `type FloodingCfg`; restool `--flooding-cfg`). The kernel
 /// bindability law requires [`PerFdb`](Self::PerFdb) (DPSW-I1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FloodingCfg {
@@ -222,7 +222,7 @@ pub enum FloodingCfg {
 }
 
 /// The [`FloodingCfg`] variant names, in declaration order — the Rust copy of the
-/// `dpsw.qnt` `type FloodingCfg` cases (ADR-0014, kept honest by [`FloodingCfg::name`]).
+/// `dpsw_lifecycle.qnt` `type FloodingCfg` cases (ADR-0014, kept honest by [`FloodingCfg::name`]).
 pub const FLOODING_CFG_VARIANTS: [&str; 2] = ["PerVlan", "PerFdb"];
 
 impl FloodingCfg {
@@ -236,7 +236,7 @@ impl FloodingCfg {
     }
 }
 
-/// The broadcast domain (`dpsw.qnt` `type BroadcastCfg`; restool `--broadcast-cfg`). The
+/// The broadcast domain (`dpsw_lifecycle.qnt` `type BroadcastCfg`; restool `--broadcast-cfg`). The
 /// kernel bindability law requires [`PerFdb`](Self::PerFdb) (DPSW-I1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BroadcastCfg {
@@ -247,7 +247,7 @@ pub enum BroadcastCfg {
 }
 
 /// The [`BroadcastCfg`] variant names, in declaration order — the Rust copy of the
-/// `dpsw.qnt` `type BroadcastCfg` cases (ADR-0014, kept honest by [`BroadcastCfg::name`]).
+/// `dpsw_lifecycle.qnt` `type BroadcastCfg` cases (ADR-0014, kept honest by [`BroadcastCfg::name`]).
 pub const BROADCAST_CFG_VARIANTS: [&str; 2] = ["PerObject", "PerFdb"];
 
 impl BroadcastCfg {
@@ -263,7 +263,7 @@ impl BroadcastCfg {
 
 // ---- the reset facet, parameterized CONSERVATIVE (DPSW-I4; ADR-0019 reset facet) ----
 
-/// The DPSW-I4 reset-facet scope (`dpsw.qnt` `type ResetScope`). A bind-time `dpsw_reset`
+/// The DPSW-I4 reset-facet scope (`dpsw_lifecycle.qnt` `type ResetScope`). A bind-time `dpsw_reset`
 /// dismantles MC-default state before the driver rebuilds its own; the flib has no
 /// `set_resetable` analogue, so the scope stays a visible parameter (`docs/baseline/dpsw.md`
 /// "Kernel-side behavior").
@@ -276,7 +276,7 @@ pub enum ResetScope {
 }
 
 /// The [`ResetScope`] variant names, in declaration order — the Rust copy of the
-/// `dpsw.qnt` `type ResetScope` cases (ADR-0014, kept honest by [`ResetScope::name`]).
+/// `dpsw_lifecycle.qnt` `type ResetScope` cases (ADR-0014, kept honest by [`ResetScope::name`]).
 pub const RESET_SCOPE_VARIANTS: [&str; 2] = ["Total", "Partial"];
 
 impl ResetScope {
@@ -290,12 +290,12 @@ impl ResetScope {
     }
 }
 
-/// The DPSW-I4 reset-facet scope, pinned CONSERVATIVE (`dpsw.qnt` `RESET_FACET_SCOPE`): a
+/// The DPSW-I4 reset-facet scope, pinned CONSERVATIVE (`dpsw_lifecycle.qnt` `RESET_FACET_SCOPE`): a
 /// bind-time reset is [`Total`](ResetScope::Total). Refine to [`Partial`](ResetScope::Partial)
 /// when the discovery sitting (dpsw-typestate design D9) measures what reset preserves.
 pub const RESET_FACET_SCOPE: ResetScope = ResetScope::Total;
 
-/// MC-default state after a bind-time reset (`dpsw.qnt` `mcDefaultsAfterReset`; DPSW-I4): a
+/// MC-default state after a bind-time reset (`dpsw_lifecycle.qnt` `mcDefaultsAfterReset`; DPSW-I4): a
 /// total reset dismantles it (`false`); a partial reset leaves it as found (`before`).
 #[must_use]
 pub const fn mc_defaults_after_reset(before: bool) -> bool {
@@ -305,10 +305,10 @@ pub const fn mc_defaults_after_reset(before: bool) -> bool {
     }
 }
 
-// ---- the create-time refusals (`dpsw.qnt` `type Refusal`; DPSW-I1/I2) ----
+// ---- the create-time refusals (`dpsw_lifecycle.qnt` `type Refusal`; DPSW-I1/I2) ----
 
 /// The two create-time refusals a non-bindable dpsw create block earns, refused by name
-/// before any switch exists (`dpsw.qnt` `type Refusal`; `docs/baseline/dpsw.md`
+/// before any switch exists (`dpsw_lifecycle.qnt` `type Refusal`; `docs/baseline/dpsw.md`
 /// "Kernel-side behavior", V-DPSW-4 banked). The Rust twin of the model's
 /// `Outcome = Accepted | Refused(Refusal)` is `Result<DpswCfg, Refusal>`: the accepted
 /// branch is the constructed block, the refused branch is this sum. Folds into the crate
@@ -328,7 +328,7 @@ pub enum Refusal {
     UnbindableCfg,
 }
 
-/// The [`Refusal`] variant names, in declaration order — the Rust copy of the `dpsw.qnt`
+/// The [`Refusal`] variant names, in declaration order — the Rust copy of the `dpsw_lifecycle.qnt`
 /// `type Refusal` cases (ADR-0014, kept honest by the exhaustive `match` in [`Refusal::name`]).
 pub const REFUSAL_VARIANTS: [&str; 2] = ["VendorRecipeShape", "UnbindableCfg"];
 
@@ -370,51 +370,51 @@ impl From<Refusal> for Error {
     }
 }
 
-// ---- the twelve-field create record (`dpsw.qnt` `type CreateCfg`) ----
+// ---- the twelve-field create record (`dpsw_lifecycle.qnt` `type CreateCfg`) ----
 
 /// The twelve-field dpsw create record a caller supplies to [`DpswCfg::new`] — the Rust twin
-/// of the `dpsw.qnt` `type CreateCfg` the model's `classify`/`createAt` take. The range
+/// of the `dpsw_lifecycle.qnt` `type CreateCfg` the model's `classify`/`createAt` take. The range
 /// envelope is already satisfied field-by-field by the refined newtypes; `new` adds the
 /// DPSW-I1/I2 classification and freezes the accepted record inside an immutable [`DpswCfg`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DpswCreate {
-    /// `--num-ifs` — the immutable port count (`dpsw.qnt` `numIfs`; DPSW-I10).
+    /// `--num-ifs` — the immutable port count (`dpsw_lifecycle.qnt` `numIfs`; DPSW-I10).
     pub num_ifs: NumIfs,
-    /// `--options` — the seven-flag MC vocabulary (`dpsw.qnt` `options`).
+    /// `--options` — the seven-flag MC vocabulary (`dpsw_lifecycle.qnt` `options`).
     pub options: BTreeSet<DpswOpt>,
-    /// `--max-vlans` 0..=65535 (`dpsw.qnt` `maxVlans`).
+    /// `--max-vlans` 0..=65535 (`dpsw_lifecycle.qnt` `maxVlans`).
     pub max_vlans: MaxVlans,
-    /// `--max-fdbs` 0..=255 (`dpsw.qnt` `maxFdbs`; DPSW-I1 reads `>= num_ifs`).
+    /// `--max-fdbs` 0..=255 (`dpsw_lifecycle.qnt` `maxFdbs`; DPSW-I1 reads `>= num_ifs`).
     pub max_fdbs: MaxFdbs,
-    /// `--max-fdb-entries` 0..=65535 (`dpsw.qnt` `maxFdbEntries`).
+    /// `--max-fdb-entries` 0..=65535 (`dpsw_lifecycle.qnt` `maxFdbEntries`).
     pub max_fdb_entries: MaxFdbEntries,
-    /// `--fdb-aging-time` 0..=65535 (`dpsw.qnt` `fdbAgingTime`).
+    /// `--fdb-aging-time` 0..=65535 (`dpsw_lifecycle.qnt` `fdbAgingTime`).
     pub fdb_aging_time: FdbAgingTime,
-    /// `--max-fdb-mc-groups` 0..=65535 (`dpsw.qnt` `maxFdbMcGroups`).
+    /// `--max-fdb-mc-groups` 0..=65535 (`dpsw_lifecycle.qnt` `maxFdbMcGroups`).
     pub max_fdb_mc_groups: MaxFdbMcGroups,
-    /// `--mem-size` — a dead/undocumented field, never observed (`dpsw.qnt` `memSize`; one of
+    /// `--mem-size` — a dead/undocumented field, never observed (`dpsw_lifecycle.qnt` `memSize`; one of
     /// the two unobservable fields the census signature drops).
     pub mem_size: u32,
-    /// `--component-type` (`dpsw.qnt` `componentType`).
+    /// `--component-type` (`dpsw_lifecycle.qnt` `componentType`).
     pub component_type: ComponentType,
-    /// `--flooding-cfg` (`dpsw.qnt` `floodingCfg`; DPSW-I1 requires `PER_FDB`).
+    /// `--flooding-cfg` (`dpsw_lifecycle.qnt` `floodingCfg`; DPSW-I1 requires `PER_FDB`).
     pub flooding_cfg: FloodingCfg,
-    /// `--broadcast-cfg` (`dpsw.qnt` `broadcastCfg`; DPSW-I1 requires `PER_FDB`).
+    /// `--broadcast-cfg` (`dpsw_lifecycle.qnt` `broadcastCfg`; DPSW-I1 requires `PER_FDB`).
     pub broadcast_cfg: BroadcastCfg,
-    /// A dead flib field, never settable or printed (`dpsw.qnt` `maxMetersPerIf`; the second
+    /// A dead flib field, never settable or printed (`dpsw_lifecycle.qnt` `maxMetersPerIf`; the second
     /// unobservable field the census signature drops).
     pub max_meters_per_if: u32,
 }
 
 impl DpswCreate {
-    /// Whether the control interface is enabled (`dpsw.qnt` `ctrlIfEnabled`): enabled unless
+    /// Whether the control interface is enabled (`dpsw_lifecycle.qnt` `ctrlIfEnabled`): enabled unless
     /// [`DpswOpt::CtrlIfDis`] is set (DPSW-I1).
     #[must_use]
     fn ctrl_if_enabled(&self) -> bool {
         !self.options.contains(&DpswOpt::CtrlIfDis)
     }
 
-    /// Whether the kernel driver (`fsl_dpaa2_switch`) binds this shape (`dpsw.qnt`
+    /// Whether the kernel driver (`fsl_dpaa2_switch`) binds this shape (`dpsw_lifecycle.qnt`
     /// `kernelBindable`; DPSW-I1): the control interface enabled, flooding AND broadcast
     /// `PER_FDB`, and `max_fdbs` covering the per-port FDB count (`max_fdbs >= num_ifs`).
     #[must_use]
@@ -425,7 +425,7 @@ impl DpswCreate {
             && self.max_fdbs.get() >= self.num_ifs.get()
     }
 
-    /// Whether this is the ls-addsw default shape (`dpsw.qnt` `isVendorRecipeShape`;
+    /// Whether this is the ls-addsw default shape (`dpsw_lifecycle.qnt` `isVendorRecipeShape`;
     /// DPSW-I2): `PER_VLAN` flooding + `PER_OBJECT` broadcast. The vendor recipe is not an
     /// oracle, so it is a refused shape, never a created switch.
     #[must_use]
@@ -435,7 +435,7 @@ impl DpswCreate {
 }
 
 /// The validated dpsw create block — a kernel-bindable [`DpswCreate`] frozen immutable
-/// (`dpsw.qnt` the `Switch` payload / `classify` accepted branch; `docs/baseline/dpsw.md`
+/// (`dpsw_lifecycle.qnt` the `Switch` payload / `classify` accepted branch; `docs/baseline/dpsw.md`
 /// "Attribute mutability").
 ///
 /// The record is private and there is no setter, so a block cannot change after
@@ -458,7 +458,7 @@ pub struct DpswCfg {
 }
 
 impl DpswCfg {
-    /// Builds a create block, refusing a non-bindable one by name (`dpsw.qnt` `classify` +
+    /// Builds a create block, refusing a non-bindable one by name (`dpsw_lifecycle.qnt` `classify` +
     /// `createAt`, accepted branch). The range envelope is already satisfied by the refined
     /// newtypes in [`DpswCreate`]; the DPSW-I2 ls-addsw vendor shape is checked first (so a
     /// vendor recipe, which is also unbindable, is named by its own refusal), then the
@@ -479,7 +479,7 @@ impl DpswCfg {
         Ok(Self { create })
     }
 
-    /// The immutable port count (`dpsw.qnt` `numIfs`; DPSW-I10).
+    /// The immutable port count (`dpsw_lifecycle.qnt` `numIfs`; DPSW-I10).
     #[must_use]
     pub const fn num_ifs(&self) -> u16 {
         self.create.num_ifs.get()
@@ -491,49 +491,49 @@ impl DpswCfg {
         &self.create.options
     }
 
-    /// `--max-vlans` (`dpsw.qnt` `maxVlans`).
+    /// `--max-vlans` (`dpsw_lifecycle.qnt` `maxVlans`).
     #[must_use]
     pub const fn max_vlans(&self) -> u16 {
         self.create.max_vlans.get()
     }
 
-    /// `--max-fdbs` (`dpsw.qnt` `maxFdbs`).
+    /// `--max-fdbs` (`dpsw_lifecycle.qnt` `maxFdbs`).
     #[must_use]
     pub const fn max_fdbs(&self) -> u16 {
         self.create.max_fdbs.get()
     }
 
-    /// `--max-fdb-entries` (`dpsw.qnt` `maxFdbEntries`).
+    /// `--max-fdb-entries` (`dpsw_lifecycle.qnt` `maxFdbEntries`).
     #[must_use]
     pub const fn max_fdb_entries(&self) -> u16 {
         self.create.max_fdb_entries.get()
     }
 
-    /// `--fdb-aging-time` (`dpsw.qnt` `fdbAgingTime`).
+    /// `--fdb-aging-time` (`dpsw_lifecycle.qnt` `fdbAgingTime`).
     #[must_use]
     pub const fn fdb_aging_time(&self) -> u16 {
         self.create.fdb_aging_time.get()
     }
 
-    /// `--max-fdb-mc-groups` (`dpsw.qnt` `maxFdbMcGroups`).
+    /// `--max-fdb-mc-groups` (`dpsw_lifecycle.qnt` `maxFdbMcGroups`).
     #[must_use]
     pub const fn max_fdb_mc_groups(&self) -> u16 {
         self.create.max_fdb_mc_groups.get()
     }
 
-    /// `--component-type` (`dpsw.qnt` `componentType`).
+    /// `--component-type` (`dpsw_lifecycle.qnt` `componentType`).
     #[must_use]
     pub const fn component_type(&self) -> ComponentType {
         self.create.component_type
     }
 
-    /// `--flooding-cfg` (`dpsw.qnt` `floodingCfg`).
+    /// `--flooding-cfg` (`dpsw_lifecycle.qnt` `floodingCfg`).
     #[must_use]
     pub const fn flooding_cfg(&self) -> FloodingCfg {
         self.create.flooding_cfg
     }
 
-    /// `--broadcast-cfg` (`dpsw.qnt` `broadcastCfg`).
+    /// `--broadcast-cfg` (`dpsw_lifecycle.qnt` `broadcastCfg`).
     #[must_use]
     pub const fn broadcast_cfg(&self) -> BroadcastCfg {
         self.create.broadcast_cfg
@@ -547,7 +547,7 @@ impl DpswCfg {
 /// blanks its whole decoded option list on an unknown bit (`docs/baseline/dpsw.md` "Command
 /// surface"); when the portal decode recovers that bit, it rides here attributed, display-only,
 /// never merged into the named [`DpswOpt`] flags. dpsw-local: the dpseci twin is
-/// `dpseci.qnt`-anchored, so the families stay isomorphic, not shared (dpsw-typestate design D6).
+/// `dpseci_lifecycle.qnt`-anchored, so the families stay isomorphic, not shared (dpsw-typestate design D6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RawEscape(u32);
 
@@ -681,10 +681,10 @@ impl CounterReadout {
     }
 }
 
-// ---- the P1 phase machine types (dpsw-typestate design D2; `dpsw.qnt` `SwitchPhase` /
+// ---- the P1 phase machine types (dpsw-typestate design D2; `dpsw_lifecycle.qnt` `SwitchPhase` /
 //      `SwitchData`) ----
 
-/// The switch phase (`dpsw.qnt` `type SwitchPhase`): created (MC-default state intact, not
+/// The switch phase (`dpsw_lifecycle.qnt` `type SwitchPhase`): created (MC-default state intact, not
 /// yet bound), deferred (the probe ran but the container pool lacked the dpbp — still
 /// unbound, no draw, no reset: the silent `-EPROBE_DEFER` face, DPSW-I9), or bound (kernel
 /// bound, reset facet applied, DPSW-I4). There is no failure phase for starvation: a starved
@@ -702,7 +702,7 @@ pub enum SwitchPhase {
 }
 
 /// The [`SwitchPhase`] variant names, in declaration order — the Rust copy of the
-/// `dpsw.qnt` `type SwitchPhase` cases (ADR-0014, kept honest by [`SwitchPhase::name`]).
+/// `dpsw_lifecycle.qnt` `type SwitchPhase` cases (ADR-0014, kept honest by [`SwitchPhase::name`]).
 pub const SWITCH_PHASE_VARIANTS: [&str; 3] = ["Created", "Deferred", "Bound"];
 
 impl SwitchPhase {
@@ -717,23 +717,23 @@ impl SwitchPhase {
     }
 }
 
-/// A created switch (`dpsw.qnt` `type SwitchData`): its immutable [`DpswCfg`], its phase, and
+/// A created switch (`dpsw_lifecycle.qnt` `type SwitchData`): its immutable [`DpswCfg`], its phase, and
 /// whether MC-default state (VLAN 1, FDB 0) still stands — dismantled by the bind-time reset
 /// (DPSW-I4). A [`Deferred`](SwitchPhase::Deferred) switch is unbound, took no draw, and left
 /// its MC-default state untouched — no reset ran (DPSW-I9, defer-not-fail).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwitchData {
-    /// The immutable create block (`dpsw.qnt` `cfg`).
+    /// The immutable create block (`dpsw_lifecycle.qnt` `cfg`).
     pub cfg: DpswCfg,
-    /// The switch phase (`dpsw.qnt` `phase`).
+    /// The switch phase (`dpsw_lifecycle.qnt` `phase`).
     pub phase: SwitchPhase,
-    /// Whether MC-default state still stands (`dpsw.qnt` `mcDefaults`; DPSW-I4).
+    /// Whether MC-default state still stands (`dpsw_lifecycle.qnt` `mcDefaults`; DPSW-I4).
     pub mc_defaults: bool,
 }
 
 #[cfg(test)]
 mod tests {
-    //! Parity of the create-surface sums with `models/families/dpsw.qnt` `dpsw_lifecycle`,
+    //! Parity of the create-surface sums with `models/families/dpsw_lifecycle.qnt` `dpsw_lifecycle`,
     //! the DPSW-I1/I2 classify-order refusals, the range envelope, and the DPSW-I4 reset
     //! facet. The compile-time immutability of the create block is witnessed by the
     //! `compile_fail` doctest on [`DpswCfg`].
@@ -810,9 +810,9 @@ mod tests {
         assert_eq!(SWITCH_PHASE_VARIANTS.len(), 3);
     }
 
-    // ---- a kernel-bindable builder, varied per refusal (`dpsw.qnt` sample cfgs) ----
+    // ---- a kernel-bindable builder, varied per refusal (`dpsw_lifecycle.qnt` sample cfgs) ----
 
-    /// The one kernel-bindable shape (`dpsw.qnt` `BINDABLE_CFG`), with the varying
+    /// The one kernel-bindable shape (`dpsw_lifecycle.qnt` `BINDABLE_CFG`), with the varying
     /// bindability fields as parameters so each DPSW-I1/I2 facet can be isolated.
     fn create(
         num_ifs: u16,
@@ -847,11 +847,11 @@ mod tests {
         )
     }
 
-    // ---- the create verdict (`dpsw.qnt` `classify` / `createBindableAcceptedTest`) ----
+    // ---- the create verdict (`dpsw_lifecycle.qnt` `classify` / `createBindableAcceptedTest`) ----
 
     #[test]
     fn bindable_block_is_accepted_and_carries_its_fields() {
-        // dpsw.qnt `createBindableAcceptedTest`: the 2-port bindable shape is accepted and
+        // dpsw_lifecycle.qnt `createBindableAcceptedTest`: the 2-port bindable shape is accepted and
         // reads back verbatim.
         let cfg = DpswCfg::new(bindable()).expect("the bindable shape passes DPSW-I1");
         assert_eq!(cfg.num_ifs(), 2);
@@ -868,7 +868,7 @@ mod tests {
 
     #[test]
     fn ctrl_if_disabled_is_refused_unbindable() {
-        // dpsw.qnt `ctrlIfDisabledRefusedTest` / `NO_CTRLIF_CFG`: CTRL_IF_DIS set ⇒ DPSW-I1.
+        // dpsw_lifecycle.qnt `ctrlIfDisabledRefusedTest` / `NO_CTRLIF_CFG`: CTRL_IF_DIS set ⇒ DPSW-I1.
         let mut opts = BTreeSet::new();
         opts.insert(DpswOpt::CtrlIfDis);
         let err = DpswCfg::new(create(
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn flooding_per_vlan_is_refused_unbindable() {
-        // dpsw.qnt `kernelBindable`: flooding not PER_FDB ⇒ DPSW-I1 (broadcast PER_FDB keeps
+        // dpsw_lifecycle.qnt `kernelBindable`: flooding not PER_FDB ⇒ DPSW-I1 (broadcast PER_FDB keeps
         // it off the vendor-recipe shape).
         let err = DpswCfg::new(create(
             2,
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn broadcast_per_object_is_refused_unbindable() {
-        // dpsw.qnt `kernelBindable`: broadcast not PER_FDB ⇒ DPSW-I1 (flooding PER_FDB keeps
+        // dpsw_lifecycle.qnt `kernelBindable`: broadcast not PER_FDB ⇒ DPSW-I1 (flooding PER_FDB keeps
         // it off the vendor-recipe shape).
         let err = DpswCfg::new(create(
             2,
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn few_fdbs_is_refused_unbindable() {
-        // dpsw.qnt `fewFdbsRefusedTest` / `FEW_FDBS_CFG`: max_fdbs below num_ifs ⇒ DPSW-I1.
+        // dpsw_lifecycle.qnt `fewFdbsRefusedTest` / `FEW_FDBS_CFG`: max_fdbs below num_ifs ⇒ DPSW-I1.
         let err = DpswCfg::new(create(
             4,
             BTreeSet::new(),
@@ -928,7 +928,7 @@ mod tests {
 
     #[test]
     fn vendor_recipe_shape_is_refused_by_its_own_name() {
-        // dpsw.qnt `vendorRecipeRefusedTest` / `VENDOR_RECIPE_CFG`: PER_VLAN + PER_OBJECT is
+        // dpsw_lifecycle.qnt `vendorRecipeRefusedTest` / `VENDOR_RECIPE_CFG`: PER_VLAN + PER_OBJECT is
         // DPSW-I2 — and because classify checks the vendor shape before the general
         // unbindable clause, the also-unbindable recipe is named VendorRecipeShape, not
         // UnbindableCfg.
@@ -953,11 +953,11 @@ mod tests {
         }
     }
 
-    // ---- the range envelope (the refined newtypes; `dpsw.qnt` `CreateCfg` field ranges) ----
+    // ---- the range envelope (the refined newtypes; `dpsw_lifecycle.qnt` `CreateCfg` field ranges) ----
 
     #[test]
     fn num_ifs_zero_is_out_of_envelope() {
-        // dpsw.qnt `numIfs` range 1..=65535: 0 has no MC-default meaning and is refused.
+        // dpsw_lifecycle.qnt `numIfs` range 1..=65535: 0 has no MC-default meaning and is refused.
         let err = NumIfs::new(0).unwrap_err();
         match err {
             Error::Config(msg) => assert!(msg.contains("num_ifs") && msg.contains("1..=65535")),
@@ -969,7 +969,7 @@ mod tests {
 
     #[test]
     fn max_fdbs_above_255_is_out_of_envelope() {
-        // dpsw.qnt `maxFdbs` range 0..=255: 256 is refused, 0 and 255 construct.
+        // dpsw_lifecycle.qnt `maxFdbs` range 0..=255: 256 is refused, 0 and 255 construct.
         let err = MaxFdbs::new(256).unwrap_err();
         match err {
             Error::Config(msg) => assert!(msg.contains("max_fdbs") && msg.contains("0..=255")),
@@ -979,11 +979,11 @@ mod tests {
         assert!(MaxFdbs::new(255).is_ok());
     }
 
-    // ---- DPSW-I1 ctrl-if facet and DPSW-I4 reset facet (`dpsw.qnt` pure twins) ----
+    // ---- DPSW-I1 ctrl-if facet and DPSW-I4 reset facet (`dpsw_lifecycle.qnt` pure twins) ----
 
     #[test]
     fn ctrl_if_enabled_tracks_the_flag() {
-        // dpsw.qnt `ctrlIfEnabled`: enabled unless CTRL_IF_DIS is set.
+        // dpsw_lifecycle.qnt `ctrlIfEnabled`: enabled unless CTRL_IF_DIS is set.
         assert!(bindable().ctrl_if_enabled());
         let mut opts = BTreeSet::new();
         opts.insert(DpswOpt::CtrlIfDis);
@@ -993,7 +993,7 @@ mod tests {
 
     #[test]
     fn reset_facet_is_total_by_default() {
-        // dpsw.qnt `resetFacetTotalTest` / `mcDefaultsAfterReset`: under the CONSERVATIVE
+        // dpsw_lifecycle.qnt `resetFacetTotalTest` / `mcDefaultsAfterReset`: under the CONSERVATIVE
         // total scope no pre-bind MC-default state survives the bind (DPSW-I4).
         assert_eq!(RESET_FACET_SCOPE, ResetScope::Total);
         assert!(!mc_defaults_after_reset(true));
@@ -1002,7 +1002,7 @@ mod tests {
 
     #[test]
     fn switch_data_carries_the_bound_phase_and_reset_defaults() {
-        // dpsw.qnt `SwitchData`: a bound switch applies the reset facet to its MC-default
+        // dpsw_lifecycle.qnt `SwitchData`: a bound switch applies the reset facet to its MC-default
         // state; a deferred switch leaves it untouched (DPSW-I9 defer-not-fail).
         let cfg = DpswCfg::new(bindable()).unwrap();
         let bound = SwitchData {

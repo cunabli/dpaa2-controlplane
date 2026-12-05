@@ -143,7 +143,7 @@ fn plan_present(
 
     // MAC: actuate on mismatch, or assert-and-report (design D9; ADR-0006). A `None`/zero
     // read-back is the bind-window transient (`mac_read_back_observed`): the model lands the
-    // unset MAC as ZERO_MAC until a setter writes it (dpni.qnt:673-676), so both arms skip it
+    // unset MAC as ZERO_MAC until a setter writes it (dpni_scenario.qnt:673-676), so both arms skip it
     // this run and the level-triggered next run judges the real read-back (MERGED-4).
     if let Some(mac) = port.mac {
         match port.mac_mode {

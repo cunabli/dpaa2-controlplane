@@ -1,5 +1,5 @@
 //! Reader for frozen dpni create-surface ITF traces (`models/traces/families/dpni/*.itf.json`,
-//! emitted by `models/families/dpni.qnt` module `dpni_scenario` via `pnpm model:freeze-dpni`).
+//! emitted by `models/families/dpni_scenario.qnt` module `dpni_scenario` via `pnpm model:freeze-dpni`).
 //!
 //! The stepped-machine twin of the dprc reader ([`crate::intent::dprc_itf`]): the `world` var
 //! walks a directed create → read-back → primary-MAC scenario, and this reader reduces
@@ -34,7 +34,7 @@ use dpaa2_api::families::dpni::{
 
 use crate::itf::{field, num, set_items, tag};
 
-/// The dpni create state (`dpni.qnt` `type DpniState`), carrying the full decoded create
+/// The dpni create state (`dpni_lifecycle.qnt` `type DpniState`), carrying the full decoded create
 /// block for a created dpni.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DpniPhase {
@@ -149,7 +149,7 @@ fn create_cfg(v: &Value) -> Result<DpniCfg, String> {
     })
 }
 
-/// The dpni create state (`dpni.qnt` `type DpniState`).
+/// The dpni create state (`dpni_lifecycle.qnt` `type DpniState`).
 fn dpni_phase(v: &Value) -> Result<DpniPhase, String> {
     Ok(match tag(v)? {
         "Absent" => DpniPhase::Absent,

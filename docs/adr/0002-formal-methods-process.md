@@ -201,12 +201,12 @@ doc stating "the lock strip dominates, so no allocation or duplicate check
 is reached" (`crates/dpaa2-api/src/dprc.rs:940`). The model orders the
 enabling precondition first: `createResidentAt` conjoins
 `not(residents.exists(r => r.id == id))` **before** the lock branch
-(`models/families/dprc.qnt:326-340`), so a duplicate id under lock is a
+(`models/families/dprc_lifecycle.qnt:295-309`), so a duplicate id under lock is a
 *disabled* action — it fires no transition and mints no status — while a
 fresh id under lock is *enabled* and refused `0x4`.
 
 Directed quint evidence confirms the model side. A REPL session on
-`models/families/dprc.qnt::dprc_lifecycle` drove `init` →
+`models/families/dprc_lifecycle.qnt::dprc_lifecycle` drove `init` →
 `createContainerWith(DEFAULT_OPTIONS)` → `createResidentAt(1)` →
 `lockHierarchy`, then evaluated the two creates against the locked child
 holding resident 1: `createResidentAt(1)` returned `false` (disabled — the
@@ -241,7 +241,7 @@ VFIO face (PASS2-F6). The Rust `bind_vfio`/`unbind_vfio`
 container is already in the target bind state** ("a no-op if already
 bound. Always accepted"), whereas the model's `bindVfio` is *disabled*
 unless the container is `Plugged(Unbound)` and `unbindVfio` disabled
-unless `Plugged(Bound)` (`models/families/dprc.qnt:426-431`): an accepted
+unless `Plugged(Bound)` (`models/families/dprc_lifecycle.qnt:426-431`): an accepted
 transition exists in Rust that has no enabled model counterpart.
 
 This is a **deliberate idempotent refinement**, not a conformance bug.

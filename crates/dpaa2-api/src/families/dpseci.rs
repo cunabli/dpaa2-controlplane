@@ -1,13 +1,13 @@
 //! The dpseci create surface as compile-time-refined types — the Rust twin of the
-//! Quint create-option state machine (`models/families/dpseci.qnt` module
+//! Quint create-option state machine (`models/families/dpseci_lifecycle.qnt` module
 //! `dpseci_lifecycle`).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpseci.rs`
-//! path mirrors that `models/families/dpseci.qnt` quint twin one-to-one (ADR-0018). The
+//! path mirrors that `models/families/dpseci_lifecycle.qnt` quint twin one-to-one (ADR-0018). The
 //! twin lives in module `dpseci_lifecycle`, not `module dpseci`: the thin params face
 //! `module dpseci` keeps the generic create-surface names (`CreateCfg`, `OptionMask`,
 //! `RawEscape`) out of the corpus-wide `.*` import, so this Rust module mirrors
-//! `dpseci_lifecycle` (model header, `dpseci.qnt`).
+//! `dpseci_lifecycle` (model header, `dpseci_lifecycle.qnt`).
 //!
 //! Authored model-first (quint-is-the-spec, ADR-0002 §3): the sums, payloads and refined
 //! ranges here are structurally isomorphic to the Quint sums — same cases, same payloads,
@@ -44,7 +44,7 @@ use crate::core::error::Error;
 
 // ---- the option mask: named MC vocabulary plus the provenance-carrying escape ----
 
-/// The closed MC option vocabulary restool accepts for dpseci (`dpseci.qnt` `type
+/// The closed MC option vocabulary restool accepts for dpseci (`dpseci_lifecycle.qnt` `type
 /// DpseciOpt`; `docs/baseline/dpseci.md` "Option inventory": `HAS_CG` 0x20, `HAS_OPR`
 /// 0x40, `OPR_SHARED` 0x80). These are the three verified bits — the deployed dprc-script
 /// sets all three (the vendor default), the kernel DPL sets `HAS_CG` only. A bit outside
@@ -62,12 +62,12 @@ pub enum DpseciOpt {
 }
 
 /// The [`DpseciOpt`] variant names, in declaration order — the Rust copy of the
-/// `dpseci.qnt` `type DpseciOpt` cases (ADR-0014: an enumeration that restates the model
+/// `dpseci_lifecycle.qnt` `type DpseciOpt` cases (ADR-0014: an enumeration that restates the model
 /// is a linted copy, kept honest by the exhaustive `match` in [`DpseciOpt::name`]).
 pub const DPSECI_OPT_VARIANTS: [&str; 3] = ["HasCg", "HasOpr", "OprShared"];
 
 impl DpseciOpt {
-    /// The whole MC vocabulary — the Rust copy of the `dpseci.qnt` `MC_VOCABULARY` set
+    /// The whole MC vocabulary — the Rust copy of the `dpseci_lifecycle.qnt` `MC_VOCABULARY` set
     /// (the three named flags, no more). A flag outside this array has no variant, so it
     /// is unrepresentable by construct.
     pub const MC_VOCABULARY: [Self; 3] = [Self::HasCg, Self::HasOpr, Self::OprShared];
@@ -84,7 +84,7 @@ impl DpseciOpt {
 }
 
 /// The raw-mask escape — a provenance-carrying constructor, **not** a backdoor
-/// (`dpseci.qnt` `type RawEscape = RawBits(int)`; dpni `OptionMask` idiom).
+/// (`dpseci_lifecycle.qnt` `type RawEscape = RawBits(int)`; dpni `OptionMask` idiom).
 ///
 /// restool's `--options` parser falls back to `strtoull` on an unrecognized token, so an
 /// arbitrary hex bit reaches the MC unnamed (`docs/baseline/dpseci.md` "Option inventory":
@@ -96,7 +96,7 @@ impl DpseciOpt {
 pub struct RawEscape(u32);
 
 impl RawEscape {
-    /// Builds an escape carrying the raw mask bit (`dpseci.qnt` `RawBits`). The only path
+    /// Builds an escape carrying the raw mask bit (`dpseci_lifecycle.qnt` `RawBits`). The only path
     /// a raw mask bit reaches a mask, so a create can request an unnamed bit and it stays
     /// attributed as an escape, distinct from the named vocabulary.
     #[must_use]
@@ -104,7 +104,7 @@ impl RawEscape {
         Self(bits)
     }
 
-    /// The raw mask bit this escape carries (`dpseci.qnt` `rawValue`).
+    /// The raw mask bit this escape carries (`dpseci_lifecycle.qnt` `rawValue`).
     #[must_use]
     pub const fn raw_value(self) -> u32 {
         self.0
@@ -112,7 +112,7 @@ impl RawEscape {
 }
 
 /// The options mask — a typed set over the MC vocabulary plus the raw escapes
-/// (`dpseci.qnt` `type OptionMask`). The shim emits the raw mask it computes itself, so
+/// (`dpseci_lifecycle.qnt` `type OptionMask`). The shim emits the raw mask it computes itself, so
 /// the two halves are the single source.
 ///
 /// Built additively from [`OptionMask::empty`]; there is no path that admits an unnamed
@@ -124,7 +124,7 @@ pub struct OptionMask {
 }
 
 impl OptionMask {
-    /// The empty mask — no options set, so `0` on the wire (`dpseci.qnt` `Set()`/`Set()`).
+    /// The empty mask — no options set, so `0` on the wire (`dpseci_lifecycle.qnt` `Set()`/`Set()`).
     #[must_use]
     pub fn empty() -> Self {
         Self::default()
@@ -170,10 +170,10 @@ impl OptionMask {
     }
 }
 
-// ---- the restool-parser refusals (dpseci.qnt `type Refusal`; V-DPSECI-1 rev 1) ----
+// ---- the restool-parser refusals (dpseci_lifecycle.qnt `type Refusal`; V-DPSECI-1 rev 1) ----
 
 /// The three restool-parser refusals a malformed dpseci create block earns, refused by
-/// name before any MC command is built (`dpseci.qnt` `type Refusal`;
+/// name before any MC command is built (`dpseci_lifecycle.qnt` `type Refusal`;
 /// `docs/baseline/dpseci.md` "Option inventory", V-DPSECI-1 rev 1 — exit 234 at restool's
 /// own parser). The Rust twin of the model's `Outcome = Accepted | Refused(Refusal)` is
 /// `Result<DpseciCfg, Refusal>`: the accepted branch is the constructed block, the refused
@@ -190,7 +190,7 @@ pub enum Refusal {
 }
 
 /// The [`Refusal`] variant names, in declaration order — the Rust copy of the
-/// `dpseci.qnt` `type Refusal` cases (ADR-0014: an enumeration that restates the model is
+/// `dpseci_lifecycle.qnt` `type Refusal` cases (ADR-0014: an enumeration that restates the model is
 /// a linted copy, kept honest by the exhaustive `match` in [`Refusal::name`]).
 pub const REFUSAL_VARIANTS: [&str; 3] = [
     "QueueCountOutOfRange",
@@ -244,7 +244,7 @@ impl From<Refusal> for Error {
 // ---- the immutable create block (dpseci-typestate design D1; DPSECI-I1) ----
 
 /// The validated dpseci create block — the options mask, the queue count and the
-/// per-queue priorities as one immutable record (`dpseci.qnt` `type CreateCfg`;
+/// per-queue priorities as one immutable record (`dpseci_lifecycle.qnt` `type CreateCfg`;
 /// `docs/baseline/dpseci.md` "Option inventory" / "Attribute mutability").
 ///
 /// Every field is private and there is no setter, so a block cannot change after
@@ -282,7 +282,7 @@ impl DpseciCfg {
     /// inventory": each 1–8; a priority above 8 is refused).
     pub const MAX_PRIORITY: u8 = 8;
 
-    /// Builds a create block, refusing a malformed one by name (`dpseci.qnt` `classify` +
+    /// Builds a create block, refusing a malformed one by name (`dpseci_lifecycle.qnt` `classify` +
     /// `createAt`, accepted branch). Checks run in restool's own parse order — the queue
     /// envelope first, then the priority count match, then the per-entry range — so the
     /// refusal a caller sees is the one restool's parser would raise first (V-DPSECI-1
@@ -337,7 +337,7 @@ impl DpseciCfg {
     }
 
     /// Whether this block carries the congestion backstop — present iff `HAS_CG` was set at
-    /// create (`dpseci.qnt` `congestionBackstop`; DPSECI-I4). A pure function of the create
+    /// create (`dpseci_lifecycle.qnt` `congestionBackstop`; DPSECI-I4). A pure function of the create
     /// options and nothing else: the block is immutable, so no later operation can mint or
     /// drop it (`docs/baseline/dpseci.md` "Kernel-side behavior": congestion is configured
     /// only when the object has `HAS_CG`).
@@ -349,7 +349,7 @@ impl DpseciCfg {
 
 #[cfg(test)]
 mod tests {
-    //! Parity of the create-surface sums with `models/families/dpseci.qnt`
+    //! Parity of the create-surface sums with `models/families/dpseci_lifecycle.qnt`
     //! `dpseci_lifecycle`, the classify-order refusals, the raw-escape provenance, the
     //! congestion birth capability, and the two board-verified profiles. The compile-time
     //! immutability of the create block is witnessed by the `compile_fail` doctest on
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn dpseci_opt_variants_match_the_enum_and_vocabulary() {
-        // dpseci.qnt `type DpseciOpt` / `MC_VOCABULARY`: exactly the three named flags.
+        // dpseci_lifecycle.qnt `type DpseciOpt` / `MC_VOCABULARY`: exactly the three named flags.
         for opt in DpseciOpt::MC_VOCABULARY {
             assert!(DPSECI_OPT_VARIANTS.contains(&opt.name()), "{}", opt.name());
         }
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn refusal_variants_match_the_enum() {
-        // dpseci.qnt `type Refusal`: exactly the three restool-parser refusals.
+        // dpseci_lifecycle.qnt `type Refusal`: exactly the three restool-parser refusals.
         for r in [
             Refusal::QueueCountOutOfRange,
             Refusal::PriorityCountMismatch,
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn raw_escape_rides_the_mask_attributed_not_merged() {
-        // dpseci.qnt `RAW_ESCAPE_CFG`: an unknown bit 0x100 rides the escapes set, never
+        // dpseci_lifecycle.qnt `RAW_ESCAPE_CFG`: an unknown bit 0x100 rides the escapes set, never
         // merged into the named flags.
         let mask = OptionMask::empty()
             .with_flag(DpseciOpt::HasCg)
@@ -417,11 +417,11 @@ mod tests {
         assert!(mask.contains(DpseciOpt::HasCg));
     }
 
-    // ---- constructor refusals in classify order (dpseci.qnt `classify`; V-DPSECI-1 rev 1) ----
+    // ---- constructor refusals in classify order (dpseci_lifecycle.qnt `classify`; V-DPSECI-1 rev 1) ----
 
     #[test]
     fn queue_count_out_of_range_is_refused_first() {
-        // dpseci.qnt `queueCountOutOfRangeRefusedTest`: a queue count above the ceiling
+        // dpseci_lifecycle.qnt `queueCountOutOfRangeRefusedTest`: a queue count above the ceiling
         // (17 > 16) is refused, nothing created.
         let err = DpseciCfg::new(OptionMask::empty(), 17, vec![2; 17]).unwrap_err();
         assert_eq!(err, Refusal::QueueCountOutOfRange);
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn priority_count_mismatch_is_refused_second() {
-        // dpseci.qnt `priorityCountMismatchRefusedTest`: 2 queues with priorities [1] is a
+        // dpseci_lifecycle.qnt `priorityCountMismatchRefusedTest`: 2 queues with priorities [1] is a
         // count mismatch, nothing created.
         let err = DpseciCfg::new(OptionMask::empty(), 2, vec![1]).unwrap_err();
         assert_eq!(err, Refusal::PriorityCountMismatch);
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn priority_out_of_range_is_refused_last() {
-        // dpseci.qnt `priorityZeroRefusedTest` / `priorityAboveEightRefusedTest`: a
+        // dpseci_lifecycle.qnt `priorityZeroRefusedTest` / `priorityAboveEightRefusedTest`: a
         // priority of 0 or above 8 is refused, nothing created.
         assert_eq!(
             DpseciCfg::new(OptionMask::empty(), 2, vec![1, 0]).unwrap_err(),
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn classify_order_queue_envelope_beats_a_coincident_priority_fault() {
         // The queue envelope is checked before the count match and the per-entry range, so
-        // a block that violates all three earns QueueCountOutOfRange (dpseci.qnt `classify`
+        // a block that violates all three earns QueueCountOutOfRange (dpseci_lifecycle.qnt `classify`
         // order; restool's own parse order, V-DPSECI-1 rev 1).
         let err = DpseciCfg::new(OptionMask::empty(), 17, vec![0]).unwrap_err();
         assert_eq!(err, Refusal::QueueCountOutOfRange);
@@ -486,11 +486,11 @@ mod tests {
         }
     }
 
-    // ---- the two board-verified profiles (dpseci.qnt KERNEL_CFG / PRODUCTION_CFG) ----
+    // ---- the two board-verified profiles (dpseci_lifecycle.qnt KERNEL_CFG / PRODUCTION_CFG) ----
 
     #[test]
     fn kernel_profile_is_accepted_and_carries_the_backstop() {
-        // dpseci.qnt `KERNEL_CFG` / `congestionBirthWithCgTest`: 16 queues, all priorities
+        // dpseci_lifecycle.qnt `KERNEL_CFG` / `congestionBirthWithCgTest`: 16 queues, all priorities
         // 1, HAS_CG only — accepted, read back verbatim, carries the backstop.
         let cfg = DpseciCfg::new(
             OptionMask::empty().with_flag(DpseciOpt::HasCg),
@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn production_profile_is_accepted_and_reads_back_verbatim() {
-        // dpseci.qnt `PRODUCTION_CFG` / `createAcceptedReadbackTest`: 8 queues, all
+        // dpseci_lifecycle.qnt `PRODUCTION_CFG` / `createAcceptedReadbackTest`: 8 queues, all
         // priorities 2, all three vendor-default option bits.
         let options = OptionMask::empty()
             .with_flag(DpseciOpt::HasCg)
@@ -524,7 +524,7 @@ mod tests {
 
     #[test]
     fn congestion_backstop_tracks_has_cg_both_ways() {
-        // dpseci.qnt `congestionBirthWithoutCgTest` / `NO_CG_CFG`: the production shape
+        // dpseci_lifecycle.qnt `congestionBirthWithoutCgTest` / `NO_CG_CFG`: the production shape
         // without HAS_CG carries no backstop; with it, it does.
         let without_cg = DpseciCfg::new(
             OptionMask::empty()

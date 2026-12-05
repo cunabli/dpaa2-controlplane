@@ -83,7 +83,7 @@ impl ChildPopulation {
     /// Whether the child is converged for `dpnis_required` planned dpnis: every trio census
     /// meets its requirement ([`PoolCensus::converged`]), the dpio seats MEET their
     /// requirement — a surplus converges grow-only and is reported as the typed residue
-    /// (`dpio.qnt` `seatDisposition`; pool-objects design D4/D10) — and every planned dpni is
+    /// (`dpio_lifecycle.qnt` `seatDisposition`; pool-objects design D4/D10) — and every planned dpni is
     /// present, and no below-draw refusal was discovered. The read-back census is the
     /// observation, so a `true` here is the idempotence witness a second pass reproduces.
     #[must_use]
@@ -208,7 +208,7 @@ fn unobservable_reason(detail: &DpseciDetail) -> String {
 /// signature cannot be read, the whole face is [`ChildDpseci::Unobservable`] — absence of
 /// evidence is never drift, so the census judges nothing (ADR-0018; V-LIFE-DPSECI-1).
 ///
-/// Model twin: `dpseci.qnt` `judgeCensus`, run `censusUnobservableMemberJudgesNothingTest`.
+/// Model twin: `dpseci_lifecycle.qnt` `judgeCensus`, run `censusUnobservableMemberJudgesNothingTest`.
 fn judge_dpseci<M: McControl>(
     mc: &M,
     child: DprcId,

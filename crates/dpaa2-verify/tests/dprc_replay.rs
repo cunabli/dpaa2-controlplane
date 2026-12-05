@@ -4,7 +4,7 @@
 //! reproduces fails here loudly; regenerate with `pnpm model:freeze-dprc` and reconcile
 //! the transcription.
 //!
-//! Each trace is a directed run of `models/families/dprc.qnt` `dprc_lifecycle`; the ITF
+//! Each trace is a directed run of `models/families/dprc_lifecycle.qnt` `dprc_lifecycle`; the ITF
 //! carries the `world` states but not the action taken between them, so the replayer
 //! infers the transition from the state delta (mirroring the model's action set) and
 //! drives the real [`dpaa2_api::families::dprc`] typestate through it, asserting the Rust world
@@ -380,7 +380,7 @@ fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, 
 
 /// Applies the transition inferred from `prev`→`next` to the running container, driving
 /// the real typestate core; returns the new container and the recorded outcome.
-// One dispatch mirroring `dprc.qnt`'s whole action set — kept in a single match so the
+// One dispatch mirroring `dprc_lifecycle.qnt`'s whole action set — kept in a single match so the
 // inference reads against the model in one place rather than scattered across helpers.
 #[allow(clippy::too_many_lines)]
 fn apply(

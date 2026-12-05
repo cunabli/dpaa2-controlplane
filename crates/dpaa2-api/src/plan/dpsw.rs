@@ -1,13 +1,13 @@
 //! The observable-signature census for the dpsw create block — the pure convergence
 //! judgment that compares a planned multiset of create signatures against the read-back
-//! faces (dpsw-typestate design D6; `models/families/dpsw.qnt` `dpsw_lifecycle` census).
+//! faces (dpsw-typestate design D6; `models/families/dpsw_lifecycle.qnt` `dpsw_lifecycle` census).
 //!
 //! Filed under `plan/` as `plan/dpsw.rs`, following the family-planner pattern
 //! [`crate::plan::dpseci`] (ADR-0018). Convergence is a multiset census on the observable
 //! cfg signature: the dpsw verb surface has exit-code truth gaps (DPSW-I7), so no verb
 //! outcome is trusted without re-observation (dpsw-typestate design D6, on the
 //! dpseci-typestate census precedent). The operators here are per-family literal twins of
-//! the `dpsw.qnt` census section — isomorphism beats DRY, so they are not generalized across
+//! the `dpsw_lifecycle.qnt` census section — isomorphism beats DRY, so they are not generalized across
 //! families (dpsw-typestate design D6).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,34 +27,34 @@ use crate::plan::connect::dpsw_port_bound;
 use crate::plan::{Class, SeveredProof, Transition};
 
 /// The observable cfg signature — the subset of the create block with a read-back
-/// (`dpsw.qnt` `type ObservableSig`; dpsw-typestate design D6). It drops `mem_size` and
+/// (`dpsw_lifecycle.qnt` `type ObservableSig`; dpsw-typestate design D6). It drops `mem_size` and
 /// `max_meters_per_if`, the two fields `dpsw info` never prints, so two blocks differing
 /// only in those share a signature (`docs/baseline/dpsw.md` "Command surface").
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObservableSig {
-    /// The immutable port count (`dpsw.qnt` `numIfs`).
+    /// The immutable port count (`dpsw_lifecycle.qnt` `numIfs`).
     pub num_ifs: u16,
-    /// The MC option flags (`dpsw.qnt` `options`).
+    /// The MC option flags (`dpsw_lifecycle.qnt` `options`).
     pub options: std::collections::BTreeSet<DpswOpt>,
-    /// `max_vlans` (`dpsw.qnt` `maxVlans`).
+    /// `max_vlans` (`dpsw_lifecycle.qnt` `maxVlans`).
     pub max_vlans: u16,
-    /// `max_fdbs` (`dpsw.qnt` `maxFdbs`).
+    /// `max_fdbs` (`dpsw_lifecycle.qnt` `maxFdbs`).
     pub max_fdbs: u16,
-    /// `max_fdb_entries` (`dpsw.qnt` `maxFdbEntries`).
+    /// `max_fdb_entries` (`dpsw_lifecycle.qnt` `maxFdbEntries`).
     pub max_fdb_entries: u16,
-    /// `fdb_aging_time` (`dpsw.qnt` `fdbAgingTime`).
+    /// `fdb_aging_time` (`dpsw_lifecycle.qnt` `fdbAgingTime`).
     pub fdb_aging_time: u16,
-    /// `max_fdb_mc_groups` (`dpsw.qnt` `maxFdbMcGroups`).
+    /// `max_fdb_mc_groups` (`dpsw_lifecycle.qnt` `maxFdbMcGroups`).
     pub max_fdb_mc_groups: u16,
-    /// `component_type` (`dpsw.qnt` `componentType`).
+    /// `component_type` (`dpsw_lifecycle.qnt` `componentType`).
     pub component_type: ComponentType,
-    /// `flooding_cfg` (`dpsw.qnt` `floodingCfg`).
+    /// `flooding_cfg` (`dpsw_lifecycle.qnt` `floodingCfg`).
     pub flooding_cfg: FloodingCfg,
-    /// `broadcast_cfg` (`dpsw.qnt` `broadcastCfg`).
+    /// `broadcast_cfg` (`dpsw_lifecycle.qnt` `broadcastCfg`).
     pub broadcast_cfg: BroadcastCfg,
 }
 
-/// The projection that drops the two unobservable fields (`dpsw.qnt` `observableSigOf`;
+/// The projection that drops the two unobservable fields (`dpsw_lifecycle.qnt` `observableSigOf`;
 /// dpsw-typestate design D6): `mem_size` and `max_meters_per_if` have no read-back, so they
 /// never enter the judgment (ADR-0018: the adapter never invents an unobserved value).
 #[must_use]
@@ -73,17 +73,17 @@ pub fn sig_of(cfg: &DpswCfg) -> ObservableSig {
     }
 }
 
-/// One object's read-back face (`dpsw.qnt` `type ObservedFace`): the observed signature, or
+/// One object's read-back face (`dpsw_lifecycle.qnt` `type ObservedFace`): the observed signature, or
 /// typed unobservable — absence of evidence, never drift (dpsw-typestate design D6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObservedFace {
-    /// The portal answered with a nameable signature (`dpsw.qnt` `SigObserved`).
+    /// The portal answered with a nameable signature (`dpsw_lifecycle.qnt` `SigObserved`).
     SigObserved(ObservableSig),
-    /// The signature cannot be judged this run (`dpsw.qnt` `SigUnobservable`).
+    /// The signature cannot be judged this run (`dpsw_lifecycle.qnt` `SigUnobservable`).
     SigUnobservable,
 }
 
-/// Observable-subset drift for one desired object against its read-back (`dpsw.qnt`
+/// Observable-subset drift for one desired object against its read-back (`dpsw_lifecycle.qnt`
 /// `classifyObservableMismatch`): an unobservable face is no drift judged (`false`,
 /// ADR-0018); an observed signature equal to the desired projection is no drift; any other
 /// observed signature is drift (`true`). The dpsw model returns a bare `bool` — this family
@@ -96,7 +96,7 @@ pub fn classify_observable_mismatch(desired: &DpswCfg, face: &ObservedFace) -> b
     }
 }
 
-/// A census is the multiset of signatures as a count map (`dpsw.qnt` `sigCensus`): a missing
+/// A census is the multiset of signatures as a count map (`dpsw_lifecycle.qnt` `sigCensus`): a missing
 /// signature reads as zero. The planned census is built from compiled cfgs via [`sig_of`],
 /// the observed from the [`ObservedFace::SigObserved`] faces via [`observed_sigs_of`].
 #[must_use]
@@ -108,7 +108,7 @@ pub fn sig_census(sigs: impl IntoIterator<Item = ObservableSig>) -> BTreeMap<Obs
     census
 }
 
-/// The multiset delta (`dpsw.qnt` `type CensusDelta`; dpsw-typestate design D6): per
+/// The multiset delta (`dpsw_lifecycle.qnt` `type CensusDelta`; dpsw-typestate design D6): per
 /// signature, the planned surplus is a create count and the observed surplus a destroy
 /// count. A signature mismatch surfaces as one create AND one destroy — the destroy+create
 /// disruption, since every dpsw cfg field is immutable (`docs/baseline/dpsw.md` "Attribute
@@ -122,7 +122,7 @@ pub struct CensusDelta {
 }
 
 impl CensusDelta {
-    /// Whether the delta is empty both ways — the converged verdict (`dpsw.qnt`
+    /// Whether the delta is empty both ways — the converged verdict (`dpsw_lifecycle.qnt`
     /// `censusConverged`).
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -130,7 +130,7 @@ impl CensusDelta {
     }
 }
 
-/// The multiset delta between a planned and observed census (`dpsw.qnt` `censusDelta`): a
+/// The multiset delta between a planned and observed census (`dpsw_lifecycle.qnt` `censusDelta`): a
 /// missing signature reads as zero, so a positive difference either way names exactly one
 /// create or destroy count.
 #[must_use]
@@ -155,7 +155,7 @@ pub fn census_delta(
 }
 
 /// Converged when the delta is empty both ways — the planned and observed multisets coincide
-/// (`dpsw.qnt` `censusConverged`; dpsw-typestate design D6).
+/// (`dpsw_lifecycle.qnt` `censusConverged`; dpsw-typestate design D6).
 #[must_use]
 pub fn census_converged(
     planned: &BTreeMap<ObservableSig, i64>,
@@ -164,7 +164,7 @@ pub fn census_converged(
     census_delta(planned, observed).is_empty()
 }
 
-/// The signatures of the observed faces, dropping the unobservable ones (`dpsw.qnt`
+/// The signatures of the observed faces, dropping the unobservable ones (`dpsw_lifecycle.qnt`
 /// `observedSigsOf`).
 #[must_use]
 pub fn observed_sigs_of(faces: &[ObservedFace]) -> Vec<ObservableSig> {
@@ -177,17 +177,17 @@ pub fn observed_sigs_of(faces: &[ObservedFace]) -> Vec<ObservableSig> {
         .collect()
 }
 
-/// The verdict of the census judge (`dpsw.qnt` `type FamilyJudgment`): either it judges
+/// The verdict of the census judge (`dpsw_lifecycle.qnt` `type FamilyJudgment`): either it judges
 /// nothing, or it judges a delta.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FamilyJudgment {
-    /// The census is poisoned — it judges no create and no destroy (`dpsw.qnt` `JudgesNothing`).
+    /// The census is poisoned — it judges no create and no destroy (`dpsw_lifecycle.qnt` `JudgesNothing`).
     JudgesNothing,
-    /// The census is all-observed — it judges this delta (`dpsw.qnt` `Judges`).
+    /// The census is all-observed — it judges this delta (`dpsw_lifecycle.qnt` `Judges`).
     Judges(CensusDelta),
 }
 
-/// The DPSW-I7 census judge — the whole-census-poisoning law (`dpsw.qnt` `judgeCensus`;
+/// The DPSW-I7 census judge — the whole-census-poisoning law (`dpsw_lifecycle.qnt` `judgeCensus`;
 /// dpsw-typestate design D6; ADR-0018): any unobservable member makes the whole face judge
 /// nothing (absence of evidence is never drift, a spurious destroy+create is loss); only an
 /// all-observed census yields a delta.
@@ -208,7 +208,7 @@ pub fn judge_census(planned: &[ObservableSig], faces: &[ObservedFace]) -> Family
 // ---- the switched-domain plan surface (dpsw-typestate task 3.2) ----
 
 /// Create-block fields the intent does not carry; the dpsw planner fills them with the
-/// family create defaults (`dpsw.qnt` `BINDABLE_CFG`). They enter the census signature, so
+/// family create defaults (`dpsw_lifecycle.qnt` `BINDABLE_CFG`). They enter the census signature, so
 /// a board switch created outside these defaults reads as drift (dpsw-typestate design D6).
 const DEFAULT_MAX_VLANS: u16 = 16;
 const DEFAULT_FDB_AGING_TIME: u16 = 300;
@@ -586,7 +586,7 @@ mod tests {
         ObservedOpts, RawEscape,
     };
 
-    /// The bindable 2-port shape (`dpsw.qnt` `BINDABLE_CFG`), with `mem_size`/
+    /// The bindable 2-port shape (`dpsw_lifecycle.qnt` `BINDABLE_CFG`), with `mem_size`/
     /// `max_meters_per_if` as parameters so the unobservable-drop can be witnessed.
     fn cfg(num_ifs: u16, max_fdbs: u16, mem_size: u32, max_meters_per_if: u32) -> DpswCfg {
         DpswCfg::new(DpswCreate {
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn sig_of_drops_the_unobservable_fields() {
-        // dpsw.qnt `observableSigOf`: mem_size and max_meters_per_if never enter the
+        // dpsw_lifecycle.qnt `observableSigOf`: mem_size and max_meters_per_if never enter the
         // signature, so two blocks differing only in those share a signature.
         let a = cfg(2, 2, 0, 0);
         let b = cfg(2, 2, 4096, 7);
@@ -634,7 +634,7 @@ mod tests {
 
     #[test]
     fn census_absent_creates() {
-        // Twin of `dpsw.qnt` `censusAbsentCreatesTest`: a planned signature with no observed
+        // Twin of `dpsw_lifecycle.qnt` `censusAbsentCreatesTest`: a planned signature with no observed
         // peer yields one create of it, no destroy, and a non-converged verdict.
         let planned = sig_census([sig_bindable()]);
         let observed = sig_census([]);
@@ -646,7 +646,7 @@ mod tests {
 
     #[test]
     fn census_signature_mismatch() {
-        // Twin of `dpsw.qnt` `censusSignatureMismatchTest`: 2-port planned, 4-port observed
+        // Twin of `dpsw_lifecycle.qnt` `censusSignatureMismatchTest`: 2-port planned, 4-port observed
         // is one create AND one destroy — the destroy+create disruption.
         let planned = sig_census([sig_bindable()]);
         let observed = sig_census([sig_four()]);
@@ -660,7 +660,7 @@ mod tests {
 
     #[test]
     fn census_match_empty_delta_position_independent() {
-        // Twin of `dpsw.qnt` `censusMatchEmptyDeltaTest`: matching multisets (reordered)
+        // Twin of `dpsw_lifecycle.qnt` `censusMatchEmptyDeltaTest`: matching multisets (reordered)
         // converge — position is not a hardware identity (ADR-0015 decision 5).
         let planned = sig_census([sig_four(), sig_bindable()]);
         let observed = sig_census([sig_bindable(), sig_four()]);
@@ -672,7 +672,7 @@ mod tests {
 
     #[test]
     fn classify_observable_mismatch_three_faces() {
-        // Twin of `dpsw.qnt` `classifyObservableMismatchTest`: unobservable is no drift, the
+        // Twin of `dpsw_lifecycle.qnt` `classifyObservableMismatchTest`: unobservable is no drift, the
         // matching signature is no drift, any other observed signature is drift.
         let desired = bindable();
         assert!(!classify_observable_mismatch(
@@ -691,7 +691,7 @@ mod tests {
 
     #[test]
     fn unobservable_member_poisons_the_census() {
-        // Twin of `dpsw.qnt` `censusUnobservableMemberJudgesNothingTest` (DPSW-I7; ADR-0018):
+        // Twin of `dpsw_lifecycle.qnt` `censusUnobservableMemberJudgesNothingTest` (DPSW-I7; ADR-0018):
         // a poisoned census (one observed, one unobservable) judges nothing — it does NOT
         // create the missing sig_four — while the unpoisoned control over the same plan
         // judges one create of sig_four, no destroy.
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn observed_sigs_of_drops_unobservable() {
-        // dpsw.qnt `observedSigsOf`: only the SigObserved payloads survive.
+        // dpsw_lifecycle.qnt `observedSigsOf`: only the SigObserved payloads survive.
         let faces = [
             ObservedFace::SigObserved(sig_bindable()),
             ObservedFace::SigUnobservable,

@@ -1,5 +1,5 @@
 //! Reader for frozen dpseci create-surface ITF traces (`models/traces/families/dpseci/*.itf.json`,
-//! emitted by `models/families/dpseci.qnt` module `dpseci_lifecycle` via `pnpm model:freeze-dpseci`).
+//! emitted by `models/families/dpseci_lifecycle.qnt` module `dpseci_lifecycle` via `pnpm model:freeze-dpseci`).
 //!
 //! The create-surface twin of the dpni reader ([`crate::intent::dpni_itf`]): the `world` var
 //! walks a directed create/refuse/destroy run, and this reader reduces each frozen state to a
@@ -26,7 +26,7 @@ use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask, RawEscape, Refusal};
 
 use crate::itf::{field, num, set_items, tag};
 
-/// The frozen dpseci create block as reported fields (`dpseci.qnt` `dpseci_lifecycle`
+/// The frozen dpseci create block as reported fields (`dpseci_lifecycle.qnt` `dpseci_lifecycle`
 /// `type CreateCfg`): the options mask, the single queue count driving both tx and rx, and the
 /// per-queue priorities. These are the inputs `DpseciCfg::new` judges; the replay runs that
 /// judgment itself (the adapter does not pre-validate).
@@ -40,7 +40,7 @@ pub struct RawCfg {
     pub priorities: Vec<u8>,
 }
 
-/// The dpseci create state (`dpseci.qnt` `dpseci_lifecycle` `type DpseciState`).
+/// The dpseci create state (`dpseci_lifecycle.qnt` `dpseci_lifecycle` `type DpseciState`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DpseciPhase {
     /// No dpseci — the `Absent` state (`init`, a destroyed object, or a refused create).
@@ -60,7 +60,7 @@ pub struct DpseciWorld {
     pub last_outcome: Option<Refusal>,
 }
 
-/// One named MC flag (`dpseci.qnt` `type DpseciOpt`).
+/// One named MC flag (`dpseci_lifecycle.qnt` `type DpseciOpt`).
 fn dpseci_opt(v: &Value) -> Result<DpseciOpt, String> {
     Ok(match tag(v)? {
         "HasCg" => DpseciOpt::HasCg,
@@ -70,7 +70,7 @@ fn dpseci_opt(v: &Value) -> Result<DpseciOpt, String> {
     })
 }
 
-/// The option mask (`dpseci.qnt` `type OptionMask`), built through the additive builder so no
+/// The option mask (`dpseci_lifecycle.qnt` `type OptionMask`), built through the additive builder so no
 /// unnamed flag enters and each raw bit rides attributed as a [`RawEscape`], never merged into
 /// the named flags.
 fn option_mask(v: &Value) -> Result<OptionMask, String> {
@@ -84,7 +84,7 @@ fn option_mask(v: &Value) -> Result<OptionMask, String> {
     Ok(mask)
 }
 
-/// The reported create block (`dpseci.qnt` `type CreateCfg`) as a [`RawCfg`]. A priority that
+/// The reported create block (`dpseci_lifecycle.qnt` `type CreateCfg`) as a [`RawCfg`]. A priority that
 /// does not fit a byte fails the decode — a loud model↔core divergence.
 fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     let priorities = field(v, "priorities")?
@@ -103,7 +103,7 @@ fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     })
 }
 
-/// The dpseci create state (`dpseci.qnt` `type DpseciState`).
+/// The dpseci create state (`dpseci_lifecycle.qnt` `type DpseciState`).
 fn dpseci_phase(v: &Value) -> Result<DpseciPhase, String> {
     Ok(match tag(v)? {
         "Absent" => DpseciPhase::Absent,

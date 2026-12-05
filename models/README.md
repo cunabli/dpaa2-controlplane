@@ -137,17 +137,21 @@ models/
 │   └── invariants.qnt    phase-2 state invariants under baseline ids; §6 law map
 ├── families/             16 per-family FamilyParams records; laws as data,
 │                         no family forks the lifecycle logic; params.qnt
-│                         is the corpus-wide ALL_PARAMS table. dprc.qnt and
-│                         dpni.qnt also carry a grown lifecycle twin
-│                         (dprc_lifecycle; dpni_lifecycle, the dpni
-│                         create-option surface and its named invariants) —
+│                         is the corpus-wide ALL_PARAMS table. One module per
+│                         file, named after it (ADR-0019): <fam>.qnt is the
+│                         vocabulary, <fam>_lifecycle.qnt the machine.
+│                         dprc_lifecycle.qnt and dpni_lifecycle.qnt are grown
+│                         lifecycle twins (dpni_lifecycle: the dpni
+│                         create-option surface and its named invariants;
+│                         dpni_scenario.qnt, dpni_rebuild.qnt beside it) —
 │                         model-first sums the typestate changes mirror.
 │                         pool_lifecycle.qnt is the const-parameterized P3
 │                         allocator-custody+convergence substrate (one machine
-│                         over a single FAMILY); dpbp/dpmcp/dpcon.qnt each carry
-│                         a thin <fam>_lifecycle instantiating it, and dpio.qnt
-│                         carries a standalone dpio_lifecycle (unpooled seats +
-│                         probe-time dpmcp draw), the ADR-0019 focused-machine tier
+│                         over a single FAMILY); dpbp/dpmcp/dpcon_lifecycle.qnt
+│                         each hold a thin <fam>_lifecycle instantiating it, and
+│                         dpio_lifecycle.qnt holds a standalone dpio_lifecycle
+│                         (unpooled seats + probe-time dpmcp draw), the ADR-0019
+│                         focused-machine tier
 ├── helpers/              source-derived generators: mc-ioctl-policy.py writes
 │                         core/ioctl_policy.qnt and docs/baseline/mc-ioctl-policy.md
 │                         from the reference kernel whitelist; intent-inventory.py

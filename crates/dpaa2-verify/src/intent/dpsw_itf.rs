@@ -1,5 +1,5 @@
 //! Reader for frozen dpsw-lifecycle ITF traces (`models/traces/families/dpsw/*.itf.json`,
-//! emitted by `models/families/dpsw.qnt` module `dpsw_lifecycle` via `pnpm model:freeze-dpsw`).
+//! emitted by `models/families/dpsw_lifecycle.qnt` module `dpsw_lifecycle` via `pnpm model:freeze-dpsw`).
 //!
 //! The create-plus-pool twin of the dpseci reader ([`crate::intent::dpseci_itf`]): the `world`
 //! var walks a directed create/probe/defer/destroy run over a shared container pool, and this
@@ -33,7 +33,7 @@ use dpaa2_api::families::dpsw::{
 
 use crate::itf::{field, int64, num, set_items, tag};
 
-/// The frozen dpsw create block as reported fields (`dpsw.qnt` `dpsw_lifecycle` `type
+/// The frozen dpsw create block as reported fields (`dpsw_lifecycle.qnt` `dpsw_lifecycle` `type
 /// CreateCfg`): the twelve create fields verbatim, held raw so the replay can run
 /// [`dpaa2_api::families::dpsw::DpswCfg::new`] over them itself (the adapter does not
 /// pre-validate). The six range fields ride as plain `u16`, the two dead/unobservable fields
@@ -66,7 +66,7 @@ pub struct RawCfg {
     pub max_meters_per_if: u32,
 }
 
-/// One created switch (`dpsw.qnt` `type SwitchData`): its reported block, its phase, and
+/// One created switch (`dpsw_lifecycle.qnt` `type SwitchData`): its reported block, its phase, and
 /// whether MC-default state still stands (`mcDefaults`; reset by the bind, DPSW-I4).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SwitchView {
@@ -78,7 +78,7 @@ pub struct SwitchView {
     pub mc_defaults: bool,
 }
 
-/// The dpsw create state (`dpsw.qnt` `type DpswState`).
+/// The dpsw create state (`dpsw_lifecycle.qnt` `type DpswState`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DpswState {
     /// No dpsw — the `Absent` state (`init`, a destroyed object, or a refused create).
@@ -87,7 +87,7 @@ pub enum DpswState {
     Switch(SwitchView),
 }
 
-/// The container pool the kernel probe draws from (`dpsw.qnt` `type Pool`), as plain counts —
+/// The container pool the kernel probe draws from (`dpsw_lifecycle.qnt` `type Pool`), as plain counts —
 /// the replay does the 1 dpmcp + 1 dpbp draw arithmetic over these (`PROBE_DRAW`; DPSW-I9).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pool {
@@ -110,14 +110,14 @@ pub struct DpswWorld {
     pub last_outcome: Option<Refusal>,
 }
 
-/// A 16-bit range field (`dpsw.qnt` `CreateCfg` range fields): a frozen value beyond the
+/// A 16-bit range field (`dpsw_lifecycle.qnt` `CreateCfg` range fields): a frozen value beyond the
 /// create width is a loud model↔core divergence, never silently truncated.
 fn range_field(v: &Value, key: &str) -> Result<u16, String> {
     let n = num(v)?;
     u16::try_from(n).map_err(|_| format!("dpsw {key} {n} exceeds the 16-bit create field"))
 }
 
-/// One named MC flag (`dpsw.qnt` `type DpswOpt`).
+/// One named MC flag (`dpsw_lifecycle.qnt` `type DpswOpt`).
 fn dpsw_opt(v: &Value) -> Result<DpswOpt, String> {
     Ok(match tag(v)? {
         "FloodingDis" => DpswOpt::FloodingDis,
@@ -131,7 +131,7 @@ fn dpsw_opt(v: &Value) -> Result<DpswOpt, String> {
     })
 }
 
-/// The component type (`dpsw.qnt` `type ComponentType`).
+/// The component type (`dpsw_lifecycle.qnt` `type ComponentType`).
 fn component_type(v: &Value) -> Result<ComponentType, String> {
     Ok(match tag(v)? {
         "CVlan" => ComponentType::CVlan,
@@ -140,7 +140,7 @@ fn component_type(v: &Value) -> Result<ComponentType, String> {
     })
 }
 
-/// The flooding domain (`dpsw.qnt` `type FloodingCfg`; the cases carry the model prefix).
+/// The flooding domain (`dpsw_lifecycle.qnt` `type FloodingCfg`; the cases carry the model prefix).
 fn flooding_cfg(v: &Value) -> Result<FloodingCfg, String> {
     Ok(match tag(v)? {
         "FloodingPerVlan" => FloodingCfg::PerVlan,
@@ -149,7 +149,7 @@ fn flooding_cfg(v: &Value) -> Result<FloodingCfg, String> {
     })
 }
 
-/// The broadcast domain (`dpsw.qnt` `type BroadcastCfg`; the cases carry the model prefix).
+/// The broadcast domain (`dpsw_lifecycle.qnt` `type BroadcastCfg`; the cases carry the model prefix).
 fn broadcast_cfg(v: &Value) -> Result<BroadcastCfg, String> {
     Ok(match tag(v)? {
         "BroadcastPerObject" => BroadcastCfg::PerObject,
@@ -158,7 +158,7 @@ fn broadcast_cfg(v: &Value) -> Result<BroadcastCfg, String> {
     })
 }
 
-/// The switch phase (`dpsw.qnt` `type SwitchPhase`; the model `Phase…` cases).
+/// The switch phase (`dpsw_lifecycle.qnt` `type SwitchPhase`; the model `Phase…` cases).
 fn switch_phase(v: &Value) -> Result<SwitchPhase, String> {
     Ok(match tag(v)? {
         "PhaseCreated" => SwitchPhase::Created,
@@ -168,7 +168,7 @@ fn switch_phase(v: &Value) -> Result<SwitchPhase, String> {
     })
 }
 
-/// The reported create block (`dpsw.qnt` `type CreateCfg`) as a [`RawCfg`].
+/// The reported create block (`dpsw_lifecycle.qnt` `type CreateCfg`) as a [`RawCfg`].
 fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     let mut options = BTreeSet::new();
     for o in set_items(field(v, "options")?)? {
@@ -190,7 +190,7 @@ fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     })
 }
 
-/// The dpsw create state (`dpsw.qnt` `type DpswState`).
+/// The dpsw create state (`dpsw_lifecycle.qnt` `type DpswState`).
 fn dpsw_state(v: &Value) -> Result<DpswState, String> {
     Ok(match tag(v)? {
         "Absent" => DpswState::Absent,
@@ -226,7 +226,7 @@ fn outcome(v: &Value) -> Result<Option<Refusal>, String> {
     })
 }
 
-/// The container pool (`dpsw.qnt` `type Pool`) as plain counts.
+/// The container pool (`dpsw_lifecycle.qnt` `type Pool`) as plain counts.
 fn pool(v: &Value) -> Result<Pool, String> {
     Ok(Pool {
         dpmcp: int64(field(v, "dpmcp")?)?,

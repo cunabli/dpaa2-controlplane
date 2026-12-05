@@ -41,7 +41,7 @@ impl fmt::Display for Class {
 /// Proof a specific dpni↔dpmac edge was severed before its kernel face unbinds (ADR-0008 §8).
 ///
 /// The Rust twin of the model's severed witness (`models/core/connect.qnt`
-/// `edgeDemandsSeveredWitness`; `models/families/dpmac.qnt` `severAt`/`unbindKernelFaceAt`,
+/// `edgeDemandsSeveredWitness`; `models/families/dpmac_lifecycle.qnt` `severAt`/`unbindKernelFaceAt`,
 /// `SeveredWitness`): `sever` consumes the bound edge and yields `Offered` plus this proof
 /// for that edge's dpni, and the kernel-face unbind demands it. The law lives on the
 /// dpni↔dpmac edge kind only (ADR-0019 edge facet; dpmac-typestate design D3); the shared
@@ -184,7 +184,7 @@ impl Clone for Transition {
 
 impl Transition {
     /// Sever the dpni↔dpmac edge, minting the [`SeveredProof`] its kernel-face unbind
-    /// demands (ADR-0008 §8; `models/families/dpmac.qnt` `severAt`). Returns the
+    /// demands (ADR-0008 §8; `models/families/dpmac_lifecycle.qnt` `severAt`). Returns the
     /// [`Transition::Disconnect`] step and the proof together — the planner pushes the
     /// disconnect, then threads the proof into [`Transition::unbind`], which reads its
     /// target dpni back from the proof. The proof binds this edge, so the sever-then-unbind
@@ -198,7 +198,7 @@ impl Transition {
 
     /// Unbind a dpmac-facing dpni's kernel face, consuming the [`SeveredProof`] its
     /// [`sever`](Self::sever) minted and reading the target dpni back from it (ADR-0008 §8;
-    /// `models/families/dpmac.qnt` `unbindKernelFaceAt`, whose guard routes through
+    /// `models/families/dpmac_lifecycle.qnt` `unbindKernelFaceAt`, whose guard routes through
     /// `connect.edgeDemandsSeveredWitness`). Because the proof has no public constructor and
     /// carries its own edge, both the unbind-before-sever order and any cross-edge or
     /// twice-over reuse are unrepresentable for a library consumer — neither snippet compiles:
@@ -281,7 +281,7 @@ impl Transition {
 #[cfg(test)]
 mod tests {
     //! The dpni↔dpmac sever-then-unbind proof path (ADR-0008 §8; the Rust twin of
-    //! `models/families/dpmac.qnt` `severThenUnbindTest`). The negative face — that neither
+    //! `models/families/dpmac_lifecycle.qnt` `severThenUnbindTest`). The negative face — that neither
     //! unbind-before-sever, cross-edge/twice-over reuse, nor edge retargeting typechecks — is
     //! the three `compile_fail` doctests on [`Transition::unbind`].
 

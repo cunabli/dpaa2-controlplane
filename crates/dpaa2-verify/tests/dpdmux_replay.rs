@@ -3,7 +3,7 @@
 //! model is the oracle — a regenerated trace whose world the Rust judgments no longer reproduce
 //! fails here loudly; regenerate with `pnpm model:freeze-dpdmux` and reconcile the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpdmux.qnt` `dpdmux_lifecycle`. The ITF
+//! Each trace is a directed run of `models/families/dpdmux_lifecycle.qnt` `dpdmux_lifecycle`. The ITF
 //! carries the `world` state but not the action between two states, so the replayer reduces each
 //! state to its [`DpdmuxWorld`] vocabulary and asserts, at every state, that the Rust judgments
 //! agree with the frozen fields:
@@ -17,7 +17,7 @@
 //!   - a bind is a kernel-evb owner step that leaves the rule table honest-unknown (DPDMUX-I2/I3).
 //!
 //! Verdicts are re-derived, never trusted: each trace's create requests and drift intents are
-//! transcribed from the `dpdmux.qnt` sample constants into [`SCRIPTS`], and at the state each
+//! transcribed from the `dpdmux_lifecycle.qnt` sample constants into [`SCRIPTS`], and at the state each
 //! one produced the Rust judgments recompute the verdict the model froze.
 //!
 //! The two edge refusals ride the core machine (`models/main.qnt`, traces under `edges/`): each
@@ -109,7 +109,7 @@ const EDGE_TRACES: &[(&str, (u32, ObjectRef), MuxRefusal)] = &[
     ),
 ];
 
-/// A create request (`dpdmux.qnt` `CreateRequest`); `owner: None` is the model's `Restool`,
+/// A create request (`dpdmux_lifecycle.qnt` `CreateRequest`); `owner: None` is the model's `Restool`,
 /// which has no Rust owner.
 #[derive(Clone, Copy)]
 struct Req {
@@ -119,7 +119,7 @@ struct Req {
     cfg: DpdmuxCfg,
 }
 
-/// The transcribed `dpdmux.qnt` sample requests and configs.
+/// The transcribed `dpdmux_lifecycle.qnt` sample requests and configs.
 const KERNEL_REQ: Req = Req {
     owner: Some(SteeringOwner::KernelEvb),
     scope: Scope::Child,
@@ -177,7 +177,7 @@ enum Input {
 type Script = (&'static str, usize, &'static [(usize, Input)]);
 
 /// Per trace: the state count and, at each state index a verdict-producing step landed on, the
-/// input transcribed from the `dpdmux.qnt` run body.
+/// input transcribed from the `dpdmux_lifecycle.qnt` run body.
 const SCRIPTS: &[Script] = &[
     (
         "createKernelAcceptedTest",
@@ -329,7 +329,7 @@ fn classify(req: &Req) -> Option<ModelRefusal> {
     }
 }
 
-/// The cfg a read-back of this demux reports (`dpdmux.qnt` `liveCfg`).
+/// The cfg a read-back of this demux reports (`dpdmux_lifecycle.qnt` `liveCfg`).
 fn live(d: &DemuxView) -> DpdmuxCfg {
     DpdmuxCfg {
         default_if: d.default_if,
@@ -588,7 +588,7 @@ fn the_plan_judges_from_the_read_back_only() {
 }
 
 /// The matrix as a type law: a pairing is constructible exactly when `operable` holds, and the
-/// constructed pairing reads back its owner and method (`dpdmux.qnt` `MatrixLaw`; DPDMUX-I1).
+/// constructed pairing reads back its owner and method (`dpdmux_lifecycle.qnt` `MatrixLaw`; DPDMUX-I1).
 #[test]
 fn the_type_law_is_the_operable_matrix() {
     let methods = [

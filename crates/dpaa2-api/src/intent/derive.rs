@@ -49,7 +49,7 @@ use crate::intent::{
 const KERNEL_BUDGET_IS_DPIO_COUNT: bool = false;
 
 // The per-family census draws a kernel consumer adds beyond its base companion draw
-// (`models/families/dpsw.qnt`, `models/families/dpseci.qnt`; ADR-0012 §3): each dpsw
+// (`models/families/dpsw_lifecycle.qnt`, `models/families/dpseci_lifecycle.qnt`; ADR-0012 §3): each dpsw
 // draws a dpbp for its control interface and a dpmcp; each dpseci draws a dpmcp.
 const DPSW_DRAW_DPBP: i64 = 1;
 const DPSW_DRAW_DPMCP: i64 = 1;
@@ -1699,7 +1699,7 @@ mod shared_uplink_tests {
     use crate::testkit::ref_inventory;
 
     // The `main.qnt` shared-uplink fixtures: a kernel-owned uplink port on dpmac.7 and
-    // a poll-mode consumer, the kernel + VPP sharing shape (`dpdmux.qnt` `SHARED2_CFG`).
+    // a poll-mode consumer, the kernel + VPP sharing shape (`dpdmux_lifecycle.qnt` `SHARED2_CFG`).
     fn tenant(name: impl Into<TenantName>, dp: Dataplane) -> Tenant {
         Tenant {
             name: name.into(),

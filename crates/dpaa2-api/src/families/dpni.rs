@@ -1,5 +1,5 @@
 //! The dpni create surface as compile-time-refined types — the Rust twin of the
-//! Quint create-option state machine (`models/families/dpni.qnt` module
+//! Quint create-option state machine (`models/families/dpni_lifecycle.qnt` module
 //! `dpni_lifecycle`).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpni.rs`
@@ -345,7 +345,7 @@ impl OptionMask {
     }
 
     /// This mask with the bits the MC silently clears on a bare create removed —
-    /// `SHARED_CONGESTION` and the raw `0x4000` `HAS_REPLICATION` (`dpni.qnt`
+    /// `SHARED_CONGESTION` and the raw `0x4000` `HAS_REPLICATION` (`dpni_lifecycle.qnt`
     /// `clearMcBits`/`MC_CLEARED_FLAGS`; board-verified V-DPNI-7/9 rev 2, 2026-09-19).
     /// Only the observation projection strips bits; a create block keeps the request
     /// verbatim, so this stays internal to the family and no path admits an unnamed bit.
@@ -599,7 +599,7 @@ pub struct RuntimeState {
     primary_mac: MacAddr,
 }
 
-/// A created DPNI — the model's `Created(CreateCfg)` state (`dpni.qnt` `type
+/// A created DPNI — the model's `Created(CreateCfg)` state (`dpni_lifecycle.qnt` `type
 /// DpniState`), the immutable create block [`DpniCfg`] carried beside its mutable
 /// [`RuntimeState`] (dpni-typestate design D1).
 ///
@@ -621,7 +621,7 @@ pub struct Dpni {
 }
 
 impl Dpni {
-    /// Creates a DPNI from a validated create block (`dpni.qnt` `createRawAt`, accepted
+    /// Creates a DPNI from a validated create block (`dpni_lifecycle.qnt` `createRawAt`, accepted
     /// branch). The block is in-envelope by construction, so this is infallible; the
     /// runtime primary MAC starts at [`MacAddr::ZERO`] until the DPMAC inherits or a
     /// setter writes it (`docs/baseline/dpni.md` "MAC precedence", ADR-0001 C2).
@@ -658,7 +658,7 @@ impl Dpni {
 // ---- the unrepresentable options and their parity refusals (dpni-typestate design D2) ----
 
 /// The eleven dead create knobs — the create-time MAC and the ten v9-era `max_*`
-/// fields — plus the never-settable `num_rx_tcs` (`dpni.qnt` `type Unrepresentable`;
+/// fields — plus the never-settable `num_rx_tcs` (`dpni_lifecycle.qnt` `type Unrepresentable`;
 /// `docs/baseline/dpni.md` "Dead options" / "Never settable").
 ///
 /// None has a field in [`DpniCfg`]: they are unrepresentable *by construct*, exactly as
@@ -699,7 +699,7 @@ pub enum Unrepresentable {
 }
 
 /// The [`Unrepresentable`] variant names, in declaration order — the Rust copy of the
-/// `dpni.qnt` `type Unrepresentable` cases (ADR-0014: an enumeration that restates the
+/// `dpni_lifecycle.qnt` `type Unrepresentable` cases (ADR-0014: an enumeration that restates the
 /// model is a linted copy, kept honest by the exhaustive `match` in
 /// [`Unrepresentable::name`]).
 pub const UNREPRESENTABLE_VARIANTS: [&str; 12] = [
@@ -718,7 +718,7 @@ pub const UNREPRESENTABLE_VARIANTS: [&str; 12] = [
 ];
 
 impl Unrepresentable {
-    /// The eleven dead options — the Rust copy of the `dpni.qnt` `DEAD_OPTIONS` set
+    /// The eleven dead options — the Rust copy of the `dpni_lifecycle.qnt` `DEAD_OPTIONS` set
     /// (the create-time MAC and the ten `max_*` fields; `num_rx_tcs` is not a dead
     /// option, it is never-settable, so it is not here).
     pub const DEAD_OPTIONS: [Self; 11] = [
@@ -735,7 +735,7 @@ impl Unrepresentable {
         Self::MaxDistKeySize,
     ];
 
-    /// The whole unrepresentable set — the Rust copy of the `dpni.qnt` `UNREPRESENTABLE`
+    /// The whole unrepresentable set — the Rust copy of the `dpni_lifecycle.qnt` `UNREPRESENTABLE`
     /// set ([`DEAD_OPTIONS`](Self::DEAD_OPTIONS) plus [`NumRxTcs`](Self::NumRxTcs)).
     pub const UNREPRESENTABLE: [Self; 12] = [
         Self::MacAddrCreate,
@@ -790,7 +790,7 @@ impl Unrepresentable {
         }
     }
 
-    /// The named programmatic refusal for this item (`dpni.qnt`
+    /// The named programmatic refusal for this item (`dpni_lifecycle.qnt`
     /// `Refusal::DeadOptionRefusal(Unrepresentable)`): the answer when a caller asks
     /// whether the option is expressible is a refusal that *names* it, never a silent
     /// absence (spec "A dead option is refused by name"; dpni-typestate design D2).
@@ -800,7 +800,7 @@ impl Unrepresentable {
 }
 
 /// A dead-option / `num_rx_tcs` request, refused by name — the Rust twin of the
-/// `dpni.qnt` `Refusal::DeadOptionRefusal(Unrepresentable)` arm.
+/// `dpni_lifecycle.qnt` `Refusal::DeadOptionRefusal(Unrepresentable)` arm.
 ///
 /// The model's `type Refusal` has two other arms this tile does not own, so they are
 /// mirrored where they land, not here: `RangeViolation` is the range constructors'
@@ -836,7 +836,7 @@ impl From<DeadOptionRefusal> for Error {
 
 // ---- the observation projection: dist_key_size excluded by construct (dpni-typestate design D4) ----
 
-/// The dpni observation surface — the Rust twin of the `dpni.qnt` `type Observation`,
+/// The dpni observation surface — the Rust twin of the `dpni_lifecycle.qnt` `type Observation`,
 /// and what [`project`](Self::project) predicts the board reads back (board-verified
 /// V-DPNI-5/7/8/9, 2026-09-19; `docs/baseline/dpni.md`).
 ///
@@ -879,7 +879,7 @@ pub struct DpniObservation {
 
 impl DpniObservation {
     /// Projects a create block to the board read-back it predicts — the Rust twin of the
-    /// `dpni.qnt` `observe` (board-verified V-DPNI-5/7/8/9, 2026-09-19;
+    /// `dpni_lifecycle.qnt` `observe` (board-verified V-DPNI-5/7/8/9, 2026-09-19;
     /// `docs/baseline/dpni.md`). It is not an echo of the request: the MC-cleared bits are
     /// stripped (`McClearedFlags`, V-DPNI-7/9), `num_cgs` is honored only under `CUSTOM_CG`
     /// and otherwise reads back the forced 1 (`SizingCoupledToFlags`, V-DPNI-8), and
@@ -1155,7 +1155,7 @@ mod tests {
         );
     }
 
-    // ---- refined ranges: accept and refuse (dpni.qnt `inEnvelope`) ----
+    // ---- refined ranges: accept and refuse (dpni_lifecycle.qnt `inEnvelope`) ----
 
     #[test]
     fn every_ranged_option_gates_its_envelope() {
@@ -1185,7 +1185,7 @@ mod tests {
 
     #[test]
     fn num_queues_boundary_mirrors_the_model_run() {
-        // dpni.qnt `createOutOfEnvelopeRefusedTest`: num_queues 33 (> 32) is refused,
+        // dpni_lifecycle.qnt `createOutOfEnvelopeRefusedTest`: num_queues 33 (> 32) is refused,
         // and the error names the field and its range.
         assert_eq!(NumQueues::HI, 32);
         assert!(NumQueues::new(32).is_ok());
@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn raw_escape_rides_the_mask_with_provenance() {
-        // dpni.qnt `createInEnvelopeAcceptedTest`: the raw escape carries its
+        // dpni_lifecycle.qnt `createInEnvelopeAcceptedTest`: the raw escape carries its
         // provenance — the only path a raw mask bit reaches a mask is the named enum.
         let mask = OptionMask::empty().with_escape(RawEscape::PfdrInPeb);
         assert!(mask.contains_escape(RawEscape::PfdrInPeb));
@@ -1271,7 +1271,7 @@ mod tests {
 
     #[test]
     fn unrepresentable_variants_match_the_enum_and_the_sets() {
-        // dpni.qnt `type Unrepresentable` / `DEAD_OPTIONS` / `UNREPRESENTABLE` (ADR-0014).
+        // dpni_lifecycle.qnt `type Unrepresentable` / `DEAD_OPTIONS` / `UNREPRESENTABLE` (ADR-0014).
         for u in Unrepresentable::UNREPRESENTABLE {
             assert!(UNREPRESENTABLE_VARIANTS.contains(&u.name()), "{}", u.name());
         }
@@ -1322,7 +1322,7 @@ mod tests {
 
     #[test]
     fn dist_key_size_never_drifts_while_every_projected_field_does() {
-        // dpni.qnt `WriteOnlyDistKeySize` / spec "dist_key_size never reports drift":
+        // dpni_lifecycle.qnt `WriteOnlyDistKeySize` / spec "dist_key_size never reports drift":
         // excluded from the projection by construct (dpni-typestate design D4).
         let base = DpniCfg::defaults();
         let observed = DpniObservation::project(&base);
@@ -1353,7 +1353,7 @@ mod tests {
         drifts!(|c| c.vlan_filter_entries = VlanFilterEntries::new(1).unwrap());
         drifts!(|c| c.qos_entries = QosEntries::new(1).unwrap());
         drifts!(|c| c.fs_entries = FsEntries::new(1).unwrap());
-        // SizingCoupledToFlags (dpni.qnt; V-DPNI-8): num_cgs/num_opr drift only under their coupling flag, else project to the MC-forced value.
+        // SizingCoupledToFlags (dpni_lifecycle.qnt; V-DPNI-8): num_cgs/num_opr drift only under their coupling flag, else project to the MC-forced value.
         drifts!(|c| {
             c.options = OptionMask::empty().with_flag(DpniOpt::CustomCg);
             c.num_cgs = NumCgs::new(24).unwrap();
@@ -1385,7 +1385,7 @@ mod tests {
 
     #[test]
     fn project_is_the_read_back_twin_over_both_profiles() {
-        // dpni.qnt `observe` (V-DPNI-5/7/8/9): the projection predicts the read-back, not the request.
+        // dpni_lifecycle.qnt `observe` (V-DPNI-5/7/8/9): the projection predicts the read-back, not the request.
         let pmd = Profile::Pmd.cfg();
         let obs = DpniObservation::project(&pmd);
         assert_eq!(
@@ -1436,7 +1436,7 @@ mod tests {
 
     #[test]
     fn project_strips_the_mc_cleared_bits() {
-        // dpni.qnt `McClearedFlags` (V-DPNI-7/9): observation is invariant under SHARED_CONGESTION and raw 0x4000 HAS_REPLICATION.
+        // dpni_lifecycle.qnt `McClearedFlags` (V-DPNI-7/9): observation is invariant under SHARED_CONGESTION and raw 0x4000 HAS_REPLICATION.
         let base = DpniCfg::defaults();
         let mut with_cleared = base.clone();
         with_cleared.options = OptionMask::empty()

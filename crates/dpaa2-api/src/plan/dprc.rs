@@ -29,7 +29,7 @@
 //!   `docs/baseline/dprc.md` unknown-register #1 Answered): [`plan_teardown`] gates the
 //!   MC destroy on all-residents-unplugged (F-ebusy) and predicts the post-state —
 //!   created residents released, assigned-in residents evicted unplugged into the
-//!   parent — via [`predict_eviction`], the twin of `dprc.qnt` `evictInto` /
+//!   parent — via [`predict_eviction`], the twin of `dprc_lifecycle.qnt` `evictInto` /
 //!   [`crate::families::dprc`]'s private `evict_into`.
 //! - **Convergence by re-observation only** (DPRC-I6; `docs/baseline/dprc.md`
 //!   "Silent-failure notes": a `sync` after mutating a child refreshes nothing):
@@ -60,7 +60,7 @@ use crate::plan::matcher::{DuplicateRows, pair_tenant_containers};
 ///
 /// Bridges the two twin representations of the same mask: the derivation carries a
 /// [`BTreeSet<Permission>`] (`{Spawn, Alloc, ObjCreate, IrqCfg}` by default), while the
-/// lifecycle model ([`crate::families::dprc::Options`], `dprc.qnt` `type Options`) tracks the four
+/// lifecycle model ([`crate::families::dprc::Options`], `dprc_lifecycle.qnt` `type Options`) tracks the four
 /// *refusal-gating* bits `{spawn, alloc, obj_create, topology_changes}`. `IrqCfg` gates
 /// no containment refusal and has no lifecycle field, so it is dropped; `TopologyChanges`
 /// is absent from the child default (DPRC-I4), leaving [`Options::DEFAULT`].
@@ -80,7 +80,7 @@ pub fn options_from_permissions(perms: &BTreeSet<Permission>) -> Options {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ContainerStep {
     /// `dprc create`: mint the child container with its derived mask, label and
-    /// placement (`dprc.qnt` `createContainerWith`).
+    /// placement (`dprc_lifecycle.qnt` `createContainerWith`).
     CreateContainer {
         /// The MC label — the owning construct's name (ADR-0015 decisions 9 + 13).
         label: ConstructName,
@@ -90,35 +90,35 @@ pub enum ContainerStep {
         placement: Placement,
     },
     /// Create a resident IN the container (a [`ResidentKind::CreatedIn`] object;
-    /// `dprc.qnt` `createResidentAt`). Emitted only against an unplugged face.
+    /// `dprc_lifecycle.qnt` `createResidentAt`). Emitted only against an unplugged face.
     CreateResident {
         /// The resident id, unique within this container.
         id: ResidentId,
     },
     /// Assign a foreign object IN (a [`ResidentKind::AssignedIn`] resident;
-    /// `dprc.qnt` `assignResidentInAt`). Emitted only against an unplugged face.
+    /// `dprc_lifecycle.qnt` `assignResidentInAt`). Emitted only against an unplugged face.
     AssignResident {
         /// The resident id, unique within this container.
         id: ResidentId,
     },
     /// `assign --plugged=0`: unplug a resident so a destroy is not `-EBUSY`
-    /// (`dprc.qnt` `unplugResidentAt`, F-ebusy). Names the resident by its
+    /// (`dprc_lifecycle.qnt` `unplugResidentAt`, F-ebusy). Names the resident by its
     /// family-qualified [`ObjectRef`] — the operand `dprc_assign`/`dprc_unassign` need
     /// (review M1; the observation keys residents by `ObjectRef`, PASS3-F14).
     UnplugResident {
         /// The resident to unplug.
         object: ObjectRef,
     },
-    /// Move a resident OUT, one hop up into the parent (`dprc.qnt` `moveResidentOutAt`).
+    /// Move a resident OUT, one hop up into the parent (`dprc_lifecycle.qnt` `moveResidentOutAt`).
     /// Emitted only for an unplugged resident (DPRC-I3).
     MoveResidentOut {
         /// The resident to move out.
         id: ResidentId,
     },
-    /// Hand the container to the kernel/VFIO: `Populated -> Plugged` (`dprc.qnt`
+    /// Hand the container to the kernel/VFIO: `Populated -> Plugged` (`dprc_lifecycle.qnt`
     /// `plugContainer`). Ordered after every resident step (assign-before-plug).
     PlugContainer,
-    /// `dprc destroy` (`dprc.qnt` `destroyContainer`; ADR-0007 §3): valid on a
+    /// `dprc destroy` (`dprc_lifecycle.qnt` `destroyContainer`; ADR-0007 §3): valid on a
     /// container whose residents are all unplugged, non-empty included.
     Destroy,
 }
@@ -146,7 +146,7 @@ impl ContainerStep {
 }
 
 /// The refusal-relevant option-mask bit whose absence a [`Attribution::PermissionGap`]
-/// names (the three bits that gate a containment refusal; `dprc.qnt` permission matrix).
+/// names (the three bits that gate a containment refusal; `dprc_lifecycle.qnt` permission matrix).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OptionBit {
     /// `SPAWN_ALLOWED` — absent => MC 0x6.
@@ -298,7 +298,7 @@ pub struct PredictedPostState {
 }
 
 /// Predicts the eviction law over `residents` for a teardown reaching `final_state`
-/// (ADR-0007 §3; `dprc.qnt` `evictInto`, the twin of [`crate::families::dprc`]'s private
+/// (ADR-0007 §3; `dprc_lifecycle.qnt` `evictInto`, the twin of [`crate::families::dprc`]'s private
 /// `evict_into`, F-evict): [`ResidentKind::CreatedIn`] residents are released with the
 /// container (absent afterwards), [`ResidentKind::AssignedIn`] residents move one hop up
 /// into the parent, **unplugged** — the plug bit cleared so the parent never tracks a
@@ -344,7 +344,7 @@ pub enum PlanOutcome {
 }
 
 /// Plans a create-resident step against an observed container `state` with mask
-/// `options` (`dprc.qnt` `createResidentAt`). Emitted only on an unplugged face and
+/// `options` (`dprc_lifecycle.qnt` `createResidentAt`). Emitted only on an unplugged face and
 /// only when `ALLOC_ALLOWED` is present; a locked face is [`Attribution::LockGate`], a
 /// plugged/torn-down face is [`Attribution::FaceNotAssignable`], and a missing alloc
 /// bit is a predicted [`Attribution::PermissionGap`] — the doomed step is never emitted.
@@ -371,7 +371,7 @@ pub fn plan_create_resident(
     }
 }
 
-/// Plans an assign-in step against an observed container `state` (`dprc.qnt`
+/// Plans an assign-in step against an observed container `state` (`dprc_lifecycle.qnt`
 /// `assignResidentInAt`). Emitted only on an unplugged face; a locked face is
 /// [`Attribution::LockGate`], any other face [`Attribution::FaceNotAssignable`]. No
 /// `ALLOC` gate: assign draws no pool id.
@@ -388,7 +388,7 @@ pub fn plan_assign_in(state: ContainerState, id: ResidentId) -> PlanOutcome {
     }
 }
 
-/// Plans a move-out step for a resident (`dprc.qnt` `moveResidentOutAt`). The model's
+/// Plans a move-out step for a resident (`dprc_lifecycle.qnt` `moveResidentOutAt`). The model's
 /// guard requires an active, unlocked face and an unplugged resident (review M1; PASS2-F4
 /// folds the missing active-face check the sibling planners already had): a locked
 /// container is [`Attribution::LockGate`]; a non-active face (plugged, declared, emptied,
@@ -453,7 +453,7 @@ impl ContainerPlan {
 /// Plans the population of a fresh container with `residents`, in the create-time
 /// order the lifecycle requires: every resident step first, then a single
 /// [`ContainerStep::PlugContainer`] when `plug` is asked and residents were placed
-/// (`dprc.qnt`: `plugContainer` needs the [`ContainerState::Populated`] face). The
+/// (`dprc_lifecycle.qnt`: `plugContainer` needs the [`ContainerState::Populated`] face). The
 /// assign-before-plug ordering is by construction — no resident step follows the plug —
 /// which is the plan half of "plug-then-assign is unrepresentable"; the type half is the
 /// `compile_fail` witness on [`crate::families::dprc::Container::plug`].
@@ -499,7 +499,7 @@ pub fn plan_population(
     }
 
     // Plug only a populated container (residents present): plugging an empty container
-    // is not a valid transition (`dprc.qnt` `plugContainer` requires Populated).
+    // is not a valid transition (`dprc_lifecycle.qnt` `plugContainer` requires Populated).
     if plug && placed > 0 {
         plan.steps.push(ContainerStep::PlugContainer);
     }
@@ -769,7 +769,7 @@ pub fn plan_consumer_convergence(
 
 /// The classification a drift report assigns each observed child container against the
 /// declared-consumer set (reconciler spec "Undeclared consumer containers are pruned
-/// under the double gate"; `dprc.qnt` `type PruneBucket`).
+/// under the double gate"; `dprc_lifecycle.qnt` `type PruneBucket`).
 ///
 /// The Rust twin of the model sum, same declaration order. A container is [`Converged`]
 /// when its label names a declared consumer, a prune candidate ([`PruneCandidateFull`] or
@@ -796,7 +796,7 @@ pub enum PruneBucket {
 }
 
 /// The [`PruneBucket`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type PruneBucket` cases (ADR-0014-style parity, tied by
+/// `dprc_lifecycle.qnt` `type PruneBucket` cases (ADR-0014-style parity, tied by
 /// [`PruneBucket::name`]).
 pub const PRUNE_BUCKETS: [&str; 4] = [
     "Converged",
@@ -847,9 +847,9 @@ pub struct PruneClassification {
 
 /// Classifies one observed child container against the declared-consumer set by ownership
 /// fingerprint (reconciler spec "Undeclared consumer containers are pruned under the
-/// double gate"; `dprc.qnt` `pruneBucket`).
+/// double gate"; `dprc_lifecycle.qnt` `pruneBucket`).
 ///
-/// The bucket precedence mirrors the `dprc.qnt` `pruneBucket` arms exactly, in order:
+/// The bucket precedence mirrors the `dprc_lifecycle.qnt` `pruneBucket` arms exactly, in order:
 /// a label that names a declared consumer is [`PruneBucket::Converged`] first of all —
 /// repairing drift on a declared tenant stays [`plan_consumer_convergence`]'s job, not the
 /// pruner's; else an empty label is [`PruneBucket::ReportOnly`] (the ADR-0001 §4
@@ -884,7 +884,7 @@ pub fn classify_container(
         }
     }
 
-    // Precedence pinned to the `dprc.qnt` `pruneBucket` arm order: declared match, then the
+    // Precedence pinned to the `dprc_lifecycle.qnt` `pruneBucket` arm order: declared match, then the
     // empty-label fence, then full, then partial.
     let bucket = if declared.values().any(|c| c.label == observed.label) {
         PruneBucket::Converged
@@ -1162,7 +1162,7 @@ mod tests {
 
     #[test]
     fn attribution_covers_exactly_the_model_refusal_vocabulary() {
-        // attribute_mc discriminates exactly dprc.qnt `type Refusal`, via REFUSAL_VARIANTS.
+        // attribute_mc discriminates exactly dprc_lifecycle.qnt `type Refusal`, via REFUSAL_VARIANTS.
         let vocabulary = [
             Refusal::SpawnViolation,
             Refusal::AllocViolation,
@@ -1525,7 +1525,7 @@ mod tests {
 
     #[test]
     fn scenario_declared_consumer_container_is_converged_no_plan() {
-        // Declared-label match is Converged even under a drifted mask (`dprc.qnt`
+        // Declared-label match is Converged even under a drifted mask (`dprc_lifecycle.qnt`
         // `pruneBucket` arm order wins over the fingerprint).
         let declared = declared_consumers();
         let drifted = orphan(
@@ -1642,7 +1642,7 @@ mod tests {
 
     #[test]
     fn prune_buckets_match_the_enum_and_the_model() {
-        // dprc.qnt `type PruneBucket`: the exact four cases, in order.
+        // dprc_lifecycle.qnt `type PruneBucket`: the exact four cases, in order.
         let sample = [
             PruneBucket::Converged,
             PruneBucket::PruneCandidateFull,

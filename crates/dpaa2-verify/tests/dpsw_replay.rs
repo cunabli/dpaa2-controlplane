@@ -4,7 +4,7 @@
 //! longer reproduce fails here loudly; regenerate with `pnpm model:freeze-dpsw` and reconcile
 //! the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpsw.qnt` `dpsw_lifecycle`. The ITF carries
+//! Each trace is a directed run of `models/families/dpsw_lifecycle.qnt` `dpsw_lifecycle`. The ITF carries
 //! the `world` state but not the action between two states, so the replayer reduces each state
 //! to its [`DpswWorld`] vocabulary and asserts, at every state, that the Rust judgments agree
 //! with the frozen fields (dpsw-typestate design D1/D6):
@@ -18,7 +18,7 @@
 //!
 //! The three property twins transcribe the model's pure operators and assert they agree with
 //! the production surface over a generated input surface: the `classify` bindability order
-//! (`dpsw.qnt` lines ~152-230), the census judge including the poison rule (`dpsw.qnt` lines
+//! (`dpsw_lifecycle.qnt` lines ~152-230), the census judge including the poison rule (`dpsw_lifecycle.qnt` lines
 //! ~590-660), and the `dpswPortBound` switch-port bound (`models/core/connect.qnt` lines ~38-45).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,7 +36,7 @@ use dpaa2_api::plan::dpsw::{
 use dpaa2_verify::intent::dpsw_itf::{DpswState, DpswWorld, RawCfg, SwitchView, parse_dpsw_trace};
 use proptest::prelude::*;
 
-/// The probe draw and pool ceiling transcribed from `dpsw.qnt` `dpsw_lifecycle` `PROBE_DRAW`
+/// The probe draw and pool ceiling transcribed from `dpsw_lifecycle.qnt` `dpsw_lifecycle` `PROBE_DRAW`
 /// (1 dpmcp + 1 dpbp; `dpswParams.draw`) and `POOL_DPBP_CEIL` (DPSW-I9). dpmcp is never
 /// competitor-contended — only the probe bind draws it — so it is a fully pinned conservation
 /// law; dpbp also carries the hidden competitor, so its law is a bound, not a conservation.
@@ -93,7 +93,7 @@ fn finding(file: &str, step: usize, msg: &str) -> ! {
     panic!("{file}: trace/core disagreement at step {step}: {msg}");
 }
 
-/// Whether a state carries a kernel-bound switch (`dpsw.qnt` `isBound`).
+/// Whether a state carries a kernel-bound switch (`dpsw_lifecycle.qnt` `isBound`).
 fn is_bound(state: &DpswState) -> bool {
     matches!(state, DpswState::Switch(sw) if sw.phase == SwitchPhase::Bound)
 }
@@ -126,7 +126,7 @@ fn to_create(file: &str, i: usize, raw: &RawCfg) -> DpswCreate {
 }
 
 /// A model-created block: [`DpswCfg::new`] accepts exactly it and reads its observable fields
-/// back verbatim (DPSW-I1 accept direction; `dpsw.qnt` `createBindableAcceptedTest`).
+/// back verbatim (DPSW-I1 accept direction; `dpsw_lifecycle.qnt` `createBindableAcceptedTest`).
 fn check_created(file: &str, i: usize, sw: &SwitchView) {
     let raw = &sw.cfg;
     let cfg = DpswCfg::new(to_create(file, i, raw)).unwrap_or_else(|r| {
@@ -311,7 +311,7 @@ fn reset_facet_and_phase_replay_by_vocabulary() {
     }
 }
 
-/// A transcription of the model's `classify` (`dpsw.qnt` `dpsw_lifecycle` lines ~208-211, on
+/// A transcription of the model's `classify` (`dpsw_lifecycle.qnt` `dpsw_lifecycle` lines ~208-211, on
 /// `isVendorRecipeShape`/`kernelBindable`/`ctrlIfEnabled`): the ls-addsw vendor shape first (so
 /// a vendor recipe is named by its own refusal), then any other DPSW-I1 unbindable clause.
 /// `None` is `Accepted`; `Some(r)` is `Refused(r)`.
@@ -337,7 +337,7 @@ fn classify_twin(
     }
 }
 
-/// The multiset count map transcribed from `dpsw.qnt` `sigCensus` (lines ~615-619).
+/// The multiset count map transcribed from `dpsw_lifecycle.qnt` `sigCensus` (lines ~615-619).
 fn census_twin(sigs: &[ObservableSig]) -> BTreeMap<ObservableSig, i64> {
     let mut m = BTreeMap::new();
     for s in sigs {
@@ -346,7 +346,7 @@ fn census_twin(sigs: &[ObservableSig]) -> BTreeMap<ObservableSig, i64> {
     m
 }
 
-/// The multiset delta transcribed from `dpsw.qnt` `censusDelta` (lines ~626-633): a planned
+/// The multiset delta transcribed from `dpsw_lifecycle.qnt` `censusDelta` (lines ~626-633): a planned
 /// surplus is a create count, an observed surplus a destroy count.
 fn delta_twin(
     planned: &BTreeMap<ObservableSig, i64>,
@@ -366,7 +366,7 @@ fn delta_twin(
     delta
 }
 
-/// The census judge transcribed from `dpsw.qnt` `judgeCensus`/`observedSigsOf` (lines ~644-659):
+/// The census judge transcribed from `dpsw_lifecycle.qnt` `judgeCensus`/`observedSigsOf` (lines ~644-659):
 /// any unobservable member poisons the whole face (judges nothing); only an all-observed census
 /// yields a delta (DPSW-I7; ADR-0018).
 fn judge_twin(planned: &[ObservableSig], faces: &[ObservedFace]) -> FamilyJudgment {
@@ -408,7 +408,7 @@ proptest! {
     /// surface: the same accept/refuse verdict AND, on a refusal, the same variant. num_ifs vs
     /// max_fdbs straddles the `max_fdbs >= num_ifs` clause, the two domains straddle PER_FDB,
     /// and the ctrl-if flag straddles the control-interface clause — no one-sided refusal in
-    /// either direction (`dpsw.qnt` `classify`).
+    /// either direction (`dpsw_lifecycle.qnt` `classify`).
     #[test]
     fn classify_twin_agrees_with_the_constructor(
         num_ifs in 1u16..=10,
@@ -451,7 +451,7 @@ proptest! {
 
     /// Twin b — the census judge twin agrees with `plan::dpsw::judge_census` over generated
     /// planned-sig lists and observed faces, including the poison rule: any unobservable member
-    /// judges nothing, never a spurious create/destroy (`dpsw.qnt` `judgeCensus`; DPSW-I7).
+    /// judges nothing, never a spurious create/destroy (`dpsw_lifecycle.qnt` `judgeCensus`; DPSW-I7).
     #[test]
     fn census_twin_agrees_with_judge_census(
         planned_keys in prop::collection::vec(0u8..3, 0..6),

@@ -3,7 +3,7 @@
 //! regenerated trace whose seats the Rust pure functions no longer reproduce fails here
 //! loudly; regenerate with `pnpm model:freeze-dpio` and reconcile the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpio.qnt` `dpio_lifecycle`. The ITF
+//! Each trace is a directed run of `models/families/dpio_lifecycle.qnt` `dpio_lifecycle`. The ITF
 //! carries the two state vars (`s`/`dpioSeats`) but not the action between them, so the
 //! replayer reduces each state to the seat register and infers the transition from the seat
 //! delta (mirroring `dpio_lifecycle`'s action set). The dpio→dpmcp probe draw is
@@ -23,7 +23,7 @@ use dpaa2_api::families::dpio::{
 };
 use dpaa2_verify::intent::dpio_itf::{DpioStep, DpioWorld, parse_dpio_trace};
 
-/// The model's regime ceilings lifted to the Rust seat arithmetic (`dpio.qnt` `NUM_CPUS = 2`,
+/// The model's regime ceilings lifted to the Rust seat arithmetic (`dpio_lifecycle.qnt` `NUM_CPUS = 2`,
 /// `NUM_THREADS = 1`; DPIO-I2).
 const CPUS: i64 = 2;
 const THREADS: i64 = 1;

@@ -4,7 +4,7 @@
 //! fails here loudly; regenerate with `pnpm model:freeze-pool` and reconcile the
 //! transcription.
 //!
-//! Each trace is a directed run of `models/families/dpbp.qnt` `dpbp_lifecycle` (the
+//! Each trace is a directed run of `models/families/dpbp_lifecycle.qnt` `dpbp_lifecycle` (the
 //! representative trio twin; dpmcp/dpcon are byte-identical `CEILING = 3` instantiations).
 //! The ITF carries the two state vars (`s`/`conv`) but not the action between them, so the
 //! replayer reduces each state to its [`PoolCensus`] count vocabulary and infers the

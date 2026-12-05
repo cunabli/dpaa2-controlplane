@@ -15,7 +15,7 @@
 //! mutation path exists (`docs/baseline/dpseci.md` "Attribute mutability";
 //! [`crate::families::dpseci`]). A cfg difference therefore cannot be
 //! repaired in place; it is a destroy+create replacement, the [`Class::Disruptive`] class
-//! (ADR-0015 decision 12; `dpseci.qnt` `dpseci_lifecycle` `destroy` is the sole resize
+//! (ADR-0015 decision 12; `dpseci_lifecycle.qnt` `dpseci_lifecycle` `destroy` is the sole resize
 //! path). Equal blocks need no repair.
 
 use std::collections::BTreeMap;
@@ -41,21 +41,21 @@ pub fn classify_cfg_mismatch(desired: &DpseciCfg, incumbent: &DpseciCfg) -> Opti
 }
 
 // ---- the observable-signature census (dpseci-typestate design D9) ----
-// Structural Rust twins of the `dpseci.qnt` `dpseci_lifecycle` census operators.
+// Structural Rust twins of the `dpseci_lifecycle.qnt` `dpseci_lifecycle` census operators.
 
 /// The observable cfg signature — the queue shape and options, the only subset with a
-/// read-back (`dpseci.qnt` `type ObservableSig`; dpseci-typestate design D9). Priorities are
+/// read-back (`dpseci_lifecycle.qnt` `type ObservableSig`; dpseci-typestate design D9). Priorities are
 /// create-time immutable with no read-back, so they never enter the judgment (ADR-0018: the
 /// adapter never invents an unobserved value).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Sig {
-    /// The queue-pair count (`dpseci.qnt` `numQueues`).
+    /// The queue-pair count (`dpseci_lifecycle.qnt` `numQueues`).
     pub num_queues: usize,
-    /// The options mask (`dpseci.qnt` `options`).
+    /// The options mask (`dpseci_lifecycle.qnt` `options`).
     pub options: OptionMask,
 }
 
-/// The projection that drops priorities (`dpseci.qnt` `observableSigOf`; this is the
+/// The projection that drops priorities (`dpseci_lifecycle.qnt` `observableSigOf`; this is the
 /// dpseci-typestate design D9 observable subset).
 #[must_use]
 pub fn sig_of(cfg: &DpseciCfg) -> Sig {
@@ -65,13 +65,13 @@ pub fn sig_of(cfg: &DpseciCfg) -> Sig {
     }
 }
 
-/// One object's read-back face (`dpseci.qnt` `type ObservedFace`): the observed signature, or
+/// One object's read-back face (`dpseci_lifecycle.qnt` `type ObservedFace`): the observed signature, or
 /// typed unobservable — absence of evidence, never drift (dpseci-typestate design D9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObservedSig {
-    /// The portal answered with a nameable signature (`dpseci.qnt` `SigObserved`).
+    /// The portal answered with a nameable signature (`dpseci_lifecycle.qnt` `SigObserved`).
     Observed(Sig),
-    /// The signature cannot be judged this run (`dpseci.qnt` `SigUnobservable`).
+    /// The signature cannot be judged this run (`dpseci_lifecycle.qnt` `SigUnobservable`).
     Unobservable,
 }
 
@@ -106,7 +106,7 @@ pub fn observed_sig_of(detail: &DpseciDetail) -> ObservedSig {
     }
 }
 
-/// Observable-subset drift for one desired object against its read-back (`dpseci.qnt`
+/// Observable-subset drift for one desired object against its read-back (`dpseci_lifecycle.qnt`
 /// `classifyObservableMismatch`, rendered in [`classify_cfg_mismatch`]'s `Option<Class>`
 /// shape): an unobservable face is no drift judged (ADR-0018); an observed signature equal to
 /// the desired projection is no drift; any other observed signature is the destroy+create
@@ -119,7 +119,7 @@ pub fn classify_observable_mismatch(desired: &DpseciCfg, face: &ObservedSig) -> 
     }
 }
 
-/// A census is the multiset of signatures as a count map (`dpseci.qnt` `sigCensus`): the
+/// A census is the multiset of signatures as a count map (`dpseci_lifecycle.qnt` `sigCensus`): the
 /// planned census is built from compiled cfgs via [`sig_of`], the observed from read-backs
 /// via [`observed_sig_of`].
 #[must_use]
@@ -131,7 +131,7 @@ pub fn sig_census(sigs: impl IntoIterator<Item = Sig>) -> BTreeMap<Sig, i64> {
     census
 }
 
-/// The multiset delta (`dpseci.qnt` `type CensusDelta`; dpseci-typestate design D9): per
+/// The multiset delta (`dpseci_lifecycle.qnt` `type CensusDelta`; dpseci-typestate design D9): per
 /// signature, the planned surplus is a create count and the observed surplus a destroy count.
 /// A signature mismatch therefore surfaces as one create AND one destroy — the destroy+create
 /// disruption of dpseci-typestate design D5 read off the two maps.
@@ -144,7 +144,7 @@ pub struct CensusDelta {
 }
 
 impl CensusDelta {
-    /// Whether the delta is empty both ways — the converged verdict (`dpseci.qnt`
+    /// Whether the delta is empty both ways — the converged verdict (`dpseci_lifecycle.qnt`
     /// `censusConverged`).
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -152,7 +152,7 @@ impl CensusDelta {
     }
 }
 
-/// The multiset delta between a planned and observed census (`dpseci.qnt` `censusDelta`): a
+/// The multiset delta between a planned and observed census (`dpseci_lifecycle.qnt` `censusDelta`): a
 /// missing signature reads as zero, so a positive difference either way names exactly one
 /// create or destroy count.
 #[must_use]
@@ -172,7 +172,7 @@ pub fn census_delta(planned: &BTreeMap<Sig, i64>, observed: &BTreeMap<Sig, i64>)
 }
 
 /// Converged when the delta is empty both ways — the planned and observed multisets coincide
-/// (`dpseci.qnt` `censusConverged`; dpseci-typestate design D9).
+/// (`dpseci_lifecycle.qnt` `censusConverged`; dpseci-typestate design D9).
 #[must_use]
 pub fn census_converged(planned: &BTreeMap<Sig, i64>, observed: &BTreeMap<Sig, i64>) -> bool {
     census_delta(planned, observed).is_empty()
@@ -229,7 +229,7 @@ mod tests {
         );
     }
 
-    // Structural twins of the `dpseci.qnt` `dpseci_lifecycle` census `run` tests (dpseci-typestate design D9):
+    // Structural twins of the `dpseci_lifecycle.qnt` `dpseci_lifecycle` census `run` tests (dpseci-typestate design D9):
     // two board-verified signatures plus a 4-queue sibling sharing production's options.
 
     fn production_cfg() -> DpseciCfg {
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn census_absent_creates() {
-        // Twin of `dpseci.qnt` `censusAbsentCreatesTest`.
+        // Twin of `dpseci_lifecycle.qnt` `censusAbsentCreatesTest`.
         let planned = sig_census([sig_prod()]);
         let observed = sig_census([]);
         let d = census_delta(&planned, &observed);
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn census_surplus_destroys() {
-        // Twin of `dpseci.qnt` `censusSurplusDestroysTest`.
+        // Twin of `dpseci_lifecycle.qnt` `censusSurplusDestroysTest`.
         let planned = sig_census([]);
         let observed = sig_census([sig_prod()]);
         let d = census_delta(&planned, &observed);
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn census_signature_mismatch() {
-        // Twin of `dpseci.qnt` `censusSignatureMismatchTest`: one create AND one destroy (dpseci-typestate design D5).
+        // Twin of `dpseci_lifecycle.qnt` `censusSignatureMismatchTest`: one create AND one destroy (dpseci-typestate design D5).
         let planned = sig_census([sig_prod()]);
         let observed = sig_census([sig_no_cg()]);
         let d = census_delta(&planned, &observed);
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn census_match_empty_delta() {
-        // Twin of `dpseci.qnt` `censusMatchEmptyDeltaTest`.
+        // Twin of `dpseci_lifecycle.qnt` `censusMatchEmptyDeltaTest`.
         let planned = sig_census([sig_four(), sig_prod()]);
         let observed = sig_census([sig_prod(), sig_four()]);
         let d = census_delta(&planned, &observed);
@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn census_two_signatures() {
-        // Twin of `dpseci.qnt` `censusTwoSignaturesTest`.
+        // Twin of `dpseci_lifecycle.qnt` `censusTwoSignaturesTest`.
         let planned = sig_census([sig_four(), sig_prod()]);
         let observed = sig_census([sig_prod()]);
         let d = census_delta(&planned, &observed);
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn classify_observable_mismatch_three_faces() {
-        // Twin of `dpseci.qnt` `classifyObservableMismatchTest`: unobservable judges no drift.
+        // Twin of `dpseci_lifecycle.qnt` `classifyObservableMismatchTest`: unobservable judges no drift.
         let prod = production_cfg();
         assert_eq!(
             classify_observable_mismatch(&prod, &ObservedSig::Unobservable),
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn census_position_independent() {
-        // Twin of `dpseci.qnt` `censusPositionIndependentTest`: position is not identity (ADR-0015 decision 5).
+        // Twin of `dpseci_lifecycle.qnt` `censusPositionIndependentTest`: position is not identity (ADR-0015 decision 5).
         assert_eq!(
             sig_census([sig_four(), sig_prod()]),
             sig_census([sig_prod(), sig_four()])

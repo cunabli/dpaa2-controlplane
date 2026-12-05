@@ -1,5 +1,5 @@
 //! Reader for frozen dpmac-lifecycle ITF traces (`models/traces/families/dpmac/*.itf.json`,
-//! emitted by `models/families/dpmac.qnt` module `dpmac_lifecycle` via `pnpm model:freeze-dpmac`).
+//! emitted by `models/families/dpmac_lifecycle.qnt` module `dpmac_lifecycle` via `pnpm model:freeze-dpmac`).
 //!
 //! The boot-born-offer twin of the dpni/pool readers ([`crate::intent::dpni_itf`],
 //! [`crate::intent::pool_itf`]): the P4 surface walks ONE state var — `world: World` — whose

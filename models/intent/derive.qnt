@@ -44,10 +44,10 @@ module intent_derive {
   import companions as comp from "../core/companions" // comp::Regime, comp::companionDraw (ADR-0012)
   import dpsw.* from "../families/dpsw"          // dpswParams.draw (kernel census row)
   import dpseci.* from "../families/dpseci"      // dpseciParams.draw (kernel census row)
-  import dpseci_lifecycle as dsl from "../families/dpseci" // dsl::CreateCfg + create surface (names collide with dpni's under .*, so qualified — dpseci-typestate design D3/D4)
+  import dpseci_lifecycle as dsl from "../families/dpseci_lifecycle" // dsl::CreateCfg + create surface (names collide with dpni's under .*, so qualified — dpseci-typestate design D3/D4)
   import dpni.* from "../families/dpni"          // CreateCfg, deriveProfile, profileCfg, profile masks (dpni-typestate design D3)
   import dpdmux.* from "../families/dpdmux"      // dpdmuxParams.draw (kernel census row)
-  import dpdmux_lifecycle as dmx from "../families/dpdmux" // dmx::Method, dmx::SteeringOwner, dmx::CreateCfg (dpdmux-typestate design D2/D5)
+  import dpdmux_lifecycle as dmx from "../families/dpdmux_lifecycle" // dmx::Method, dmx::SteeringOwner, dmx::CreateCfg (dpdmux-typestate design D2/D5)
   import intent_types.* from "./types"           // Intent, Tenant, Port, …, KERNEL
 
   // ---- the plan's shape (design D6; ADR-0004) ----

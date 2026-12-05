@@ -1,5 +1,5 @@
 //! The dpmac boot-born-offer surface as observation-judged types — the Rust twin of the
-//! Quint model `models/families/dpmac.qnt` (`module dpmac_lifecycle`; ADR-0019 pattern
+//! Quint model `models/families/dpmac_lifecycle.qnt` (`module dpmac_lifecycle`; ADR-0019 pattern
 //! P4, the boot-born offer).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpmac.rs`
@@ -47,7 +47,7 @@ use crate::core::model::{
 
 // ---- the port MAC (DPMAC-I2) ----
 
-/// The boot-programmed reference MAC the model anchors on (`dpmac.qnt` `BOOT_MAC`;
+/// The boot-programmed reference MAC the model anchors on (`dpmac_lifecycle.qnt` `BOOT_MAC`;
 /// `docs/baseline/dpmac.md` "Attribute mutability"). The stable, globally-unique address
 /// the connected dpni inherits (ADR-0001 C2); reused as the crate's [`MacAddr`], never a
 /// duplicate slot.
@@ -55,7 +55,7 @@ pub const BOOT_MAC: MacAddr = MacAddr::new([2, 0, 0, 0, 0, 7]);
 
 // ---- the DPC-born attribute surface (DPMAC-I3) ----
 
-/// `link_type` — the DPC `board_info` port descriptor (`dpmac.qnt` `type LinkType`;
+/// `link_type` — the DPC `board_info` port descriptor (`dpmac_lifecycle.qnt` `type LinkType`;
 /// `docs/baseline/dpmac.md` "Option inventory": only PHY/FIXED/BACKPLANE appear in the
 /// corpus).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -98,7 +98,7 @@ impl From<LinkType> for DpmacLinkType {
     }
 }
 
-/// `fec_mode` — the forward-error-correction mode (`dpmac.qnt` `type FecMode`;
+/// `fec_mode` — the forward-error-correction mode (`dpmac_lifecycle.qnt` `type FecMode`;
 /// `docs/baseline/dpmac.md` "Option inventory": `none` is the only value in the entire
 /// DPC corpus, so the sum has one constructor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -107,7 +107,7 @@ pub enum FecMode {
     FecNone,
 }
 
-/// `eth_if` — the ethernet interface protocol (`dpmac.qnt` `type EthIf`;
+/// `eth_if` — the ethernet interface protocol (`dpmac_lifecycle.qnt` `type EthIf`;
 /// `docs/baseline/dpmac.md` "Option inventory"). Only `USXGMII` appears in the corpus;
 /// every other mode rides the RCW `SerDes` protocol, outside it. A runtime exception:
 /// `dpmac_set_protocol` (MC ≥ 10.32) moves it, so it is projected out of [`StableAttributes`].
@@ -119,7 +119,7 @@ pub enum EthIf {
     OtherSerdesProtocol,
 }
 
-/// `dpmac_attr` as the model observes it (`dpmac.qnt` `type DpmacAttributes`;
+/// `dpmac_attr` as the model observes it (`dpmac_lifecycle.qnt` `type DpmacAttributes`;
 /// `docs/baseline/dpmac.md` "Attribute mutability"): four DPC-born read-only fields plus
 /// the two runtime-mutable exceptions, [`eth_if`](Self::eth_if) (`dpmac_set_protocol`) and
 /// [`ipg_length`](Self::ipg_length) (`dpmac_set_params`). Observation data — there is no
@@ -140,7 +140,7 @@ pub struct DpmacAttributes {
     pub ipg_length: u16,
 }
 
-/// The boot read-back the model anchors on (`dpmac.qnt` `BOOT_ATTRS`; the reference board
+/// The boot read-back the model anchors on (`dpmac_lifecycle.qnt` `BOOT_ATTRS`; the reference board
 /// environment).
 pub const BOOT_ATTRS: DpmacAttributes = DpmacAttributes {
     max_rate: 25000,
@@ -151,7 +151,7 @@ pub const BOOT_ATTRS: DpmacAttributes = DpmacAttributes {
     ipg_length: 12,
 };
 
-/// The stable attribute surface — the DPC-born fields only (`dpmac.qnt` `type
+/// The stable attribute surface — the DPC-born fields only (`dpmac_lifecycle.qnt` `type
 /// StableAttributes`). The two runtime exceptions (`eth_if`, `ipg_length`) are projected
 /// out, so drift can never be claimed on them (`docs/baseline/dpmac.md` "Attribute
 /// mutability"; DPMAC-I3).
@@ -167,7 +167,7 @@ pub struct StableAttributes {
     pub serdes_cfg: u32,
 }
 
-/// Projects the live attributes to their stable surface — the `dpmac.qnt` `stableAttributes`
+/// Projects the live attributes to their stable surface — the `dpmac_lifecycle.qnt` `stableAttributes`
 /// (drops `eth_if` and `ipg_length`, the two runtime exceptions; DPMAC-I3).
 #[must_use]
 pub const fn stable_attributes(a: &DpmacAttributes) -> StableAttributes {
@@ -183,7 +183,7 @@ pub const fn stable_attributes(a: &DpmacAttributes) -> StableAttributes {
 
 /// The state-up channel (MC→peer view): the PHY-observed reality the MAC driver pushes
 /// into MC via `dpmac_set_link_state`, surfaced to the peer as `dpni_get_link_state`
-/// (`dpmac.qnt` `type LinkStateUp`; `docs/baseline/dpmac.md` "MC API notes"). Readable.
+/// (`dpmac_lifecycle.qnt` `type LinkStateUp`; `docs/baseline/dpmac.md` "MC API notes"). Readable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkStateUp {
     /// Whether the PHY link is up.
@@ -194,7 +194,7 @@ pub struct LinkStateUp {
     pub pause_options: u16,
 }
 
-/// The boot link state (`dpmac.qnt` `BOOT_LINK_STATE`): down, no rate.
+/// The boot link state (`dpmac_lifecycle.qnt` `BOOT_LINK_STATE`): down, no rate.
 pub const BOOT_LINK_STATE: LinkStateUp = LinkStateUp {
     up: false,
     rate: 0,
@@ -202,7 +202,7 @@ pub const BOOT_LINK_STATE: LinkStateUp = LinkStateUp {
 };
 
 /// The requests-down channel (peer→MC view): peer requests flowing down via
-/// `dpmac_get_link_cfg` (`dpmac.qnt` `type RequestsDownChannel`; `docs/baseline/dpmac.md`
+/// `dpmac_get_link_cfg` (`dpmac_lifecycle.qnt` `type RequestsDownChannel`; `docs/baseline/dpmac.md`
 /// "MC API notes", DPMAC-I4). On the restool transport this read is outside the
 /// `/dev/dprc.N` whitelist and has no kernel-side observable, so the one constructor
 /// carries **no payload**: no expression can read a requests-down value — unreadability is
@@ -215,7 +215,7 @@ pub enum RequestsDownChannel {
 
 // ---- the firmware-indexed counter vocabulary (DPMAC-I7, dpmac-typestate design D4) ----
 
-/// A representative slice of the counter space across the two firmware tiers (`dpmac.qnt`
+/// A representative slice of the counter space across the two firmware tiers (`dpmac_lifecycle.qnt`
 /// `type Counter`; `docs/baseline/dpmac.md` "MC API notes", V-DPMAC-1). Our 10.39 firmware
 /// defines the first rows (size/pause/byte/frame classes); the egress and per-priority-PFC
 /// rows exist only from 10.40. Named here, but unread at 10.39.
@@ -234,7 +234,7 @@ pub enum Counter {
 }
 
 impl Counter {
-    /// The whole representative counter slice — the Rust copy of the `dpmac.qnt`
+    /// The whole representative counter slice — the Rust copy of the `dpmac_lifecycle.qnt`
     /// `ALL_COUNTERS` set.
     pub const ALL_COUNTERS: [Self; 5] = [
         Self::IngressByteCount,
@@ -244,19 +244,19 @@ impl Counter {
         Self::PfcPriority0Received,
     ];
 
-    /// The 10.39 vocabulary — the Rust copy of the `dpmac.qnt` `COUNTERS_1039` set.
+    /// The 10.39 vocabulary — the Rust copy of the `dpmac_lifecycle.qnt` `COUNTERS_1039` set.
     pub const COUNTERS_1039: [Self; 3] = [
         Self::IngressByteCount,
         Self::IngressFrameCount,
         Self::IngressPauseFrames,
     ];
 
-    /// The 10.40 extension — the Rust copy of the `dpmac.qnt` `COUNTERS_1040_EXT` set
+    /// The 10.40 extension — the Rust copy of the `dpmac_lifecycle.qnt` `COUNTERS_1040_EXT` set
     /// (10.40 reads `COUNTERS_1039 ∪ COUNTERS_1040_EXT`, i.e. the whole slice).
     pub const COUNTERS_1040_EXT: [Self; 2] = [Self::EgressByteCount, Self::PfcPriority0Received];
 }
 
-/// The MC firmware version the counter vocabulary is indexed by (`dpmac.qnt` `type
+/// The MC firmware version the counter vocabulary is indexed by (`dpmac_lifecycle.qnt` `type
 /// FirmwareVersion`). The reference board runs 10.39.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FirmwareVersion {
@@ -266,7 +266,7 @@ pub enum FirmwareVersion {
     Mc1040,
 }
 
-/// The readable counter vocabulary for a firmware version — the `dpmac.qnt`
+/// The readable counter vocabulary for a firmware version — the `dpmac_lifecycle.qnt`
 /// `counterVocabulary` (never defaulted to the full set; `docs/baseline/dpmac.md` "MC API
 /// notes"). 10.40 reads the whole slice (`COUNTERS_1039 ∪ COUNTERS_1040_EXT`), so it
 /// returns [`Counter::ALL_COUNTERS`] directly.
@@ -278,7 +278,7 @@ pub const fn counter_vocabulary(fw: FirmwareVersion) -> &'static [Counter] {
     }
 }
 
-/// A counter read — `Known(value)` or `NotInVocabulary` (`dpmac.qnt` `type CounterRead`).
+/// A counter read — `Known(value)` or `NotInVocabulary` (`dpmac_lifecycle.qnt` `type CounterRead`).
 /// These are distinct constructors: a present-but-zero counter is `Known(0)`, an absent
 /// counter is `NotInVocabulary`, so **absence ≠ zero is unrepresentable** (DPMAC-I7;
 /// `docs/baseline/dpmac.md` "Silent-failure notes": restool prints whatever succeeds and
@@ -292,7 +292,7 @@ pub enum CounterRead {
     NotInVocabulary,
 }
 
-/// Reads a counter against a firmware version's vocabulary — the `dpmac.qnt` `readCounter`,
+/// Reads a counter against a firmware version's vocabulary — the `dpmac_lifecycle.qnt` `readCounter`,
 /// with the honest value carried in (dpmac-typestate design D4: `Known(value) | NotInVocabulary`). A
 /// counter in the vocabulary reads [`CounterRead::Known`] of the observed `raw` value; one
 /// outside reads [`CounterRead::NotInVocabulary`], never `Known(0)` (the model stubs the
@@ -366,7 +366,7 @@ pub const DPMAC_1039_COUNTER_ROWS: usize = 28;
 
 // ---- the driver-arbitration phase (DPMAC-I6, dpmac-typestate design D2) ----
 
-/// The dpmac typestate — who owns the port, judged from observation (`dpmac.qnt` `type
+/// The dpmac typestate — who owns the port, judged from observation (`dpmac_lifecycle.qnt` `type
 /// Arbitration`; `docs/baseline/dpmac.md` "Kernel-side behavior"). The ADR-0019 §P1
 /// phase-marker idiom, carried as data and never commanded: there is no create and no
 /// "set state" verb, so the phase only follows a re-observation (DPMAC-I6).
@@ -380,7 +380,7 @@ pub enum Arbitration {
     RemoteOwned,
 }
 
-/// The endpoint-query evidence a phase is judged from (`dpmac.qnt` `type PeerObservation`;
+/// The endpoint-query evidence a phase is judged from (`dpmac_lifecycle.qnt` `type PeerObservation`;
 /// `fsl_mc_get_endpoint`, `docs/baseline/dpmac.md` "Kernel-side behavior").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PeerObservation {
@@ -395,7 +395,7 @@ pub enum PeerObservation {
 }
 
 impl PeerObservation {
-    /// The whole observation alphabet — the Rust copy of the `dpmac.qnt`
+    /// The whole observation alphabet — the Rust copy of the `dpmac_lifecycle.qnt`
     /// `PEER_OBSERVATIONS` set (all four draws, no more).
     pub const PEER_OBSERVATIONS: [Self; 4] = [
         Self::NoPeer,
@@ -405,7 +405,7 @@ impl PeerObservation {
     ];
 }
 
-/// Whether the standalone driver is bound, given the peer evidence — the `dpmac.qnt`
+/// Whether the standalone driver is bound, given the peer evidence — the `dpmac_lifecycle.qnt`
 /// `standaloneBoundFor`. The eth driver force-unbinds the standalone driver on a
 /// same-container connect and hands it back on disconnect deterministically, so the
 /// binding is a function of the peer, not an independent degree of freedom
@@ -414,7 +414,7 @@ impl PeerObservation {
 pub const fn standalone_bound_for(peer: PeerObservation) -> bool {
     match peer {
         // dpaa2-evb registers its own evb%d netdev without taking the MAC, so a mux-fed
-        // port keeps the standalone driver (`dpmac.qnt` `standaloneBoundFor`).
+        // port keeps the standalone driver (`dpmac_lifecycle.qnt` `standaloneBoundFor`).
         PeerObservation::NoPeer
         | PeerObservation::CrossContainerPeer
         | PeerObservation::MuxFedPeer => true,
@@ -422,7 +422,7 @@ pub const fn standalone_bound_for(peer: PeerObservation) -> bool {
     }
 }
 
-/// Judges the arbitration phase from the peer evidence — the `dpmac.qnt` `judgeArbitration`
+/// Judges the arbitration phase from the peer evidence — the `dpmac_lifecycle.qnt` `judgeArbitration`
 /// (`docs/baseline/dpmac.md` "Lifecycle ordering and dependencies" steps 1–3). The phase
 /// follows the endpoint query; it is never commanded (DPMAC-I6).
 #[must_use]
@@ -546,7 +546,7 @@ impl From<Option<bool>> for CarrierReading {
 
 // ---- the dpni↔dpmac teardown sums (ADR-0008 §8; the law lands in dpmac-typestate task 2.2) ----
 
-/// The facing dpni's kernel-face across a teardown (`dpmac.qnt` `type KernelFace`;
+/// The facing dpni's kernel-face across a teardown (`dpmac_lifecycle.qnt` `type KernelFace`;
 /// `docs/baseline/dpmac.md` "Kernel-side behavior", ADR-0008 §8). Mirrored here as the
 /// data the sever-then-unbind law consumes; the law itself — the verbs and the
 /// severed-witness demand — is dpmac-typestate task 2.2's connection-surface parcel, not this tile.
@@ -560,7 +560,7 @@ pub enum KernelFace {
     KernelFaceReleased,
 }
 
-/// The observation vocabulary for whether the dpni↔dpmac edge was torn (`dpmac.qnt` `type
+/// The observation vocabulary for whether the dpni↔dpmac edge was torn (`dpmac_lifecycle.qnt` `type
 /// SeveredWitness`; ADR-0008 §8). This is a freely-constructible read-back judgment, not a
 /// proof token: the plan-surface law that *demands* a witness before the kernel-face unbinds
 /// is [`crate::plan::SeveredProof`] (dpmac-typestate task 2.2 — `Transition::sever` mints it,
@@ -638,7 +638,7 @@ pub fn judge_mac_relation(
 /// Whether an observed primary-MAC read-back counts as an observation (dpmac-typestate
 /// design D5; dpmac-hardening design D3). A `None` (unreadable) or all-zeros
 /// ([`MacAddr::is_zero`]) read-back is the bind-window transient — the unset MAC a create
-/// lands until a setter writes it (`models/families/dpni.qnt` `ZERO_MAC`) — which is
+/// lands until a setter writes it (`models/families/dpni_scenario.qnt` `ZERO_MAC`) — which is
 /// absence, not an observation. The one family judgment both the display path
 /// ([`judge_mac_relation_observed`]) and the reconciler's MAC compare consult, so neither
 /// acts on the transient (DPNI-I3 value semantics; the V-MVP-1 rev 1 churn-loop lesson).
@@ -668,7 +668,7 @@ pub fn judge_mac_relation_observed(
 
 #[cfg(test)]
 mod tests {
-    //! Parity of the observation surface with `models/families/dpmac.qnt`
+    //! Parity of the observation surface with `models/families/dpmac_lifecycle.qnt`
     //! `dpmac_lifecycle`: the arbitration equation (`judgeArbitration`/`standaloneBoundFor`,
     //! DPMAC-I6), the firmware-indexed counter vocabulary (`counterVocabulary`/`readCounter`,
     //! DPMAC-I7), the stable attribute projection (`stableAttributes`, DPMAC-I3), and the
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn arbitration_follows_the_peer_observation_table() {
-        // dpmac.qnt judgeArbitration / standaloneBoundFor tables, over all four draws.
+        // dpmac_lifecycle.qnt judgeArbitration / standaloneBoundFor tables, over all four draws.
         for peer in PeerObservation::PEER_OBSERVATIONS {
             let phase = judge_arbitration(peer);
             let bound = standalone_bound_for(peer);
@@ -854,13 +854,13 @@ mod tests {
         assert_eq!(peer_observation_from_root(None), PeerObservation::NoPeer);
     }
 
-    // ---- dpdmux-typestate design D4: the mux-fed port (dpmac.qnt muxFed* tests) ----
+    // ---- dpdmux-typestate design D4: the mux-fed port (dpmac_lifecycle.qnt muxFed* tests) ----
 
     const MUX: ObjectRef = ObjectRef::new(crate::core::family::Family::Dpdmux, 0);
 
     #[test]
     fn mux_fed_judged_as_own_peer() {
-        // dpmac.qnt muxFedJudgedAsOwnPeerTest: its own peer, RemoteOwned, standalone bound.
+        // dpmac_lifecycle.qnt muxFedJudgedAsOwnPeerTest: its own peer, RemoteOwned, standalone bound.
         let peer = peer_observation_from_root(Some(RootPeer::MuxUplink(MUX)));
         assert_eq!(peer, PeerObservation::MuxFedPeer);
         assert_eq!(judge_arbitration(peer), Arbitration::RemoteOwned);
@@ -877,7 +877,7 @@ mod tests {
 
     #[test]
     fn mux_fed_refuses_dpni_path() {
-        // dpmac.qnt muxFedRefusesDpniPathTest: the kernel-dpni takeover needs an Offered
+        // dpmac_lifecycle.qnt muxFedRefusesDpniPathTest: the kernel-dpni takeover needs an Offered
         // port, and no dpni-peer route (MAC input, carrier) opens for a mux-fed face.
         let face = RootPeer::MuxUplink(MUX);
         assert_ne!(
@@ -959,7 +959,7 @@ mod tests {
 
     #[test]
     fn counter_vocabulary_is_firmware_indexed() {
-        // dpmac.qnt counterVocabularyFirmwareIndexedTest: a 10.40-only counter reads
+        // dpmac_lifecycle.qnt counterVocabularyFirmwareIndexedTest: a 10.40-only counter reads
         // NotInVocabulary at 10.39 — distinct from Known(0), which a present 10.39 counter
         // reads; and the 10.40 extension is readable only at 10.40 (never defaulted on).
         assert_eq!(
@@ -979,7 +979,7 @@ mod tests {
             CounterRead::Known(42)
         );
 
-        // dpmac.qnt firmwareExtensionReadableAt1040Test: 10.40 extends, never defaults.
+        // dpmac_lifecycle.qnt firmwareExtensionReadableAt1040Test: 10.40 extends, never defaults.
         assert_eq!(
             read_counter(FirmwareVersion::Mc1040, Counter::EgressByteCount, 7),
             CounterRead::Known(7)
@@ -992,7 +992,7 @@ mod tests {
 
     #[test]
     fn stable_projection_ignores_eth_if_and_ipg() {
-        // dpmac.qnt DPMAC_I3 / attributeConstancyTest: varying eth_if and ipg_length leaves
+        // dpmac_lifecycle.qnt DPMAC_I3 / attributeConstancyTest: varying eth_if and ipg_length leaves
         // the stable projection equal to the boot projection.
         let boot = stable_attributes(&BOOT_ATTRS);
         for eth_if in [EthIf::Usxgmii, EthIf::OtherSerdesProtocol] {

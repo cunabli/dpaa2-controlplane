@@ -4245,7 +4245,7 @@ mod tests {
 
     // ---- dpsw create/destroy/info paths (dpsw-typestate task 4.1; bead dpaa2-controlplane-dbf.12) ----
 
-    /// A kernel-bindable dpsw create block (`dpsw.qnt` `BINDABLE_CFG`): 2 ports, `PER_FDB`
+    /// A kernel-bindable dpsw create block (`dpsw_lifecycle.qnt` `BINDABLE_CFG`): 2 ports, `PER_FDB`
     /// flooding and broadcast, `max_fdbs` covering `num_ifs` — varied only by its option set so a
     /// render test can isolate the `--options` flag.
     fn dpsw_cfg(options: BTreeSet<DpswOpt>) -> DpswCfg {

@@ -3,7 +3,7 @@
 //! model is the oracle — a regenerated trace whose world the Rust judgments no longer reproduce
 //! fails here loudly; regenerate with `pnpm model:freeze-dpseci` and reconcile the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpseci.qnt` `dpseci_lifecycle`. The ITF
+//! Each trace is a directed run of `models/families/dpseci_lifecycle.qnt` `dpseci_lifecycle`. The ITF
 //! carries the `world` state but not the action between two states, so the replayer reduces each
 //! state to its [`DpseciWorld`] vocabulary and asserts, at every state, that the Rust judgments
 //! agree with the frozen fields (dpseci-typestate design D1):
@@ -178,7 +178,7 @@ fn refusal_traces_create_nothing_and_name_the_class() {
 }
 
 /// The raw-escape trace keeps the escape attributed: it rides the escapes set with its raw
-/// value, and the named flags carry only `HAS_CG` — never a merged escape (`dpseci.qnt`
+/// value, and the named flags carry only `HAS_CG` — never a merged escape (`dpseci_lifecycle.qnt`
 /// `RAW_ESCAPE_CFG` / `createRawEscapeReadbackTest`).
 #[test]
 fn raw_escape_rides_attributed_not_merged() {
@@ -225,7 +225,7 @@ fn every_committed_trace_is_listed() {
     );
 }
 
-/// A transcription of the model's `classify` (`dpseci.qnt` `dpseci_lifecycle`): the queue
+/// A transcription of the model's `classify` (`dpseci_lifecycle.qnt` `dpseci_lifecycle`): the queue
 /// envelope first, then the priority count match, then the per-entry range — the restool parse
 /// order (V-DPSECI-1 rev 1). `None` is `Accepted`; `Some(r)` is `Refused(r)`.
 fn classify_twin(num_queues: usize, priorities: &[u8]) -> Option<Refusal> {
