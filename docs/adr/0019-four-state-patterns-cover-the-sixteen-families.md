@@ -18,7 +18,8 @@
   V-DPSECI-3 rev 2; amended 2026-10-04 by cross-dprc-links 2.2 (bead
   dpaa2-controlplane-kux.7): the edge facet gains its second inhabitant
   (dpni↔dpni disconnect-only teardown) and the edge-kind table is owned
-  by ADR-0022
+  by ADR-0022; amended 2026-12-05 (bead dpaa2-controlplane-irx): one Quint
+  module per file, family machines in `families/<f>_lifecycle.qnt`
 - **Date:** 2026-09-19
 - **Supersedes / relates to:** ADR-0018 (the module tree this catalog
   fills: 0018 names where a family's pieces live, this record names what
@@ -256,18 +257,24 @@ focused machine lives.
   `drawSatisfiable` lives here because every consumer draws. Core never
   carries one family's, or one pattern's, focused depth.
 - **Tier 2 — `models/families/`**: the encapsulation boundary for
-  focused depth. A family file holds `module <f>` (the `FamilyParams`
-  record and family-specific types) and, where the family's dynamics
-  warrant a deep machine, `module <f>_lifecycle` (state, transitions,
-  named invariants, directed runs) and optionally `module <f>_scenario`.
+  focused depth. Each file holds one module and is named after it.
+  `families/<f>.qnt` holds `module <f>`, the family's vocabulary (the
+  `FamilyParams` record and family-specific types). Where the family's
+  dynamics warrant a deep machine, `families/<f>_lifecycle.qnt` holds
+  `module <f>_lifecycle` (state, transitions, named invariants, directed
+  runs), and optionally `families/<f>_scenario.qnt` and
+  `families/<f>_rebuild.qnt` hold further machines. The toolchain loads
+  every module of a file an import names, so a vocabulary module never
+  shares a file with a machine: importing vocabulary loads no machine.
 - **Tier 3 — `models/main.qnt`**: the baseline-id test surface over the
   corpus machine.
 
 **Pattern ownership.** Mechanisms belong to the pattern; machines
 belong to the family. Every family — whatever its pattern — owns its
-stateful modules in its own file: `module <f>_lifecycle` (state,
-transitions, named invariants, directed runs) and optionally
-`module <f>_scenario`, the `dprc_lifecycle`/`dpni_lifecycle` shape.
+stateful modules, each in its own file named after it:
+`families/<f>_lifecycle.qnt` (state, transitions, named invariants,
+directed runs) and optionally `families/<f>_scenario.qnt`, the
+`dprc_lifecycle`/`dpni_lifecycle` shape.
 When a pattern's members share one state shape — P3's counted
 companions — the shared substance is **pattern-owned mechanisms**: one
 `families/<pattern>_lifecycle.qnt` module carrying what is genuinely
@@ -284,10 +291,12 @@ substantial family-specific dynamics on top of it are facet evidence
 under the promotion triggers above.
 
 The reading rule: core answers *how does the board behave*; a
-`families/<f>.qnt` file answers *how does this family behave*, and a
-`families/<pattern>_lifecycle.qnt` file answers *what does this
-pattern's shape guarantee* — shared mechanisms in one place, each
-family's machine with the family. File organization binds
+`families/<f>.qnt` file answers *what does this family's vocabulary
+name*, a `families/<f>_lifecycle.qnt` file answers *how does this family
+behave*, and a `families/<pattern>_lifecycle.qnt` file answers *what
+does this pattern's shape guarantee* — shared mechanisms in one place,
+each family's machine in its own file beside the family's vocabulary.
+File organization binds
 nothing across the isomorphism — ADR-0002 §3 relates each family's
 Quint sums to its Rust shape, so the model tree and the Rust module
 tree (ADR-0018) may generalize along different axes, each by its own

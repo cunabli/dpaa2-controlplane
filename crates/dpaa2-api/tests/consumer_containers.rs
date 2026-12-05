@@ -211,7 +211,7 @@ fn the_container_provenance_cites_the_baseline_anchor() {
 
 #[test]
 fn the_derived_mask_pairs_with_the_dprc_lifecycle_entry_state() {
-    // Binds the derivation output to the task-1.1 model's entry state (`dprc.qnt` `init`
+    // Binds the derivation output to the task-1.1 model's entry state (`dprc_lifecycle.qnt` `init`
     // / [`Container::declare`]): the derived option mask IS the lifecycle entry-state
     // mask, and realizing the container through create carries it unchanged (DPRC-I10,
     // create-time-immutable). This is the parity/pairing idiom of dprc-encapsulation task 2.1, extended

@@ -64,7 +64,7 @@ impl PlannedChildDpni {
 /// shared-label, so there is no per-object planned dpseci type — the whole population is one
 /// census per container.
 ///
-/// Model twin: `dpseci.qnt` `FamilyJudgment` (`JudgesNothing | Judges(CensusDelta)`).
+/// Model twin: `dpseci_lifecycle.qnt` `FamilyJudgment` (`JudgesNothing | Judges(CensusDelta)`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChildDpseci {
     /// At least one tenant-labelled dpseci could not be judged this run (its portal was
@@ -83,7 +83,7 @@ pub enum ChildDpseci {
 /// (dpseci-typestate design D9). Pure and renderable; `dispatch_child_population` actuates it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DpseciCensus {
-    /// The signature delta: per-signature create and destroy counts (`dpseci.qnt` `censusDelta`).
+    /// The signature delta: per-signature create and destroy counts (`dpseci_lifecycle.qnt` `censusDelta`).
     pub delta: CensusDelta,
     /// The compiled create blocks, the create dispatch's source — priorities ride from the
     /// desired cfg, never an observed value (ADR-0018).
@@ -168,7 +168,7 @@ impl ChildPlan {
 
     /// Whether the child is converged: every planned dpni present and connected, every trio
     /// census meets its requirement, and the dpio seats MEET their requirement — a surplus
-    /// converges grow-only and is reported as the typed residue (`dpio.qnt` `seatDisposition`;
+    /// converges grow-only and is reported as the typed residue (`dpio_lifecycle.qnt` `seatDisposition`;
     /// pool-objects design D4/D10). The idempotence witness a second pass reproduces.
     #[must_use]
     pub fn is_converged(&self) -> bool {
@@ -206,7 +206,7 @@ impl ChildPlan {
         }
     }
 
-    /// The child seat disposition — the `dpio.qnt` `seatDisposition` at child scope, DPDK
+    /// The child seat disposition — the `dpio_lifecycle.qnt` `seatDisposition` at child scope, DPDK
     /// regime (a VFIO child's dpios are userspace-consumed): a surplus is the typed
     /// grow-only reboot-required residue, never a destroy (pool-objects design D4/D10).
     #[must_use]

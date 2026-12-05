@@ -4,7 +4,7 @@
 //! reproduces fails here loudly; regenerate with `pnpm model:freeze-dpni` and reconcile
 //! the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpni.qnt` `dpni_scenario`; the ITF
+//! Each trace is a directed run of `models/families/dpni_scenario.qnt` `dpni_scenario`; the ITF
 //! carries the `world` states but not the action taken between them, so the replayer
 //! infers the transition from the state delta (mirroring the model's action set) and
 //! drives the real [`dpaa2_api::families::dpni`] core through it. The conformance is the
@@ -122,7 +122,7 @@ fn from_core(handle: Option<&Dpni>, mac: MacAddr, last: DpniOutcome) -> Observed
 fn witness_refusal(file: &str, step: usize, r: DpniRefusal) {
     match r {
         // The envelope refusal (num_queues 33 > 32): an out-of-envelope count has no
-        // refined constructor (dpni.qnt `createOutOfEnvelopeRefusedTest`).
+        // refined constructor (dpni_lifecycle.qnt `createOutOfEnvelopeRefusedTest`).
         DpniRefusal::RangeViolation => {
             assert!(
                 NumQueues::new(33).is_err(),
@@ -130,7 +130,7 @@ fn witness_refusal(file: &str, step: usize, r: DpniRefusal) {
             );
         }
         // The dead option / num_rx_tcs is named and refused, and folds into the crate's
-        // error idiom (dpni.qnt `DeadOptionRefusal`).
+        // error idiom (dpni_lifecycle.qnt `DeadOptionRefusal`).
         DpniRefusal::DeadOption(u) => {
             let refusal = u.refuse();
             assert_eq!(

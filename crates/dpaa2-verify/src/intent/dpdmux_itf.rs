@@ -1,5 +1,5 @@
 //! Reader for frozen dpdmux-lifecycle ITF traces (`models/traces/families/dpdmux/*.itf.json`,
-//! emitted by `models/families/dpdmux.qnt` module `dpdmux_lifecycle` via `pnpm model:freeze-dpdmux`).
+//! emitted by `models/families/dpdmux_lifecycle.qnt` module `dpdmux_lifecycle` via `pnpm model:freeze-dpdmux`).
 //!
 //! The create-configure twin of the dpsw reader ([`crate::intent::dpsw_itf`]): the `world` var
 //! walks a directed create/destroy/read-back/bind run, and this reader reduces each frozen state
@@ -34,7 +34,7 @@ use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method, ObservableSig, Refusal, Ste
 
 use crate::itf::{field, num, obj_ref, set_items, state_var, tag};
 
-/// Where the demux or its companion dpmcp lands (`dpdmux.qnt` `Scope`).
+/// Where the demux or its companion dpmcp lands (`dpdmux_lifecycle.qnt` `Scope`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scope {
     /// The root container (`RootScope`).
@@ -43,7 +43,7 @@ pub enum Scope {
     Child,
 }
 
-/// The demux phase (`dpdmux.qnt` `DemuxPhase`).
+/// The demux phase (`dpdmux_lifecycle.qnt` `DemuxPhase`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DemuxPhase {
     /// Created, not bound (`PhaseCreated`).
@@ -52,7 +52,7 @@ pub enum DemuxPhase {
     Bound,
 }
 
-/// The rule-table state the model can claim (`dpdmux.qnt` `RuleState`).
+/// The rule-table state the model can claim (`dpdmux_lifecycle.qnt` `RuleState`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RuleState {
     /// The fresh object's table (`RulesAtCreate`).
@@ -61,7 +61,7 @@ pub enum RuleState {
     HonestUnknown,
 }
 
-/// One created demux (`dpdmux.qnt` `DemuxData`), the skip mask left out.
+/// One created demux (`dpdmux_lifecycle.qnt` `DemuxData`), the skip mask left out.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DemuxView {
     /// The steering owner (`owner`).
@@ -80,7 +80,7 @@ pub struct DemuxView {
     pub phase: DemuxPhase,
 }
 
-/// The demux state (`dpdmux.qnt` `DemuxState`).
+/// The demux state (`dpdmux_lifecycle.qnt` `DemuxState`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DemuxState {
     /// No demux (`Absent`).
@@ -89,7 +89,7 @@ pub enum DemuxState {
     Demux(DemuxView),
 }
 
-/// What the model believes about the object (`dpdmux.qnt` `Belief`; DPDMUX-I7).
+/// What the model believes about the object (`dpdmux_lifecycle.qnt` `Belief`; DPDMUX-I7).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Belief {
     /// No read-back since the last mutation (`BeliefUnknown`).
@@ -100,7 +100,7 @@ pub enum Belief {
     Present(ObservableSig),
 }
 
-/// A model refusal face (`dpdmux.qnt` `Refusal`).
+/// A model refusal face (`dpdmux_lifecycle.qnt` `Refusal`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum ModelRefusal {
     /// `custom_key_size` sent below create V5 (`CustomKeySizeGate`; DPDMUX-I6).
@@ -113,7 +113,7 @@ pub enum ModelRefusal {
     Family(Refusal),
 }
 
-/// Who executed a step (`dpdmux.qnt` `Executor`).
+/// Who executed a step (`dpdmux_lifecycle.qnt` `Executor`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Executor {
     /// The init pseudo-step (`ExecNone`).
@@ -124,7 +124,7 @@ pub enum Executor {
     Steering(SteeringOwner),
 }
 
-/// The step kind (`dpdmux.qnt` `StepKind`).
+/// The step kind (`dpdmux_lifecycle.qnt` `StepKind`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StepKind {
     /// `KInit`.

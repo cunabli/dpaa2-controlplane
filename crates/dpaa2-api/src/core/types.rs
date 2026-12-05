@@ -36,7 +36,7 @@ macro_rules! resource_name {
             /// The empty/absent name — the sentinel an optional name slot carries: a
             /// non-restricted tenant's `pool`, a tenant-level provenance `construct`, or
             /// a voided label (the model reasons about it as a first-class value, e.g.
-            /// `dprc.qnt` `label == ""` -> `ReportOnly`). Deliberately NOT a valid
+            /// `dprc_lifecycle.qnt` `label == ""` -> `ReportOnly`). Deliberately NOT a valid
             /// interface name, so [`validate`](Self::validate) rejects it; [`is_empty`](Self::is_empty)
             /// is its predicate. Not minted for [`TenantName`] — a zero-value tenant
             /// name has no legitimate role (dpni-typestate design D6).

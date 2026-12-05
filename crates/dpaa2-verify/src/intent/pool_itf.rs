@@ -1,5 +1,5 @@
 //! Reader for frozen pool-lifecycle ITF traces (`models/traces/families/dpbp/*.itf.json`,
-//! emitted by `models/families/dpbp.qnt` module `dpbp_lifecycle` via `pnpm model:freeze-pool`).
+//! emitted by `models/families/dpbp_lifecycle.qnt` module `dpbp_lifecycle` via `pnpm model:freeze-pool`).
 //!
 //! The allocator-custody twin of the dpni/dprc readers ([`crate::intent::dpni_itf`]): the
 //! P3 substrate `models/families/pool_lifecycle.qnt` walks TWO state vars — `s: CoreState`

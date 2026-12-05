@@ -4,7 +4,7 @@
 //! functions no longer reproduce fails here loudly; regenerate with `pnpm model:freeze-dpmac`
 //! and reconcile the transcription.
 //!
-//! Each trace is a directed run of `models/families/dpmac.qnt` `dpmac_lifecycle`. The ITF
+//! Each trace is a directed run of `models/families/dpmac_lifecycle.qnt` `dpmac_lifecycle`. The ITF
 //! carries the `world` state but not the action between two states, so the replayer reduces
 //! each state to its [`DpmacWorld`] vocabulary and asserts, at every state, that the Rust
 //! judgments agree with the frozen fields:
@@ -336,7 +336,7 @@ fn a_firmware() -> impl Strategy<Value = FirmwareVersion> {
 }
 
 proptest! {
-    /// DPMAC-I7 (`dpmac.qnt` `readCounter`): a read in the firmware's vocabulary is
+    /// DPMAC-I7 (`dpmac_lifecycle.qnt` `readCounter`): a read in the firmware's vocabulary is
     /// `Known(raw)`, one outside is `NotInVocabulary` — and never `Known(_)`, so absence ≠
     /// zero holds for every raw value. The returned constructor's defining predicate is
     /// asserted, which partitions the reads (`readCounter` is total).

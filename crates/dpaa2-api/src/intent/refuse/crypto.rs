@@ -7,7 +7,7 @@ use crate::intent::Intent;
 
 use super::Refusal;
 
-/// The queue-pair ceiling of one dpseci device (`models/families/dpseci.qnt`
+/// The queue-pair ceiling of one dpseci device (`models/families/dpseci_lifecycle.qnt`
 /// `DPSECI_MAX_QUEUE_NUM`; verified `.build/src/linux/drivers/crypto/caam/dpseci.h:25`
 /// and `.build/src/dpdk/.../fsl_dpseci.h:25`): a single object carries at most 16
 /// Tx/Rx queue pairs, so a crypto block demanding more `flows` than this cannot be

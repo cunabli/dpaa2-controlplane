@@ -1,5 +1,5 @@
 //! Reader for frozen dpio-lifecycle ITF traces (`models/traces/families/dpio/*.itf.json`,
-//! emitted by `models/families/dpio.qnt` module `dpio_lifecycle` via `pnpm model:freeze-dpio`).
+//! emitted by `models/families/dpio_lifecycle.qnt` module `dpio_lifecycle` via `pnpm model:freeze-dpio`).
 //!
 //! The seat-typed twin of the pool reader ([`crate::intent::pool_itf`]): the unpooled dpio
 //! machine walks TWO state vars — `s: CoreState` and `dpioSeats: ObjId -> DpioSeat` — so
@@ -9,7 +9,7 @@
 //! states is inferred from the seat delta, mirroring `dpio_lifecycle`'s action set.
 //!
 //! Each seat decodes through the refined constructors: `numPriorities` feeds
-//! `Priorities::new` (the `1..=8` MC gate; `dpio.qnt` `createDpioAt`), so a frozen value
+//! `Priorities::new` (the `1..=8` MC gate; `dpio_lifecycle.qnt` `createDpioAt`), so a frozen value
 //! outside the envelope has no constructor and fails the parse — a model↔core divergence
 //! made loud (the freshness mechanism), and `mode`/`regime` decode to the `ChannelMode` /
 //! `SeatRegime` sums (ADR-0002 §3, no tag flattening). The `probed` observation flag is
@@ -87,7 +87,7 @@ pub enum DpioStep {
     Refused,
 }
 
-/// One `DpioSeat` record (`dpio.qnt` `type DpioSeat`) as the refined [`DpioSeat`]. The
+/// One `DpioSeat` record (`dpio_lifecycle.qnt` `type DpioSeat`) as the refined [`DpioSeat`]. The
 /// `numPriorities` decode goes through [`Priorities::new`], so a value outside `1..=8` has
 /// no constructor and fails here (the envelope freshness check).
 fn dpio_seat(v: &Value) -> Result<DpioSeat, String> {

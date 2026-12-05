@@ -24,7 +24,7 @@ use crate::plan::connect::{
 /// The uplink interface, `dpdmux.N.0` (DPDMUX-I8; ADR-0009).
 pub const UPLINK_IF: u32 = 0;
 
-/// One demux as a read-back reports it (`dpdmux.qnt` `BelievedPresent`; DPDMUX-I7).
+/// One demux as a read-back reports it (`dpdmux_lifecycle.qnt` `BelievedPresent`; DPDMUX-I7).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ObservedDemux {
     /// The census face `info` prints; a version-gated field may be absent.

@@ -1,5 +1,5 @@
 //! Reader for frozen dprc-lifecycle ITF traces (`models/traces/families/dprc/*.itf.json`,
-//! emitted by `models/families/dprc.qnt` module `dprc_lifecycle` via `pnpm
+//! emitted by `models/families/dprc_lifecycle.qnt` module `dprc_lifecycle` via `pnpm
 //! model:freeze-dprc`).
 //!
 //! Unlike the intent trace (one state feeding the pure `compile`, `intent_itf.rs`), a
@@ -9,7 +9,7 @@
 //! the task-2.1 typestate core through the same transitions and assert the Rust world
 //! equals the frozen world at every step. The transition between two states is not
 //! named in the ITF; the replayer infers it from the state delta, mirroring
-//! `dprc.qnt`'s action set (see `dprc_replay.rs`).
+//! `dprc_lifecycle.qnt`'s action set (see `dprc_replay.rs`).
 //!
 //! Mapping (the only place the two encodings are reconciled) — every sum tag is the
 //! Rust variant name verbatim (the ADR-0014 lint-bijection makes them identical
@@ -31,7 +31,7 @@ use dpaa2_api::families::dprc::{
 
 use crate::itf::{field, num, set_items, tag, text};
 
-/// The comparable projection of one frozen `world` state (`dprc.qnt` `type World`):
+/// The comparable projection of one frozen `world` state (`dprc_lifecycle.qnt` `type World`):
 /// the child container plus the parent's residents and the recorded outcome. Built
 /// from the real [`dpaa2_api::families::dprc`] types so the replay's `==` against a Rust-driven
 /// container is the whole conformance check.
@@ -58,7 +58,7 @@ fn boolean(v: &Value) -> Result<bool, String> {
     v.as_bool().ok_or_else(|| format!("not a bool: {v}"))
 }
 
-/// A `VfioBind` sum value (`dprc.qnt` `type VfioBind`).
+/// A `VfioBind` sum value (`dprc_lifecycle.qnt` `type VfioBind`).
 fn vfio_bind(v: &Value) -> Result<VfioBind, String> {
     match tag(v)? {
         "Unbound" => Ok(VfioBind::Unbound),
@@ -67,7 +67,7 @@ fn vfio_bind(v: &Value) -> Result<VfioBind, String> {
     }
 }
 
-/// A `ContainerState` sum value (`dprc.qnt` `type ContainerState`).
+/// A `ContainerState` sum value (`dprc_lifecycle.qnt` `type ContainerState`).
 fn container_state(v: &Value) -> Result<ContainerState, String> {
     Ok(match tag(v)? {
         "Declared" => ContainerState::Declared,
@@ -81,7 +81,7 @@ fn container_state(v: &Value) -> Result<ContainerState, String> {
     })
 }
 
-/// A `ResidentKind` sum value (`dprc.qnt` `type ResidentKind`).
+/// A `ResidentKind` sum value (`dprc_lifecycle.qnt` `type ResidentKind`).
 fn resident_kind(v: &Value) -> Result<ResidentKind, String> {
     match tag(v)? {
         "CreatedIn" => Ok(ResidentKind::CreatedIn),
@@ -90,7 +90,7 @@ fn resident_kind(v: &Value) -> Result<ResidentKind, String> {
     }
 }
 
-/// A `Refusal` sum value (`dprc.qnt` `type Refusal`).
+/// A `Refusal` sum value (`dprc_lifecycle.qnt` `type Refusal`).
 fn refusal(v: &Value) -> Result<Refusal, String> {
     match tag(v)? {
         "SpawnViolation" => Ok(Refusal::SpawnViolation),
@@ -100,7 +100,7 @@ fn refusal(v: &Value) -> Result<Refusal, String> {
     }
 }
 
-/// An `Outcome` sum value (`dprc.qnt` `type Outcome`).
+/// An `Outcome` sum value (`dprc_lifecycle.qnt` `type Outcome`).
 fn outcome(v: &Value) -> Result<Outcome, String> {
     match tag(v)? {
         "Accepted" => Ok(Outcome::Accepted),
@@ -109,7 +109,7 @@ fn outcome(v: &Value) -> Result<Outcome, String> {
     }
 }
 
-/// One `Resident` record (`dprc.qnt` `type Resident`) as an id-keyed entry.
+/// One `Resident` record (`dprc_lifecycle.qnt` `type Resident`) as an id-keyed entry.
 fn resident(v: &Value) -> Result<(ResidentId, Resident), String> {
     Ok((
         ResidentId::new(num(field(v, "id")?)?),
@@ -125,7 +125,7 @@ fn residents(v: &Value) -> Result<BTreeMap<ResidentId, Resident>, String> {
     set_items(v)?.iter().map(resident).collect()
 }
 
-/// The option mask record (`dprc.qnt` `type Options`).
+/// The option mask record (`dprc_lifecycle.qnt` `type Options`).
 fn options(v: &Value) -> Result<Options, String> {
     Ok(Options {
         spawn: boolean(field(v, "spawn")?)?,
@@ -135,7 +135,7 @@ fn options(v: &Value) -> Result<Options, String> {
     })
 }
 
-/// The identity record (`dprc.qnt` `type Identity`).
+/// The identity record (`dprc_lifecycle.qnt` `type Identity`).
 fn identity(v: &Value) -> Result<Identity, String> {
     Ok(Identity {
         icid: num(field(v, "icid")?)?,
@@ -162,7 +162,7 @@ fn world_view(w: &Value) -> Result<WorldView, String> {
 /// # Errors
 ///
 /// Returns a description of the first structural mismatch — a trace not produced by
-/// `models/families/dprc.qnt` (missing `world`/`child` fields, or a tag the mapping
+/// `models/families/dprc_lifecycle.qnt` (missing `world`/`child` fields, or a tag the mapping
 /// layer does not recognise).
 pub fn parse_dprc_trace(json: &str) -> Result<Vec<WorldView>, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;

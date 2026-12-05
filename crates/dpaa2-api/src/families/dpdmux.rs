@@ -1,5 +1,5 @@
 //! The dpdmux vocabulary the shared-uplink derivation reads — the Rust twin of the
-//! steering matrix and create block in `models/families/dpdmux.qnt` module
+//! steering matrix and create block in `models/families/dpdmux_lifecycle.qnt` module
 //! `dpdmux_lifecycle` (design D5 (dpdmux-typestate)).
 //!
 //! Filed under `families/` so the path mirrors the model one-to-one (ADR-0018). The
@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// The five methods restool parses (`dpdmux.qnt` `Method`; baseline dpdmux.md
+/// The five methods restool parses (`dpdmux_lifecycle.qnt` `Method`; baseline dpdmux.md
 /// "Option inventory" `--method`). `S_VLAN` is neither parseable nor printable by
 /// restool, so it has no variant.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -42,7 +42,7 @@ impl Method {
     }
 }
 
-/// Who steers the demux at runtime (`dpdmux.qnt` `SteeringOwner`). The model's third
+/// Who steers the demux at runtime (`dpdmux_lifecycle.qnt` `SteeringOwner`). The model's third
 /// owner, restool, operates nothing (DPDMUX-I2) and the intent path never derives it,
 /// so it has no spelling here.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -53,7 +53,7 @@ pub enum SteeringOwner {
     DpdkFlow,
 }
 
-/// The methods an owner can operate, the fixed matrix of DPDMUX-I1 (`dpdmux.qnt`
+/// The methods an owner can operate, the fixed matrix of DPDMUX-I1 (`dpdmux_lifecycle.qnt`
 /// `operates`). Kernel evb is method-gated (its FDB and VLAN handlers need MAC or
 /// VLAN keys; CUSTOM is not in the kernel's enum); DPDK's flow API needs CUSTOM.
 #[must_use]
@@ -64,13 +64,13 @@ pub const fn operates(owner: SteeringOwner) -> &'static [Method] {
     }
 }
 
-/// Whether `owner` can operate `method` (`dpdmux.qnt` `operable`; DPDMUX-I1).
+/// Whether `owner` can operate `method` (`dpdmux_lifecycle.qnt` `operable`; DPDMUX-I1).
 #[must_use]
 pub fn operable(owner: SteeringOwner, method: Method) -> bool {
     operates(owner).contains(&method)
 }
 
-/// The dpdmux create block (`dpdmux.qnt` `CreateCfg`; baseline dpdmux.md "Option
+/// The dpdmux create block (`dpdmux_lifecycle.qnt` `CreateCfg`; baseline dpdmux.md "Option
 /// inventory"). VEB (`BRIDGE_EN`) and manip NONE are pinned, and `mem_size` and
 /// `max_vlan_ids` ride MC defaults, so none has a field (design D5 (dpdmux-typestate)).
 /// `sends_custom_key_size` is presence on the wire: restool sends the option on
@@ -91,7 +91,7 @@ pub struct DpdmuxCfg {
     pub sends_custom_key_size: bool,
 }
 
-/// The family's own block (`dpdmux.qnt` `KERNEL_CFG`): MAC, one downlink (the
+/// The family's own block (`dpdmux_lifecycle.qnt` `KERNEL_CFG`): MAC, one downlink (the
 /// family's two endpoint ports minus the uplink), default interface 0, the MC-default
 /// table sizes, no `custom_key_size`.
 pub const KERNEL_CFG: DpdmuxCfg = DpdmuxCfg {
@@ -103,7 +103,7 @@ pub const KERNEL_CFG: DpdmuxCfg = DpdmuxCfg {
     sends_custom_key_size: false,
 };
 
-// ---- the matrix as a type law (`dpdmux.qnt` `operates`; DPDMUX-I1) ----
+// ---- the matrix as a type law (`dpdmux_lifecycle.qnt` `operates`; DPDMUX-I1) ----
 
 /// The methods the kernel's evb driver operates, the `KernelEvb` row of `operates`.
 /// CUSTOM has no variant, so a kernel-steered CUSTOM demux cannot be spelled.
@@ -166,7 +166,7 @@ impl Steering {
     }
 }
 
-/// A create block whose method its owner can operate (`dpdmux.qnt` `CreateRequest`
+/// A create block whose method its owner can operate (`dpdmux_lifecycle.qnt` `CreateRequest`
 /// owner + cfg). Converts to the raw [`DpdmuxCfg`] for the wire.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct SteeredCfg {
@@ -197,9 +197,9 @@ impl From<SteeredCfg> for DpdmuxCfg {
     }
 }
 
-// ---- the census signature (`dpdmux.qnt` `ObservableSig`; DPDMUX-I7) ----
+// ---- the census signature (`dpdmux_lifecycle.qnt` `ObservableSig`; DPDMUX-I7) ----
 
-/// The immutable fields `info` prints (`dpdmux.qnt` `ObservableSig`). `default_if` is
+/// The immutable fields `info` prints (`dpdmux_lifecycle.qnt` `ObservableSig`). `default_if` is
 /// owner-mutable and `custom_key_size` is version-gated, so neither is in it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ObservableSig {
@@ -213,7 +213,7 @@ pub struct ObservableSig {
     pub max_mc_groups: u16,
 }
 
-/// The signature a create block projects to (`dpdmux.qnt` `observableSigOf`).
+/// The signature a create block projects to (`dpdmux_lifecycle.qnt` `observableSigOf`).
 #[must_use]
 pub const fn observable_sig_of(cfg: &DpdmuxCfg) -> ObservableSig {
     ObservableSig {
@@ -224,7 +224,7 @@ pub const fn observable_sig_of(cfg: &DpdmuxCfg) -> ObservableSig {
     }
 }
 
-/// The signature as `info` reports it (`dpdmux.qnt` `ObservedSig`). restool prints the
+/// The signature as `info` reports it (`dpdmux_lifecycle.qnt` `ObservedSig`). restool prints the
 /// table sizes only at command version V3 or above, so on an older API each is typed
 /// absence, never a value.
 /// docs/baseline/dpdmux.md "Command surface"
@@ -253,7 +253,7 @@ impl From<ObservableSig> for ObservedSig {
 }
 
 /// Whether a read-back signature matches intent, the census judgment (DPDMUX-I7;
-/// `dpdmux.qnt` `observedConverged`). An absent gated field joins no comparison.
+/// `dpdmux_lifecycle.qnt` `observedConverged`). An absent gated field joins no comparison.
 #[must_use]
 pub fn census_converged(intent: &DpdmuxCfg, observed: &ObservedSig) -> bool {
     let present_eq = |seen: Option<u16>, want: u16| seen.is_none_or(|v| v == want);
@@ -357,9 +357,9 @@ impl ObservedOpts {
     }
 }
 
-// ---- drift (`dpdmux.qnt` `DriftVerdict`; DPDMUX-I4) ----
+// ---- drift (`dpdmux_lifecycle.qnt` `DriftVerdict`; DPDMUX-I4) ----
 
-/// Observed-vs-intent drift (`dpdmux.qnt` `DriftVerdict`).
+/// Observed-vs-intent drift (`dpdmux_lifecycle.qnt` `DriftVerdict`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum DriftVerdict {
     /// The read-back matches intent.
@@ -371,7 +371,7 @@ pub enum DriftVerdict {
 }
 
 impl DriftVerdict {
-    /// The refusal this verdict earns, if any (`dpdmux.qnt` `Refused(ImmutableDrift)`).
+    /// The refusal this verdict earns, if any (`dpdmux_lifecycle.qnt` `Refused(ImmutableDrift)`).
     #[must_use]
     pub const fn refusal(self) -> Option<Refusal> {
         match self {
@@ -381,7 +381,7 @@ impl DriftVerdict {
     }
 }
 
-/// Classifies a read-back against intent (`dpdmux.qnt` `classifyDrift`): a signature
+/// Classifies a read-back against intent (`dpdmux_lifecycle.qnt` `classifyDrift`): a signature
 /// mismatch wins over a moved `default_if`.
 #[must_use]
 pub fn classify_drift(intent: &DpdmuxCfg, observed: &DpdmuxCfg) -> DriftVerdict {
@@ -394,7 +394,7 @@ pub fn classify_drift(intent: &DpdmuxCfg, observed: &DpdmuxCfg) -> DriftVerdict 
     }
 }
 
-/// The refusal a drifted dpdmux earns (`dpdmux.qnt` `Refusal`, the `ImmutableDrift` case).
+/// The refusal a drifted dpdmux earns (`dpdmux_lifecycle.qnt` `Refusal`, the `ImmutableDrift` case).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[must_use]
 pub enum Refusal {
@@ -431,7 +431,7 @@ impl fmt::Display for Refusal {
 mod tests {
     use super::*;
 
-    /// The matrix rows are disjoint and cover every method (`dpdmux.qnt` `MatrixLaw`).
+    /// The matrix rows are disjoint and cover every method (`dpdmux_lifecycle.qnt` `MatrixLaw`).
     #[test]
     fn matrix_rows_partition_the_methods() {
         let all = [
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(cfg, KERNEL_CFG);
     }
 
-    // Twin of `dpdmux.qnt` `DriftVerdictMapping`, one row per verdict arm.
+    // Twin of `dpdmux_lifecycle.qnt` `DriftVerdictMapping`, one row per verdict arm.
     #[test]
     fn drift_equal_is_no_drift() {
         assert_eq!(

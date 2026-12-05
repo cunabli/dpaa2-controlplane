@@ -1,5 +1,5 @@
 //! The child-DPRC container lifecycle as compile-time typestates — the Rust twin
-//! of the Quint lifecycle sum (`models/families/dprc.qnt` module `dprc_lifecycle`).
+//! of the Quint lifecycle sum (`models/families/dprc_lifecycle.qnt` module `dprc_lifecycle`).
 //!
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dprc.rs`
 //! path mirrors that `models/families/dprc.qnt` quint twin one-to-one (ADR-0018).
@@ -37,7 +37,7 @@
 //!   per-container [`BTreeMap`], so a duplicate id within *this* container is rejected
 //!   ([`ResidentStep::Duplicate`]) — while re-creating in the child an id previously
 //!   moved out into the parent is permitted, exactly DPRC-I1's eviction-boundary
-//!   character (`dprc.qnt` `createResidentAt`/`assignResidentInAt` guard duplicates
+//!   character (`dprc_lifecycle.qnt` `createResidentAt`/`assignResidentInAt` guard duplicates
 //!   `world.child.residents` only, never `parentResidents`).
 //!
 //! The [`Locked`] phase keeps its refusable transitions *enabled but refusing*
@@ -51,10 +51,10 @@ use crate::core::model::ObjectRef;
 use crate::core::types::ConstructName;
 use crate::plan::connect::{PostBindCreate, WireEnd, WireResidue, WireTransition};
 
-// ---- the four (plus [`Outcome`]) model sums, each lint-bijected to `dprc.qnt` ----
+// ---- the four (plus [`Outcome`]) model sums, each lint-bijected to `dprc_lifecycle.qnt` ----
 
 /// The kernel-side VFIO bind state, carried only on the [`Plugged`] face
-/// (`dprc.qnt` `type VfioBind`). A DPRC's plugged state is not restool-mutable
+/// (`dprc_lifecycle.qnt` `type VfioBind`). A DPRC's plugged state is not restool-mutable
 /// (`docs/baseline/dprc.md` "Lifecycle ordering", V-POOL-1 rev 2); binding to
 /// `vfio-fsl-mc` is the kernel lever, meaningful only while the container is
 /// [`Plugged`], so it lives inside that marker — a two-case enum, not a `bool`
@@ -68,7 +68,7 @@ pub enum VfioBind {
 }
 
 /// The [`VfioBind`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type VfioBind` cases as a `&str` list (ADR-0014: an enumeration that
+/// `dprc_lifecycle.qnt` `type VfioBind` cases as a `&str` list (ADR-0014: an enumeration that
 /// restates the model is a linted copy, kept honest by the exhaustive `match` in
 /// [`VfioBind::name`]).
 pub const VFIO_BIND_VARIANTS: [&str; 2] = ["Unbound", "BoundVfioFslMc"];
@@ -114,7 +114,7 @@ impl VfioBind {
 }
 
 /// A resident's origin, which decides its fate under the eviction law
-/// (`dprc.qnt` `type ResidentKind`; ADR-0007 §3).
+/// (`dprc_lifecycle.qnt` `type ResidentKind`; ADR-0007 §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResidentKind {
     /// Created by this container: released (destroyed) with it.
@@ -124,7 +124,7 @@ pub enum ResidentKind {
 }
 
 /// The [`ResidentKind`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type ResidentKind` cases (ADR-0014, tied by [`ResidentKind::name`]).
+/// `dprc_lifecycle.qnt` `type ResidentKind` cases (ADR-0014, tied by [`ResidentKind::name`]).
 pub const RESIDENT_KIND_VARIANTS: [&str; 2] = ["CreatedIn", "AssignedIn"];
 
 impl ResidentKind {
@@ -138,7 +138,7 @@ impl ResidentKind {
     }
 }
 
-/// The three distinct refusals of the DPRC permission matrix (`dprc.qnt`
+/// The three distinct refusals of the DPRC permission matrix (`dprc_lifecycle.qnt`
 /// `type Refusal`; `docs/baseline/dprc.md` unknown-register #3, V-DPRC-2/6).
 ///
 /// A reconciler must read three distinct MC statuses and never collapse them to one
@@ -157,7 +157,7 @@ pub enum Refusal {
     TopologyLockGate,
 }
 
-/// MC status `0x0`: the accepted outcome (`dprc.qnt` `mcStatus`).
+/// MC status `0x0`: the accepted outcome (`dprc_lifecycle.qnt` `mcStatus`).
 pub const MC_STATUS_OK: u8 = 0;
 /// MC status `0x4` No privilege — [`Refusal::TopologyLockGate`].
 pub const MC_STATUS_NO_PRIVILEGE: u8 = 4;
@@ -167,7 +167,7 @@ pub const MC_STATUS_CONFIG_ERROR: u8 = 6;
 pub const MC_STATUS_NO_RESOURCES: u8 = 8;
 
 /// The [`Refusal`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type Refusal` cases (ADR-0014, tied by [`Refusal::name`]).
+/// `dprc_lifecycle.qnt` `type Refusal` cases (ADR-0014, tied by [`Refusal::name`]).
 pub const REFUSAL_VARIANTS: [&str; 3] = ["SpawnViolation", "AllocViolation", "TopologyLockGate"];
 
 impl Refusal {
@@ -182,7 +182,7 @@ impl Refusal {
     }
 
     /// The MC status code this refusal reports — the single core-side sentinel
-    /// mapping (design D4; ADR-0003; `dprc.qnt` `mcStatus`). A reconciler reads three distinct
+    /// mapping (design D4; ADR-0003; `dprc_lifecycle.qnt` `mcStatus`). A reconciler reads three distinct
     /// values, never one collapsed denial.
     #[must_use]
     pub const fn mc_status(self) -> u8 {
@@ -211,7 +211,7 @@ impl Refusal {
     }
 }
 
-/// The recorded outcome of a guarded transition (`dprc.qnt` `type Outcome`): the
+/// The recorded outcome of a guarded transition (`dprc_lifecycle.qnt` `type Outcome`): the
 /// `lastOutcome` the model records — a taken transition that either applied
 /// ([`Outcome::Accepted`]) or was refused and left the container unchanged
 /// ([`Outcome::Refused`]).
@@ -225,7 +225,7 @@ pub enum Outcome {
 }
 
 /// The [`Outcome`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type Outcome` cases (ADR-0014, tied by [`Outcome::name`]; Rule 9:
+/// `dprc_lifecycle.qnt` `type Outcome` cases (ADR-0014, tied by [`Outcome::name`]; Rule 9:
 /// a two-entry model copy is bijected too).
 pub const OUTCOME_VARIANTS: [&str; 2] = ["Accepted", "Refused"];
 
@@ -239,7 +239,7 @@ impl Outcome {
         }
     }
 
-    /// The MC status this outcome reports (`dprc.qnt` `mcStatus`): `0x0` accepted, or
+    /// The MC status this outcome reports (`dprc_lifecycle.qnt` `mcStatus`): `0x0` accepted, or
     /// the refusal's `0x4`/`0x6`/`0x8`.
     #[must_use]
     pub const fn mc_status(self) -> u8 {
@@ -251,7 +251,7 @@ impl Outcome {
 }
 
 /// The container lifecycle phase as a runtime sum — the parity-tested twin of
-/// `dprc.qnt` `type ContainerState` (design D3; ADR-0002): `Declared -> Created -> Populated
+/// `dprc_lifecycle.qnt` `type ContainerState` (design D3; ADR-0002): `Declared -> Created -> Populated
 /// -> Plugged | Locked -> Emptied -> Destroyed`, VFIO bind state carried only on the
 /// [`Plugged`] face. Observed via [`Container::phase`]; the typestate markers
 /// ([`Declared`] … [`Destroyed`]) each project to one of these cases.
@@ -274,7 +274,7 @@ pub enum ContainerState {
 }
 
 /// The [`ContainerState`] variant names, in declaration order — the Rust copy of the
-/// `dprc.qnt` `type ContainerState` cases (ADR-0014, tied by [`ContainerState::name`]
+/// `dprc_lifecycle.qnt` `type ContainerState` cases (ADR-0014, tied by [`ContainerState::name`]
 /// and, at the type level, by the typestate markers' [`Phase::NAME`]).
 pub const CONTAINER_STATES: [&str; 7] = [
     "Declared",
@@ -309,7 +309,7 @@ impl ContainerState {
     /// unplugged, assignable faces: a restool-made child is never plugged and lock is not
     /// in the listing (`docs/baseline/dprc.md` membership rows + "Attribute mutability",
     /// V-POOL-1 rev 2). So an empty child reads [`Self::Created`], a populated one
-    /// [`Self::Populated`] — the `dprc.qnt` `unpluggedFace` split.
+    /// [`Self::Populated`] — the `dprc_lifecycle.qnt` `unpluggedFace` split.
     #[must_use]
     pub fn classify(residents: &BTreeMap<ObjectRef, ObservedResident>) -> Self {
         if residents.is_empty() {
@@ -322,7 +322,7 @@ impl ContainerState {
 
 // ---- the container's create-time-immutable identity and option mask ----
 
-/// Pool-assigned container identity (`dprc.qnt` `type Identity`): `icid` (IOMMU
+/// Pool-assigned container identity (`dprc_lifecycle.qnt` `type Identity`): `icid` (IOMMU
 /// isolation context) and MC portal id, assigned once at create and never rewritten
 /// (DPRC-I10; `docs/baseline/dprc.md` "Attribute mutability": create-time-immutable).
 /// Immutability is by construction — a [`Container`] sets it in [`Container::create`]
@@ -335,14 +335,14 @@ pub struct Identity {
     pub portal_id: u32,
 }
 
-/// The pool-assigned identity stand-in (`dprc.qnt` `POOL_IDENTITY`): the point is
+/// The pool-assigned identity stand-in (`dprc_lifecycle.qnt` `POOL_IDENTITY`): the point is
 /// that no transition rewrites it (DPRC-I10), not the specific numbers.
 pub const POOL_IDENTITY: Identity = Identity {
     icid: 100,
     portal_id: 5,
 };
 
-/// The per-option-bit permission mask (`dprc.qnt` `type Options`;
+/// The per-option-bit permission mask (`dprc_lifecycle.qnt` `type Options`;
 /// `docs/baseline/dprc.md` create details). Create-time-immutable like [`Identity`]
 /// (DPRC-I10).
 //
@@ -357,7 +357,7 @@ pub struct Options {
     /// `ALLOC_ALLOWED`: may draw pool ids for created residents. Absent => [`Refusal::AllocViolation`].
     pub alloc: bool,
     /// `OBJ_CREATE_ALLOWED`: modeled for completeness; restool never issues on the
-    /// child's own portal, so it never refuses through this project (`dprc.qnt` note).
+    /// child's own portal, so it never refuses through this project (`dprc_lifecycle.qnt` note).
     pub obj_create: bool,
     /// `TOPOLOGY_CHANGES_ALLOWED`: may `connect`/`disconnect` on this container.
     /// Absent (the child default) => [`Refusal::TopologyLockGate`].
@@ -365,7 +365,7 @@ pub struct Options {
 }
 
 impl Options {
-    /// The child-DPRC default option mask (`dprc.qnt` `DEFAULT_OPTIONS`, DPRC-I4):
+    /// The child-DPRC default option mask (`dprc_lifecycle.qnt` `DEFAULT_OPTIONS`, DPRC-I4):
     /// the four restool defaults; `TOPOLOGY_CHANGES` belongs to the root, not a child.
     pub const DEFAULT: Self = Self {
         spawn: true,
@@ -416,7 +416,7 @@ impl core::fmt::Debug for ResidentId {
     }
 }
 
-/// A resident of a container (`dprc.qnt` `type Resident`), keyed elsewhere by
+/// A resident of a container (`dprc_lifecycle.qnt` `type Resident`), keyed elsewhere by
 /// [`ResidentId`]. Its [`ResidentKind`] decides its eviction fate; `plugged` is the
 /// per-resident runtime bit the plugged-move guard (DPRC-I3) reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -441,7 +441,7 @@ pub struct ObservedResident {
     pub plugged: bool,
 }
 
-/// The eviction destination — the parent container's residents (`dprc.qnt`
+/// The eviction destination — the parent container's residents (`dprc_lifecycle.qnt`
 /// `World.parentResidents`). The one hop up an [`ResidentKind::AssignedIn`] resident
 /// takes when its container is destroyed or emptied.
 #[derive(Debug, Clone, Default)]
@@ -491,12 +491,12 @@ pub trait Phase {
     fn as_state(&self) -> ContainerState;
 }
 
-/// An active, mutable-label phase (`dprc.qnt` `isActive`): every phase but
+/// An active, mutable-label phase (`dprc_lifecycle.qnt` `isActive`): every phase but
 /// [`Declared`] and [`Destroyed`]. Grants [`Container::set_label`] and
 /// [`Container::bus_remove_event`].
 pub trait Active: Phase {}
 
-/// An unplugged, assignable face (`dprc.qnt` `unpluggedFace`): [`Created`] and
+/// An unplugged, assignable face (`dprc_lifecycle.qnt` `unpluggedFace`): [`Created`] and
 /// [`Populated`]. Grants the assign-class transitions — this bound is the compile-time
 /// enforcement of "assign only while unplugged".
 pub trait UnpluggedFace: Active {}
@@ -589,7 +589,7 @@ impl UnlockedHolder for Plugged {}
 /// [`Container::assign_in`]) on an [`UnpluggedFace`]. Three arms mirror the model's
 /// control flow: an accepted placement advances to [`Populated`], a permission/lock
 /// refusal records the [`Refusal`] and leaves the source phase `S` unchanged, and a
-/// duplicate id is the disabled precondition (`dprc.qnt` `not(residents.exists ...)`,
+/// duplicate id is the disabled precondition (`dprc_lifecycle.qnt` `not(residents.exists ...)`,
 /// child-only — DPRC-I1 boundary), also unchanged.
 #[derive(Debug)]
 #[must_use]
@@ -619,7 +619,7 @@ pub enum ResidentOp {
 /// The result of a teardown ([`Container::empty`], [`Container::destroy`]) on a
 /// [`LiveFace`]. Either it advances (eviction applied), or a still-plugged resident
 /// makes it a disabled precondition — MC `-EBUSY`, modeled as a non-step, not one of
-/// the three matrix refusals (`dprc.qnt` `destroyContainer` guard).
+/// the three matrix refusals (`dprc_lifecycle.qnt` `destroyContainer` guard).
 #[derive(Debug)]
 #[must_use]
 pub enum Teardown<Next: Phase, Same: Phase> {
@@ -629,7 +629,7 @@ pub enum Teardown<Next: Phase, Same: Phase> {
     ResidentPlugged(Container<Same>),
 }
 
-/// The result of [`Container::unlock`] (`dprc.qnt` `unlock`): the phase restored
+/// The result of [`Container::unlock`] (`dprc_lifecycle.qnt` `unlock`): the phase restored
 /// depends on whether the container still holds residents — [`Created`] if empty,
 /// else [`Populated`]. A runtime value determines the resulting typestate, so the
 /// return is a sum.
@@ -644,7 +644,7 @@ pub enum Unlocked {
 
 // ---- the container ----
 
-/// A child DPRC container in lifecycle phase `S` (`dprc.qnt` `type Container`).
+/// A child DPRC container in lifecycle phase `S` (`dprc_lifecycle.qnt` `type Container`).
 ///
 /// [`identity`](Container::identity) and [`options`](Container::options) are set once
 /// at [`create`](Container::create) and never rewritten (DPRC-I10, immutable by
@@ -705,7 +705,7 @@ impl<S: Phase> Container<S> {
 }
 
 impl Container<Declared> {
-    /// A freshly declared container: intent exists, no MC object yet (`dprc.qnt`
+    /// A freshly declared container: intent exists, no MC object yet (`dprc_lifecycle.qnt`
     /// `init`). Identity is the unassigned stand-in until [`create`](Container::create).
     #[must_use]
     pub fn declare() -> Self {
@@ -721,7 +721,7 @@ impl Container<Declared> {
         }
     }
 
-    /// `dprc create`: `Declared -> Created` (`dprc.qnt` `createContainerWith`).
+    /// `dprc create`: `Declared -> Created` (`dprc_lifecycle.qnt` `createContainerWith`).
     /// Identity ([`POOL_IDENTITY`]) and the option mask are pool-assigned here, once,
     /// and never rewritten thereafter (DPRC-I10). Always accepted.
     #[must_use]
@@ -738,7 +738,7 @@ impl Container<Declared> {
 
 impl<S: UnpluggedFace> Container<S> {
     /// Create a resident IN the child (a [`ResidentKind::CreatedIn`] object;
-    /// `dprc.qnt` `createResidentAt`). Duplicate id within this container is the
+    /// `dprc_lifecycle.qnt` `createResidentAt`). Duplicate id within this container is the
     /// disabled precondition; `ALLOC_ALLOWED` absent => [`Refusal::AllocViolation`]
     /// (`0x8`); otherwise placed, advancing to [`Populated`].
     pub fn create_resident(self, id: ResidentId) -> ResidentStep<S> {
@@ -752,7 +752,7 @@ impl<S: UnpluggedFace> Container<S> {
     }
 
     /// Assign a foreign object IN (a [`ResidentKind::AssignedIn`] resident;
-    /// `dprc.qnt` `assignResidentInAt`) — valid only on the unplugged face (this
+    /// `dprc_lifecycle.qnt` `assignResidentInAt`) — valid only on the unplugged face (this
     /// bound). Duplicate id within this container is the disabled precondition;
     /// otherwise placed, advancing to [`Populated`]. No `ALLOC` gate: assign draws no
     /// pool id.
@@ -777,7 +777,7 @@ impl<S: UnpluggedFace> Container<S> {
         next
     }
 
-    /// Spawn a grandchild container (`dprc.qnt` `spawnGrandchild`). `SPAWN_ALLOWED`
+    /// Spawn a grandchild container (`dprc_lifecycle.qnt` `spawnGrandchild`). `SPAWN_ALLOWED`
     /// absent => [`Refusal::SpawnViolation`] (`0x6`); otherwise accepted. The
     /// grandchild itself is elided (design D5; ADR-0003), so an accept leaves the container
     /// unchanged.
@@ -789,7 +789,7 @@ impl<S: UnpluggedFace> Container<S> {
         }
     }
 
-    /// `set-locked 1`: lock the child and its hierarchy (`dprc.qnt` `lockHierarchy`):
+    /// `set-locked 1`: lock the child and its hierarchy (`dprc_lifecycle.qnt` `lockHierarchy`):
     /// `unplugged face -> Locked`. Always accepted.
     #[must_use]
     pub fn lock(self) -> Container<Locked> {
@@ -798,7 +798,7 @@ impl<S: UnpluggedFace> Container<S> {
 }
 
 impl<S: LiveFace> Container<S> {
-    /// `connect`/`disconnect` issued ON the child (`dprc.qnt` `connectEndpoints`).
+    /// `connect`/`disconnect` issued ON the child (`dprc_lifecycle.qnt` `connectEndpoints`).
     /// `TOPOLOGY_CHANGES_ALLOWED` absent (the child default) => [`Refusal::TopologyLockGate`]
     /// (`0x4`, V-DPRC-2-TOPO-1); present => accepted. No state change.
     pub fn connect_endpoints(&self) -> Outcome {
@@ -809,7 +809,7 @@ impl<S: LiveFace> Container<S> {
         }
     }
 
-    /// Clean empty-first teardown -> [`Emptied`] (`dprc.qnt` `emptyContainer`; the NXP
+    /// Clean empty-first teardown -> [`Emptied`] (`dprc_lifecycle.qnt` `emptyContainer`; the NXP
     /// `destroy_dynamic_dpl` order, ADR-0007 context). A still-plugged resident is the
     /// disabled precondition ([`Teardown::ResidentPlugged`]); otherwise eviction
     /// applies — [`ResidentKind::CreatedIn`] residents released, [`ResidentKind::AssignedIn`]
@@ -821,7 +821,7 @@ impl<S: LiveFace> Container<S> {
         Teardown::Done(self.evict_into(Emptied, parent))
     }
 
-    /// `dprc destroy` (`dprc.qnt` `destroyContainer`; ADR-0007 §3). A non-empty
+    /// `dprc destroy` (`dprc_lifecycle.qnt` `destroyContainer`; ADR-0007 §3). A non-empty
     /// destroy is a VALID transition: a still-plugged resident is the disabled
     /// precondition (MC `-EBUSY`, [`Teardown::ResidentPlugged`]); otherwise eviction
     /// applies and the container reaches [`Destroyed`], its post-state predicted.
@@ -836,7 +836,7 @@ impl<S: LiveFace> Container<S> {
     /// with an empty resident set: [`ResidentKind::CreatedIn`] residents are dropped
     /// (released with the container), [`ResidentKind::AssignedIn`] residents are moved
     /// one hop up into `parent`, **unplugged** — the plug bit is cleared so the parent
-    /// never tracks a resident as bound that VFIO does not hold (`dprc.qnt`
+    /// never tracks a resident as bound that VFIO does not hold (`dprc_lifecycle.qnt`
     /// `evictInto`, DPRC-I1: a created resident never crosses the boundary).
     fn evict_into<T: Phase>(self, target: T, parent: &mut Parent) -> Container<T> {
         for (id, resident) in &self.residents {
@@ -857,14 +857,14 @@ impl<S: LiveFace> Container<S> {
 }
 
 impl<S: UnlockedHolder> Container<S> {
-    /// Plug a resident (`assign --plugged=1`; `dprc.qnt` `plugResidentAt`) — the
+    /// Plug a resident (`assign --plugged=1`; `dprc_lifecycle.qnt` `plugResidentAt`) — the
     /// kernel bind/unbind lever on a resident. Applies only to a resident currently
     /// unplugged; otherwise [`ResidentOp::Inapplicable`].
     pub fn plug_resident(&mut self, id: ResidentId) -> ResidentOp {
         self.set_resident_plugged(id, true)
     }
 
-    /// Unplug a resident (`assign --plugged=0`; `dprc.qnt` `unplugResidentAt`).
+    /// Unplug a resident (`assign --plugged=0`; `dprc_lifecycle.qnt` `unplugResidentAt`).
     /// Applies only to a resident currently plugged; otherwise [`ResidentOp::Inapplicable`].
     pub fn unplug_resident(&mut self, id: ResidentId) -> ResidentOp {
         self.set_resident_plugged(id, false)
@@ -882,7 +882,7 @@ impl<S: UnlockedHolder> Container<S> {
         }
     }
 
-    /// Move a resident OUT, one hop up into `parent` (`dprc.qnt` `moveResidentOutAt`).
+    /// Move a resident OUT, one hop up into `parent` (`dprc_lifecycle.qnt` `moveResidentOutAt`).
     /// The plugged-move precondition (DPRC-I3): a plugged resident cannot move =>
     /// [`Refusal::TopologyLockGate`] (`0x4`), membership unchanged. No such resident =>
     /// [`ResidentOp::Inapplicable`]. Otherwise the resident leaves, arriving in the
@@ -910,7 +910,7 @@ impl<S: UnlockedHolder> Container<S> {
 
 impl Container<Populated> {
     /// Hand the container to the kernel/VFIO: `Populated -> Plugged(Unbound)`
-    /// (`dprc.qnt` `plugContainer`). Available only from [`Populated`] — a container
+    /// (`dprc_lifecycle.qnt` `plugContainer`). Available only from [`Populated`] — a container
     /// must hold residents before it is plugged, so plugging an empty [`Created`]
     /// container does not type-check.
     ///
@@ -943,14 +943,14 @@ impl Container<Plugged> {
         self.state.bind
     }
 
-    /// Bind `vfio-fsl-mc` (`dprc.qnt` `bindVfio`): `Plugged(Unbound) -> Plugged(Bound)`.
+    /// Bind `vfio-fsl-mc` (`dprc_lifecycle.qnt` `bindVfio`): `Plugged(Unbound) -> Plugged(Bound)`.
     /// Meaningful only on this face; a no-op if already bound. Always accepted.
     pub fn bind_vfio(&mut self) -> Outcome {
         self.state.bind = VfioBind::BoundVfioFslMc;
         Outcome::Accepted
     }
 
-    /// Unbind `vfio-fsl-mc` (`dprc.qnt` `unbindVfio`): `Plugged(Bound) -> Plugged(Unbound)`.
+    /// Unbind `vfio-fsl-mc` (`dprc_lifecycle.qnt` `unbindVfio`): `Plugged(Bound) -> Plugged(Unbound)`.
     /// A no-op if already unbound. Always accepted.
     pub fn unbind_vfio(&mut self) -> Outcome {
         self.state.bind = VfioBind::Unbound;
@@ -1120,7 +1120,7 @@ impl Container<Plugged> {
 
 impl Container<Emptied> {
     /// `dprc destroy` of an already-emptied container: `Emptied -> Destroyed`
-    /// (`dprc.qnt` `destroyContainer` from `Emptied`). No residents remain, so it is
+    /// (`dprc_lifecycle.qnt` `destroyContainer` from `Emptied`). No residents remain, so it is
     /// unconditional.
     #[must_use]
     pub fn destroy(self) -> Container<Destroyed> {
@@ -1147,7 +1147,7 @@ impl Container<Locked> {
         Outcome::Refused(Refusal::TopologyLockGate)
     }
 
-    /// `connect` under lock => `0x4` (`dprc.qnt` `connectEndpoints`).
+    /// `connect` under lock => `0x4` (`dprc_lifecycle.qnt` `connectEndpoints`).
     pub fn connect_endpoints(&self) -> Outcome {
         Outcome::Refused(Refusal::TopologyLockGate)
     }
@@ -1169,13 +1169,13 @@ impl Container<Locked> {
         Outcome::Refused(Refusal::TopologyLockGate)
     }
 
-    /// `dprc destroy` under lock: the destroy class is stripped => `0x4` (`dprc.qnt`
+    /// `dprc destroy` under lock: the destroy class is stripped => `0x4` (`dprc_lifecycle.qnt`
     /// `destroyContainer`, lock branch). Unlock first to tear down.
     pub fn destroy(&self) -> Outcome {
         Outcome::Refused(Refusal::TopologyLockGate)
     }
 
-    /// `set-locked 0` from the root (`dprc.qnt` `unlock`): restores the unlocked face
+    /// `set-locked 0` from the root (`dprc_lifecycle.qnt` `unlock`): restores the unlocked face
     /// — [`Created`] if empty, else [`Populated`]. Always accepted.
     pub fn unlock(self) -> Unlocked {
         if self.residents.is_empty() {
@@ -1187,7 +1187,7 @@ impl Container<Locked> {
 }
 
 impl<S: Active> Container<S> {
-    /// `set-label` (`dprc.qnt` `setLabelAt`): accepted in every active phase, [`Locked`]
+    /// `set-label` (`dprc_lifecycle.qnt` `setLabelAt`): accepted in every active phase, [`Locked`]
     /// included — label drift on a locked container is repairable (V-DPRC-3, design
     /// Open Question resolved to its default). The one attribute mutable under lock.
     pub fn set_label(&mut self, label: ConstructName) -> Outcome {
@@ -1196,7 +1196,7 @@ impl<S: Active> Container<S> {
     }
 
     /// A Linux bus event on a kernel-active container — a `device_del`, a driver
-    /// unbind, or a stray rescan notification (`dprc.qnt` `busRemoveEvent`). DPRC-I7
+    /// unbind, or a stray rescan notification (`dprc_lifecycle.qnt` `busRemoveEvent`). DPRC-I7
     /// (Breaking, `docs/baseline/dprc.md` "Kernel-side behavior"): object removal is
     /// Linux-side only — the MC object and its residents survive untouched — so the
     /// event leaves the container unchanged but for the recorded [`Outcome::Accepted`].
@@ -1209,7 +1209,7 @@ impl<S: Active> Container<S> {
 
 #[cfg(test)]
 mod tests {
-    //! Parity of the state sum with `models/families/dprc.qnt` `dprc_lifecycle`, and
+    //! Parity of the state sum with `models/families/dprc_lifecycle.qnt` `dprc_lifecycle`, and
     //! the directed lifecycle runs mirrored as typestate walks. The transitions the
     //! reconciler delta requires unrepresentable are witnessed by the `compile_fail`
     //! doctest on [`Container::plug`] rather than a runtime test.
@@ -1220,7 +1220,7 @@ mod tests {
 
     #[test]
     fn container_states_match_the_enum_and_the_model() {
-        // dprc.qnt `type ContainerState`: the exact seven cases, in order.
+        // dprc_lifecycle.qnt `type ContainerState`: the exact seven cases, in order.
         let sample = [
             ContainerState::Declared,
             ContainerState::Created,
@@ -1290,7 +1290,7 @@ mod tests {
     #[test]
     fn classify_maps_observed_residents_to_the_unplugged_faces() {
         // review M2, PASS3-F1: the core owns the Created-vs-Populated rule and restool
-        // only observes the two unplugged faces (`dprc.qnt` `unpluggedFace`). An empty
+        // only observes the two unplugged faces (`dprc_lifecycle.qnt` `unpluggedFace`). An empty
         // child reads Created; a populated one reads Populated over every origin —
         // known or unobservable (PASS3-F2). Both are model states in CONTAINER_STATES.
         let empty: BTreeMap<ObjectRef, ObservedResident> = BTreeMap::new();
@@ -1381,11 +1381,11 @@ mod tests {
         }
     }
 
-    // ---- directed runs (dprc.qnt) mirrored as typestate walks ----
+    // ---- directed runs (dprc_lifecycle.qnt) mirrored as typestate walks ----
 
     #[test]
     fn lifecycle_test() {
-        // dprc.qnt `lifecycleTest`: create -> resident -> plug -> bind -> unbind.
+        // dprc_lifecycle.qnt `lifecycleTest`: create -> resident -> plug -> bind -> unbind.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let mut c = c.plug();
         assert_eq!(c.phase(), ContainerState::Plugged(VfioBind::Unbound));
@@ -1397,7 +1397,7 @@ mod tests {
 
     #[test]
     fn refusal_statuses_distinct_test() {
-        // dprc.qnt `refusalStatusesDistinctTest`: the three statuses are distinct.
+        // dprc_lifecycle.qnt `refusalStatusesDistinctTest`: the three statuses are distinct.
         let mut statuses = [
             Refusal::SpawnViolation.mc_status(),
             Refusal::AllocViolation.mc_status(),
@@ -1409,7 +1409,7 @@ mod tests {
 
     #[test]
     fn spawn_refused_0x6_test() {
-        // dprc.qnt `spawnRefused0x6Test`: SPAWN absent => 0x6.
+        // dprc_lifecycle.qnt `spawnRefused0x6Test`: SPAWN absent => 0x6.
         let c = Container::declare().create(Options {
             spawn: false,
             ..Options::DEFAULT
@@ -1421,7 +1421,7 @@ mod tests {
 
     #[test]
     fn alloc_refused_0x8_test() {
-        // dprc.qnt `allocRefused0x8Test`: ALLOC absent => 0x8, nothing created.
+        // dprc_lifecycle.qnt `allocRefused0x8Test`: ALLOC absent => 0x8, nothing created.
         let c = Container::declare().create(Options {
             alloc: false,
             ..Options::DEFAULT
@@ -1438,7 +1438,7 @@ mod tests {
 
     #[test]
     fn connect_topology_gate_test() {
-        // dprc.qnt `connectNoTopologyRefused0x4Test` / `connectWithTopologyTest`.
+        // dprc_lifecycle.qnt `connectNoTopologyRefused0x4Test` / `connectWithTopologyTest`.
         let denied = created().connect_endpoints();
         assert_eq!(denied, Outcome::Refused(Refusal::TopologyLockGate));
         assert_eq!(denied.mc_status(), 4);
@@ -1454,7 +1454,7 @@ mod tests {
 
     #[test]
     fn plugged_move_refused_0x4_test() {
-        // dprc.qnt `pluggedMoveRefused0x4Test`: moving a plugged resident => 0x4, stays.
+        // dprc_lifecycle.qnt `pluggedMoveRefused0x4Test`: moving a plugged resident => 0x4, stays.
         let mut c = placed(created(), 1, ResidentKind::CreatedIn);
         assert_eq!(c.plug_resident(ResidentId::new(1)), ResidentOp::Done);
         let mut parent = Parent::new();
@@ -1466,7 +1466,7 @@ mod tests {
 
     #[test]
     fn eviction_both_kinds_test() {
-        // dprc.qnt `evictionBothKindsTest`: non-empty destroy, both resident kinds.
+        // dprc_lifecycle.qnt `evictionBothKindsTest`: non-empty destroy, both resident kinds.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let ResidentStep::Placed(c) = c.assign_in(ResidentId::new(2)) else {
             panic!("expected resident 2 assigned in");
@@ -1487,7 +1487,7 @@ mod tests {
 
     #[test]
     fn dprc_i1_created_resident_never_crosses_the_boundary() {
-        // dprc.qnt `DPRC_I1Test`: the CreatedIn resident stays in-container (released),
+        // dprc_lifecycle.qnt `DPRC_I1Test`: the CreatedIn resident stays in-container (released),
         // only the AssignedIn resident evicts one hop up.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let ResidentStep::Placed(c) = c.assign_in(ResidentId::new(2)) else {
@@ -1530,7 +1530,7 @@ mod tests {
 
     #[test]
     fn teardown_reachable_test() {
-        // dprc.qnt `teardownReachableTest`: empty-first then destroy reaches Destroyed.
+        // dprc_lifecycle.qnt `teardownReachableTest`: empty-first then destroy reaches Destroyed.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let ResidentStep::Placed(c) = c.assign_in(ResidentId::new(2)) else {
             panic!("expected resident 2 assigned in");
@@ -1561,7 +1561,7 @@ mod tests {
 
     #[test]
     fn label_under_lock_test() {
-        // dprc.qnt `labelUnderLockTest`: set-label accepted on a locked child.
+        // dprc_lifecycle.qnt `labelUnderLockTest`: set-label accepted on a locked child.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let mut c = c.lock();
         let out = c.set_label(ConstructName::from("repaired"));
@@ -1572,7 +1572,7 @@ mod tests {
 
     #[test]
     fn lock_strips_create_test() {
-        // dprc.qnt `lockStripsCreateTest`: create under lock => 0x4.
+        // dprc_lifecycle.qnt `lockStripsCreateTest`: create under lock => 0x4.
         let c = placed(created(), 1, ResidentKind::CreatedIn).lock();
         let out = c.create_resident(ResidentId::new(2));
         assert_eq!(out, Outcome::Refused(Refusal::TopologyLockGate));
@@ -1581,7 +1581,7 @@ mod tests {
 
     #[test]
     fn lock_refuses_plug_test() {
-        // dprc.qnt `lockRefusesPlugTest`: assign --plugged under lock => 0x4, unplugged.
+        // dprc_lifecycle.qnt `lockRefusesPlugTest`: assign --plugged under lock => 0x4, unplugged.
         let c = placed(created(), 1, ResidentKind::CreatedIn).lock();
         let out = c.plug_resident(ResidentId::new(1));
         assert_eq!(out, Outcome::Refused(Refusal::TopologyLockGate));
@@ -1591,7 +1591,7 @@ mod tests {
 
     #[test]
     fn unlock_restores_test() {
-        // dprc.qnt `unlockRestoresTest`: unlock restores the create class.
+        // dprc_lifecycle.qnt `unlockRestoresTest`: unlock restores the create class.
         let c = placed(created(), 1, ResidentKind::CreatedIn).lock();
         let Unlocked::Occupied(c) = c.unlock() else {
             panic!("a populated container unlocks to Populated");
@@ -1604,7 +1604,7 @@ mod tests {
 
     #[test]
     fn unlock_of_an_empty_container_restores_created() {
-        // dprc.qnt `unlock` residentless branch (dprc-hardening PASS2-F8): the twin of
+        // dprc_lifecycle.qnt `unlock` residentless branch (dprc-hardening PASS2-F8): the twin of
         // unlock_restores_test's Occupied arm — a residentless lock unlocks to `Created`,
         // the model's `Unlocked::Empty`.
         let Unlocked::Empty(c) = created().lock().unlock() else {
@@ -1615,7 +1615,7 @@ mod tests {
 
     #[test]
     fn dprc_i7_bus_event_is_not_an_mc_destroy() {
-        // dprc.qnt `DPRC_I7Test`: a bus event leaves a plugged, bound container intact.
+        // dprc_lifecycle.qnt `DPRC_I7Test`: a bus event leaves a plugged, bound container intact.
         let c = placed(created(), 1, ResidentKind::CreatedIn);
         let mut c = c.plug();
         assert_eq!(c.bind_vfio(), Outcome::Accepted);

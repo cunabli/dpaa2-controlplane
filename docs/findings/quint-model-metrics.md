@@ -165,3 +165,4 @@ Nodes are the 125 modules under `models/`. Edges come from the `import` and
 | bead | change | IR MB main / link / dpio / dpbp (before → after) |
 |---|---|---|
 | dpaa2-controlplane-1if | core record `ContainerState` renamed `DprcAttributes`; the dprc lifecycle sum keeps its name | 157.17 / 116.64 / 105.33 / 104.95 → 157.17 / 116.64 / 105.33 / 104.95 |
+| dpaa2-controlplane-irx | each family machine moves to its own file (`families/<f>_lifecycle.qnt`, `dpni_scenario.qnt`, `dpni_rebuild.qnt`), so importing `params` loads no machine | 157.17 / 116.64 / 105.33 / 104.95 → 66.45 / 14.45 / 16.08 / 42.92 |
