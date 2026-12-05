@@ -96,4 +96,28 @@ module vlife_dpni1 {
   }
 
   action step = any { createObject, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: three companions and the dpni created
+  // and plugged in the Linux root, rescanned visible, and the dpni bound by
+  // the kernel drawing all three companions; the rescan cannot fire twice.
+  run vlife_dpni1WalkTest =
+    init
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .then(plug)
+      .then(plug)
+      .then(plug)
+      .then(plug)
+      .expect(m::s.objs.get(theDpni).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpni).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpni).bind == BoundKernel,
+        Set(theDpmcp, theDpbp, theDpcon).forall(o =>
+          m::s.objs.get(o).allocatedBy == Some(theDpni)),
+      })
+      .then(rescan.fail())
 }

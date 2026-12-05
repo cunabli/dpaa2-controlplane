@@ -114,4 +114,25 @@ module vdpdmux1 {
   }
 
   action step = any { createObject, connectEdge, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: the dpmcp and the demux created in
+  // the Linux root, the uplink to the spare dpmac, the plugs, the rescan,
+  // and the demux bound drawing the dpmcp; the rescan cannot fire twice.
+  run vdpdmux1WalkTest =
+    init
+      .then(createObject)
+      .then(createObject)
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(plug)
+      .then(plug)
+      .expect(m::s.objs.get(theDpdmux).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpdmux).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpdmux).bind == BoundKernel,
+        m::s.objs.get(theDpmcp).allocatedBy == Some(theDpdmux),
+      })
+      .then(rescan.fail())
 }

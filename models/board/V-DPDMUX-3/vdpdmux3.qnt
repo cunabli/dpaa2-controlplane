@@ -128,4 +128,23 @@ module vdpdmux3 {
   }
 
   action step = any { createObject, connectEdge, createContainer }
+
+  // The scenario as one forward walk: the demux in the Linux root, its
+  // uplink to dpmac.4, the scratch child, and a dpni in the child; the
+  // demux stays unplugged and unbound.
+  run vdpdmux3WalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get(theDpdmux).parent == Some(m::dprc1))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get({ fam: Dpni, num: 0 }).parent == Some(scratchDprc),
+        m::s.conns.size() == 1,
+        not(m::s.objs.get(theDpdmux).plugged),
+        m::s.objs.get(theDpdmux).bind == Unbound,
+      })
 }

@@ -84,4 +84,18 @@ module vgendpl1 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the
+  // dpdcei, dpdmai and dpci inside it; the create disables once all three
+  // exist.
+  run vgendpl1WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .expect(Set(
+        { fam: Dpdcei, num: 0 }, { fam: Dpdmai, num: 0 }, { fam: Dpci, num: 0 },
+      ).forall(o => m::s.objs.get(o).parent == Some(scratchDprc)))
+      .then(createObject.fail())
 }

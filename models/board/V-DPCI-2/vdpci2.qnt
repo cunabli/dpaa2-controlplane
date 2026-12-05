@@ -99,4 +99,21 @@ module vdpci2 {
   }
 
   action step = any { createContainer, createObject, connectEdge }
+
+  // The scenario as one forward walk: the scratch container, sixteen dpcis
+  // in it, two in the root, and the root pair's edge; the connect cannot
+  // fire again.
+  run vdpci2WalkTest =
+    init
+      .then(createContainer)
+      .then(16.reps(_ => createObject))
+      .expect(0.to(15).forall(n =>
+        m::s.objs.get({ fam: Dpci, num: n }).parent == Some(scratchDprc)))
+      .then(createObject)
+      .then(createObject)
+      .expect(Set(rootDpciA, rootDpciB).forall(o =>
+        m::s.objs.get(o).parent == Some(m::dprc1)))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(connectEdge.fail())
 }

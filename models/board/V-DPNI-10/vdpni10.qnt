@@ -53,4 +53,13 @@ module vdpni10 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the
+  // bare dpni inside it for the hook to read back.
+  run vdpni10WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpni, num: 0 }).parent == Some(scratchDprc))
 }

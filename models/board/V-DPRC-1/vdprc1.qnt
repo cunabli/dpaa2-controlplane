@@ -145,4 +145,38 @@ module vdprc1 {
   }
 
   action step = any { createContainer, createObject, assignChild, plug, unplug, destroy }
+
+  // The scenario as one forward walk: the dpni moves A to B by two hops,
+  // is plugged there, the dpbp marker splits the trip, and the dpni is
+  // unplugged, brought home by two hops and destroyed; then B, then A
+  // holding the marker it created.
+  run vdprc1WalkTest =
+    init
+      .then(createContainer)
+      .then(createContainer)
+      .then(createObject)
+      .expect(m::s.objs.get(theDpni).parent == Some(scratchA))
+      .then(assignChild)
+      .expect(m::s.objs.get(theDpni).parent == Some(m::dprc1))
+      .then(assignChild)
+      .expect(m::s.objs.get(theDpni).parent == Some(scratchB))
+      .then(plug)
+      .expect(m::s.objs.get(theDpni).plugged)
+      .then(createObject)
+      .expect(m::s.objs.get(marker).parent == Some(scratchA))
+      .then(unplug)
+      .expect(not(m::s.objs.get(theDpni).plugged))
+      .then(assignChild)
+      .expect(m::s.objs.get(theDpni).parent == Some(m::dprc1))
+      .then(assignChild)
+      .expect(m::s.objs.get(theDpni).parent == Some(scratchA))
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(theDpni)))
+      .then(destroy)
+      .expect(not(m::s.dprcs.keys().contains(scratchB)))
+      .then(destroy)
+      .expect(and {
+        not(m::s.dprcs.keys().contains(scratchA)),
+        not(m::s.objs.keys().contains(marker)),
+      })
 }

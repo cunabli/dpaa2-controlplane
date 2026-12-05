@@ -127,4 +127,24 @@ module vdpsw1 {
   }
 
   action step = any { createObject, connectEdge, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: dpmcp, dpbp and dpsw created in the
+  // Linux root, the uplink to the spare dpmac, the plugs, the rescan, and
+  // the dpsw bound drawing both companions; the rescan cannot fire twice.
+  run vdpsw1WalkTest =
+    init
+      .then(3.reps(_ => createObject))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(3.reps(_ => plug))
+      .expect(m::s.objs.get(theDpsw).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpsw).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpsw).bind == BoundKernel,
+        m::s.objs.get(theDpmcp).allocatedBy == Some(theDpsw),
+        m::s.objs.get(theDpbp).allocatedBy == Some(theDpsw),
+      })
+      .then(rescan.fail())
 }

@@ -85,7 +85,7 @@
 		"model:freeze-intent": "quint test models/intent/replay.qnt --main=intent_replay --match 'AcceptedTrace|RefusedTrace' --out-itf='models/traces/intent/{test}.itf.json'",
 		"model:freeze-raw": "quint test models/intent/raw_replay.qnt --main=intent_raw_replay --match 'raw.*Trace' --out-itf='models/traces/intent/{test}.itf.json'",
 		"model:freeze-edits": "quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --step=stepTomlSpellable --max-steps=16 --max-samples=1 --seed=13 --out-itf=models/traces/intent/editsSweep1.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --step=stepTomlSpellable --max-steps=16 --max-samples=1 --seed=27 --out-itf=models/traces/intent/editsSweep2.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --step=stepTomlSpellable --max-steps=16 --max-samples=1 --seed=4 --out-itf=models/traces/intent/editsSweep3.itf.json",
-		"model:freeze-edits-keys": "quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=3 --out-itf=models/traces/intent/editsKeySweep1.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=6 --out-itf=models/traces/intent/editsKeySweep2.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=100 --out-itf=models/traces/intent/editsKeySweep3.itf.json",
+		"model:freeze-edits-keys": "quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=68 --out-itf=models/traces/intent/editsKeySweep1.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=17 --out-itf=models/traces/intent/editsKeySweep2.itf.json && quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=100 --out-itf=models/traces/intent/editsKeySweep3.itf.json",
 		"model:freeze-edits-dups": "quint run models/intent/edits.qnt --main=intent_edits --invariant=identityLaws --max-steps=16 --max-samples=1 --seed=8 --out-itf=models/traces/intent/editsDupSweep1.itf.json",
 		"model:freeze-dprc": "quint test models/families/dprc_lifecycle.qnt --main=dprc_lifecycle --match 'lifecycleTest|spawnRefused0x6Test|allocRefused0x8Test|connectNoTopologyRefused0x4Test|connectWithTopologyTest|pluggedMoveRefused0x4Test|evictionBothKindsTest|teardownReachableTest|labelUnderLockTest|lockStripsCreateTest|lockRefusesPlugTest|unlockRestoresTest|DPRC_I1Test|DPRC_I7Test|acceptedUnplugAndMoveOutTest|lockStripSweepTest|DPRC_I12Test|labelVoidEscapeTest|labelVoidUnderLockEscapeTest' --out-itf='models/traces/families/dprc/{test}.itf.json'",
 		"model:freeze-dpni": "quint test models/families/dpni_scenario.qnt --main=dpni_scenario --match 'scenarioPmdCreateReadbackTest|scenarioKernelCreateReadbackTest|scenarioEnvelopeRefusedTest|scenarioDeadOptionRefusedTest|scenarioNumRxTcsRefusedTest|scenarioWriteOnlyDistKeySizeTest|scenarioPrimaryMacMutationTest|scenarioMcClearedCreateReadbackTest|scenarioUnpricedRefusedTest' --out-itf='models/traces/families/dpni/{test}.itf.json'",
@@ -103,9 +103,9 @@
 		"@fission-ai/openspec": "^1.5.0"
 	},
 	"devDependencies": {
-		"@informalsystems/quint": "0.32.0"
+		"@informalsystems/quint": "0.35.0"
 	},
 	"config": {
-		"apalache_version": "0.56.1"
+		"apalache_version": "0.62.4"
 	}
 }

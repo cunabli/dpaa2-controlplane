@@ -46,4 +46,13 @@ module vceil1 {
   }
 
   action step = any { createContainer }
+
+  // The scenario as one forward walk: the scratch container is absent at
+  // init, one create makes it, and the create is disabled after that.
+  run vceil1WalkTest =
+    init
+      .expect(not(m::s.dprcs.keys().contains(scratchDprc)))
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createContainer.fail())
 }

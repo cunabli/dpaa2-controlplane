@@ -71,4 +71,22 @@ module vlife_dpmac1 {
   }
 
   action step = any { destroy, recreateBootDpmac, plug, rescan }
+
+  // The scenario as one forward walk: destroy the boot dpmac, recreate it
+  // unplugged, plug it, and rescan it back to visible in the Linux root;
+  // the rescan is disabled after that.
+  run vlife_dpmac1WalkTest =
+    init
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(theDpmac)))
+      .then(recreateBootDpmac)
+      .expect(not(m::s.objs.get(theDpmac).plugged))
+      .then(plug)
+      .then(rescan)
+      .expect(and {
+        m::s.objs.get(theDpmac).parent == Some(m::dprc1),
+        m::s.objs.get(theDpmac).plugged,
+        m::s.objs.get(theDpmac).busVisible,
+      })
+      .then(rescan.fail())
 }

@@ -300,7 +300,9 @@ every invariant with one witness per outcome and structure dimension; the
 counted run is seed 20260831, 12 steps, 3000 samples, dated 2026-09-01,
 deterministic and reproducible — re-confirmed 2026-09-19 (dpni-typestate
 task 6.1, bead dpaa2-controlplane-guu.9) with the `wQueueEnvelopeExceeded`
-witness (bead guu.4a) in the command: every count below unchanged. This section is the single authoritative copy
+witness (bead guu.4a) in the command: every count below unchanged; recounted
+2026-12-05 on quint 0.35.0 (bead dpaa2-controlplane-qhb), the counts below being
+that run's. This section is the single authoritative copy
 of the counts — `models/intent/alphabet.qnt` carries a pointer here, not a
 second copy (ADR-0014, single-sourced by bead dpaa2-controlplane-9yy.11); the
 check is re-running the seeded command. No invariant violated (the deep hunt
@@ -312,24 +314,24 @@ CryptoFlowsOverDevice fires (task 2.6e).
 
 - **Reached by the random alphabet** (traces of 3000, seed 20260831, re-run
   for the vocabulary-v2 25-variant refusal set — task 5.1): every anchor
-  refusal (Unanchored 857, ReservedAnchor 1569, OverRate 1688), every fabric
-  refusal (MemberUnresolved 1619, SelfMember 683, FabricNotKernelForwarded 368,
-  PortTenantMismatch 688, UnsupportedEdge 182), DoubleClaimed 707, the sizing
-  refusals (UnknownRateClass 346, CoreBudgetExceeded 269), the extra refusals
-  (ExtraNotCompanion 921, ExtraNotPositive 1135), both crypto-flows refusals
-  (CryptoFlowsOverDevice 1250, CryptoFlowsNotPositive 1213), UnpricedDataplane
-  2076, the three remaining pool/isolation refusals (PoolDataplaneMismatch 1299,
-  PoolChain 1277, HolderNotPublic 1457 — the two illegal pool shapes
+  refusal (Unanchored 800, ReservedAnchor 1423, OverRate 1642), every fabric
+  refusal (MemberUnresolved 1547, SelfMember 664, FabricNotKernelForwarded 335,
+  PortTenantMismatch 571, UnsupportedEdge 157), DoubleClaimed 1151, the sizing
+  refusals (UnknownRateClass 221, CoreBudgetExceeded 182), the extra refusals
+  (ExtraNotCompanion 931, ExtraNotPositive 1053), both crypto-flows refusals
+  (CryptoFlowsOverDevice 1059, CryptoFlowsNotPositive 1115), UnpricedDataplane
+  1972, the three remaining pool/isolation refusals (PoolDataplaneMismatch 1199,
+  PoolChain 1203, HolderNotPublic 1347 — the two illegal pool shapes
   `PoolWithoutRestricted`/`RestrictedWithoutPool` left the compile vocabulary in
-  D1; restool-baseline, unrepresentable in `Isolation::Restricted { pool }`), TenantAbsent 593 (a
+  D1; restool-baseline, unrepresentable in `Isolation::Restricted { pool }`), TenantAbsent 580 (a
   Restricted tenant may name a pool holder never declared — referrer
   `Pool(drawer)`, D3; ADR-0002, reachable through `addTenant`), the parity refusal
-  LinkSelfLoop 979 (equal `addLink` ends, D4; ADR-0003), and the UnknownCeiling warning
-  3000; Accepted 3000, Refused 2999.
+  LinkSelfLoop 929 (equal `addLink` ends, D4; ADR-0003), and the UnknownCeiling warning
+  3000; Accepted 3000, Refused 3000.
 - **Structure dimensions reached** (traces of 3000): `wPublicTenant` 3000,
-  `wCryptoPresent` 2869, `wExtraPresent` 2848, `wFabricPresent` 2803,
-  `wThreeTenants` 2372, `wRestrictedTenant` 2315, `wLinkPresent` 2314,
-  `wEventDrawn` 2076, `wMixedRates` 457.
+  `wCryptoPresent` 2799, `wExtraPresent` 2763, `wFabricPresent` 2698,
+  `wThreeTenants` 2112, `wRestrictedTenant` 2243, `wLinkPresent` 2109,
+  `wEventDrawn` 1972, `wMixedRates` 259.
 - **Alphabet-unreachable, covered elsewhere** (0 traces): `ForeignAnchor` —
   the inventory marks no dpmac Foreign, covered by `unanchoredForeignTest`
   (`intent/main.qnt`, `invWithForeignDpmac7`); `Infeasible` — intents this
@@ -346,16 +348,17 @@ CryptoFlowsOverDevice fires (task 2.6e).
   `UnmeasuredCombination` warning
   is reachable but unhit in 3000 samples (a clean accepted cross-class mix is a
   narrow draw — the sole Free 25G dpmac is 4); its shape precursor is counted
-  (`wMixedRates` 457) and the warning is covered by `mixedRateClassWarnsTest`.
+  (`wMixedRates` 259) and the warning is covered by `mixedRateClassWarnsTest`.
 - **MAC-table sizing refusals** (`dpsw-typestate` task 2.1): the `MAC_TABLE_SIZES`
   draw (None, Some(2), Some(70000)) makes `MacTableOverflow` (a declared size whose
   product with the interface count passes the 16-bit `max_fdb_entries` bound) and
   `MacTableOnSoftwareFabric` (a size on a software-switched fabric) reachable;
   directed coverage lives in `intent/refuse.qnt` `macTableRefusals` and the Rust
-  `compile_tests` twin, with the seeded trace census to be refreshed on its next run.
+  `compile_tests` twin; the seeded sweep reaches `wMacTableOverflow` 371 and
+  `wMacTableOnSoftwareFabric` 900.
 - **Empty-fabric refusal** (`dpsw-typestate` task 2.2): a Hardware fabric deriving
   zero dpsw interfaces is refused `EmptyFabric` — `MEMBER_LISTS`' empty list reaches
-  the 0-port switch, so `wEmptyFabric` holds in 488 of 3000 traces; directed coverage
+  the 0-port switch, so `wEmptyFabric` holds in 467 of 3000 traces; directed coverage
   lives in `intent/main.qnt` `emptyFabricTest` and the law `dpswDerivationLawful`
   (`intent/invariants.qnt`), which closes the only path to `max_fdb_entries = 0`.
 - **Member-count bound** (`dpsw-hardening` M2, design D2): a Hardware fabric whose
@@ -368,13 +371,15 @@ CryptoFlowsOverDevice fires (task 2.6e).
   `addSharedUplink` draws reach `SteeringTenantUnresolved`, `UplinkUnresolved`,
   `ConsumerUnresolved`, `EmptySharedUplink` and `DuplicateConsumer`, plus the
   structure witnesses `wSharedUplinkPresent` and `wDpdmuxAccepted`; directed
-  coverage lives in `intent/main.qnt` `sharedUplinkRefusalsTest`, with the seeded
-  trace census to be refreshed on its next run. The frozen `sharedUplinkAcceptedTrace`
+  coverage lives in `intent/main.qnt` `sharedUplinkRefusalsTest`; the seeded sweep
+  reaches `wSteeringTenantUnresolved` 1255, `wUplinkUnresolved` 2081,
+  `wConsumerUnresolved` 1285, `wEmptySharedUplink` 427, `wDuplicateConsumer` 454,
+  `wSharedUplinkPresent` 2715 and `wDpdmuxAccepted` 3. The frozen `sharedUplinkAcceptedTrace`
   (Ok) and `sharedUplinkRefusedTrace` (`EmptySharedUplink`) replay a non-empty
   `sharedUplinks` through the Rust `compile` (`intent/replay.qnt`,
   `crates/dpaa2-verify/tests/intent_replay.rs`; bead dpaa2-controlplane-dla.4).
 - **Shared-uplink tenancy and envelope** (`dpdmux-typestate` task 3.2, design D5): the
-  `addSharedUplink` draws reach `UplinkTenantMismatch`; `ConsumerOverflow` is reached
+  `addSharedUplink` draws reach `UplinkTenantMismatch` (1259 traces); `ConsumerOverflow` (472) is reached
   through the alphabet's bounded instantiation (`ALPHABET_NUM_IFS_ENVELOPE` = 2, the
   three-consumer draw) since no draw lists 65536 consumers; directed coverage lives in
   `intent/main.qnt` `sharedUplinkRulesRefusalsTest` and the Rust
@@ -382,9 +387,9 @@ CryptoFlowsOverDevice fires (task 2.6e).
 - **Co-located same-construct rows** (`matcher-unification` task 3.1, design D4): two
   tenants holding one construct's dpni rows in one container refuse
   `CoLocatedConstruct`; the alphabet's restricted tenants with links and fabrics
-  reach it (`wCoLocatedConstruct`, 75 of a 300-trace probe at the seeded command);
+  reach it (`wCoLocatedConstruct`, 646 of 3000 traces at the seeded command);
   directed coverage lives in `intent/main.qnt` `coLocatedConstructTest` and the Rust
-  `compile_tests` twins, with the seeded trace census to be refreshed on its next run.
+  `compile_tests` twins.
 
 ## Raw surface laws (task 3.3e)
 
@@ -418,12 +423,13 @@ reverse, fails the harness (`models/intent/raw_replay.qnt` freezes the corpus,
 | MBT-conformance | raw_conformance | itf-replay | ADR-0013 §2/§5; parse.rs (verdict + accepted-`Intent` agreement, per-variant error matcher; the DEVIATION reconciled by any-match over the model set) |
 
 Every near-miss the dirty alphabet reaches (seed 20260905, 10 steps, 2000
-samples, re-run for the vocabulary-v2 raw-layer changes — task 5.1):
-`wReservedKernel` 1583, `wRawLinkSelfLoop` 492 (the raw `RawLinkSelfLoop`,
+samples, re-run for the vocabulary-v2 raw-layer changes — task 5.1; recounted
+2026-12-05 on quint 0.35.0, bead dpaa2-controlplane-qhb):
+`wReservedKernel` 1551, `wRawLinkSelfLoop` 472 (the raw `RawLinkSelfLoop`,
 Raw-prefixed since compile now owns a `LinkSelfLoop`, D4; ADR-0003), `wRawMemberUnresolved`
-1170, `wUnknownExtraFamily` 840, `wTenantAbsent` 1984, `wPoolWithoutRestricted`
-812, `wRestrictedWithoutPool` 424, `wNonPositiveExtra` 1189, `wNonPositiveRate`
-1384, `wRenamedFromDeclared` 97; `wRawAccepted`/`wRawRefused` both 2000. No law
+1155, `wUnknownExtraFamily` 781, `wTenantAbsent` 1973, `wPoolWithoutRestricted`
+751, `wRestrictedWithoutPool` 436, `wNonPositiveExtra` 1064, `wNonPositiveRate`
+1322, `wRenamedFromDeclared` 70; `wRawAccepted`/`wRawRefused` both 2000. No law
 was violated.
 
 - **`wDuplicateName` 0 (recorded unknown, covered elsewhere)**: once ports and
@@ -440,10 +446,13 @@ was violated.
   `rawUplinkAndConsumerUnresolvedTrace` (`UplinkUnresolved` and
   `ConsumerUnresolved`) carry a non-empty `[shared_uplink.<name>]` through the raw
   mirror; `raw_conformance` requires the three kinds in the corpus (bead
-  dpaa2-controlplane-dla.4).
+  dpaa2-controlplane-dla.4). The seeded sweep reaches them too:
+  `wRawSharedUplinkPresent` 1563, `wRawSharedUplinkAccepted` 2,
+  `wRawSteeringTenantUnresolved` 947, `wRawUplinkUnresolved` 1411,
+  `wRawConsumerUnresolved` 1345.
 
-- **`wKernelDeclared` 1583, `wRawPortPresent` 1671, `wRawLinkPresent` 1669,
-  `wRawFabricPresent` 1645, `wRawExtraPresent` 1679 (structure-dimension
+- **`wKernelDeclared` 1551, `wRawPortPresent` 1601, `wRawLinkPresent` 1568,
+  `wRawFabricPresent` 1581, `wRawExtraPresent` 1613 (structure-dimension
   witnesses)**: record whether structure facets are present in the sweep,
   orthogonal to refusal coverage; counts from the pinned seed-20260905 run.
 
@@ -477,14 +486,15 @@ names and the table forgets, or a table name the model does not name, fails in C
 | Injective | matchInjective | simulate (directed `injectiveTraversalTest`) + property + itf-replay (`intent_key_replay`) | ADR-0015 decision 15 (the label passes claim injectively); design D3 (matcher-unification) |
 
 Counted sweep (`pnpm model:coverage` third leg: `models/intent/edits.qnt`, seed
-20260905, 16 steps, 2000 samples; run 2026-12-03). No law was violated. Every
-interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1261,
-`wIntentThree` 462, `wBoardTwo` 1655, `wAnchoredPresent` 891, `wUnanchoredPresent`
-1945, `wRenamePresent` 1391, `wSwapPresent` 373, `wDriftPresent` 1223,
-`wPendingCreate` 891, `wPendingRemove` 1773. The six witnesses of the extended
+20260905, 16 steps, 2000 samples; run 2026-12-05 on quint 0.35.0, bead
+dpaa2-controlplane-qhb). No law was violated. Every
+interesting shape is reached (traces of 2000): `wSynced` 2000, `wIntentTwo` 1297,
+`wIntentThree` 469, `wBoardTwo` 1713, `wAnchoredPresent` 865, `wUnanchoredPresent`
+1954, `wRenamePresent` 1400, `wSwapPresent` 382, `wDriftPresent` 1199,
+`wPendingCreate` 865, `wPendingRemove` 1747. The six witnesses of the extended
 edit alphabet (design D3; matcher-unification) are reached too: `wMultiValuedPresent`
-173, `wMultiValuedWired` 11, `wColocatedPresent` 10, `wMultiValuedOnBoard` 1092,
-`wPeerDrift` 10, `wBoardDuplicate` 959.
+210, `wMultiValuedWired` 18, `wColocatedPresent` 16, `wMultiValuedOnBoard` 1166,
+`wPeerDrift` 13, `wBoardDuplicate` 995.
 
 - **Ambiguity refusal directed-only (decision 11, a recorded unknown)**: the
   ambiguity refusal needs two unanchored same-family objects drifted with differing
@@ -514,7 +524,7 @@ it: a directed `run` in `match.qnt`, a Rust `twin` test in
 a row naming no stage, or a witness that does not exist fails in CI. The replay's
 verdict arms (plan, renamed plan, refusal, synced re-match plan and refusal) are
 reach-asserted over the frozen traces by `key_traces_reach_every_verdict_arm`
-(`intent_key_replay.rs`); every converge refusal there is a stage-0 duplicate
+and per trace by `each_key_trace_keeps_its_reach` (`intent_key_replay.rs`); every converge refusal there is a stage-0 duplicate
 (`editsDupSweep1`), the label and ambiguity refusals being directed-only.
 
 | Rung | Arm | Witnesses |

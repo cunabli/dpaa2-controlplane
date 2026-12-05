@@ -98,4 +98,18 @@ module vdprc2topo {
   }
 
   action step = any { createContainer, createObject, connectEdge }
+
+  // The scenario as one forward walk: the scratch container, two dpcis in
+  // it, and their edge, which the model accepts with no container gate;
+  // the connect cannot fire again.
+  run vdprc2topoWalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .expect(Set(dpciA, dpciB).forall(o =>
+        m::s.objs.get(o).parent == Some(scratchDprc)))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(connectEdge.fail())
 }

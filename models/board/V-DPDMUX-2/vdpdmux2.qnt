@@ -63,4 +63,18 @@ module vdpdmux2 {
   }
 
   action step = any { createObject }
+
+  // The scenario as one forward walk: the demux, then the dpni, both in the
+  // Linux root, neither plugged and nothing connected for the hook to use.
+  run vdpdmux2WalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get(theDpdmux).parent == Some(m::dprc1))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get(theDpni).parent == Some(m::dprc1),
+        not(m::s.objs.get(theDpdmux).plugged),
+        not(m::s.objs.get(theDpni).plugged),
+        m::s.conns == Set(),
+      })
 }

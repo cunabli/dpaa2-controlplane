@@ -38,39 +38,38 @@ taken per model on the same terms as TLA+: only when Quint has been tried
 on that property and found awkward, recorded in the model's header and
 the owning change when taken, never up front.
 
+Pinned toolchain. `package.json` pins quint 0.35.0 exactly and sets
+`config.apalache_version` to 0.62.4, the Apalache version quint 0.35.0
+defaults to; the CI model job runs Apalache on JDK 21. quint 0.35.0 flattens
+qualified imports such as `import companions as comp` on the verify path, and
+Apalache 0.62.4 accepts the spec quint sends for the largest targets (the
+`source.content` of the `CHECK` RPC: 66.5 MB for `main`, 62.2 MB for the
+intent alphabet). Every `pnpm model:verify` target ends in a real Apalache
+verdict at depth 1; `main` is the costliest, at about 5 minutes and 6.1 GiB
+peak server RSS, and the other nine finish within 35 seconds and 4.2 GiB
+each (`docs/findings/quint-model-metrics.md`, bead dpaa2-controlplane-qhb).
+A `quint verify` exit 0 without an Apalache verdict line counts as a failure.
+Revisit the pins on any one of: Apalache 0.63.0, or a quint release that
+changes its default Apalache; a verify target that loses its verdict; the
+removal of `quint run --witnesses`, which quint 0.35.0 deprecates in favour of
+observation definitions (bead dpaa2-controlplane-lqs.4).
+
 Sealed gap — `compileLaws` stays simulator-only (amended, change
-`intent-layer`, task 5.4; re-measured on quint 0.33.0 / Apalache 0.62.1). The
+`intent-layer` task 5.4; measured on quint 0.35.0 / Apalache 0.62.4). The
 three `compileLaws` predicates (INTENT_I7/I8/I9, `models/intent/alphabet.qnt`)
 are marked for Apalache, but no affordable green exists on the pinned
-toolchain, so they run at the simulator rung. The two blockers the quint
-0.32.0 / Apalache 0.56.1 era recorded are resolved: quint 0.33.0's flattener
-handles the qualified `import companions as comp` that task 2.6c introduced
-(no `[QNT404] Name 'comp::companionDraw' not found`), and the InlinePass heap
-wall is gone — the `compileLaws` verify peaks at ~1.15GB RSS in ~20s rather
-than OOMing at 4G/24G/40G heap. A transport blocker replaces them: the spec
-quint 0.33.0 sends to Apalache (the `source.content` of the `CHECK` RPC
-config) is JSON whose size scales with the model, and for the intent and
-family models it is large enough that Apalache 0.62.1's Jackson reader aborts
-on the `config` string at its `StreamReadConstraints` maximum string length
-(20,000,000 chars). The payload is dominated not by the flattened module but
-by the per-node `types` and name-resolution `table` maps quint embeds — for
-`dpio_lifecycle` the `config` string is ~117MB (module ~0.7MB, `types` ~62MB,
-`table` ~42MB). A trivial one-variable spec verifies green in kilobytes, so the
-wall is model-size under 0.33.0's serialization, not a fixed overhead; the
-`20,051,112` the error reports is Jackson's abort offset (identical across
-models), not the payload size. Apalache starts its server and then rejects the
-request before the checker runs (`detailed.log` records only server start, no
-checker activity; exit 1, no verdict), so every non-trivial verify target is
-unreachable on this pairing, not merely `compileLaws`. The Rust and TypeScript
-simulator evaluators agree on the compile-derived invariants (verified on a
-pinned counterexample state), so the simulator rung is evaluator-sound; where
-0.33.0's default Rust sampler reaches intents the prior sampler did not, a
-resulting invariant failure is a model matter, not a toolchain one. Revisit on
-any one of: a quint/Apalache pairing whose verify transport fits Apalache's
-RPC payload limit (or an Apalache build whose limit accepts quint's payload), a
-quint release whose serialization omits the `types`/`table` bulk from the
-Apalache spec, or the `compileLaws` restructure that binds one compile per law.
-Bead dpaa2-controlplane-gqf.26.
+toolchain, so they run at the simulator rung. The spec compiles and
+reaches the checker: quint 0.35.0 flattens the qualified
+`import companions as comp`, and Apalache 0.62.4 accepts the 62.2 MB spec and
+passes parsing, type checking, configuration and desugaring. Apalache's
+InlinePass then inlines several full copies of the compile/derive call tree
+and exhausts the heap: under `-Xmx16g` it runs out of heap after about 8
+minutes in InlinePass at 16.8 GiB peak server RSS, and quint exits 1 with
+`error: Ran out of heap memory: Java heap space` and no verdict
+(`docs/findings/quint-model-metrics.md`, final table). Revisit on any one of:
+the `compileLaws` restructure that binds one compile per law (bead
+dpaa2-controlplane-yvc), or an Apalache release whose InlinePass fits the
+compile/derive call tree in the heap. Bead dpaa2-controlplane-gqf.26.
 
 ### 2. Models are living artifacts
 

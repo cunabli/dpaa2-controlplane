@@ -103,4 +103,27 @@ module vpool2 {
   }
 
   action step = any { createContainer, createObject, plug }
+
+  // The scenario as one forward walk: the scratch child, its eight
+  // residents, the plugs of all but the second dpbp, and last the plug of
+  // the scratch child itself.
+  run vpool2WalkTest =
+    init
+      .then(createContainer)
+      .then(8.reps(_ => createObject))
+      .expect(Set(theDpmcp0, theDpmcp1, theDpcon0, theDpcon1, theDpbp0,
+                  theDpbp1, theDpni0, theDpni1).forall(o =>
+        m::s.objs.get(o).parent == Some(scratchDprc)))
+      .then(7.reps(_ => plug))
+      .expect(and {
+        Set(theDpmcp0, theDpmcp1, theDpcon0, theDpcon1, theDpbp0, theDpni0,
+            theDpni1).forall(o => m::s.objs.get(o).plugged),
+        not(m::s.objs.get(theDpbp1).plugged),
+        not(m::s.objs.get(scratchDprc).plugged),
+      })
+      .then(plug)
+      .expect(and {
+        m::s.objs.get(scratchDprc).plugged,
+        not(m::s.objs.get(theDpbp1).plugged),
+      })
 }

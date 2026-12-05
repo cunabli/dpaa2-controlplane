@@ -103,4 +103,25 @@ module vdpdbg1 {
   }
 
   action step = any { createObject, plug, rescan, destroy }
+
+  // The scenario as one forward walk: the singleton created in the Linux
+  // root, plugged but not yet visible, rescanned visible and still unbound,
+  // then destroyed while plugged; the create cannot fire again.
+  run vdpdbg1WalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get(theDpdbg).parent == Some(m::dprc1))
+      .then(plug)
+      .expect(and {
+        m::s.objs.get(theDpdbg).plugged,
+        not(m::s.objs.get(theDpdbg).busVisible),
+      })
+      .then(rescan)
+      .expect(and {
+        m::s.objs.get(theDpdbg).busVisible,
+        m::s.objs.get(theDpdbg).bind == Unbound,
+      })
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(theDpdbg)))
+      .then(createObject.fail())
 }

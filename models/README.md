@@ -73,10 +73,12 @@ Cheapest rung first (ADR-0002 §6); a failure stops the validation there.
    `ObservedTopology`, runs the pure `reconcile()`, and diffs the plan
    against the steps the model actually took.
 4. **Apalache** — symbolic checking of the invariants each model header
-   explicitly marks; unmarked invariants are simulator-only. Version
-   pinned in `package.json` `config.apalache_version` (0.56.1 — the
-   newest version the quint 0.32.0 client can drive; 0.62.1 starts a
-   server the client never completes a check against). The marked set
+   explicitly marks; unmarked invariants are simulator-only. Toolchain
+   pinned in `package.json`: quint 0.35.0 exact, and
+   `config.apalache_version` 0.62.4, the version quint 0.35.0 defaults
+   to. Every verify target ends in a real Apalache verdict on this pair;
+   `main` is the costliest, at about 5 minutes and 6 GB peak Apalache
+   RSS, and the CI job runs it on JDK 21. The marked set
    is all nine state invariants at bounded depth 1: init plus every
    single-step successor class, symbolically — deeper bounds cost tens
    of minutes per step on this machine size, and the simulator already
@@ -93,8 +95,9 @@ Cheapest rung first (ADR-0002 §6); a failure stops the validation there.
    (refuse.qnt hoists match-in-arm shapes; quint exits 0 on the server
    error, a silent false-green), yet Apalache's InlinePass inlines
    several full copies of the compile/derive call tree and runs out of
-   heap — OOM at 4G and 24G, and 40G passed 12 minutes and ~50G RSS
-   without reaching the checker. The gap is accepted and tracked
+   heap — under a 16G heap it runs out after about 8 minutes in
+   InlinePass at 16.8 GiB RSS, with no verdict
+   (`docs/findings/quint-model-metrics.md`). The gap is accepted and tracked
    (bead dpaa2-controlplane-gqf.26); only the core state invariants run
    under `pnpm model:verify`.
 
@@ -218,7 +221,7 @@ pnpm model:typecheck   # rung 1: core + retro + intent + scenario pairing
 pnpm model:test        # rung 2a: directed runs — lifecycle, refusals, retro, intent
 pnpm model:simulate    # rung 2b: random exploration — stateInvariants + intentInvariants
 pnpm model:replay      # rung 3: frozen ITF traces vs the reconciler (cargo)
-pnpm model:verify      # rung 4: Apalache on the core marked subset (~3 min; JVM)
+pnpm model:verify      # rung 4: Apalache on the core marked subset (~7 min; JVM)
 pnpm model:validation  # all of the above, cheapest first, stop on failure
 
 pnpm model:freeze      # regenerate models/traces/retro/ from the retro runs

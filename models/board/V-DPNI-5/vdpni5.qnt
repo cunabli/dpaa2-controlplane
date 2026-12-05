@@ -55,4 +55,16 @@ module vdpni5 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the
+  // PMD-profile dpni inside it for the hook to read back.
+  run vdpni5WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get({ fam: Dpni, num: 0 }).parent == Some(scratchDprc),
+        m::s.objs.get({ fam: Dpni, num: 0 }).bind == Unbound,
+      })
 }

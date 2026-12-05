@@ -85,4 +85,13 @@ module vdprc2noalloc {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the dpbp
+  // inside it, which the model admits; the board refusal lives in the plan.
+  run vdprc2noallocWalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpbp, num: 0 }).parent == Some(scratchDprc))
 }

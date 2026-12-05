@@ -89,4 +89,13 @@ module vdprc8 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the fixture alone, a scratch child
+  // dprc.2 under the Linux root and one dpbp.0 resident in it.
+  run vdprc8WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.objs.get(scratch).parent == Some(m::dprc1))
+      .then(createObject)
+      .expect(m::s.objs.get(dpbp0).parent == Some(scratch))
 }

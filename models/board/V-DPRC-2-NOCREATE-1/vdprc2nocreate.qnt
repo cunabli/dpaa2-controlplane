@@ -82,4 +82,16 @@ module vdprc2nocreate {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the dpbp
+  // inside it, which the model admits and the board accepted at rev 1.
+  run vdprc2nocreateWalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get({ fam: Dpbp, num: 0 }).parent == Some(scratchDprc),
+        not(m::s.objs.get({ fam: Dpbp, num: 0 }).plugged),
+      })
 }

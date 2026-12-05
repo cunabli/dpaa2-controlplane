@@ -202,4 +202,35 @@ module vlink5 {
     disconnectEdge, createObject, connectEdge, plug, rescan, kernelBind,
     enable, linkChange, unplug,
   }
+
+  // The retired run's fourteen steps: sever the boot edge, stand the scratch
+  // set, wire and plug it, and take the dpni bound, enabled and link-up. The
+  // closing unplug the board refused is refused by the model too.
+  run vlink5WalkTest =
+    init
+      .then(disconnectEdge)
+      .expect(m::s.conns.size() == 0)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .expect(m::s.objs.keys().contains(theDpni))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(plug)
+      .then(plug)
+      .then(plug)
+      .then(plug)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpni).busVisible)
+      .then(kernelBind)
+      .expect(m::s.objs.get(theDpni).bind == BoundKernel)
+      .then(enable)
+      .then(linkChange)
+      .expect(and {
+        m::s.objs.get(theDpni).plugged,
+        m::s.objs.get(theDpni).enabled,
+        m::s.objs.get(theDpni).linkUp,
+      })
+      .then(unplug.fail())
 }

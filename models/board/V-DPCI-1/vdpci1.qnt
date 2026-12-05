@@ -95,4 +95,26 @@ module vdpci1 {
   }
 
   action step = any { createContainer, createObject, connectEdge, destroy }
+
+  // The scenario as one forward walk: two bare dpcis in a scratch container
+  // and their edge, then A destroyed while connected (the edge goes with
+  // it), B, and the container; the connect cannot fire again.
+  run vdpci1WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(destroy)
+      .expect(and {
+        not(m::s.objs.keys().contains(dpciA)),
+        m::s.objs.keys().contains(dpciB),
+        m::s.conns == Set(),
+      })
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(dpciB)))
+      .then(destroy)
+      .expect(not(m::s.dprcs.keys().contains(scratchDprc)))
+      .then(connectEdge.fail())
 }

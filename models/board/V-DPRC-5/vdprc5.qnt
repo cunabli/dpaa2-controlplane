@@ -91,4 +91,19 @@ module vdprc5 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, a dpci inside
+  // it, then a dpci in the root; neither dpci is bus-visible yet, since no
+  // rescan has run.
+  run vdprc5WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .expect(m::s.objs.get(childDpci).parent == Some(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get(rootDpci).parent == Some(m::dprc1),
+        not(m::s.objs.get(childDpci).busVisible),
+        not(m::s.objs.get(rootDpci).busVisible),
+      })
 }

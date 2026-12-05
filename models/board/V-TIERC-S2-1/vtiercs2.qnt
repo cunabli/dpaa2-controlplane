@@ -46,4 +46,14 @@ module vtiercs2 {
   }
 
   action step = any { destroy }
+
+  // Both traces as one forward walk from the shared init: the probes trace
+  // is init alone, with dprtc.0 present and unbound; the destroy trace adds
+  // the one destroy, after which nothing stays enabled.
+  run vtiercs2WalkTest =
+    init
+      .expect(m::s.objs.get(m::dprtc0).bind == Unbound)
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(m::dprtc0)))
+      .then(destroy.fail())
 }

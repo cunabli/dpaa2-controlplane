@@ -81,4 +81,22 @@ module vreadback1 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then one bare
+  // create per family in the fixed order, none of them plugged.
+  run vreadback1WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .then(createObject)
+      .expect(Set(
+        { fam: Dpni, num: 0 }, { fam: Dpdmai, num: 0 }, { fam: Dpio, num: 0 },
+        { fam: Dpbp, num: 0 }, { fam: Dpdcei, num: 0 },
+      ).forall(o => and {
+        m::s.objs.get(o).parent == Some(scratchDprc),
+        not(m::s.objs.get(o).plugged),
+      }))
 }

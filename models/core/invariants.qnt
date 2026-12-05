@@ -42,10 +42,10 @@
 //   init plus every single-step successor class, symbolically. Depth 1
 //   is the empirical ceiling: the transition relation (lineage
 //   unrolling, map rebuilds) makes each further symbolic step cost
-//   tens of minutes at quint 0.32.0 / Apalache 0.56.1, while the
-//   simulator covers depth 40 randomly. Empirical notes: Apalache
-//   0.62.1 is client-incompatible with quint 0.32.0 (server starts,
-//   check never runs) — the pin is 0.56.1; the verify-path flattener
+//   tens of minutes (measured on quint 0.32.0 / Apalache 0.56.1), while
+//   the simulator covers depth 40 randomly. Empirical notes: the pinned
+//   toolchain and its revisit triggers are in ADR-0002 section 1; the
+//   verify-path flattener
 //   loses sum-type constructors whose only value use is in the main
 //   module (hence families/params.qnt hosts ALL_PARAMS); Apalache
 //   demands constant integer ranges (machine.MAX_ENDPOINT_PORTS).

@@ -79,4 +79,24 @@ module vlink1 {
   }
 
   action step = any { createContainer, createObject, connectEdge }
+
+  // The scenario as one forward walk: two bare dpcis in a scratch container
+  // and the edge between them, with both links still down; the connect
+  // cannot fire again.
+  run vlink1WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get(dpciA).parent == Some(scratchDprc),
+        m::s.objs.get(dpciB).parent == Some(scratchDprc),
+      })
+      .then(connectEdge)
+      .expect(and {
+        m::s.conns.size() == 1,
+        not(m::s.objs.get(dpciA).linkUp),
+        not(m::s.objs.get(dpciB).linkUp),
+      })
+      .then(connectEdge.fail())
 }

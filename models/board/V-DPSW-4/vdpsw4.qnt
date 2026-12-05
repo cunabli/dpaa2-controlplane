@@ -112,4 +112,21 @@ module vdpsw4 {
   }
 
   action step = any { createObject, connectEdge, plug, rescan }
+
+  // The scenario as one forward walk: dpmcp, dpbp and dpsw created in the
+  // Linux root, the uplink to the spare dpmac, the plugs, and one rescan
+  // that leaves the dpsw visible and unbound; the rescan cannot fire twice.
+  run vdpsw4WalkTest =
+    init
+      .then(3.reps(_ => createObject))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(3.reps(_ => plug))
+      .expect(m::s.objs.get(theDpsw).plugged)
+      .then(rescan)
+      .expect(and {
+        m::s.objs.get(theDpsw).busVisible,
+        m::s.objs.get(theDpsw).bind == Unbound,
+      })
+      .then(rescan.fail())
 }

@@ -46,4 +46,11 @@ module vdpni8 {
   }
 
   action step = any { createContainer }
+
+  // The scenario as one forward walk: one create stands the scratch
+  // container dprc.2 that the hook's sizing walk runs in.
+  run vdpni8WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains({ fam: Dprc, num: 2 }))
 }

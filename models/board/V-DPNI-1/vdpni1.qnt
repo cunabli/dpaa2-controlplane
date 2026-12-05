@@ -78,4 +78,21 @@ module vdpni1 {
   }
 
   action step = any { createContainer, createObject, plug, destroy }
+
+  // The scenario as one forward walk: a bare dpni in a scratch container,
+  // plugged, destroyed while plugged, then the emptied container destroyed.
+  run vdpni1WalkTest =
+    init
+      .then(createContainer)
+      .then(createObject)
+      .expect(m::s.objs.get(theDpni).parent == Some(scratchDprc))
+      .then(plug)
+      .expect(and {
+        m::s.objs.get(theDpni).plugged,
+        not(m::s.objs.get(theDpni).busVisible),
+      })
+      .then(destroy)
+      .expect(not(m::s.objs.keys().contains(theDpni)))
+      .then(destroy)
+      .expect(not(m::s.dprcs.keys().contains(scratchDprc)))
 }

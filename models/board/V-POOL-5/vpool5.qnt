@@ -52,4 +52,12 @@ module vpool5 {
   }
 
   action step = any { createObject }
+
+  // The scenario as one forward walk: one dpbp is created in the Linux root,
+  // and the create is disabled once it exists.
+  run vpool5WalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpbp, num: 0 }).parent == Some(m::dprc1))
+      .then(createObject.fail())
 }

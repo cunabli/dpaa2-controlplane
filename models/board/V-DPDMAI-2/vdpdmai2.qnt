@@ -51,4 +51,15 @@ module vdpdmai2 {
   }
 
   action step = any { createObject }
+
+  // The scenario as one forward walk: one bare dpdmai is created in the
+  // Linux root, left unplugged, and the create is disabled after that.
+  run vdpdmai2WalkTest =
+    init
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get(theDpdmai).parent == Some(m::dprc1),
+        not(m::s.objs.get(theDpdmai).plugged),
+      })
+      .then(createObject.fail())
 }

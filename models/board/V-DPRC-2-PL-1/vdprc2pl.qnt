@@ -77,4 +77,16 @@ module vdprc2pl {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then a bare
+  // dpbp inside it, accepted and left unplugged.
+  run vdprc2plWalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get({ fam: Dpbp, num: 0 }).parent == Some(scratchDprc),
+        not(m::s.objs.get({ fam: Dpbp, num: 0 }).plugged),
+      })
 }
