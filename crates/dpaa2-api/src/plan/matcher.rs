@@ -623,8 +623,9 @@ fn leftover_rung(
 }
 
 /// The families that hold one row per construct by construction (`match.qnt`
-/// `SINGLETON_FAMILIES`; design D4; matcher-unification).
-const SINGLETON_FAMILIES: [Family; 3] = [Family::Dprc, Family::Dpsw, Family::Dpdmux];
+/// `SINGLETON_FAMILIES`; design D4; matcher-unification), checked against the model
+/// by the composite-key replay (bead dpaa2-controlplane-dla.3).
+pub const SINGLETON_FAMILIES: [Family; 3] = [Family::Dprc, Family::Dpsw, Family::Dpdmux];
 
 /// Stage 0 — a singleton-family construct whose (family, container, label) labels two
 /// or more board rows refuses, configs unread: the duplicate is environment-made

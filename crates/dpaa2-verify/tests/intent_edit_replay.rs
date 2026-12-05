@@ -30,6 +30,11 @@
 //!   board's `max+1`, exactly as the Rust `apply` mints it. This alignment is safe ONLY
 //!   because strict alternation yields ≤1 create per `convergeStep` — asserted per step
 //!   below, so a future multi-create alphabet fails loudly here rather than flaking.
+//!
+//! The port's rate and kernel tenant are not model facts: the model object carries neither, and
+//! the projection drops both. Rendering one anchor per port is checked on every run: a model
+//! object with more anchors fails the rendered-and-parsed equality (bead
+//! dpaa2-controlplane-dla.3).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -41,7 +46,7 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::matcher::{
     BoardObject, ConfigFacet, MatchObject, MatchVerdict, converge as converge_match, match_board,
 };
-use dpaa2_verify::intent::edits_itf::{EditState, Phase, parse_edits_trace};
+use dpaa2_verify::intent::edits_itf::{EditState, Phase, parse_edits_trace, sound_plan};
 
 /// Every committed edit-alphabet trace under `models/traces/intent/`.
 const TRACES: &[&str] = &["editsSweep1", "editsSweep2", "editsSweep3"];
@@ -86,14 +91,30 @@ fn rename_self_neutralizes(intent: &BTreeSet<MatchObject>, board: &BTreeSet<Boar
 
 // ---- the intent → TOML → parse → project round trip (the parser under test) ----
 
+/// The config ints an unanchored object can carry (`edits.qnt` `CONFIGS`), one far tenant
+/// `cfgN` each; checked against the model text (bead dpaa2-controlplane-dla.3).
+const CONFIGS: [i64; 2] = [0, 1];
+
+#[test]
+fn far_tenants_are_the_model_configs() {
+    let ints: Vec<String> = CONFIGS.iter().map(i64::to_string).collect();
+    assert_eq!(
+        dpaa2_verify::itf::model_def("intent/edits.qnt", "CONFIGS")
+            .unwrap_or_else(|e| panic!("{e}")),
+        format!("Set({})", ints.join(", "))
+    );
+}
+
 /// Renders a decoded model intent as an operator TOML document — anchored objects as
 /// `[port]` tables, unanchored as `[link]` tables (the task-6.5 transcription).
 fn render_toml(intent: &BTreeSet<MatchObject>) -> String {
-    let mut s = String::from(
-        "[intent]\nschema = 1\n\n\
-         [tenant.cfg0]\ndataplane = \"userspace-poll\"\nmax_cores = 16\n\n\
-         [tenant.cfg1]\ndataplane = \"userspace-poll\"\nmax_cores = 16\n",
-    );
+    let mut s = String::from("[intent]\nschema = 1\n");
+    for n in CONFIGS {
+        let _ = write!(
+            s,
+            "\n[tenant.cfg{n}]\ndataplane = \"userspace-poll\"\nmax_cores = 16\n"
+        );
+    }
     for o in intent {
         let rename = o
             .from
@@ -228,6 +249,11 @@ fn assert_laws(file: &str, i: usize, s: &EditState) {
         rename_self_neutralizes(&s.intent, &s.board),
         "{file} state {i}: renameSelfNeutralizes"
     );
+    if let MatchVerdict::Ok(plan) = match_board(&once, &s.intent)
+        && let Err(e) = sound_plan(&once, &s.intent, &plan)
+    {
+        panic!("{file} state {i}: matchInjective: {e}");
+    }
 }
 
 #[test]
@@ -288,4 +314,29 @@ fn each_edit_trace_keeps_its_reach() {
             "{file} no longer reaches a state with an intent object"
         );
     }
+}
+
+/// Every trace under `models/traces/intent/` that starts with `editsSweep` is listed, so a newly frozen
+/// trace cannot go unreplayed (bead dpaa2-controlplane-dla.3).
+#[test]
+fn every_committed_trace_is_listed() {
+    let dir = format!("{}/../../models/traces/intent", env!("CARGO_MANIFEST_DIR"));
+    let on_disk: BTreeSet<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {dir}: {e}"))
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_suffix(".itf.json").map(str::to_owned))
+        .filter(|n| n.starts_with("editsSweep"))
+        .collect();
+    for file in TRACES {
+        assert!(
+            on_disk.contains(*file),
+            "listed trace {file} is missing on disk"
+        );
+    }
+    assert_eq!(
+        on_disk.len(),
+        TRACES.len(),
+        "an unlisted trace file is present"
+    );
 }

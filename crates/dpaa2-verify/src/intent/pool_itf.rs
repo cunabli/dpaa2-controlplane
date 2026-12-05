@@ -25,16 +25,17 @@
 //! corpus `Family` of the same name (`itf::obj_ref`, strict — ADR-0002 §3, no tag
 //! flattening); the `CoreState` custody edges (`parent`/`allocatedBy` as `Option[ObjId]`)
 //! and the `Conv` record (`derivedReq`/`managed`/`refusal`/`scope`) ⇒ the count fields of
-//! `PoolCensus` plus the ghost-set size and the custody scope (ADR-0020).
+//! `PoolCensus` plus the ghost-set size and the custody scope (ADR-0020). [`crate::itf`]
+//! lists the `CoreState` part this reads.
 
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 
 use dpaa2_api::core::family::Family;
-use dpaa2_api::families::pool_lifecycle::{CustodyScope, PoolCensus};
+use dpaa2_api::families::pool_lifecycle::{CustodyScope, PoolCensus, PoolFamily};
 
-use crate::itf::{field, int64, obj_ref, opt_obj_ref, set_items, state_var, tag};
+use crate::itf::{field, int64, obj_ref, opt_obj_ref, set_items, state_var, tag, value_less};
 
 /// dpbp is the representative pool twin; the pool container is the Linux root `dprc.1`, the
 /// DPL-born boot object is ordinal 0 (`pool_lifecycle` `born`), and the ceiling is the model's
@@ -42,11 +43,16 @@ use crate::itf::{field, int64, obj_ref, opt_obj_ref, set_items, state_var, tag};
 /// it (`dpbp.qnt` `CEILING = 3`; DPBP-I7). This is the model's fixed capacity, distinct from the
 /// board's live-free [`Ceiling::Counted`](dpaa2_api::core::inventory::Ceiling::Counted) the
 /// admission face reads (bead dpaa2-controlplane-b4c);
-/// the model carries no external drain, so the two coincide only here.
-const POOL_FAMILY: Family = Family::Dpbp;
-const POOL_CONTAINER: (Family, u32) = (Family::Dprc, 1);
-const BORN_ORDINAL: u32 = 0;
-const CEILING: i64 = 3;
+/// the model carries no external drain, so the two coincide only here. The one Rust copy of
+/// these four model facts; `tests/pool_replay.rs` checks them against the model text (bead
+/// dpaa2-controlplane-dla.3).
+pub const POOL_FAMILY: PoolFamily = PoolFamily::Dpbp;
+/// The pool container (`pool_lifecycle` `poolContainer`).
+pub const POOL_CONTAINER: (Family, u32) = (Family::Dprc, 1);
+/// The DPL-born boot object's ordinal (`pool_lifecycle` `born`).
+pub const BORN_ORDINAL: u32 = 0;
+/// The static capacity bracket (`dpbp_lifecycle.qnt` `CEILING`).
+pub const CEILING: i64 = 3;
 
 /// One frozen state as the pool-objects count vocabulary: the observed [`PoolCensus`], the
 /// derived requirement, the reconciler ghost-set size, the drawn-foreign count, the
@@ -148,7 +154,7 @@ fn census_of(s: &Value, managed: &BTreeSet<(Family, u32)>) -> Result<Decoded, St
         let is_plugged = field(&pair[1], "plugged")?
             .as_bool()
             .ok_or("plugged is not a bool")?;
-        if fam != POOL_FAMILY || parent != Some(POOL_CONTAINER) {
+        if fam != POOL_FAMILY.family() || parent != Some(POOL_CONTAINER) {
             continue;
         }
         population += 1;
@@ -197,10 +203,11 @@ fn census_of(s: &Value, managed: &BTreeSet<(Family, u32)>) -> Result<Decoded, St
 
 /// One frozen step as a [`PoolStep`].
 fn pool_step(state: &Value) -> Result<PoolStep, String> {
-    // A `.fail()` step froze only `#meta`; state_var finds no var and this is the sentinel.
-    let Ok(conv) = state_var(state, "conv") else {
+    // A `.fail()` step froze only `#meta`.
+    if value_less(state) {
         return Ok(PoolStep::Refused);
-    };
+    }
+    let conv = state_var(state, "conv")?;
     let s = state_var(state, "s")?;
     let managed = managed_set(conv)?;
     let decoded = census_of(s, &managed)?;

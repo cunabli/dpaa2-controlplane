@@ -23,13 +23,14 @@
 //! Mapping (the only place the two encodings are reconciled; the sum tags are the model's names
 //! verbatim): the model's `WirePhase`/`ContainerBind`/`WireResidue` ⇒ the
 //! `WirePhase`/`ContainerBind`/`LinkResidue` decode enums of the same cases; an `ObjId` ⇒ its ordinal (a dpni/dprc index);
-//! a `conns` endpoint pair ⇒ the two dpni ordinals it joins.
+//! a `conns` endpoint pair ⇒ the two dpni ordinals it joins. [`crate::itf`] lists the
+//! `CoreState` part this reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::itf::{field, num, set_items, state_var, tag};
+use crate::itf::{field, num, set_items, state_var, tag, value_less};
 
 /// The four wire phases (`link_lifecycle.qnt` `type WirePhase`): the spec-level typestate the
 /// wire advances through, decoded as a proper sum (ADR-0002 §3).
@@ -210,10 +211,11 @@ fn residues(v: &Value) -> Result<Vec<LinkResidue>, String> {
 
 /// One frozen step as a [`LinkStep`].
 fn link_step(state: &Value) -> Result<LinkStep, String> {
-    // A `.fail()` step froze only `#meta`; state_var finds no `world` and this is the sentinel.
-    let Ok(world) = state_var(state, "world") else {
+    // A `.fail()` step froze only `#meta`.
+    if value_less(state) {
         return Ok(LinkStep::Refused);
-    };
+    }
+    let world = state_var(state, "world")?;
     let core = field(world, "core")?;
     Ok(LinkStep::World(LinkWorld {
         phase: wire_phase(field(world, "phase")?)?,

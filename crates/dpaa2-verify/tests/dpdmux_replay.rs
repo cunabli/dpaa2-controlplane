@@ -16,13 +16,18 @@
 //!     re-creates a present demux nor trusts an exit (DPDMUX-I7);
 //!   - a bind is a kernel-evb owner step that leaves the rule table honest-unknown (DPDMUX-I2/I3).
 //!
-//! Verdicts are re-derived, never trusted: each trace's create requests and drift intents are
-//! transcribed from the `dpdmux_lifecycle.qnt` sample constants into [`SCRIPTS`], and at the state each
-//! one produced the Rust judgments recompute the verdict the model froze.
+//! Verdicts are re-derived, never trusted, on every state where the model judges: an accepted
+//! create reads its request from the demux it created, a destroy records `Accepted`, and an
+//! unscripted observe is a read-back whose belief is the standing demux's. [`SCRIPTS`] holds only
+//! what the trace cannot carry: the request of a refused create (the model keeps the world) and
+//! the intent of a drift judgment (the model stores none), each at its state index, because a
+//! refused step can freeze a state equal to a stutter.
 //!
-//! The two edge refusals ride the core machine (`models/main.qnt`, traces under `edges/`): each
-//! run ends in a refused connect, and [`plan_shared_uplink`] re-derives the refusal from the
-//! frozen pre-state and the offered edge transcribed from the run body.
+//! The edge refusals ride the core machine (`models/main.qnt`, traces under `edges/`): each run
+//! ends in a refused connect, and [`plan_shared_uplink`] re-derives the refusal from the frozen
+//! pre-state (the demux's container, plugged flag, and interfaces) and the offered edge
+//! transcribed from the run body. The refused connect freezes a value-less state, so its
+//! operands cannot be read.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -164,10 +169,10 @@ const VENDOR_NO_CKS_REQ: Req = Req {
     ..KERNEL_REQ
 };
 
-/// The verdict-producing input a directed step applied.
+/// The verdict-producing input a directed step applied that the trace does not carry.
 #[derive(Clone, Copy)]
 enum Input {
-    /// `createAt(req)`.
+    /// A refused `createAt(req)`.
     Create(Req),
     /// `judgeDriftAt(intent)`.
     Drift(DpdmuxCfg),
@@ -176,15 +181,11 @@ enum Input {
 /// One trace's script: its name, its state count, and each `(state index, input)` pair.
 type Script = (&'static str, usize, &'static [(usize, Input)]);
 
-/// Per trace: the state count and, at each state index a verdict-producing step landed on, the
-/// input transcribed from the `dpdmux_lifecycle.qnt` run body.
+/// Per trace: the state count and, at each state index a refused create or a drift judgment
+/// landed on, the input transcribed from the `dpdmux_lifecycle.qnt` run body.
 const SCRIPTS: &[Script] = &[
-    (
-        "createKernelAcceptedTest",
-        2,
-        &[(1, Input::Create(KERNEL_REQ))],
-    ),
-    ("createDpdkAcceptedTest", 2, &[(1, Input::Create(DPDK_REQ))]),
+    ("createKernelAcceptedTest", 2, &[]),
+    ("createDpdkAcceptedTest", 2, &[]),
     (
         "inoperableMethodRefusedTest",
         6,
@@ -206,30 +207,14 @@ const SCRIPTS: &[Script] = &[
         "immutableDriftRefusedTest",
         6,
         &[
-            (1, Input::Create(KERNEL_REQ)),
             (3, Input::Drift(KERNEL_CFG)),
             (5, Input::Drift(SHARED2_CFG)),
         ],
     ),
-    (
-        "childDestroyExitLiesTest",
-        5,
-        &[(1, Input::Create(KERNEL_REQ))],
-    ),
-    (
-        "destroyReadBackAbsentTest",
-        5,
-        &[(1, Input::Create(KERNEL_REQ))],
-    ),
-    (
-        "bindNeverKnownCleanTest",
-        9,
-        &[
-            (1, Input::Create(KERNEL_REQ)),
-            (6, Input::Create(KERNEL_REQ)),
-        ],
-    ),
-    ("bindIsOwnerStepTest", 3, &[(1, Input::Create(KERNEL_REQ))]),
+    ("childDestroyExitLiesTest", 5, &[]),
+    ("destroyReadBackAbsentTest", 5, &[]),
+    ("bindNeverKnownCleanTest", 9, &[]),
+    ("bindIsOwnerStepTest", 3, &[]),
 ];
 
 fn load(file: &str) -> String {
@@ -240,21 +225,28 @@ fn load(file: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
 
+fn load_edge(file: &str) -> String {
+    load(&format!("edges/{file}"))
+}
+
 /// The refusal [`plan_shared_uplink`] re-derives for an edge trace: the frozen run must end in
-/// the refused connect, and the demux read-back is the pre-state's `dpdmux.0` interfaces.
-fn edge_refusal(file: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
-    let path = format!(
-        "{}/../../models/traces/families/dpdmux/edges/{file}.itf.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let json = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    let steps = parse_core_trace(&json).unwrap_or_else(|e| panic!("{file}: {e}"));
+/// the refused connect, and the demux read-back is the pre-state's `dpdmux.0` container,
+/// plugged flag, and interfaces.
+fn edge_refusal(file: &str, json: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
+    let steps = parse_core_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
     let (Some(None), Some(Some(prior))) = (steps.last(), steps.iter().rev().nth(1)) else {
         panic!("{file}: the run must end in a refused connect after a world");
     };
+    let Some(&(parent, plugged)) = prior.objs.get(&(Family::Dpdmux, 0)) else {
+        panic!("{file}: dpdmux.0 stands");
+    };
+    let Some((Family::Dprc, container)) = parent else {
+        panic!("{file}: dpdmux.0 lives in no container");
+    };
+    let peer = offered.1;
     assert!(
-        prior.objs.contains(&(Family::Dpdmux, 0)),
-        "{file}: dpdmux.0 stands"
+        prior.objs.contains_key(&(peer.family(), peer.ordinal())),
+        "{file}: the offered peer {peer} stands before the refused connect"
     );
     let mut interfaces = BTreeMap::new();
     for &(x, y) in &prior.conns {
@@ -264,15 +256,17 @@ fn edge_refusal(file: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
             }
         }
     }
+    // The core machine models no create block and no label: the read-back signature is the
+    // intent's own, so the census converges and only the edges decide.
     let read_back = ObservedDemux {
         sig: observable_sig_of(&KERNEL_CFG).into(),
         interfaces,
-        plugged: None,
+        plugged: Some(plugged),
     };
     let label = ConstructName::from("shared");
     match plan_shared_uplink(
         &label,
-        DprcId::ROOT,
+        DprcId::new(container),
         &KERNEL_CFG,
         &[offered],
         true,
@@ -425,68 +419,104 @@ fn dpdmux_traces_replay_green() {
     }
 }
 
-/// Every verdict a trace froze is re-derived by the Rust judgments from the transcribed input,
-/// and a state no input landed on carries the prior verdict unchanged.
+/// Re-derives every verdict one trace froze. A state equal to its predecessor is a stutter
+/// unless the script names it; a bind, a skip-mask write, a default-if move, and a read-back
+/// leave the verdict as it was (`dpdmux_lifecycle.qnt` leaves `lastOutcome` on those steps).
+fn replay_verdicts(file: &str, len: usize, script: &[(usize, Input)], json: &str) {
+    let states = parse_dpdmux_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert_eq!(
+        states.len(),
+        len,
+        "{file}: the run shape changed; re-transcribe"
+    );
+    let mut verdict = None;
+    for (i, w) in states.iter().enumerate() {
+        let prev = i.checked_sub(1).map(|p| &states[p]);
+        let scripted = script
+            .iter()
+            .find(|(at, _)| *at == i)
+            .map(|(_, input)| input);
+        verdict = match (w.kind, scripted) {
+            (_, None) if prev == Some(w) => verdict,
+            // Init is `Accepted`; `destroyAt` records `Accepted` whatever the object does.
+            (StepKind::Init | StepKind::Destroy, None) => None,
+            (StepKind::Create, Some(Input::Create(req))) => {
+                let v = classify(req);
+                match (&w.demux, v) {
+                    (DemuxState::Absent, Some(_)) => {
+                        assert!(!w.last_exit_ok, "{file} step {i}: a refusal exits non-zero");
+                    }
+                    _ => finding(file, i, "create verdict and demux state disagree"),
+                }
+                if prev.is_none_or(|p| (&p.demux, p.belief) != (&w.demux, w.belief)) {
+                    finding(file, i, "a refused create changes the world");
+                }
+                v
+            }
+            // An accepted create: the demux it froze is its request.
+            (StepKind::Create, None) => {
+                let DemuxState::Demux(d) = &w.demux else {
+                    finding(file, i, "a refused create the script does not name");
+                };
+                classify(&Req {
+                    owner: Some(d.owner),
+                    scope: d.scope,
+                    companion: d.companion,
+                    cfg: d.cfg,
+                })
+            }
+            (StepKind::Observe, Some(Input::Drift(intent))) => {
+                let DemuxState::Demux(d) = &w.demux else {
+                    finding(file, i, "a drift judgment over an absent demux");
+                };
+                if prev.is_none_or(|p| p.belief != w.belief) {
+                    finding(file, i, "a drift judgment changes the belief");
+                }
+                let v = classify_drift(intent, &live(d)).refusal();
+                assert_eq!(
+                    census_converged(intent, &observable_sig_of(&live(d)).into()),
+                    v.is_none(),
+                    "{file} step {i}: the census and the drift verdict disagree"
+                );
+                v.map(ModelRefusal::Family)
+            }
+            (StepKind::Observe, None) => {
+                let read_back = match &w.demux {
+                    DemuxState::Absent => Belief::Absent,
+                    DemuxState::Demux(d) => Belief::Present(observable_sig_of(&d.cfg)),
+                };
+                if w.belief != read_back {
+                    finding(
+                        file,
+                        i,
+                        "an unscripted observe is not a read-back of the standing demux",
+                    );
+                }
+                verdict
+            }
+            (StepKind::Bind | StepKind::SetDefaultIf | StepKind::WriteSkipMask, None) => verdict,
+            (_, Some(_)) => finding(file, i, "a scripted input lands on a step of another kind"),
+        };
+        if w.last_outcome != verdict {
+            finding(
+                file,
+                i,
+                &format!(
+                    "Rust re-derives {verdict:?}, the model froze {:?}",
+                    w.last_outcome
+                ),
+            );
+        }
+    }
+}
+
+/// Every verdict a trace froze is re-derived by the Rust judgments, from the frozen state where
+/// it carries the input and from the script where it does not.
 #[test]
 fn verdicts_re_derive_through_the_rust_judgments() {
     assert_eq!(SCRIPTS.len(), TRACES.len(), "every trace has a script");
     for (file, len, script) in SCRIPTS {
-        let states = trace(file);
-        assert_eq!(
-            states.len(),
-            *len,
-            "{file}: the run shape changed; re-transcribe"
-        );
-        let mut verdict = None;
-        for (i, w) in states.iter().enumerate() {
-            if let Some((_, input)) = script.iter().find(|(at, _)| *at == i) {
-                verdict = match input {
-                    Input::Create(req) => {
-                        assert_eq!(w.kind, StepKind::Create, "{file} step {i}");
-                        let v = classify(req);
-                        match (&w.demux, v) {
-                            (DemuxState::Demux(d), None) => assert!(
-                                Some(d.owner) == req.owner
-                                    && (d.scope, d.companion, d.cfg)
-                                        == (req.scope, req.companion, req.cfg),
-                                "{file} step {i}: the created demux is not the request"
-                            ),
-                            (DemuxState::Absent, Some(_)) => {
-                                assert!(
-                                    !w.last_exit_ok,
-                                    "{file} step {i}: a refusal exits non-zero"
-                                );
-                            }
-                            _ => finding(file, i, "create verdict and demux state disagree"),
-                        }
-                        v
-                    }
-                    Input::Drift(intent) => {
-                        assert_eq!(w.kind, StepKind::Observe, "{file} step {i}");
-                        let DemuxState::Demux(d) = &w.demux else {
-                            finding(file, i, "a drift judgment over an absent demux");
-                        };
-                        let v = classify_drift(intent, &live(d)).refusal();
-                        assert_eq!(
-                            census_converged(intent, &observable_sig_of(&live(d)).into()),
-                            v.is_none(),
-                            "{file} step {i}: the census and the drift verdict disagree"
-                        );
-                        v.map(ModelRefusal::Family)
-                    }
-                };
-            }
-            if w.last_outcome != verdict {
-                finding(
-                    file,
-                    i,
-                    &format!(
-                        "Rust re-derives {verdict:?}, the model froze {:?}",
-                        w.last_outcome
-                    ),
-                );
-            }
-        }
+        replay_verdicts(file, *len, script, &load(file));
     }
 }
 
@@ -515,7 +545,7 @@ fn every_refusal_face_is_reached() {
     }
     let edges: Vec<MuxRefusal> = EDGE_TRACES
         .iter()
-        .map(|&(file, offered, _)| edge_refusal(file, offered))
+        .map(|&(file, offered, _)| edge_refusal(file, &load_edge(file), offered))
         .collect();
     assert!(
         edges
@@ -534,7 +564,11 @@ fn every_refusal_face_is_reached() {
 #[test]
 fn edge_refusals_re_derive_through_the_plan() {
     for &(file, offered, face) in EDGE_TRACES {
-        assert_eq!(edge_refusal(file, offered), face, "{file}");
+        assert_eq!(
+            edge_refusal(file, &load_edge(file), offered),
+            face,
+            "{file}"
+        );
         let (ifx, peer) = offered;
         let illegal = !legal_ports(Family::Dpdmux, ifx, peer.family(), 0);
         assert_eq!(
@@ -545,44 +579,67 @@ fn edge_refusals_re_derive_through_the_plan() {
     }
 }
 
+/// Judges the plan at every belief one trace froze, the intent being the trace's own demux cfg.
+fn replay_plans(file: &str, json: &str, judged: &mut BTreeSet<&'static str>) {
+    let states = parse_dpdmux_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    // The cfg of the demux standing last, the intent a believed-absent read-back re-creates.
+    let mut intent = None;
+    for (i, w) in states.iter().enumerate() {
+        if let DemuxState::Demux(d) = &w.demux {
+            intent = Some(d.cfg);
+        }
+        match (w.belief, &w.demux) {
+            (Belief::Present(sig), DemuxState::Demux(d)) => {
+                let read_back = ObservedDemux {
+                    sig: sig.into(),
+                    // `dpdmux_lifecycle` models no edge and no plug: no interface stands, and
+                    // no plugged line is no evidence, so no plug step.
+                    interfaces: BTreeMap::new(),
+                    plugged: None,
+                };
+                assert!(
+                    plan_from(&d.cfg, Some(&read_back)).is_converged(),
+                    "{file} step {i}: a believed-present demux of its own cfg plans nothing"
+                );
+                judged.insert("present");
+            }
+            (Belief::Absent, DemuxState::Absent) => {
+                let Some(cfg) = intent else {
+                    finding(file, i, "an absent read-back with no demux before it");
+                };
+                let MuxPlan::Steps(steps) = plan_from(&cfg, None) else {
+                    finding(file, i, "an absent read-back refused the plan");
+                };
+                assert!(
+                    steps.contains(&MuxStep::CreateDemux {
+                        container: DprcId::ROOT,
+                        label: ConstructName::from("shared"),
+                        cfg,
+                    }),
+                    "{file} step {i}: an absent read-back plans the create"
+                );
+                judged.insert("absent");
+            }
+            // No read-back since the last mutation: the plan has nothing to judge (DPDMUX-I7).
+            (Belief::Unknown, _) => {}
+            (Belief::Present(_), DemuxState::Absent) | (Belief::Absent, DemuxState::Demux(_)) => {
+                finding(
+                    file,
+                    i,
+                    "a belief is not the read-back of the standing demux",
+                );
+            }
+        }
+    }
+}
+
 /// The plan reads belief, never exit (DPDMUX-I7): a believed-present demux of the intent plans
 /// nothing, even right after an exit-0 destroy; a believed-absent one plans its re-create.
 #[test]
 fn the_plan_judges_from_the_read_back_only() {
     let mut judged = BTreeSet::new();
     for (file, _) in TRACES {
-        for (i, w) in trace(file).iter().enumerate() {
-            match (w.belief, &w.demux) {
-                (Belief::Present(sig), DemuxState::Demux(d)) => {
-                    let read_back = ObservedDemux {
-                        sig: sig.into(),
-                        interfaces: BTreeMap::new(),
-                        // The census belief carries no plugged line: no evidence, no plug step.
-                        plugged: None,
-                    };
-                    assert!(
-                        plan_from(&d.cfg, Some(&read_back)).is_converged(),
-                        "{file} step {i}"
-                    );
-                    judged.insert("present");
-                }
-                (Belief::Absent, _) => {
-                    let MuxPlan::Steps(steps) = plan_from(&KERNEL_CFG, None) else {
-                        finding(file, i, "an absent read-back refused the plan");
-                    };
-                    assert!(
-                        steps.contains(&MuxStep::CreateDemux {
-                            container: DprcId::ROOT,
-                            label: ConstructName::from("shared"),
-                            cfg: KERNEL_CFG,
-                        }),
-                        "{file} step {i}: an absent read-back plans the create"
-                    );
-                    judged.insert("absent");
-                }
-                _ => {}
-            }
-        }
+        replay_plans(file, &load(file), &mut judged);
     }
     assert_eq!(judged.len(), 2, "both read-back faces are exercised");
 }
@@ -647,4 +704,110 @@ fn every_committed_trace_is_listed() {
         on_disk, listed,
         "the edge traces on disk are exactly EDGE_TRACES"
     );
+}
+
+/// A renamed state variable fails the decode by name, never reads as a refused step; the
+/// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_core_state_fails_decode() {
+    let json = std::fs::read_to_string(format!(
+        "{}/../../models/traces/families/dpdmux/edges/DPDMUX_I8NonZeroUplinkTest.itf.json",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("main::machine::s").unwrap();
+    state.insert("main::machine::sRenamed".to_owned(), v);
+    let err = parse_core_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`s`"), "{err}");
+    let steps = parse_core_trace(&json).unwrap();
+    assert!(steps[2].is_none(), "state 2 is the `.fail()` step");
+}
+
+/// A frozen trace with one edit applied in memory to its `states`.
+fn perturbed(json: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(json).unwrap();
+    edit(&mut root["states"]);
+    root.to_string()
+}
+
+/// The `objs` entry of `fam`.`num` in one frozen core state.
+fn core_obj<'a>(
+    state: &'a mut serde_json::Value,
+    fam: &str,
+    num: &str,
+) -> &'a mut serde_json::Value {
+    state["main::machine::s"]["objs"]["#map"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|e| e[0]["fam"]["tag"] == fam && e[0]["num"]["#bigint"] == num)
+        .unwrap()
+}
+
+#[test]
+#[should_panic(expected = "dpdmux.0 lives in no container")]
+fn demux_without_container_fails_edge_replay() {
+    let file = "DPDMUX_UplinkHeldRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        core_obj(&mut s[2], "Dpdmux", "0")[1]["parent"] =
+            serde_json::json!({ "tag": "None", "value": { "#tup": [] } });
+    });
+    edge_refusal(file, &json, EDGE_TRACES[2].1);
+}
+
+#[test]
+#[should_panic(expected = "stands before the refused connect")]
+fn absent_offered_peer_fails_edge_replay() {
+    let file = "DPDMUX_I8NonZeroUplinkTest";
+    let json = perturbed(&load_edge(file), |s| {
+        let objs = s[1]["main::machine::s"]["objs"]["#map"]
+            .as_array_mut()
+            .unwrap();
+        objs.retain(|e| !(e[0]["fam"]["tag"] == "Dpmac" && e[0]["num"]["#bigint"] == "8"));
+    });
+    edge_refusal(file, &json, EDGE_TRACES[0].1);
+}
+
+#[test]
+#[should_panic(expected = "Rust re-derives Some(InoperableMethod), the model froze None")]
+fn changed_created_owner_fails_verdict_replay() {
+    let file = "createKernelAcceptedTest";
+    let json = perturbed(&load(file), |s| {
+        s[1]["world"]["demux"]["value"]["owner"]["tag"] = "DpdkFlow".into();
+    });
+    replay_verdicts(file, 2, &[], &json);
+}
+
+#[test]
+#[should_panic(expected = "an unscripted observe is not a read-back of the standing demux")]
+fn unread_back_observe_fails_verdict_replay() {
+    let file = "destroyReadBackAbsentTest";
+    let json = perturbed(&load(file), |s| {
+        s[4]["world"]["belief"] =
+            serde_json::json!({ "tag": "BeliefUnknown", "value": { "#tup": [] } });
+    });
+    replay_verdicts(file, 5, &[], &json);
+}
+
+#[test]
+#[should_panic(expected = "a believed-present demux of its own cfg plans nothing")]
+fn changed_demux_cfg_fails_plan_replay() {
+    let file = "childDestroyExitLiesTest";
+    let json = perturbed(&load(file), |s| {
+        s[4]["world"]["demux"]["value"]["cfg"]["numIfs"] = serde_json::json!({ "#bigint": "2" });
+    });
+    replay_plans(file, &json, &mut BTreeSet::new());
+}
+
+#[test]
+#[should_panic(expected = "a belief is not the read-back of the standing demux")]
+fn absent_belief_over_a_standing_demux_fails_plan_replay() {
+    let file = "childDestroyExitLiesTest";
+    let json = perturbed(&load(file), |s| {
+        s[4]["world"]["belief"] =
+            serde_json::json!({ "tag": "BelievedAbsent", "value": { "#tup": [] } });
+    });
+    replay_plans(file, &json, &mut BTreeSet::new());
 }

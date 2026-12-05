@@ -8,6 +8,8 @@
 //! `compile` replay (models/intent/replay.qnt), plus a non-empty shared uplink on
 //! both arms (bead dpaa2-controlplane-dla.4).
 
+use std::collections::BTreeSet;
+
 use dpaa2_verify::intent::intent_itf::parse_case;
 
 /// Every committed trace under `models/traces/intent/`, with the arm it exercises.
@@ -118,5 +120,43 @@ fn replay_refuses_a_trace_missing_a_derived_family_ceiling() {
     assert!(
         error.contains("ceilings") && error.contains("Dpdmux"),
         "{error}"
+    );
+}
+
+#[test]
+fn a_trace_with_two_states_fails_decode() {
+    // Only one state is replayed, so a second one must not pass unread (bead dpaa2-controlplane-dla.3).
+    let mut trace: serde_json::Value =
+        serde_json::from_str(&load("fabricAcceptedTrace")).expect("json");
+    let states = trace["states"].as_array_mut().expect("states");
+    states.push(states[0].clone());
+    let error = parse_case(&trace.to_string())
+        .err()
+        .expect("two states must not decode");
+    assert!(error.contains("2 states"), "{error}");
+}
+
+/// Every trace under `models/traces/intent/` that is neither a raw nor an edits trace is listed, so a newly frozen
+/// trace cannot go unreplayed (bead dpaa2-controlplane-dla.3).
+#[test]
+fn every_committed_trace_is_listed() {
+    let dir = format!("{}/../../models/traces/intent", env!("CARGO_MANIFEST_DIR"));
+    let on_disk: BTreeSet<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {dir}: {e}"))
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_suffix(".itf.json").map(str::to_owned))
+        .filter(|n| !n.starts_with("raw") && !n.starts_with("edits"))
+        .collect();
+    for (file, _) in TRACES {
+        assert!(
+            on_disk.contains(*file),
+            "listed trace {file} is missing on disk"
+        );
+    }
+    assert_eq!(
+        on_disk.len(),
+        TRACES.len(),
+        "an unlisted trace file is present"
     );
 }

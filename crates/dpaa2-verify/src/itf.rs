@@ -8,6 +8,12 @@
 //! them, and whether a DPNI is kernel-bound (the model's netdev proxy).
 //! Everything else (pools, containers, visibility, pristine state) is
 //! machinery the reconciler never sees.
+//!
+//! The replays read only this part of a `CoreState`, here and in the dpdmux, link, pool,
+//! and dpio readers: the `objs` keys, the `ObjState` fields `parent`, `plugged`,
+//! `busVisible`, `bind`, and `allocatedBy`, and `conns`. They do not replay `dprcs`,
+//! `nextNum`, `nextHw`, or the `ObjState` fields `owner`, `enabled`, `pristine`, `linkUp`,
+//! and `hwId` (bead dpaa2-controlplane-dla.3).
 
 use std::collections::BTreeMap;
 
@@ -151,8 +157,7 @@ pub(crate) fn opt_obj_ref(v: &Value) -> Result<Option<(Family, u32)>, String> {
 /// The value of machine variable `name` in a frozen state, matching the bare name or a
 /// module-qualified `<module>::…::<name>` key. A run inheriting its vars from an imported
 /// module qualifies them (`dpbp_lifecycle::pool_lifecycle::s`); a run owning them does not
-/// (`s`). A value-less state (a `.fail()` step froze only `#meta`) has no match and errors —
-/// the caller reads that as the disabled-guard sentinel.
+/// (`s`). Any absent variable errors; a reader tests [`value_less`] first to read a refused step.
 pub(crate) fn state_var<'a>(state: &'a Value, name: &str) -> Result<&'a Value, String> {
     let obj = state.as_object().ok_or("state is not an object")?;
     let suffix = format!("::{name}");
@@ -160,6 +165,41 @@ pub(crate) fn state_var<'a>(state: &'a Value, name: &str) -> Result<&'a Value, S
         .find(|(k, _)| k.as_str() == name || k.ends_with(&suffix))
         .map(|(_, v)| v)
         .ok_or_else(|| format!("state has no `{name}` variable"))
+}
+
+/// Whether a frozen state holds no variable: a `.fail()` step freezes only `#meta`, the
+/// disabled-guard sentinel. No frozen state holds some variables and lacks others, so any
+/// other absent variable is a decode error (bead dpaa2-controlplane-dla.3).
+pub(crate) fn value_less(state: &Value) -> bool {
+    state
+        .as_object()
+        .is_some_and(|o| o.keys().all(|k| k == "#meta"))
+}
+
+/// The right-hand side of the one-line `pure val` or `const` definition `ident` in
+/// `models/<file>`: the one model-derived source a Rust copy of a model fact the trace cannot
+/// carry is checked against (bead dpaa2-controlplane-dla.3).
+///
+/// # Errors
+///
+/// Returns a description naming the file when it cannot be read, or naming file and `ident`
+/// when the definition is absent.
+pub fn model_def(file: &str, ident: &str) -> Result<String, String> {
+    let path = format!("{}/../../models/{file}", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("read models/{file}: {e}"))?;
+    text.lines()
+        .find_map(|l| {
+            let t = l.trim_start();
+            let rest = t
+                .strip_prefix("pure val ")
+                .or_else(|| t.strip_prefix("const "))?
+                .strip_prefix(ident)?;
+            if !rest.starts_with([':', ' ', '=']) {
+                return None;
+            }
+            Some(rest.split_once('=')?.1.trim().to_owned())
+        })
+        .ok_or_else(|| format!("models/{file} has no `pure val` or `const` named `{ident}`"))
 }
 
 /// Reduces one ITF-encoded `CoreState` to its observable view.

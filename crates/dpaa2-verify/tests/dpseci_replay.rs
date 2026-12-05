@@ -81,11 +81,24 @@ fn finding(file: &str, step: usize, msg: &str) -> ! {
 }
 
 /// The per-state conformance: a created block is accepted-and-read-back by `DpseciCfg::new`
-/// (DPSECI-I4 backstop and escape attribution with it), and a refusal left nothing created.
-fn check_state(file: &str, i: usize, w: &DpseciWorld) {
+/// (DPSECI-I4 backstop and escape attribution with it), a refusal left nothing created, and an
+/// absent state is one of the model's transitions out of the state before it.
+fn check_state(file: &str, i: usize, prev: Option<&DpseciWorld>, w: &DpseciWorld) {
     match (&w.dpseci, w.last_outcome) {
         (DpseciPhase::Created(raw), None) => check_created(file, i, raw),
-        (DpseciPhase::Absent, _) => {}
+        // `createAt` refuses only over an absent dpseci and keeps it. The refused cfg is not
+        // in the trace, so `DpseciCfg::new` cannot re-derive the class here.
+        (DpseciPhase::Absent, Some(_)) => {
+            if prev.is_none_or(|p| p.dpseci != DpseciPhase::Absent) {
+                finding(file, i, "a refusal not recorded over an absent dpseci");
+            }
+        }
+        // Init, a destroy of a created dpseci, or a stutter.
+        (DpseciPhase::Absent, None) => {
+            if prev.is_some_and(|p| p.dpseci == DpseciPhase::Absent && p != w) {
+                finding(file, i, "an accepted absent state no model step produces");
+            }
+        }
         (DpseciPhase::Created(_), Some(r)) => finding(
             file,
             i,
@@ -123,26 +136,45 @@ fn check_created(file: &str, i: usize, raw: &RawCfg) {
     }
 }
 
+/// Replays one frozen trace state by state.
+fn replay(file: &str, face: &str, json: &str) {
+    let states = parse_dpseci_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        states.len() >= 2,
+        "{file} ({face}): a directed run has at least two states"
+    );
+    assert_eq!(
+        states[0],
+        DpseciWorld {
+            dpseci: DpseciPhase::Absent,
+            last_outcome: None,
+        },
+        "{file} ({face}): a directed run starts at init (Absent, Accepted)"
+    );
+    for (i, w) in states.iter().enumerate() {
+        check_state(file, i, i.checked_sub(1).map(|p| &states[p]), w);
+    }
+}
+
 #[test]
 fn dpseci_traces_replay_green() {
     for (file, face) in TRACES {
-        let states = parse_dpseci_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            states.len() >= 2,
-            "{file} ({face}): a directed run has at least two states"
-        );
-        assert_eq!(
-            states[0],
-            DpseciWorld {
-                dpseci: DpseciPhase::Absent,
-                last_outcome: None,
-            },
-            "{file} ({face}): a directed run starts at init (Absent, Accepted)"
-        );
-        for (i, w) in states.iter().enumerate() {
-            check_state(file, i, w);
-        }
+        replay(file, face, &load(file));
     }
+}
+
+/// A refusal recorded right after a destroy is no model step: `createAt` refuses only over an
+/// absent dpseci, and `destroy` records `Accepted` (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a refusal not recorded over an absent dpseci")]
+fn refusal_after_a_destroy_fails_replay() {
+    let file = "destroySoleResizePathTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    root["states"][2]["world"]["lastOutcome"] = serde_json::json!({
+        "tag": "Refused",
+        "value": { "tag": "PriorityOutOfRange", "value": { "#tup": [] } },
+    });
+    replay(file, "perturbed", &root.to_string());
 }
 
 /// The refusal traces leave nothing created and carry the class the model recorded — proving the

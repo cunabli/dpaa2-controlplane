@@ -19,7 +19,7 @@
 //! (pool-objects design D4), so the `s` var reduces to a minimal custody view
 //! (`CoreObj`) that lets the probe runs replay state conformance only. A `.fail()` step
 //! froze no values and decodes to
-//! `DpioStep::Refused`.
+//! `DpioStep::Refused`. [`crate::itf`] lists the `CoreState` part this reads.
 
 use std::collections::BTreeMap;
 
@@ -28,7 +28,7 @@ use serde_json::Value;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, DpioSeat, Priorities, SeatRegime};
 
-use crate::itf::{field, num, obj_ref, opt_obj_ref, state_var, tag};
+use crate::itf::{field, num, obj_ref, opt_obj_ref, state_var, tag, value_less};
 
 /// A `ChannelMode` sum value (`dpio.qnt` `type ChannelMode`).
 fn channel_mode(v: &Value) -> Result<ChannelMode, String> {
@@ -146,9 +146,10 @@ fn cores(s: &Value) -> Result<BTreeMap<(Family, u32), CoreObj>, String> {
 /// One frozen step as a [`DpioStep`].
 fn dpio_step(state: &Value) -> Result<DpioStep, String> {
     // A `.fail()` step froze only `#meta`.
-    let Ok(seats_v) = state_var(state, "dpioSeats") else {
+    if value_less(state) {
         return Ok(DpioStep::Refused);
-    };
+    }
+    let seats_v = state_var(state, "dpioSeats")?;
     Ok(DpioStep::World(DpioWorld {
         seats: seats(seats_v)?,
         cores: cores(state_var(state, "s")?)?,
