@@ -188,4 +188,43 @@ module vlink2 {
     disconnectEdge, createObject, connectEdge, plug, rescan, kernelBind,
     enable, linkChange,
   }
+
+  // The scratch dpni's edge to dpmac.7, which the flap must leave in place.
+  pure val scratchEdge = ({ obj: theDpni, port: 0 }, { obj: theDpmac, port: 0 })
+
+  // The scenario as one forward walk: the V-LINK-5 setup to an enabled dpni
+  // on dpmac.7, then the flap up, down and up again while the connection
+  // stands unmoved; after the enable only the link toggle stays enabled.
+  run vlink2WalkTest =
+    init
+      .then(disconnectEdge)
+      .expect(m::s.conns == Set())
+      .then(4.reps(_ => createObject))
+      .then(connectEdge)
+      .expect(m::s.conns == Set(scratchEdge))
+      .then(4.reps(_ => plug))
+      .then(rescan)
+      .expect(m::s.objs.get(theDpni).busVisible)
+      .then(kernelBind)
+      .expect(m::s.objs.get(theDpni).bind == BoundKernel)
+      .then(enable)
+      .then(linkChange)
+      .expect(and {
+        m::s.objs.get(theDpni).linkUp,
+        m::s.conns == Set(scratchEdge),
+      })
+      .then(linkChange)
+      .expect(and {
+        not(m::s.objs.get(theDpni).linkUp),
+        m::s.conns == Set(scratchEdge),
+      })
+      .then(linkChange)
+      .expect(and {
+        m::s.objs.get(theDpni).linkUp,
+        m::s.conns == Set(scratchEdge),
+      })
+      .then(any {
+        disconnectEdge, createObject, connectEdge, plug, rescan, kernelBind,
+        enable,
+      }.fail())
 }

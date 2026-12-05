@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  adm-zip: ^0.6.1
-
 importers:
 
   .:
@@ -16,8 +13,8 @@ importers:
         version: 1.5.0(@types/node@26.2.0)
     devDependencies:
       '@informalsystems/quint':
-        specifier: 0.32.0
-        version: 0.32.0
+        specifier: 0.35.0
+        version: 0.35.0
 
 packages:
 
@@ -40,8 +37,8 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
-  '@informalsystems/quint@0.32.0':
-    resolution: {integrity: sha512-9Yoji7DU6moRm1ofDaN+ftdxNcEGciiGbm7eN4MjlcCbfv7/Y/zchadcXXRmMZmN9oTPXUk9GmhjQOhADJsiSQ==}
+  '@informalsystems/quint@0.35.0':
+    resolution: {integrity: sha512-IMCoGVKZCmbTLvvaZnAdpYj8xIIde+8TEOhpVV/lsljWPl9+OdsRoZv8PpvV7KYXyvDlUGfVEf9TPQ8GDzjmeA==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -670,7 +667,7 @@ snapshots:
       protobufjs: 7.6.5
       yargs: 17.7.3
 
-  '@informalsystems/quint@0.32.0':
+  '@informalsystems/quint@0.35.0':
     dependencies:
       '@grpc/grpc-js': 1.14.7
       '@grpc/proto-loader': 0.7.15
@@ -691,6 +688,7 @@ snapshots:
       line-column: 1.0.2
       lodash: 4.18.1
       lodash.clonedeep: 4.5.0
+      protobufjs: 7.6.5
       seedrandom: 3.0.5
       tar: 7.5.22
       yargs: 17.7.3

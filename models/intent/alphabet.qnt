@@ -18,19 +18,15 @@
 //   defined but simulator-only.
 //   The quint→TLA translation succeeds (refuse.qnt hoists the match shapes
 //   the 0.56.1 translator dies on with quint exiting 0 — a silent
-//   false-green; derive.qnt bounds every sizing range by MAX_DERIVED_COUNT),
-//   but Apalache's InlinePass inlines several full copies of the
-//   compile/derive call tree and exhausts the heap: OOM at 4G and 24G, and a
-//   40G server ran >12 min to ~50G RSS without reaching the checker.
-//   Accepted 2026-08-30 for excessive cost; the 2026-09-04 quint/Apalache
-//   revisit ran and found no affordable green — Apalache 0.62.2 hits the
-//   flattener QNT404 on the qualified `import companions as comp` first, then
-//   a silent no-verdict exit-0 (quint 0.32.0 client and 0.62.2 server do not
-//   interoperate). Gap SEALED in ADR-0002 §1 (escalation note, sealed-gap
-//   paragraph); compileLaws stays at the simulator rung (bead
-//   dpaa2-controlplane-gqf.26). Revisit triggers: a flattener that resolves
-//   qualified re-exported names, a quint/Apalache pair that interoperates with
-//   a real verdict, or the restructure that binds one compile per law.
+//   false-green; derive.qnt bounds every sizing range by MAX_DERIVED_COUNT).
+//   On quint 0.35.0 / Apalache 0.62.4 the spec compiles and reaches
+//   Apalache, but InlinePass inlines several full copies of the
+//   compile/derive call tree and exhausts the heap: at 16 GB it runs out
+//   after about 8 minutes, with no verdict. compileLaws stays at the
+//   simulator rung; the gap is sealed in ADR-0002 section 1 (bead
+//   dpaa2-controlplane-gqf.26). Revisit triggers: the restructure that binds
+//   one compile per law (bead dpaa2-controlplane-yvc), or an Apalache release
+//   whose InlinePass fits the compile/derive call tree in the heap.
 //
 // Coverage (task 2.4). `pnpm model:coverage` runs the alphabet under every
 // invariant with the named witnesses below; the counted run is

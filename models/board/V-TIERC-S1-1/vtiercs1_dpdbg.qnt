@@ -46,4 +46,12 @@ module vtiercs1_dpdbg {
   }
 
   action step = any { createObject }
+
+  // The scenario as one forward walk: the dpdbg singleton is created in the
+  // Linux root and stays alive at walk end; the create is disabled after it.
+  run vtiercs1_dpdbgWalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpdbg, num: 0 }).parent == Some(m::dprc1))
+      .then(createObject.fail())
 }

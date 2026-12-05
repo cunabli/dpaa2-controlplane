@@ -2,16 +2,16 @@
 // step 2's "per-family lifecycle scenarios"): the §5 canonical forward
 // order for a dpdmai — its census companion (1 dpmcp, dpdmai.qnt draw)
 // created and plugged in the Linux root, bus rescan, then the kernel's
-// probe (fsl-dpaa2-qdma) awaited and judged through the sysfs driver
-// link. The create is bare — the V-DPDMAI-1 inventory row's default
-// question (num_queues on the wire, DPDMAI-I3/I5) — so the bind
-// read-back here is a genuine unknown, Read evidence: a missing driver
-// link is a finding about what the kernel does with a default dpdmai,
-// not automatically a model error.
+// probe (fsl-dpaa2-qdma), attempted; the suite judges through the sysfs
+// driver link that the dpdmai stays unbound (ADR-0008): the reference
+// kernel registers no qdma driver. The create is bare — the V-DPDMAI-1
+// inventory row's default question (num_queues on the wire, DPDMAI-I3/I5)
+// — so the unbound read-back is the conforming answer and says nothing
+// about the MC defaults themselves.
 //
 // The objects live in dprc.1 by necessity, not preference: kernel binds
 // happen in the Linux root only (DPRC-I6). The judged trace ends at the
-// bind; the suite's unconditional teardown trap restores the root
+// probe attempt; the suite's unconditional teardown trap restores the root
 // container.
 //
 // Guards leave exactly one action enabled per state, so any seed
@@ -76,8 +76,8 @@ module vlife_dpdmai1 {
     }
   }
 
-  // 6. The kernel's probe, awaited: the census draws exactly the
-  //    companion (dpdmai draw 1/0/0).
+  // 6. The kernel's probe, attempted: no bind and no draw (ADR-0008),
+  //    because no driver claims a dpdmai on this kernel.
   action kernelBind = {
     nondet o = Set(theDpdmai).oneOf()
     nondet mcp = Set(theDpmcp).oneOf()
@@ -85,4 +85,24 @@ module vlife_dpdmai1 {
   }
 
   action step = any { createObject, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: the dpmcp companion, then the dpdmai,
+  // both plugged in the Linux root and rescanned visible; the kernel probe
+  // is attempted and leaves no bind and no draw (ADR-0008), and the rescan
+  // cannot fire twice.
+  run vlife_dpdmai1WalkTest =
+    init
+      .then(createObject)
+      .then(createObject)
+      .then(plug)
+      .then(plug)
+      .expect(m::s.objs.get(theDpdmai).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpdmai).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpdmai).bind == Unbound,
+        m::s.objs.get(theDpmcp).allocatedBy == None,
+      })
+      .then(rescan.fail())
 }

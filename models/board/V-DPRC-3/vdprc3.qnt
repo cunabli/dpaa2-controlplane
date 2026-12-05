@@ -86,4 +86,17 @@ module vdprc3 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the dpbp
+  // inside it, left unplugged for the hook to lock around.
+  run vdprc3WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(and {
+        m::s.objs.keys().contains(theDpbp),
+        m::s.objs.get(theDpbp).parent == Some(scratchDprc),
+        not(m::s.objs.get(theDpbp).plugged),
+      })
 }

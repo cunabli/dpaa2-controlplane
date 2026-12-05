@@ -69,4 +69,15 @@ module recovery {
   }
 
   action step = any { createContainer, createObject, plug }
+
+  // The scenario as one forward walk: the scratch container, the dpbp
+  // inside it, and its plug, the mutation set a reboot must erase.
+  run recoveryWalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(m::s.objs.get(scratchDpbp).parent == Some(scratchDprc))
+      .then(plug)
+      .expect(m::s.objs.get(scratchDpbp).plugged)
 }

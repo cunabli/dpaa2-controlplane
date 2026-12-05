@@ -53,4 +53,13 @@ module vdpni6 {
   }
 
   action step = any { createContainer, createObject }
+
+  // The scenario as one forward walk: the scratch container, then the
+  // kernel-profile dpni inside it for the hook to read back.
+  run vdpni6WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains(scratchDprc))
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpni, num: 0 }).parent == Some(scratchDprc))
 }

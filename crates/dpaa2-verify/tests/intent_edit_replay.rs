@@ -269,3 +269,23 @@ fn replay_refuses_a_trace_missing_an_object_key() {
         assert!(error.contains(key), "{key}: {error}");
     }
 }
+
+/// Each trace on its own reaches a converge with a non-empty result and an intent
+/// object, the states the two tests above look up in `editsSweep1`, so one re-frozen
+/// trace going empty fails by name (bead dpaa2-controlplane-qhb).
+#[test]
+fn each_edit_trace_keeps_its_reach() {
+    for file in TRACES {
+        let states = parse_edits_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(
+            states
+                .windows(2)
+                .any(|w| w[0].phase == Phase::Converge && !w[1].board.is_empty()),
+            "{file} no longer reaches a convergeStep with a non-empty result"
+        );
+        assert!(
+            states.iter().any(|s| !s.intent.is_empty()),
+            "{file} no longer reaches a state with an intent object"
+        );
+    }
+}

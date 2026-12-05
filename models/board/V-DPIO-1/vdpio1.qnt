@@ -53,4 +53,12 @@ module vdpio1 {
   }
 
   action step = any { createObject }
+
+  // The scenario as one forward walk: one dpio is created in the Linux root,
+  // and the create is disabled once it exists.
+  run vdpio1WalkTest =
+    init
+      .then(createObject)
+      .expect(m::s.objs.get({ fam: Dpio, num: 0 }).parent == Some(m::dprc1))
+      .then(createObject.fail())
 }

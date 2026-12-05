@@ -2,8 +2,9 @@
 // step 2's "per-family lifecycle scenarios"): the §5 canonical forward
 // order for a dpseci — its census companion (1 dpmcp, dpseci.qnt draw)
 // created and plugged in the Linux root, bus rescan, then the kernel's
-// own probe (dpaa2_caam) awaited and judged through the sysfs driver
-// link.
+// own probe (dpaa2_caam), attempted; the suite judges through the sysfs
+// driver link that the dpseci stays unbound (ADR-0008): the boot-time
+// dpseci holds the crypto-API algorithm names.
 //
 // There is no bare dpseci create to probe: restool rejects a create that
 // sets neither the queue count nor the priorities (dpseci_commands.c),
@@ -13,7 +14,7 @@
 //
 // The objects live in dprc.1 by necessity, not preference: kernel binds
 // happen in the Linux root only (DPRC-I6). The judged trace ends at the
-// bind; the suite's unconditional teardown trap restores the root
+// probe attempt; the suite's unconditional teardown trap restores the root
 // container.
 //
 // Guards leave exactly one action enabled per state, so any seed
@@ -78,8 +79,8 @@ module vlife_dpseci1 {
     }
   }
 
-  // 6. The kernel's probe, awaited: the census draws exactly the
-  //    companion (dpseci draw 1/0/0).
+  // 6. The kernel's probe, attempted: no bind and no draw (ADR-0008),
+  //    because the crypto names are claimed for the boot.
   action kernelBind = {
     nondet o = Set(theDpseci).oneOf()
     nondet mcp = Set(theDpmcp).oneOf()
@@ -87,4 +88,24 @@ module vlife_dpseci1 {
   }
 
   action step = any { createObject, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: the dpmcp companion, then the dpseci,
+  // both plugged in the Linux root and rescanned visible; the kernel probe
+  // is attempted and leaves no bind and no draw (ADR-0008), and the rescan
+  // cannot fire twice.
+  run vlife_dpseci1WalkTest =
+    init
+      .then(createObject)
+      .then(createObject)
+      .then(plug)
+      .then(plug)
+      .expect(m::s.objs.get(theDpseci).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpseci).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpseci).bind == Unbound,
+        m::s.objs.get(theDpmcp).allocatedBy == None,
+      })
+      .then(rescan.fail())
 }

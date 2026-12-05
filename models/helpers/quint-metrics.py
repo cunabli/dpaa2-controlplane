@@ -32,7 +32,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
 REPO = SCRIPT.parents[2]  # models/helpers/quint-metrics.py -> repo root
-APALACHE = Path.home() / ".quint/apalache-dist-0.56.1/apalache/bin/apalache-mc"
+APALACHE_VERSION = json.loads((REPO / "package.json").read_text())["config"]["apalache_version"]
+APALACHE = Path.home() / f".quint/apalache-dist-{APALACHE_VERSION}/apalache/bin/apalache-mc"
 INTENT_TARGET = ("intent_alphabet", "models/intent/alphabet.qnt", "intent_alphabet", "compileLaws")
 PORT = 8823  # off quint's default 8822 so a user's own server is never reused
 DEFAULT_HEAP = "-Xmx4096m"  # what apalache-mc picks when quint spawns it

@@ -85,4 +85,14 @@ module vdprc2nospawn {
   }
 
   action step = any { createContainer }
+
+  // The scenario as one forward walk: dprc.2 under the Linux root, then the
+  // nested dprc.3 under dprc.2, which the model admits because dprc.2 keeps
+  // the default Spawn permission.
+  run vdprc2nospawnWalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.get(scratchDprc).perms.contains(Spawn))
+      .then(createContainer)
+      .expect(m::s.objs.get({ fam: Dprc, num: 3 }).parent == Some(scratchDprc))
 }

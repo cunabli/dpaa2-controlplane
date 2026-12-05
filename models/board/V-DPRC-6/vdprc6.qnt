@@ -89,4 +89,20 @@ module vdprc6 {
   }
 
   action step = any { createContainer, createObject, plug }
+
+  // The scenario as one forward walk: two scratch containers, a dpbp in
+  // the first, and its plug where it sits, never bus-visible, the state
+  // the hook's refused moves start from.
+  run vdprc6WalkTest =
+    init
+      .then(createContainer)
+      .then(createContainer)
+      .expect(Set(scratchA, scratchB).subseteq(m::s.dprcs.keys()))
+      .then(createObject)
+      .expect(m::s.objs.get(theDpbp).parent == Some(scratchA))
+      .then(plug)
+      .expect(and {
+        m::s.objs.get(theDpbp).plugged,
+        not(m::s.objs.get(theDpbp).busVisible),
+      })
 }

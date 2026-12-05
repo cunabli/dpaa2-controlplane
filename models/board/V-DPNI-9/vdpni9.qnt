@@ -46,4 +46,11 @@ module vdpni9 {
   }
 
   action step = any { createContainer }
+
+  // The scenario as one forward walk: one create stands the scratch
+  // container dprc.2 that the hook's replication probe runs in.
+  run vdpni9WalkTest =
+    init
+      .then(createContainer)
+      .expect(m::s.dprcs.keys().contains({ fam: Dprc, num: 2 }))
 }

@@ -2,14 +2,15 @@
 // step 2's "per-family lifecycle scenarios"): the §5 canonical forward
 // order for a dpio — its census companion (1 dpmcp, dpio.qnt draw)
 // created and plugged in the Linux root, bus rescan, then the kernel's
-// own probe awaited and judged through the sysfs driver link. The
-// create renders with the adapter's dpio arguments (local channel,
-// 8 priorities), so the bind read-back speaks to DPIO-I3's
-// board-pending face.
+// own probe, attempted; the suite judges through the sysfs driver link
+// that the dpio stays unbound (ADR-0008): the kernel binds one dpio per
+// CPU and the boot layout fills every seat. The create renders with the
+// adapter's dpio arguments (local channel, 8 priorities), so the
+// read-back speaks to DPIO-I3's board-pending face.
 //
 // The objects live in dprc.1 by necessity, not preference: kernel binds
 // happen in the Linux root only (DPRC-I6). The judged trace ends at the
-// bind; the suite's unconditional teardown trap restores the root
+// probe attempt; the suite's unconditional teardown trap restores the root
 // container.
 //
 // Guards leave exactly one action enabled per state, so any seed
@@ -74,8 +75,8 @@ module vlife_dpio1 {
     }
   }
 
-  // 6. The kernel's probe, awaited: the census draws exactly the
-  //    companion (dpio draw 1/0/0).
+  // 6. The kernel's probe, attempted: no bind and no draw (ADR-0008),
+  //    because every per-CPU seat is taken at boot.
   action kernelBind = {
     nondet o = Set(theDpio).oneOf()
     nondet mcp = Set(theDpmcp).oneOf()
@@ -83,4 +84,24 @@ module vlife_dpio1 {
   }
 
   action step = any { createObject, plug, rescan, kernelBind }
+
+  // The scenario as one forward walk: the dpmcp companion, then the dpio,
+  // both plugged in the Linux root and rescanned visible; the kernel probe
+  // is attempted and leaves no bind and no draw (ADR-0008), and the rescan
+  // cannot fire twice.
+  run vlife_dpio1WalkTest =
+    init
+      .then(createObject)
+      .then(createObject)
+      .then(plug)
+      .then(plug)
+      .expect(m::s.objs.get(theDpio).plugged)
+      .then(rescan)
+      .expect(m::s.objs.get(theDpio).busVisible)
+      .then(kernelBind)
+      .expect(and {
+        m::s.objs.get(theDpio).bind == Unbound,
+        m::s.objs.get(theDpmcp).allocatedBy == None,
+      })
+      .then(rescan.fail())
 }

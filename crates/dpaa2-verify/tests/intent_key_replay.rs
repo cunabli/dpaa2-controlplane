@@ -235,27 +235,10 @@ fn key_traces_reach_the_grown_key() {
         .iter()
         .flat_map(|f| parse_edits_trace(&load(f)).unwrap_or_else(|e| panic!("{f}: {e}")))
         .collect();
-    let siblings = states.iter().any(|s| {
-        s.intent
-            .iter()
-            .any(|a| s.intent.iter().any(|b| a.name == b.name && a.row != b.row))
-    });
-    let wired = states
-        .iter()
-        .any(|s| s.board.iter().any(|o| o.peer.is_some()));
-    let tenant = states
-        .iter()
-        .any(|s| s.board.iter().any(|o| o.container != Container::Root));
-    let drifted = states.iter().any(|s| {
-        s.board.iter().any(|o| {
-            let rows = || {
-                s.intent
-                    .iter()
-                    .filter(|c| Some(&c.name) == o.label.as_ref() && c.container == o.container)
-            };
-            rows().next().is_some() && rows().all(|c| c.peer != o.peer)
-        })
-    });
+    let siblings = states.iter().any(has_siblings);
+    let wired = states.iter().any(has_wired_object);
+    let tenant = states.iter().any(has_tenant_object);
+    let drifted = states.iter().any(has_drifted_wire);
     assert!(siblings, "no trace reaches a construct with two objects");
     assert!(drifted, "no trace reaches a drifted wire");
     assert!(wired, "no trace reaches a wired row");
@@ -264,6 +247,35 @@ fn key_traces_reach_the_grown_key() {
         states.iter().any(|s| board_duplicate(&s.board)),
         "no trace reaches a single-valued family duplicate"
     );
+}
+
+/// Some intent owns a construct with two objects.
+fn has_siblings(s: &EditState) -> bool {
+    s.intent
+        .iter()
+        .any(|a| s.intent.iter().any(|b| a.name == b.name && a.row != b.row))
+}
+
+/// Some board object is wired.
+fn has_wired_object(s: &EditState) -> bool {
+    s.board.iter().any(|o| o.peer.is_some())
+}
+
+/// Some board object lives in a tenant container.
+fn has_tenant_object(s: &EditState) -> bool {
+    s.board.iter().any(|o| o.container != Container::Root)
+}
+
+/// Some board object's wire drifted from every object of its construct.
+fn has_drifted_wire(s: &EditState) -> bool {
+    s.board.iter().any(|o| {
+        let rows = || {
+            s.intent
+                .iter()
+                .filter(|c| Some(&c.name) == o.label.as_ref() && c.container == o.container)
+        };
+        rows().next().is_some() && rows().all(|c| c.peer != o.peer)
+    })
 }
 
 /// Every verdict arm `key_traces_replay_green` accepts is exercised by some frozen
@@ -277,24 +289,126 @@ fn key_traces_reach_every_verdict_arm() {
         (false, false, false, false, false);
     for file in TRACES {
         let states = parse_edits_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        let judged =
-            states.len() - usize::from(states.last().map(|s| s.phase) == Some(Phase::Converge));
-        for s in &states[..judged] {
-            let verdict = match_board(&s.board, &s.intent);
-            let ok = matches!(verdict, MatchVerdict::Ok(_));
-            if s.phase == Phase::Perturb {
-                synced_plan |= ok;
-                synced_refused |= !ok;
-                continue;
-            }
-            plan |= ok;
-            refused |= !ok;
-            renamed |= matches!(verdict, MatchVerdict::Ok(p) if !p.renamed.is_empty());
-        }
+        let arms = verdict_arms(&states);
+        plan |= arms.0;
+        renamed |= arms.1;
+        refused |= arms.2;
+        synced_plan |= arms.3;
+        synced_refused |= arms.4;
     }
     assert!(plan, "no converge window binds a plan");
     assert!(renamed, "no converge window binds through the rename pass");
     assert!(refused, "no converge window refuses");
     assert!(synced_plan, "no synced state re-matches to a plan");
     assert!(synced_refused, "no synced state re-match refuses");
+}
+
+/// The verdict arms one trace's windows exercise: plan, renamed, refused, synced plan,
+/// synced refused.
+fn verdict_arms(states: &[EditState]) -> (bool, bool, bool, bool, bool) {
+    let (mut plan, mut renamed, mut refused, mut synced_plan, mut synced_refused) =
+        (false, false, false, false, false);
+    let judged =
+        states.len() - usize::from(states.last().map(|s| s.phase) == Some(Phase::Converge));
+    for s in &states[..judged] {
+        let verdict = match_board(&s.board, &s.intent);
+        let ok = matches!(verdict, MatchVerdict::Ok(_));
+        if s.phase == Phase::Perturb {
+            synced_plan |= ok;
+            synced_refused |= !ok;
+            continue;
+        }
+        plan |= ok;
+        refused |= !ok;
+        renamed |= matches!(verdict, MatchVerdict::Ok(p) if !p.renamed.is_empty());
+    }
+    (plan, renamed, refused, synced_plan, synced_refused)
+}
+
+/// The predicates one trace reaches on its own, named as in `EXPECTED_REACH`.
+fn reach(file: &str) -> BTreeSet<&'static str> {
+    let states = parse_edits_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let (plan, renamed, refused, synced_plan, synced_refused) = verdict_arms(&states);
+    [
+        ("siblings", states.iter().any(has_siblings)),
+        ("wired", states.iter().any(has_wired_object)),
+        ("tenant", states.iter().any(has_tenant_object)),
+        ("drifted", states.iter().any(has_drifted_wire)),
+        (
+            "duplicate",
+            states.iter().any(|s| board_duplicate(&s.board)),
+        ),
+        ("plan", plan),
+        ("renamed", renamed),
+        ("refused", refused),
+        ("synced_plan", synced_plan),
+        ("synced_refused", synced_refused),
+    ]
+    .into_iter()
+    .filter_map(|(name, reached)| reached.then_some(name))
+    .collect()
+}
+
+/// What each trace must reach on its own, so one re-frozen trace going thin fails by
+/// name even while the corpus still reaches everything (bead dpaa2-controlplane-qhb).
+const EXPECTED_REACH: &[(&str, &[&str])] = &[
+    (
+        "editsKeySweep1",
+        &[
+            "duplicate",
+            "plan",
+            "refused",
+            "siblings",
+            "synced_plan",
+            "synced_refused",
+            "wired",
+        ],
+    ),
+    (
+        "editsKeySweep2",
+        &[
+            "duplicate",
+            "plan",
+            "refused",
+            "synced_plan",
+            "synced_refused",
+            "tenant",
+        ],
+    ),
+    (
+        "editsKeySweep3",
+        &[
+            "drifted",
+            "plan",
+            "renamed",
+            "siblings",
+            "synced_plan",
+            "tenant",
+            "wired",
+        ],
+    ),
+    (
+        "editsDupSweep1",
+        &[
+            "duplicate",
+            "plan",
+            "refused",
+            "synced_plan",
+            "synced_refused",
+            "tenant",
+        ],
+    ),
+];
+
+#[test]
+fn each_key_trace_keeps_its_reach() {
+    for (file, expected) in EXPECTED_REACH {
+        let reached = reach(file);
+        for predicate in *expected {
+            assert!(
+                reached.contains(predicate),
+                "{file} no longer reaches {predicate}"
+            );
+        }
+    }
 }

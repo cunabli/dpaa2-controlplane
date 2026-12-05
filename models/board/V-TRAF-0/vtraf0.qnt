@@ -154,4 +154,27 @@ module vtraf0 {
     disconnectEdge, createObject, connectEdge, plug, rescan, kernelBind,
     enable, linkChange,
   }
+
+  // The scenario as one forward walk: sever the boot edge, stand the scratch
+  // set on dpmac.7, and take the dpni bound, enabled and link-up for the
+  // traffic hook; after the enable only the link toggle stays enabled.
+  run vtraf0WalkTest =
+    init
+      .then(disconnectEdge)
+      .expect(m::s.conns == Set())
+      .then(4.reps(_ => createObject))
+      .then(connectEdge)
+      .expect(m::s.conns.size() == 1)
+      .then(4.reps(_ => plug))
+      .then(rescan)
+      .expect(m::s.objs.get(theDpni).busVisible)
+      .then(kernelBind)
+      .expect(m::s.objs.get(theDpni).bind == BoundKernel)
+      .then(enable)
+      .then(linkChange)
+      .expect(m::s.objs.get(theDpni).linkUp)
+      .then(any {
+        disconnectEdge, createObject, connectEdge, plug, rescan, kernelBind,
+        enable,
+      }.fail())
 }

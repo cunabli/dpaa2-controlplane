@@ -152,4 +152,35 @@ module vdprc7 {
   }
 
   action step = any { createContainer, createObject, plug, unplug, destroy }
+
+  // The scenario as one forward walk: a dpbp in each of two scratch
+  // containers, both plugged, A's unplugged; then A destroyed with its
+  // unplugged dpbp and B with its still-plugged one, both residents gone.
+  run vdprc7WalkTest =
+    init
+      .then(createContainer)
+      .then(createContainer)
+      .then(createObject)
+      .then(createObject)
+      .expect(and {
+        m::s.objs.get(dpbpA).parent == Some(scratchA),
+        m::s.objs.get(dpbpB).parent == Some(scratchB),
+      })
+      .then(plug)
+      .then(plug)
+      .then(unplug)
+      .expect(and {
+        not(m::s.objs.get(dpbpA).plugged),
+        m::s.objs.get(dpbpB).plugged,
+      })
+      .then(destroy)
+      .expect(and {
+        not(m::s.dprcs.keys().contains(scratchA)),
+        not(m::s.objs.keys().contains(dpbpA)),
+      })
+      .then(destroy)
+      .expect(and {
+        not(m::s.dprcs.keys().contains(scratchB)),
+        not(m::s.objs.keys().contains(dpbpB)),
+      })
 }
