@@ -105,7 +105,8 @@ pub enum ActuationRecord {
     PoolObjectCreated {
         /// The MC-assigned pool-object handle (its family selects the root residue).
         object: ObjectRef,
-        /// The home container, `None` for the shim root.
+        /// The home container, `None` for the shim root; an explicit root is treated as root
+        /// (ADR-0020 decisions 1-2).
         container: Option<DprcId>,
     },
     /// A dpseci create (`create_dpseci_in`).
@@ -373,14 +374,15 @@ pub fn reverse(record: &ActuationRecord) -> Reversal {
             undo: UndoVerb::DestroyDprc(*dprc),
             preconditions: DRAIN_THEN_DESTROY,
         },
-        // A root pool object is allocator-claimed and reboot-bounded (ADR-0020); a child
-        // one is VFIO-owned and reclaimed by destroy (ADR-0020 §3).
+        // A root pool object, `None` or an explicit root, is allocator-claimed and
+        // reboot-bounded (ADR-0020 decisions 1-2); a child one is VFIO-owned and reclaimed by
+        // destroy (ADR-0020 §3).
         ActuationRecord::PoolObjectCreated { object, container } => match container {
-            Some(_) => Reversal::Reversible {
+            Some(c) if *c != DprcId::ROOT => Reversal::Reversible {
                 undo: UndoVerb::PoolDestroy(*object),
                 preconditions: UNBIND_THEN_DESTROY,
             },
-            None => Reversal::Irreversible {
+            _ => Reversal::Irreversible {
                 residue: root_pool_residue(*object),
             },
         },
@@ -520,6 +522,22 @@ mod tests {
         let record = ActuationRecord::PoolObjectCreated {
             object: obj,
             container: None,
+        };
+        assert_eq!(
+            reverse(&record),
+            Reversal::Irreversible {
+                residue: Residue::RootPopulation { object: obj },
+            }
+        );
+    }
+
+    #[test]
+    fn explicit_root_dpbp_create_is_root_population_residue() {
+        // ADR-0020 decisions 1-2: an explicit root container is the root.
+        let obj = ObjectRef::new(Family::Dpbp, 1);
+        let record = ActuationRecord::PoolObjectCreated {
+            object: obj,
+            container: Some(DprcId::ROOT),
         };
         assert_eq!(
             reverse(&record),

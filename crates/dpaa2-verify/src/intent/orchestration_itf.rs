@@ -7,7 +7,7 @@
 //! counts, the pending plan multisets, the admission verdict, and the typed-refusal record —
 //! not the core object machine. So the replayable Rust truth is the plan-entry family dispatch
 //! ([`dpaa2_api::plan::dispatch`]) plus the judgments its dispositions derive, NOT the engine's
-//! IO passes. This reader reduces each frozen state to an `OrchState` over that schema, and
+//! IO passes. This reader reduces each frozen state to an `OrchestrationState` over that schema, and
 //! `tests/orchestration_replay.rs` walks the states asserting the dispatch agrees step by step
 //! (the dpsw reader+replay precedent, [`crate::intent::dpsw_itf`]).
 //!
@@ -27,7 +27,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::plan::dispatch::{Disposition, DrawKind};
 use dpaa2_api::plan::rollback::FailurePolicy;
 
-use crate::intent::orchestration::OrchAction;
+use crate::intent::orchestration::OrchestrationAction;
 use crate::itf::{family_of_tag, field, int64, tag, value_less};
 
 /// Per-construct status (`pipeline.qnt` `type Status`): the four dispositions the engine observes.
@@ -65,9 +65,39 @@ pub enum Verdict {
     AdmissionRefused,
 }
 
+/// `PLAN_PLACED` (`pipeline.qnt`): the creatable families the plan may place at root or in the
+/// child, the families `setParent` may move (ADR-0020 decisions 1-3). Checked against the model text.
+pub const PLAN_PLACED: [Family; 6] = [
+    Family::Dpni,
+    Family::Dpbp,
+    Family::Dpio,
+    Family::Dpcon,
+    Family::Dpmcp,
+    Family::Dpdmux,
+];
+
+/// Where the plan places a construct (`pipeline.qnt` `type Container`; ADR-0020 decisions 1-3).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Container {
+    /// The root container (`Root`).
+    Root,
+    /// The child dprc (`Child`).
+    Child,
+}
+
+/// One run-journal entry (`pipeline.qnt` `type JEntry`): the action that appends it and, for a
+/// create, the placement it was created at.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OrchestrationEntry {
+    /// `JCreate` reads as the `DoCreate(f)` that appends it, `JWire` as `DoWire`.
+    pub action: OrchestrationAction,
+    /// The create's placement; `None` for the wire.
+    pub parent: Option<Container>,
+}
+
 /// One frozen orchestration state, reduced to the census-schema projection (ADR-0023 design D11).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct OrchState {
+pub struct OrchestrationState {
     /// Per-construct status, keyed by family (`status`).
     pub status: BTreeMap<Family, Status>,
     /// Pending plan multiset per family (`pending`).
@@ -89,15 +119,16 @@ pub struct OrchState {
     /// MC-global bp ledger, free count (`globalPoolFree`; plan-rollback design D2/D9) — the
     /// hardware pool listing that drains independently of any one container's census.
     pub global_free: i64,
-    /// The run-journal projection (`journal`; plan-rollback design D8), in execution order:
-    /// `JCreate(f)` reads as the `DoCreate(f)` that appends it, `JWire` as `DoWire`.
-    pub journal: Vec<OrchAction>,
+    /// The run-journal projection (`journal`; plan-rollback design D8), in execution order.
+    pub journal: Vec<OrchestrationEntry>,
     /// The per-run mid-run failure policy (`policy`; plan-rollback design D6).
     pub policy: FailurePolicy,
-    /// Typed irreversible residue, the spent dpio seats (`residue`; ADR-0003 §7).
+    /// Typed irreversible residue, the root pool objects (`residue`; ADR-0020 decisions 1-2).
     pub residue: i64,
     /// Raised by a rollback, cleared by the next observe or admit (`reverted`; ORCH-I3).
     pub reverted: bool,
+    /// The plan's placement per family (`parent`; ADR-0020 decisions 1-3).
+    pub parent: BTreeMap<Family, Container>,
 }
 
 fn status_of(v: &Value) -> Result<Status, String> {
@@ -136,16 +167,31 @@ fn policy_of(v: &Value) -> Result<FailurePolicy, String> {
     })
 }
 
+fn container_of(v: &Value) -> Result<Container, String> {
+    Ok(match tag(v)? {
+        "Root" => Container::Root,
+        "Child" => Container::Child,
+        other => return Err(format!("unknown Container tag `{other}`")),
+    })
+}
+
 /// One `JEntry` (`pipeline.qnt` `type JEntry`) as the action that appends it.
-fn journal_entry_of(v: &Value) -> Result<OrchAction, String> {
+fn journal_entry_of(v: &Value) -> Result<OrchestrationEntry, String> {
     Ok(match tag(v)? {
         "JCreate" => {
-            let t = tag(field(v, "value")?)?;
-            OrchAction::DoCreate(
-                family_of_tag(t).ok_or_else(|| format!("unknown family tag `{t}`"))?,
-            )
+            let create = field(v, "value")?;
+            let t = tag(field(create, "family")?)?;
+            OrchestrationEntry {
+                action: OrchestrationAction::DoCreate(
+                    family_of_tag(t).ok_or_else(|| format!("unknown family tag `{t}`"))?,
+                ),
+                parent: Some(container_of(field(create, "parent")?)?),
+            }
         }
-        "JWire" => OrchAction::DoWire,
+        "JWire" => OrchestrationEntry {
+            action: OrchestrationAction::DoWire,
+            parent: None,
+        },
         other => return Err(format!("unknown JEntry tag `{other}`")),
     })
 }
@@ -172,8 +218,8 @@ fn family_map<T>(
     Ok(m)
 }
 
-fn orch_state(s: &Value) -> Result<OrchState, String> {
-    Ok(OrchState {
+fn orch_state(s: &Value) -> Result<OrchestrationState, String> {
+    Ok(OrchestrationState {
         status: family_map(field(s, "status")?, status_of)?,
         pending: family_map(field(s, "pending")?, int64)?,
         refused: family_map(field(s, "refused")?, bool_of)?,
@@ -193,10 +239,11 @@ fn orch_state(s: &Value) -> Result<OrchState, String> {
         policy: policy_of(field(s, "policy")?)?,
         residue: int64(field(s, "residue")?)?,
         reverted: bool_of(field(s, "reverted")?)?,
+        parent: family_map(field(s, "parent")?, container_of)?,
     })
 }
 
-/// Parses a frozen orchestration trace into its per-state [`OrchState`]s and its refused steps.
+/// Parses a frozen orchestration trace into its per-state [`OrchestrationState`]s and its refused steps.
 /// A refused step is the `#meta`-only state a `.fail()` step freezes (`itf::value_less`): it
 /// changes nothing, so it is left out of the states and named instead by the index of the
 /// decoded state it was attempted from (bead dpaa2-controlplane-dla.3).
@@ -206,7 +253,9 @@ fn orch_state(s: &Value) -> Result<OrchState, String> {
 /// Returns a description of the first structural mismatch or unknown sum tag — a trace not
 /// produced by `pipeline.qnt` over the census-schema vocabulary — or a refused step with no
 /// state before it.
-pub fn parse_orchestration_trace(json: &str) -> Result<(Vec<OrchState>, Vec<usize>), String> {
+pub fn parse_orchestration_trace(
+    json: &str,
+) -> Result<(Vec<OrchestrationState>, Vec<usize>), String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     let mut refused = Vec::new();
@@ -410,6 +459,15 @@ mod tests {
     // the production table (DrawKind/pass verbatim; the pass is not part of the comparison).
     fn rust_rows() -> Vec<(Family, Disposition)> {
         dpaa2_api::plan::dispatch::TABLE.to_vec()
+    }
+
+    #[test]
+    fn plan_placed_is_the_model_set() {
+        let names: Vec<&str> = PLAN_PLACED.iter().map(|f| f.variant_name()).collect();
+        assert_eq!(
+            crate::itf::model_def("orchestration/pipeline.qnt", "PLAN_PLACED").unwrap(),
+            format!("Set({})", names.join(", "))
+        );
     }
 
     #[test]
