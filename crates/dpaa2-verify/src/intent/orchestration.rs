@@ -26,7 +26,8 @@ use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use crate::board::adapter::Family;
 
 /// `CHILD_HOMED` (`pipeline.qnt:111`): the families whose create waits on the container dprc.
-const CHILD_HOMED: [Family; 5] = [
+/// The one Rust copy, checked against the model text (bead dpaa2-controlplane-dla.3).
+pub const CHILD_HOMED: [Family; 5] = [
     Family::Dpni,
     Family::Dpbp,
     Family::Dpio,
@@ -35,6 +36,7 @@ const CHILD_HOMED: [Family; 5] = [
 ];
 
 /// `GLOBAL_ROWS` (`pipeline.qnt:174`): the families whose create draws the MC-global bp row.
+/// Checked against the model text (bead dpaa2-controlplane-dla.3).
 const GLOBAL_ROWS: [Family; 2] = [Family::Dpbp, Family::Dpdmux];
 
 /// An orchestration action the journal projection reaches (`pipeline.qnt:521` `doCreate`,
@@ -449,5 +451,23 @@ mod tests {
         assert_eq!(refusal.action, OrchAction::DoWire);
         assert_eq!(refusal.admitted.len(), 2);
         assert!(refusal.to_string().starts_with("step 2 "));
+    }
+
+    #[test]
+    fn child_homed_is_the_model_set() {
+        let names: Vec<&str> = CHILD_HOMED.iter().map(|f| f.variant_name()).collect();
+        assert_eq!(
+            crate::itf::model_def("orchestration/pipeline.qnt", "CHILD_HOMED").unwrap(),
+            format!("Set({})", names.join(", "))
+        );
+    }
+
+    #[test]
+    fn global_draw_families_are_the_model_set() {
+        let names: Vec<&str> = GLOBAL_ROWS.iter().map(|f| f.variant_name()).collect();
+        assert_eq!(
+            crate::itf::model_def("orchestration/pipeline.qnt", "GLOBAL_ROWS").unwrap(),
+            format!("Set({})", names.join(", "))
+        );
     }
 }

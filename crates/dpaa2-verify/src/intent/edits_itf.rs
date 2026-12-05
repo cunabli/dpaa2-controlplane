@@ -39,7 +39,7 @@ use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::intent::KERNEL;
 use dpaa2_api::intent::compiled::Container;
-use dpaa2_api::plan::matcher::{BoardObject, ConfigFacet, Handle, MatchObject};
+use dpaa2_api::plan::matcher::{BoardObject, ConfigFacet, Handle, MatchObject, MatchPlan};
 
 use crate::intent::intent_itf::{cname, opt_name};
 use crate::itf::{family_of_tag, field, int64, num, set_items, tag, text};
@@ -191,4 +191,61 @@ pub fn parse_edits_trace(json: &str) -> Result<Vec<EditState>, String> {
         .iter()
         .map(edit_state)
         .collect()
+}
+
+/// Injective, container-scoped, and wire-faithful (`match.qnt` `matchInjective`; the
+/// scoped rungs; `peerRung`): no board object bound twice, every unanchored pair binds a
+/// board object of its own container, and an object observed on a wire exactly one
+/// claimant of its (family, container) holds binds that claimant.
+///
+/// # Errors
+///
+/// Returns which of the three laws the plan breaks.
+pub fn sound_plan(
+    board: &BTreeSet<BoardObject>,
+    compiled: &BTreeSet<MatchObject>,
+    plan: &MatchPlan,
+) -> Result<(), String> {
+    let handles: BTreeSet<_> = plan.pairs.iter().map(|p| p.handle).collect();
+    let bound: BTreeSet<&MatchObject> = plan.pairs.iter().map(|p| &p.compiled).collect();
+    if handles.len() != plan.pairs.len() || bound.len() != plan.pairs.len() {
+        return Err("a board object bound twice".to_owned());
+    }
+    for p in plan.pairs.iter().filter(|p| p.compiled.anchor.is_empty()) {
+        let o = board
+            .iter()
+            .find(|o| o.handle == p.handle)
+            .ok_or("a pair addresses no board object")?;
+        if o.container != p.compiled.container {
+            return Err(format!("{:?} bound across containers", p.compiled.name));
+        }
+    }
+    for o in board
+        .iter()
+        .filter(|o| o.anchor.is_empty() && o.peer.is_some())
+    {
+        let claimants: Vec<&MatchObject> = compiled
+            .iter()
+            .filter(|c| {
+                c.anchor.is_empty()
+                    && c.family == o.family
+                    && c.container == o.container
+                    && c.peer == o.peer
+            })
+            .collect();
+        let [claimant] = claimants.as_slice() else {
+            continue;
+        };
+        if !plan
+            .pairs
+            .iter()
+            .any(|p| p.handle == o.handle && &&p.compiled == claimant)
+        {
+            return Err(format!(
+                "the object on wire {:?} did not bind its claimant",
+                o.peer
+            ));
+        }
+    }
+    Ok(())
 }

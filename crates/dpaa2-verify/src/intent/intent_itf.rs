@@ -35,6 +35,15 @@
 //! - `#bigint` strings ⇒ `i64`/`u32` (`itf::int64`/`itf::num`);
 //! - a refusal's `Set[str]` payload (`DoubleClaimed.constructs`) ⇒ a sorted
 //!   `Vec<ConstructName>`, matching the `BTreeSet`-derived order the Rust compiler emits.
+//!
+//! A tenant's `priority` and a port's `mac`/`mac_mode` are Rust-only fields: the model's
+//! `Tenant` and `Port` (`types.qnt`) carry none, so the reader sets them to their absent
+//! values (bead dpaa2-controlplane-dla.3).
+//!
+//! The raw escape decode accepts only `PfdrInPeb`: the intent model takes every option mask
+//! from the two dpni profiles (`dpni.qnt` `PMD_PROFILE`, `KERNEL_PROFILE`;
+//! dpni-typestate design D3) or the escape-free dpseci block, so it never emits
+//! `HasReplication`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -996,14 +1005,18 @@ fn outcome(v: &Value) -> Result<Outcome, String> {
 ///
 /// Returns a description of the first structural mismatch — a trace not produced
 /// by `models/intent/replay.qnt` (missing `intent`/`inv`/`outcome` vars, or a
-/// tag/shape the mapping layer does not recognise).
+/// tag/shape the mapping layer does not recognise), or a trace with more than one state.
 pub fn parse_case(json: &str) -> Result<ReplayCase, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let state = &field(&root, "states")?
+    let states = field(&root, "states")?
         .as_array()
-        .ok_or("trace has no states")?
-        .first()
-        .ok_or("trace has no first state")?;
+        .ok_or("trace has no states")?;
+    let [state] = states.as_slice() else {
+        return Err(format!(
+            "trace has {} states, the intent model freezes one",
+            states.len()
+        ));
+    };
     Ok(ReplayCase {
         intent: intent(field(state, "intent")?)?,
         inv: inventory(field(state, "inv")?)?,

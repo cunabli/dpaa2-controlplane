@@ -23,15 +23,14 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::matcher::{
-    BoardObject, ConfigFacet, MatchObject, MatchPlan, MatchVerdict, converge as converge_match,
+    BoardObject, ConfigFacet, MatchVerdict, SINGLETON_FAMILIES, converge as converge_match,
     match_board,
 };
-use dpaa2_verify::intent::edits_itf::{EditState, Phase, parse_edits_trace};
+use dpaa2_verify::intent::edits_itf::{EditState, Phase, parse_edits_trace, sound_plan};
 
 /// Every committed composite-key trace under `models/traces/intent/`.
 const TRACES: &[&str] = &[
@@ -58,59 +57,6 @@ fn outside_cone(
         .filter(|o| o.label.as_ref().is_none_or(|l| !touched.contains(l)))
         .cloned()
         .collect()
-}
-
-/// Injective, container-scoped, and wire-faithful (`match.qnt` `matchInjective`; the
-/// scoped rungs; `peerRung`): no row bound twice, every unanchored pair binds a board row
-/// of its own container, and a row observed on a wire exactly one claimant of its
-/// (family, container) holds binds that claimant.
-fn sound_plan(
-    board: &BTreeSet<BoardObject>,
-    compiled: &BTreeSet<MatchObject>,
-    plan: &MatchPlan,
-) -> Result<(), String> {
-    let handles: BTreeSet<_> = plan.pairs.iter().map(|p| p.handle).collect();
-    let rows: BTreeSet<&MatchObject> = plan.pairs.iter().map(|p| &p.compiled).collect();
-    if handles.len() != plan.pairs.len() || rows.len() != plan.pairs.len() {
-        return Err("a row bound twice".to_owned());
-    }
-    for p in plan.pairs.iter().filter(|p| p.compiled.anchor.is_empty()) {
-        let o = board
-            .iter()
-            .find(|o| o.handle == p.handle)
-            .ok_or("a pair addresses no board row")?;
-        if o.container != p.compiled.container {
-            return Err(format!("{:?} bound across containers", p.compiled.name));
-        }
-    }
-    for o in board
-        .iter()
-        .filter(|o| o.anchor.is_empty() && o.peer.is_some())
-    {
-        let claimants: Vec<&MatchObject> = compiled
-            .iter()
-            .filter(|c| {
-                c.anchor.is_empty()
-                    && c.family == o.family
-                    && c.container == o.container
-                    && c.peer == o.peer
-            })
-            .collect();
-        let [claimant] = claimants.as_slice() else {
-            continue;
-        };
-        if !plan
-            .pairs
-            .iter()
-            .any(|p| p.handle == o.handle && &&p.compiled == claimant)
-        {
-            return Err(format!(
-                "the row on wire {:?} did not bind its claimant",
-                o.peer
-            ));
-        }
-    }
-    Ok(())
 }
 
 /// One board row's observables: label, container, peer, config, anchor.
@@ -140,12 +86,25 @@ fn observables(board: &BTreeSet<BoardObject>) -> Vec<Observables> {
     v
 }
 
+#[test]
+fn singleton_families_are_the_model_set() {
+    let names: Vec<&str> = SINGLETON_FAMILIES
+        .iter()
+        .map(|f| f.variant_name())
+        .collect();
+    assert_eq!(
+        dpaa2_verify::itf::model_def("intent/match.qnt", "SINGLETON_FAMILIES")
+            .unwrap_or_else(|e| panic!("{e}")),
+        format!("Set({})", names.join(", "))
+    );
+}
+
 /// Two board rows of one dprc, dpsw, or dpdmux share a (container, label): the
 /// environment-made duplicate the match refuses (`edits.qnt` `boardDuplicate`;
 /// design D4; matcher-unification).
 fn board_duplicate(board: &BTreeSet<BoardObject>) -> bool {
     board.iter().any(|a| {
-        [Family::Dprc, Family::Dpsw, Family::Dpdmux].contains(&a.family)
+        SINGLETON_FAMILIES.contains(&a.family)
             && board.iter().any(|b| {
                 a.handle != b.handle
                     && a.family == b.family
@@ -205,6 +164,8 @@ fn key_traces_replay_green() {
                         panic!("{file} state {i}: {e}");
                     }
                 }
+                // A twin refusal is accepted only if the frozen model board stays
+                // unchanged; this compares the trace on every run.
                 MatchVerdict::Refused(_) => assert_eq!(
                     pre.board, post.board,
                     "{file} state {i}: the twin refused where the model converged"
@@ -411,4 +372,29 @@ fn each_key_trace_keeps_its_reach() {
             );
         }
     }
+}
+
+/// Every trace under `models/traces/intent/` that starts with `editsKeySweep` or `editsDupSweep` is listed, so a newly frozen
+/// trace cannot go unreplayed (bead dpaa2-controlplane-dla.3).
+#[test]
+fn every_committed_trace_is_listed() {
+    let dir = format!("{}/../../models/traces/intent", env!("CARGO_MANIFEST_DIR"));
+    let on_disk: BTreeSet<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {dir}: {e}"))
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_suffix(".itf.json").map(str::to_owned))
+        .filter(|n| n.starts_with("editsKeySweep") || n.starts_with("editsDupSweep"))
+        .collect();
+    for file in TRACES {
+        assert!(
+            on_disk.contains(*file),
+            "listed trace {file} is missing on disk"
+        );
+    }
+    assert_eq!(
+        on_disk.len(),
+        TRACES.len(),
+        "an unlisted trace file is present"
+    );
 }

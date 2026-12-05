@@ -15,9 +15,10 @@
 //!
 //! Refusal steps (world unchanged but for `lastOutcome = Refused(r)`) are consumed via
 //! [`dpaa2_api::plan::dprc::attribute_mc`] (the parcel's "attribution where the step is a
-//! refusal") plus a context-driven typestate drive; the specific refused verb is not
-//! recoverable from an unchanged-world delta, so the conformance is the refusal
-//! vocabulary, its MC status, and world-invariance — exactly what the model records.
+//! refusal") plus a context-driven typestate drive. The refused verb is read from the
+//! refusal and the state before it where only one model action records it there; under
+//! lock, and for a plugged resident without topology changes, the trace keeps no action, so
+//! every candidate verb is attributed.
 //!
 //! An accepted step that changes nothing observable (a bus event, an accepted
 //! `connect`, an accepted `spawn` whose grandchild is elided) is observationally one
@@ -277,18 +278,38 @@ fn attribution_status(file: &str, step: usize, attr: &Attribution) -> u8 {
     }
 }
 
+/// The verbs whose `dprc_lifecycle.qnt` action records `r` from `prev`. Under lock every verb
+/// records 0x4 and the trace keeps no action, so each is a candidate. A move-out has no
+/// [`Verb`]; [`plan_move_out`] attributes it.
+fn refused_verbs(prev: &WorldView, r: Refusal) -> &'static [Verb] {
+    match r {
+        Refusal::SpawnViolation => &[Verb::SpawnChild],
+        Refusal::AllocViolation => &[Verb::CreateResident],
+        Refusal::TopologyLockGate if prev.phase == ContainerState::Locked => &[
+            Verb::SpawnChild,
+            Verb::CreateResident,
+            Verb::Connect,
+            Verb::DestroyContainer,
+        ],
+        Refusal::TopologyLockGate if !prev.options.topology_changes => &[Verb::Connect],
+        Refusal::TopologyLockGate => &[],
+    }
+}
+
 /// Consumes a refusal step: world unchanged, `lastOutcome = Refused(r)`. Drives
 /// `dprc_plan::attribute_mc` and a context-selected typestate refusing method, asserting
 /// both agree with the frozen refusal. Returns the outcome; the container is unchanged.
 fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, r: Refusal) {
-    let attr = attribute_mc(r, prev.options, Verb::Connect);
-    let attr_status = attribution_status(file, step, &attr);
-    assert_eq!(
-        attr_status,
-        r.mc_status(),
-        "{file}: attribution {attr:?} maps to {attr_status:#x}, refusal {r:?} is {:#x}",
-        r.mc_status()
-    );
+    for &verb in refused_verbs(prev, r) {
+        let attr = attribute_mc(r, prev.options, verb);
+        let attr_status = attribution_status(file, step, &attr);
+        assert_eq!(
+            attr_status,
+            r.mc_status(),
+            "{file}: attribution {attr:?} of {verb:?} maps to {attr_status:#x}, refusal {r:?} is {:#x}",
+            r.mc_status()
+        );
+    }
     assert!(
         matches!(r.mc_status(), 4 | 6 | 8),
         "{file}: refusal status out of band"
@@ -347,14 +368,14 @@ fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, 
                 AnyContainer::Populated(c) => {
                     assert_eq!(c.connect_endpoints(), Outcome::Refused(r));
                 }
-                _ => {}
+                _ => finding(file, step, "connect refusal on another face"),
             }
         }
         (ContainerState::Created | ContainerState::Populated, Refusal::SpawnViolation) => match any
         {
             AnyContainer::Created(c) => assert_eq!(c.spawn_grandchild(), Outcome::Refused(r)),
             AnyContainer::Populated(c) => assert_eq!(c.spawn_grandchild(), Outcome::Refused(r)),
-            _ => {}
+            _ => finding(file, step, "spawn refusal on another face"),
         },
         (ContainerState::Created | ContainerState::Populated, Refusal::AllocViolation) => {
             let fresh = ResidentId::new(9);
@@ -367,7 +388,7 @@ fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, 
                     c.clone().create_resident(fresh),
                     ResidentStep::Refused(_, Refusal::AllocViolation)
                 )),
-                _ => {}
+                _ => finding(file, step, "alloc refusal on another face"),
             }
         }
         _ => finding(
@@ -391,6 +412,8 @@ fn apply(
     prev: &WorldView,
     next: &WorldView,
 ) -> (AnyContainer, Outcome) {
+    // Identity and options only pick the transition here; the caller's `view == next`
+    // assert checks them on every step.
     let child_same =
         prev.phase == next.phase && prev.residents == next.residents && prev.label == next.label;
     let parent_same = prev.parent_residents == next.parent_residents;
@@ -658,6 +681,18 @@ fn replay_detects_a_diverging_world() {
         tampered,
         "a flipped option mask must diverge from the driven world"
     );
+}
+
+/// A refusal the decoded phase calls Created, met on a container of another face, fails rather
+/// than skips (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "spawn refusal on another face")]
+fn refusal_on_another_face_fails_replay() {
+    let file = "spawnRefused0x6Test";
+    let states = parse_dprc_trace(&load(file)).unwrap();
+    assert_eq!(states[1].phase, ContainerState::Created);
+    let locked = AnyContainer::Locked(Container::declare().create(states[1].options).lock());
+    check_refusal(file, 2, &locked, &states[1], Refusal::SpawnViolation);
 }
 
 /// The frozen trace set covers every model face the freeze contract names, so a dropped

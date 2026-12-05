@@ -22,6 +22,10 @@
 //! negative face — because [`Transition::unbind`] cannot be built without the [`SeveredProof`]
 //! that only `sever` mints (ADR-0008 §8; dpmac-typestate task 2.2). The property twins pin the
 //! counter vocabulary (DPMAC-I7) and the MAC-relation partition (dpmac-typestate design D5).
+//!
+//! `BOOT_MAC` and `BOOT_ATTRS` are compared with every frozen state. `EDGE_DPNI` is not a model
+//! fact: the model World carries no dpni id, and the edge law does not depend on it (bead
+//! dpaa2-controlplane-dla.3).
 
 use std::collections::BTreeSet;
 
@@ -406,11 +410,10 @@ proptest! {
 fn arbitration_table_is_covered_by_the_traces() {
     let mut seen = BTreeSet::new();
     for (file, _) in TRACES {
-        if let Ok(steps) = parse_dpmac_trace(&load(file)) {
-            for step in &steps {
-                if let DpmacStep::World(w) = step {
-                    seen.insert(w.arbitration);
-                }
+        let steps = parse_dpmac_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        for step in &steps {
+            if let DpmacStep::World(w) = step {
+                seen.insert(w.arbitration);
             }
         }
     }
@@ -450,4 +453,22 @@ fn mux_fed_trace_replays_through_the_root_read() {
     assert_eq!(w.arbitration, Arbitration::RemoteOwned);
     assert!(w.standalone_bound && w.mac_netdev);
     assert_eq!(face.dpni(), None, "a mux-fed port feeds no MAC relation");
+}
+
+/// A renamed state variable fails the decode by name, never reads as a refused step; the
+/// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_world_fails_decode() {
+    let json = load("hazardUnbindBeforeSeverRefusedTest");
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("world").unwrap();
+    state.insert("worldRenamed".to_owned(), v);
+    let err = parse_dpmac_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`world`"), "{err}");
+    let steps = parse_dpmac_trace(&json).unwrap();
+    assert!(
+        matches!(steps[2], DpmacStep::Refused),
+        "state 2 is the `.fail()` step"
+    );
 }

@@ -30,7 +30,7 @@ use dpaa2_api::families::dpmac::{
     PeerObservation, SeveredWitness,
 };
 
-use crate::itf::{field, int64, state_var, tag};
+use crate::itf::{field, int64, state_var, tag, value_less};
 
 /// One frozen `world` state as the dpmac observation vocabulary — the record fields the
 /// task-2.1 judgments and the task-2.2 edge law read back (`dpmac_lifecycle` var `world`).
@@ -166,10 +166,11 @@ fn attributes(v: &Value) -> Result<DpmacAttributes, String> {
 
 /// One frozen step as a [`DpmacStep`].
 fn dpmac_step(state: &Value) -> Result<DpmacStep, String> {
-    // A `.fail()` step froze only `#meta`; state_var finds no `world` and this is the sentinel.
-    let Ok(world) = state_var(state, "world") else {
+    // A `.fail()` step froze only `#meta`.
+    if value_less(state) {
         return Ok(DpmacStep::Refused);
-    };
+    }
+    let world = state_var(state, "world")?;
     Ok(DpmacStep::World(DpmacWorld {
         arbitration: arbitration(field(world, "arbitration")?)?,
         peer: peer(field(world, "peer")?)?,

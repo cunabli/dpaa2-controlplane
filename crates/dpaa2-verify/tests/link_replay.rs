@@ -28,7 +28,7 @@
 //! property twins pin the edge-kind table (legal-pair symmetry/membership), the refusal
 //! attribution (`LINK_I4`), and the consent/discharge verdict (cross-dprc-links design D5).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, Family};
@@ -146,8 +146,9 @@ fn world_end(w: &LinkWorld, dpni: u32) -> WireEnd {
 }
 
 /// The per-state conformance: phase↔edge, the `LINK_I2` / cross-dprc-links design D4 visibility equation, and the
-/// obligation/residue mint reproductions.
-fn check_state(file: &str, i: usize, w: &LinkWorld) {
+/// obligation/residue mint reproductions. `stood` maps each end to the container of the last
+/// world it stood in.
+fn check_state(file: &str, i: usize, w: &LinkWorld, stood: &BTreeMap<u32, u32>) {
     if (w.phase == WirePhase::Connected) == w.conns.is_empty() {
         finding(
             file,
@@ -204,9 +205,12 @@ fn check_state(file: &str, i: usize, w: &LinkWorld) {
                 if w.endpoints.contains_key(&n) {
                     finding(file, i, "a stale-node end is still present (not destroyed)");
                 }
-                // The model residue carries no container; judge the mint's variant and identity
-                // on the destroyed end's dpni (the StaleNode mint is container-agnostic).
-                let we = end(n, DprcId::ROOT.into_inner());
+                // The model residue carries no container: the destroyed end's comes from the
+                // last world it stood in (bead dpaa2-controlplane-dla.3).
+                let Some(&container) = stood.get(&n) else {
+                    finding(file, i, "a stale-node end never stood in the run");
+                };
+                let we = end(n, container);
                 let witness =
                     VisibleEndpoint::observe(we, true).expect("a bus-visible end mints a witness");
                 if plugged().destroy_resident_stale(witness) != WireResidue::StaleNode(we) {
@@ -304,50 +308,127 @@ fn replay_wire_law(actions: &[WireAction]) -> Result<Vec<WireTransition>, &'stat
     Ok(out)
 }
 
-#[test]
-fn link_traces_replay_green() {
-    for (file, face) in TRACES {
-        let steps = parse_link_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            matches!(steps.first(), Some(LinkStep::World(w)) if w.phase == WirePhase::EndsExist),
-            "{file} ({face}): a directed run starts at the ends-exist world"
-        );
-        for (i, step) in steps.iter().enumerate() {
-            match step {
-                LinkStep::Refused => {
-                    assert_eq!(
-                        i,
-                        steps.len() - 1,
-                        "{file} ({face}): a refused (.fail) step must be terminal"
-                    );
-                    // Bind the one .fail() trace (connectAlreadyConnectedRefusedTest, cardinality-one)
-                    // to the Rust refusal: a new pairing on a held end refuses, never a silent rewire (DPRC-I5).
-                    let LinkStep::World(prev) = &steps[i - 1] else {
-                        finding(file, i, "a refused step must follow a world");
-                    };
-                    let (held_ord, peer_ord) = prev.conns[0];
-                    let held = world_end(prev, held_ord);
-                    let standing_peer = ObjectRef::new(Family::Dpni, peer_ord);
-                    let fresh = end(peer_ord + 100, held.container.into_inner());
-                    let verdict = plan_wire(
-                        LinkEndState::Resolved(held),
-                        LinkEndState::Resolved(fresh),
-                        Some(standing_peer),
-                        None,
-                    );
-                    assert!(
-                        matches!(&verdict, WirePlan::HeldByOtherPeer(r) if r.observed_peer == standing_peer),
-                        "{file} ({face}): the refused connect names the standing peer, got {verdict:?}"
-                    );
-                    assert!(
-                        !matches!(verdict, WirePlan::Connect(_)),
-                        "{file} ({face}): a held end never plans a silent connect"
-                    );
+/// The traces that end in a `.fail()` step, each a cardinality-one connect refusal: the
+/// value-less step keeps no operands, so a refused step of another kind must be named here.
+const REFUSED_TRACES: &[&str] = &["connectAlreadyConnectedRefusedTest"];
+
+/// Replays one frozen trace step by step.
+fn replay(file: &str, face: &str, json: &str) {
+    let steps = parse_link_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        matches!(steps.first(), Some(LinkStep::World(w)) if w.phase == WirePhase::EndsExist),
+        "{file} ({face}): a directed run starts at the ends-exist world"
+    );
+    assert_eq!(
+        steps.iter().any(|s| matches!(s, LinkStep::Refused)),
+        REFUSED_TRACES.contains(&file),
+        "{file} ({face}): a refused step stands exactly in the REFUSED_TRACES runs"
+    );
+    let mut stood = BTreeMap::new();
+    for (i, step) in steps.iter().enumerate() {
+        match step {
+            LinkStep::Refused => {
+                assert_eq!(
+                    i,
+                    steps.len() - 1,
+                    "{file} ({face}): a refused (.fail) step must be terminal"
+                );
+                // A new pairing on a held end refuses, never a silent rewire (DPRC-I5).
+                let LinkStep::World(prev) = &steps[i - 1] else {
+                    finding(file, i, "a refused step must follow a world");
+                };
+                if prev.conns.is_empty() {
+                    finding(file, i, "a refused connect with no held edge before it");
                 }
-                LinkStep::World(w) => check_state(file, i, w),
+                // The refused operands are not in the trace: the second peer is an end that
+                // does not stand, in the held end's container. Every end of every edge is held.
+                let fresh_ord = prev.endpoints.keys().max().map_or(0, |n| n + 1);
+                for &(x, y) in &prev.conns {
+                    for (held_ord, peer_ord) in [(x, y), (y, x)] {
+                        let held = world_end(prev, held_ord);
+                        let standing_peer = ObjectRef::new(Family::Dpni, peer_ord);
+                        let fresh = end(fresh_ord, held.container.into_inner());
+                        let verdict = plan_wire(
+                            LinkEndState::Resolved(held),
+                            LinkEndState::Resolved(fresh),
+                            Some(standing_peer),
+                            None,
+                        );
+                        assert!(
+                            matches!(&verdict, WirePlan::HeldByOtherPeer(r) if r.observed_peer == standing_peer),
+                            "{file} ({face}): the refused connect names the standing peer, got {verdict:?}"
+                        );
+                        assert!(
+                            !matches!(verdict, WirePlan::Connect(_)),
+                            "{file} ({face}): a held end never plans a silent connect"
+                        );
+                    }
+                }
+            }
+            LinkStep::World(w) => {
+                stood.extend(w.endpoints.iter().map(|(&n, e)| (n, e.container)));
+                check_state(file, i, w, &stood);
             }
         }
     }
+}
+
+#[test]
+fn link_traces_replay_green() {
+    for (file, face) in TRACES {
+        replay(file, face, &load(file));
+    }
+}
+
+/// A frozen trace with its state `at` replaced in memory.
+fn with_state(file: &str, at: usize, state: serde_json::Value) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    root["states"][at] = state;
+    root.to_string()
+}
+
+/// A refused connect after a world with no edge is not the cardinality-one refusal
+/// (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a refused connect with no held edge before it")]
+fn refused_connect_without_a_held_edge_fails_replay() {
+    let file = "connectAlreadyConnectedRefusedTest";
+    let first: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    replay(
+        file,
+        "perturbed",
+        &with_state(file, 1, first["states"][0].clone()),
+    );
+}
+
+/// A stale node names an end no world of the run holds (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a stale-node end never stood in the run")]
+fn stale_node_of_an_unknown_end_fails_replay() {
+    let file = "postBindDestroyStaleNodeTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    root["states"][1]["world"]["residues"]["#set"][0]["value"]["num"] =
+        serde_json::json!({ "#bigint": "9" });
+    replay(file, "perturbed", &root.to_string());
+}
+
+/// A `.fail()` step in a run outside `REFUSED_TRACES` fails, whatever it refused
+/// (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a refused step stands exactly in the REFUSED_TRACES runs")]
+fn refused_step_in_another_run_fails_replay() {
+    let file = "wireLifecycleTest";
+    let last = serde_json::from_str::<serde_json::Value>(&load(file)).unwrap()["states"]
+        .as_array()
+        .unwrap()
+        .len()
+        - 1;
+    let json = with_state(
+        file,
+        last,
+        serde_json::json!({ "#meta": { "index": last } }),
+    );
+    replay(file, "perturbed", &json);
 }
 
 /// The committed trace set is exactly the `TRACES` table — a dropped or unlisted trace file fails
@@ -659,4 +740,22 @@ proptest! {
             }
         }
     }
+}
+
+/// A renamed state variable fails the decode by name, never reads as a refused step; the
+/// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_world_fails_decode() {
+    let json = load("connectAlreadyConnectedRefusedTest");
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("world").unwrap();
+    state.insert("worldRenamed".to_owned(), v);
+    let err = parse_link_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`world`"), "{err}");
+    let steps = parse_link_trace(&json).unwrap();
+    assert!(
+        matches!(steps[2], LinkStep::Refused),
+        "state 2 is the `.fail()` step"
+    );
 }

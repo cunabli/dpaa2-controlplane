@@ -23,6 +23,10 @@
 //!   `Unrepresentable` ⇒ the [`dpaa2_api::families::dpni`] types of the same name;
 //! - the `CreateCfg` numeric fields ⇒ the refined range newtypes;
 //! - `primaryMac` (a six-element `List[int]`) ⇒ `MacAddr`'s octets.
+//!
+//! The rebuild-refusal machine (`dpni_rebuild.qnt`, its `World` with `createdThisRun`,
+//! `observed`, and `disposition`) has no frozen trace, so nothing replays it; its law runs
+//! only under `quint test` (bead dpaa2-controlplane-dla.3).
 
 use serde_json::Value;
 

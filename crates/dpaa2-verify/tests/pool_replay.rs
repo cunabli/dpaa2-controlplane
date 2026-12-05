@@ -27,7 +27,10 @@ use dpaa2_api::core::inventory::Ceiling;
 use dpaa2_api::families::pool_lifecycle::{
     CustodyScope, PoolCensus, PoolFamily, ShrinkBelowDraw, drift_disposition,
 };
-use dpaa2_verify::intent::pool_itf::{PoolStep, PoolWorld, parse_pool_trace};
+use dpaa2_verify::intent::pool_itf::{
+    BORN_ORDINAL, CEILING, POOL_CONTAINER, POOL_FAMILY, PoolStep, PoolWorld, parse_pool_trace,
+};
+use dpaa2_verify::itf::model_def;
 
 /// The dpbp representative family. The model's `dpbp.qnt` `CEILING = 3` is a STATIC capacity
 /// bracket the population grows into (the model carries no external drain, so `poolPopulation <
@@ -37,19 +40,19 @@ use dpaa2_verify::intent::pool_itf::{PoolStep, PoolWorld, parse_pool_trace};
 /// reproduces the model's `population < CEILING` verdict the frozen traces were cut under (no
 /// trace is re-frozen; the live-free Counted semantic is exercised by the `pool_lifecycle` unit
 /// tests and the V-CEIL-1 board suite, which the model does not represent).
-const FAMILY: PoolFamily = PoolFamily::Dpbp;
+const FAMILY: PoolFamily = POOL_FAMILY;
 
 /// The model's static capacity bracket as a [`Ceiling`] (DPBP-I7). `Observed` carries a
 /// `String` provenance so it cannot be a `const`.
 fn ceiling() -> Ceiling {
     Ceiling::Observed {
-        n: 3,
+        n: CEILING,
         provenance: "dpbp.qnt CEILING (model static bracket)".to_owned(),
     }
 }
 
-/// The DPL-born boot object present in every state (`pool_itf::BORN_ORDINAL`; `pool_lifecycle` `born`): `dpbp` at ordinal 0.
-const BORN: (dpaa2_api::core::family::Family, u32) = (dpaa2_api::core::family::Family::Dpbp, 0);
+/// The DPL-born boot object present in every state (`pool_lifecycle` `born`).
+const BORN: (dpaa2_api::core::family::Family, u32) = (POOL_FAMILY.family(), BORN_ORDINAL);
 
 /// Every committed trace under `models/traces/families/dpbp/`, with the model face it pins.
 /// The stems carry the `dpbp_lifecycle::pool_lifecycle::` prefix quint gives an inherited run.
@@ -503,4 +506,56 @@ fn decode_rejects_a_population_over_the_ceiling() {
     );
     let err = parse_pool_trace(&json).expect_err("population 4 over the ceiling must fail");
     assert!(err.contains("ceiling"), "{err}");
+}
+
+/// The reader's pool family, ceiling, container and DPL-born ordinal are the model's
+/// (`dpbp_lifecycle.qnt` import, `pool_lifecycle` `poolContainer`/`born`; bead
+/// dpaa2-controlplane-dla.3).
+#[test]
+fn pool_constants_are_the_model_facts() {
+    let path = format!(
+        "{}/../../models/families/dpbp_lifecycle.qnt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+    let binding = format!("FAMILY = {}, CEILING = {CEILING}", POOL_FAMILY.name());
+    assert!(
+        text.lines()
+            .any(|l| l.contains("import pool_lifecycle(") && l.contains(&binding)),
+        "dpbp_lifecycle.qnt does not import pool_lifecycle with `{binding}`"
+    );
+    let def =
+        |name| model_def("families/pool_lifecycle.qnt", name).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        def("poolContainer"),
+        format!(
+            "{{ fam: {}, num: {} }}",
+            POOL_CONTAINER.0.variant_name(),
+            POOL_CONTAINER.1
+        )
+    );
+    assert_eq!(
+        def("born"),
+        format!("{{ fam: FAMILY, num: {BORN_ORDINAL} }}")
+    );
+}
+
+/// A renamed state variable fails the decode by name, never reads as a refused step; the
+/// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_conv_fails_decode() {
+    let json = load("dpbp_lifecycle::pool_lifecycle::censusRefusesAtCeilingTest");
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state
+        .remove("dpbp_lifecycle::pool_lifecycle::conv")
+        .unwrap();
+    state.insert("dpbp_lifecycle::pool_lifecycle::convRenamed".to_owned(), v);
+    let err = parse_pool_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`conv`"), "{err}");
+    let steps = parse_pool_trace(&json).unwrap();
+    assert!(
+        matches!(steps[3], PoolStep::Refused),
+        "state 3 is the `.fail()` step"
+    );
 }

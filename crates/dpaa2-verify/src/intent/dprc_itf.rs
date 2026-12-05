@@ -18,6 +18,9 @@
 //!   `VfioBind` ⇒ the [`dpaa2_api::families::dprc`] enums of the same name;
 //! - `Resident { id, kind, plugged }` ⇒ a `ResidentId`-keyed `Resident` entry;
 //! - `#bigint` strings ⇒ `u32` (`itf::num`).
+//!
+//! The ghost fields `createdByUs` and `labelVoided` are not replayed: the model marks them
+//! model-only knowledge outside the Rust twin, kept so DPRC-I12 can speak in state (ADR-0002).
 
 use std::collections::BTreeMap;
 

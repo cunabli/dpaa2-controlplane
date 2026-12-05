@@ -23,16 +23,17 @@
 //!
 //! The edge refusals live on the core machine, not in `dpdmux_lifecycle`: `parse_core_trace`
 //! reads the `models/main.qnt` dpdmux edge runs (`models/traces/families/dpdmux/edges/`) down to
-//! the objects present and the edges standing, a `.fail()` step decoding to `None`.
+//! the objects present (with container and plugged flag) and the edges standing, a `.fail()`
+//! step decoding to `None`. [`crate::itf`] lists the `CoreState` part this reads.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method, ObservableSig, Refusal, SteeringOwner};
 
-use crate::itf::{field, num, obj_ref, set_items, state_var, tag};
+use crate::itf::{field, num, obj_ref, opt_obj_ref, set_items, state_var, tag, value_less};
 
 /// Where the demux or its companion dpmcp lands (`dpdmux_lifecycle.qnt` `Scope`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -323,11 +324,16 @@ pub fn parse_dpdmux_trace(json: &str) -> Result<Vec<DpdmuxWorld>, String> {
 /// One core-machine endpoint (`core/types.qnt` `Endpoint`): family, object number, port.
 pub type CoreEnd = (Family, u32, u32);
 
+/// One core-machine object (`core/types.qnt` `ObjState`): its container (`parent`) and its
+/// `plugged` flag.
+pub type CoreObj = (Option<(Family, u32)>, bool);
+
 /// The dpdmux-edge slice of one frozen `CoreState`: the objects present and the edges standing.
+/// The core machine carries no create block and no label for an object.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CoreSlice {
-    /// The objects present (`s.objs` keys).
-    pub objs: BTreeSet<(Family, u32)>,
+    /// The objects present (`s.objs`).
+    pub objs: BTreeMap<(Family, u32), CoreObj>,
     /// The standing edges (`s.conns`).
     pub conns: Vec<(CoreEnd, CoreEnd)>,
 }
@@ -338,15 +344,22 @@ fn core_end(v: &Value) -> Result<CoreEnd, String> {
 }
 
 fn core_slice(state: &Value) -> Result<Option<CoreSlice>, String> {
-    let Ok(s) = state_var(state, "s") else {
+    if value_less(state) {
         return Ok(None);
-    };
-    let mut objs = BTreeSet::new();
+    }
+    let s = state_var(state, "s")?;
+    let mut objs = BTreeMap::new();
     for entry in field(s, "objs")?["#map"]
         .as_array()
         .ok_or("objs is not a map")?
     {
-        objs.insert(obj_ref(&entry[0])?);
+        let plugged = field(&entry[1], "plugged")?
+            .as_bool()
+            .ok_or("plugged is not a bool")?;
+        objs.insert(
+            obj_ref(&entry[0])?,
+            (opt_obj_ref(field(&entry[1], "parent")?)?, plugged),
+        );
     }
     let mut conns = Vec::new();
     for conn in set_items(field(s, "conns")?)? {

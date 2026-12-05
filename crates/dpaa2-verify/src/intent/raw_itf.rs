@@ -19,7 +19,9 @@
 //!   `dpmac` int emitted as the `"dpmac.N"` string the surface reads. Fields the
 //!   model deliberately does not carry (`mac`, `mac_mode`, `dpni`) are omitted —
 //!   they are optional, and `parse.rs` defaults them exactly as the accepted-arm
-//!   model `Intent` does.
+//!   model `Intent` does. The `[intent] schema = 1` envelope is a surface fact the model
+//!   deliberately does not carry (`intent_raw.qnt` header); `parse.rs` checks it on every
+//!   replayed document (bead dpaa2-controlplane-dla.3).
 //! - the verdict: `ParseOk(Intent)` ⇒ the model `Intent` (parsed with the
 //!   `crate::intent::intent_itf` machinery), `ParseRefused(Set[RawRefusal])` ⇒ the model
 //!   refusal set. `parse.rs` short-circuits with ONE error while the model carries
@@ -678,14 +680,18 @@ fn verdict(v: &Value) -> Result<ModelVerdict, String> {
 ///
 /// Returns a description of the first structural mismatch — a trace not produced by
 /// `models/intent/raw_replay.qnt` (missing `raw`/`verdict` vars, or a tag/shape the
-/// mapping layer does not recognise).
+/// mapping layer does not recognise), or a trace with more than one state.
 pub fn parse_raw_case(json: &str) -> Result<RawCase, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let state = field(&root, "states")?
+    let states = field(&root, "states")?
         .as_array()
-        .ok_or("trace has no states")?
-        .first()
-        .ok_or("trace has no first state")?;
+        .ok_or("trace has no states")?;
+    let [state] = states.as_slice() else {
+        return Err(format!(
+            "trace has {} states, the raw model freezes one",
+            states.len()
+        ));
+    };
     Ok(RawCase {
         raw: raw_intent(field(state, "raw")?)?,
         verdict: verdict(field(state, "verdict")?)?,

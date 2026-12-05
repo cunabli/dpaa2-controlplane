@@ -25,8 +25,10 @@ use serde_json::Value;
 
 use dpaa2_api::core::family::Family;
 use dpaa2_api::plan::dispatch::{Disposition, DrawKind};
+use dpaa2_api::plan::rollback::FailurePolicy;
 
-use crate::itf::{family_of_tag, field, int64, tag};
+use crate::intent::orchestration::OrchAction;
+use crate::itf::{family_of_tag, field, int64, tag, value_less};
 
 /// Per-construct status (`pipeline.qnt` `type Status`): the four dispositions the engine observes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,6 +89,15 @@ pub struct OrchState {
     /// MC-global bp ledger, free count (`globalPoolFree`; plan-rollback design D2/D9) — the
     /// hardware pool listing that drains independently of any one container's census.
     pub global_free: i64,
+    /// The run-journal projection (`journal`; plan-rollback design D8), in execution order:
+    /// `JCreate(f)` reads as the `DoCreate(f)` that appends it, `JWire` as `DoWire`.
+    pub journal: Vec<OrchAction>,
+    /// The per-run mid-run failure policy (`policy`; plan-rollback design D6).
+    pub policy: FailurePolicy,
+    /// Typed irreversible residue, the spent dpio seats (`residue`; ADR-0003 §7).
+    pub residue: i64,
+    /// Raised by a rollback, cleared by the next observe or admit (`reverted`; ORCH-I3).
+    pub reverted: bool,
 }
 
 fn status_of(v: &Value) -> Result<Status, String> {
@@ -114,6 +125,28 @@ fn verdict_of(v: &Value) -> Result<Verdict, String> {
         "Admitted" => Verdict::Admitted,
         "AdmissionRefused" => Verdict::AdmissionRefused,
         other => return Err(format!("unknown Verdict tag `{other}`")),
+    })
+}
+
+fn policy_of(v: &Value) -> Result<FailurePolicy, String> {
+    Ok(match tag(v)? {
+        "Rollback" => FailurePolicy::Rollback,
+        "Abort" => FailurePolicy::Abort,
+        other => return Err(format!("unknown Policy tag `{other}`")),
+    })
+}
+
+/// One `JEntry` (`pipeline.qnt` `type JEntry`) as the action that appends it.
+fn journal_entry_of(v: &Value) -> Result<OrchAction, String> {
+    Ok(match tag(v)? {
+        "JCreate" => {
+            let t = tag(field(v, "value")?)?;
+            OrchAction::DoCreate(
+                family_of_tag(t).ok_or_else(|| format!("unknown family tag `{t}`"))?,
+            )
+        }
+        "JWire" => OrchAction::DoWire,
+        other => return Err(format!("unknown JEntry tag `{other}`")),
     })
 }
 
@@ -151,31 +184,47 @@ fn orch_state(s: &Value) -> Result<OrchState, String> {
         pool_free: int64(field(s, "poolFree")?)?,
         fdb_free: int64(field(s, "fdbFree")?)?,
         global_free: int64(field(s, "globalPoolFree")?)?,
+        journal: field(s, "journal")?
+            .as_array()
+            .ok_or("`journal` is not a list")?
+            .iter()
+            .map(journal_entry_of)
+            .collect::<Result<_, _>>()?,
+        policy: policy_of(field(s, "policy")?)?,
+        residue: int64(field(s, "residue")?)?,
+        reverted: bool_of(field(s, "reverted")?)?,
     })
 }
 
-/// Parses a frozen orchestration trace into its per-state [`OrchState`]s, skipping the
-/// `#meta`-only sentinel a `.fail()` step freezes (the disabled-guard marker; the `itf::state_var`
-/// doc records that shape).
+/// Parses a frozen orchestration trace into its per-state [`OrchState`]s and its refused steps.
+/// A refused step is the `#meta`-only state a `.fail()` step freezes (`itf::value_less`): it
+/// changes nothing, so it is left out of the states and named instead by the index of the
+/// decoded state it was attempted from (bead dpaa2-controlplane-dla.3).
 ///
 /// # Errors
 ///
 /// Returns a description of the first structural mismatch or unknown sum tag — a trace not
-/// produced by `pipeline.qnt` over the census-schema vocabulary.
-pub fn parse_orchestration_trace(json: &str) -> Result<Vec<OrchState>, String> {
+/// produced by `pipeline.qnt` over the census-schema vocabulary — or a refused step with no
+/// state before it.
+pub fn parse_orchestration_trace(json: &str) -> Result<(Vec<OrchState>, Vec<usize>), String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
+    let mut refused = Vec::new();
     for s in field(&root, "states")?
         .as_array()
         .ok_or("trace has no states")?
     {
-        // A `.fail()` step froze only `#meta`: no state variables, the disabled-guard sentinel.
-        if s.get("status").is_none_or(Value::is_null) {
+        if value_less(s) {
+            refused.push(
+                out.len()
+                    .checked_sub(1)
+                    .ok_or("a refused step has no state before it")?,
+            );
             continue;
         }
         out.push(orch_state(s)?);
     }
-    Ok(out)
+    Ok((out, refused))
 }
 
 // ===================== registry twin (ADR-0023 design D10/D11) =====================
@@ -223,8 +272,9 @@ fn parse_disp(s: &str) -> Result<ModelDisp, String> {
 ///
 /// # Errors
 ///
-/// Returns a description if the `TABLE` block is absent/empty or a row names an unknown family,
-/// draw kind, or disposition shape.
+/// Returns a description if the `TABLE` block is absent/empty, a line inside it other than a
+/// blank or a comment is not `Family -> Disposition`, or it names an unknown family, draw kind,
+/// or disposition shape.
 pub fn parse_model_table(qnt: &str) -> Result<Vec<(Family, ModelDisp)>, String> {
     let mut rows = Vec::new();
     let mut in_block = false;
@@ -239,18 +289,15 @@ pub fn parse_model_table(qnt: &str) -> Result<Vec<(Family, ModelDisp)>, String> 
         if t.starts_with(')') {
             break; // the Map literal's close ends the block
         }
-        let Some((lhs, rhs)) = t.split_once("->") else {
-            continue;
-        };
-        let fam_tag: String = lhs
-            .trim()
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect();
-        if fam_tag.is_empty() {
+        if t.is_empty() || t.starts_with("//") {
             continue;
         }
-        let fam = family_of_tag(&fam_tag)
+        // Any other line inside the block must read as `Family -> Disposition`.
+        let Some((lhs, rhs)) = t.split_once("->") else {
+            return Err(format!("TABLE line `{t}` is not `Family -> Disposition`"));
+        };
+        let fam_tag = lhs.trim();
+        let fam = family_of_tag(fam_tag)
             .ok_or_else(|| format!("TABLE names unknown family `{fam_tag}`"))?;
         rows.push((fam, parse_disp(rhs.trim())?));
     }
@@ -384,6 +431,13 @@ mod tests {
                 ModelDisp::Unimplemented("crypto-provisioning change (ADR-0023 D10)".to_owned())
             )
         );
+    }
+
+    #[test]
+    fn an_unreadable_table_line_fails_the_parse() {
+        let qnt_bad = TABLE_QNT.replace("    Dpbp   -> Execute(PoolDraw),\n", "    Dpbp,\n");
+        let err = parse_model_table(&qnt_bad).expect_err("a line without `->` must fail");
+        assert!(err.contains("TABLE line `Dpbp,`"), "{err}");
     }
 
     #[test]

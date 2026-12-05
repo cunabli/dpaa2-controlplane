@@ -16,6 +16,11 @@
 //!     consistent step to step and matches the model `PROBE_DRAW` constants (DPSW-I9);
 //!   - the reset facet (`mcDefaults`) and the phase vocabulary replay (DPSW-I4; DPSW-I9).
 //!
+//! The probe draw constants are compared with the frozen init pool on every run (the model's
+//! `init` is `pool = PROBE_DRAW`), and each refusal trace's expected class with the outcome the
+//! trace records; `POOL_DPBP_CEIL` is checked against the model text (bead
+//! dpaa2-controlplane-dla.3).
+//!
 //! The three property twins transcribe the model's pure operators and assert they agree with
 //! the production surface over a generated input surface: the `classify` bindability order
 //! (`dpsw_lifecycle.qnt` lines ~152-230), the census judge including the poison rule (`dpsw_lifecycle.qnt` lines
@@ -43,6 +48,15 @@ use proptest::prelude::*;
 const PROBE_DRAW_DPMCP: i64 = 1;
 const PROBE_DRAW_DPBP: i64 = 1;
 const POOL_DPBP_CEIL: i64 = 1;
+
+#[test]
+fn pool_ceiling_is_the_model_constant() {
+    assert_eq!(
+        dpaa2_verify::itf::model_def("families/dpsw_lifecycle.qnt", "POOL_DPBP_CEIL")
+            .unwrap_or_else(|e| panic!("{e}")),
+        POOL_DPBP_CEIL.to_string()
+    );
+}
 
 /// Every committed trace under `models/traces/families/dpsw/`, with the model law it pins.
 const TRACES: &[(&str, &str)] = &[
@@ -156,12 +170,32 @@ fn check_created(file: &str, i: usize, sw: &SwitchView) {
     }
 }
 
-/// The per-state conformance: a created switch is accepted-and-read-back by `DpswCfg::new`, and
-/// a refusal left nothing created.
-fn check_state(file: &str, i: usize, w: &DpswWorld) {
+/// The per-state conformance: a created switch is accepted-and-read-back by `DpswCfg::new`, a
+/// refusal left nothing created, and an absent state is one of the model's transitions out of
+/// the state before it.
+fn check_state(file: &str, i: usize, prev: Option<&DpswWorld>, w: &DpswWorld) {
     match (&w.dpsw, w.last_outcome) {
         (DpswState::Switch(sw), None) => check_created(file, i, sw),
-        (DpswState::Absent, _) => {}
+        // `createAt` refuses only over an absent switch and keeps the world; a pool step or a
+        // stutter carries the recorded refusal on. The refused cfg is not in the trace, so
+        // `DpswCfg::new` cannot re-derive the class here.
+        (DpswState::Absent, Some(r)) => {
+            if prev.is_none_or(|p| {
+                p.dpsw != DpswState::Absent || (p.last_outcome != Some(r) && p.pool != w.pool)
+            }) {
+                finding(
+                    file,
+                    i,
+                    "a refusal not recorded over an unchanged absent world",
+                );
+            }
+        }
+        // Init, a destroy, a pool step, or a stutter: none follows a recorded refusal.
+        (DpswState::Absent, None) => {
+            if prev.is_some_and(|p| p.dpsw == DpswState::Absent && p.last_outcome.is_some()) {
+                finding(file, i, "an accepted absent state no model step produces");
+            }
+        }
         (DpswState::Switch(_), Some(r)) => finding(
             file,
             i,
@@ -170,32 +204,51 @@ fn check_state(file: &str, i: usize, w: &DpswWorld) {
     }
 }
 
+/// Replays one frozen trace state by state.
+fn replay(file: &str, face: &str, json: &str) {
+    let states = parse_dpsw_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        states.len() >= 2,
+        "{file} ({face}): a directed run has at least two states"
+    );
+    assert_eq!(
+        states[0].dpsw,
+        DpswState::Absent,
+        "{file} ({face}): a directed run starts at init (Absent)"
+    );
+    assert_eq!(
+        states[0].last_outcome, None,
+        "{file} ({face}): init is Accepted"
+    );
+    assert_eq!(
+        (states[0].pool.dpmcp, states[0].pool.dpbp),
+        (PROBE_DRAW_DPMCP, PROBE_DRAW_DPBP),
+        "{file} ({face}): init pool is exactly the census (one each)"
+    );
+    for (i, w) in states.iter().enumerate() {
+        check_state(file, i, i.checked_sub(1).map(|p| &states[p]), w);
+    }
+}
+
 #[test]
 fn dpsw_traces_replay_green() {
     for (file, face) in TRACES {
-        let states = parse_dpsw_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            states.len() >= 2,
-            "{file} ({face}): a directed run has at least two states"
-        );
-        assert_eq!(
-            states[0].dpsw,
-            DpswState::Absent,
-            "{file} ({face}): a directed run starts at init (Absent)"
-        );
-        assert_eq!(
-            states[0].last_outcome, None,
-            "{file} ({face}): init is Accepted"
-        );
-        assert_eq!(
-            (states[0].pool.dpmcp, states[0].pool.dpbp),
-            (PROBE_DRAW_DPMCP, PROBE_DRAW_DPBP),
-            "{file} ({face}): init pool is exactly the census (one each)"
-        );
-        for (i, w) in states.iter().enumerate() {
-            check_state(file, i, w);
-        }
+        replay(file, face, &load(file));
     }
+}
+
+/// A refusal recorded right after a destroy is no model step: `createAt` refuses only over an
+/// absent switch, and `destroy` records `Accepted` (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a refusal not recorded over an unchanged absent world")]
+fn refusal_after_a_destroy_fails_replay() {
+    let file = "destroySoleResizePathTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    root["states"][3]["world"]["lastOutcome"] = serde_json::json!({
+        "tag": "Refused",
+        "value": { "tag": "UnbindableCfg", "value": { "#tup": [] } },
+    });
+    replay(file, "perturbed", &root.to_string());
 }
 
 /// The refusal traces leave nothing created and carry the class the model recorded — the
@@ -292,23 +345,55 @@ fn pool_arithmetic_replays_consistently() {
 #[test]
 fn reset_facet_and_phase_replay_by_vocabulary() {
     for (file, _) in TRACES {
-        let states = parse_dpsw_trace(&load(file)).unwrap();
-        for (i, w) in states.iter().enumerate() {
-            if let DpswState::Switch(sw) = &w.dpsw {
-                match sw.phase {
-                    SwitchPhase::Bound => assert_eq!(
-                        sw.mc_defaults,
-                        mc_defaults_after_reset(true),
-                        "{file} step {i}: a bound switch applies the reset facet (DPSW-I4)"
-                    ),
-                    SwitchPhase::Created | SwitchPhase::Deferred => assert!(
-                        sw.mc_defaults,
-                        "{file} step {i}: an unbound switch left MC-default state intact (DPSW-I9)"
-                    ),
-                }
+        check_reset_facet(file, &load(file));
+    }
+}
+
+/// The reset facet per state: a bound switch carries the reset of the MC-default state its
+/// last unbound state froze (bead dpaa2-controlplane-dla.3).
+fn check_reset_facet(file: &str, json: &str) {
+    let states = parse_dpsw_trace(json).unwrap();
+    let mut before = None;
+    for (i, w) in states.iter().enumerate() {
+        let DpswState::Switch(sw) = &w.dpsw else {
+            before = None;
+            continue;
+        };
+        match sw.phase {
+            SwitchPhase::Bound => assert_eq!(
+                sw.mc_defaults,
+                mc_defaults_after_reset(before.unwrap_or_else(|| finding(
+                    file,
+                    i,
+                    "a bound switch never stood unbound"
+                ))),
+                "{file} step {i}: a bound switch applies the reset facet (DPSW-I4)"
+            ),
+            SwitchPhase::Created | SwitchPhase::Deferred => {
+                assert!(
+                    sw.mc_defaults,
+                    "{file} step {i}: an unbound switch left MC-default state intact (DPSW-I9)"
+                );
+                before = Some(sw.mc_defaults);
             }
         }
     }
+}
+
+#[test]
+#[should_panic(expected = "a bound switch never stood unbound")]
+fn bound_switch_without_an_unbound_state_fails_replay() {
+    let file = "probeDrawsAndBindsTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    let states = root["states"].as_array_mut().unwrap();
+    let bound = states
+        .iter()
+        .position(|s| s["world"]["dpsw"]["value"]["phase"]["tag"] == "PhaseBound")
+        .unwrap();
+    for s in &mut states[..bound] {
+        s["world"]["dpsw"] = serde_json::json!({ "tag": "Absent", "value": { "#tup": [] } });
+    }
+    check_reset_facet(file, &root.to_string());
 }
 
 /// A transcription of the model's `classify` (`dpsw_lifecycle.qnt` `dpsw_lifecycle` lines ~208-211, on

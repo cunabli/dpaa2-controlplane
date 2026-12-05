@@ -17,11 +17,18 @@
 //!     `Execute` families with pending, never an `Unimplemented` family, and drains no plan
 //!     (ADR-0023 design D5/D8 gross draw vs re-observation);
 //!   - any trace family with no dispatch row is exactly dpmac, the twin's one sanctioned
-//!     asymmetry (ADR-0023 design D10/D11).
+//!     asymmetry (ADR-0023 design D10/D11);
+//!   - the run state (journal, policy, residue, revert flag) moves only as the model's actions
+//!     move it, a rollback re-derived from the state before it and its journal, and each refused
+//!     step re-derived from the state before it (bead dpaa2-controlplane-dla.3).
 //!
 //! The registry twin ([`row_set_findings`]) is checked against the real `pipeline.qnt` and the
 //! real dispatch table here; its negative (mutated-input) cases live beside the comparator in
 //! `src/intent/orchestration_itf.rs`.
+//!
+//! The FDB bracket's zero observed draw is not a model fact: `fdbFree` is already a free count,
+//! and the dpsw demand reaches the admission through the pending draw (bead
+//! dpaa2-controlplane-dla.3).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,8 +37,11 @@ use dpaa2_api::core::inventory::Ceiling;
 use dpaa2_api::plan::admission::{GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, FdbBudget, GlobalBudget, PoolBudget, PoolHeadroom};
 use dpaa2_api::plan::dispatch::{self, Disposition};
+use dpaa2_api::plan::rollback::FailurePolicy;
+use dpaa2_verify::intent::orchestration::{CHILD_HOMED, OrchAction, ProjectedStep, check};
 use dpaa2_verify::intent::orchestration_itf::{
-    Occupancy, OrchState, Status, Verdict, parse_orchestration_trace, row_set_findings,
+    Occupancy, OrchState, Status, Verdict, parse_model_table, parse_orchestration_trace,
+    row_set_findings,
 };
 
 /// Every committed trace under `models/traces/orchestration/`, with the behavior it pins.
@@ -82,6 +92,14 @@ fn load(file: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
 
+fn pipeline_qnt() -> String {
+    let path = format!(
+        "{}/../../models/orchestration/pipeline.qnt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
+}
+
 /// The dispatch row for family `f`, if any (dpmac has none — the sanctioned asymmetry).
 fn row_for(f: Family) -> Option<&'static Disposition> {
     dispatch::TABLE
@@ -109,6 +127,7 @@ fn rust_admits(prev: &OrchState) -> bool {
         .filter(|(f, _)| **f != Family::Dpio)
         .map(|(_, n)| *n)
         .sum();
+    // `from_pending` leaves a zero draw out; the census itself is total (checked in `replay`).
     let dpbp = base.pool.get(&Family::Dpbp).copied().unwrap_or(0);
     let dpio = base.pool.get(&Family::Dpio).copied().unwrap_or(0);
     // dpmcp stays out of the globals ledger for good (ADR-0011 listing lag), so the fold key
@@ -196,6 +215,33 @@ fn check_pair(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
         );
     }
 
+    // The model judges the verdict only at `admit`, from Unjudged, and resets it only where a run
+    // ends (`observe`, `applyRollback`, `applyAbort`), each emptying the journal. A held verdict can
+    // stop re-deriving once the environment drains a budget mid-run, so it is re-judged on the
+    // judging step only, and no other kind of step may change it (bead dpaa2-controlplane-dla.3).
+    if cur.verdict != prev.verdict {
+        if cur.verdict == Verdict::Unjudged {
+            assert!(
+                cur.journal.is_empty(),
+                "{file} step {i}: the verdict resets but the journal is not emptied"
+            );
+        } else {
+            assert_eq!(
+                prev.verdict,
+                Verdict::Unjudged,
+                "{file} step {i}: the verdict changes between two judged values"
+            );
+            assert!(
+                cur.journal == prev.journal
+                    && cur.policy == prev.policy
+                    && cur.residue == prev.residue
+                    && !cur.reverted,
+                "{file} step {i}: the judging step (`admit`) changes the run state"
+            );
+        }
+    }
+    check_run(file, i, prev, cur);
+
     // An admission refusal (the verdict turning AdmissionRefused): the refusal set is exactly the
     // drawing Execute families with pending, no Unimplemented family, and no plan is drained.
     if prev.verdict != Verdict::AdmissionRefused && cur.verdict == Verdict::AdmissionRefused {
@@ -223,54 +269,233 @@ fn check_pair(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
     }
 }
 
-#[test]
-fn orchestration_traces_replay_green() {
-    for (file, face) in TRACES {
-        let states =
-            parse_orchestration_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            states.len() >= 2,
-            "{file} ({face}): a directed run has at least two populated states"
-        );
+/// Re-derives `applyRollback` from the state before it: the reverse journal folds through
+/// `undoOne`, each undone create returning the draw the Rust [`GrossDraw`] prices for it. The
+/// Rust reversal table is not used: it reverses a child dpio, which `undoOne` keeps as residue.
+fn rolled_back(prev: &OrchState) -> OrchState {
+    let mut s = prev.clone();
+    for e in prev.journal.iter().rev() {
+        match *e {
+            OrchAction::DoWire => s.port_wired = false,
+            // Spent headroom never returns (ADR-0003 §7).
+            OrchAction::DoCreate(Family::Dpio) => s.residue += 1,
+            // A standing resident blocks its container's teardown (ORCH-I7).
+            OrchAction::DoCreate(Family::Dprc)
+                if CHILD_HOMED
+                    .iter()
+                    .any(|c| matches!(s.status[c], Status::Converged | Status::Drifted)) => {}
+            OrchAction::DoCreate(f) => {
+                let draw = GrossDraw::from_pending(&BTreeMap::from([(f, 1)]));
+                s.status.insert(f, Status::Missing);
+                *s.pending.get_mut(&f).expect("every family pends") += 1;
+                s.pool_free += draw.pool.values().sum::<i64>();
+                s.fdb_free += draw.fdb;
+                s.global_free += draw.global.get(&Family::Dpbp).copied().unwrap_or(0);
+            }
+        }
+    }
+    s.journal.clear();
+    s.verdict = Verdict::Unjudged;
+    s.reverted = true;
+    s
+}
 
-        // The run starts at init: unjudged, nothing wired, no family refused.
-        let init = &states[0];
+/// The run state per pair (plan-rollback design D5/D6/D8; bead dpaa2-controlplane-dla.3): the
+/// journal, policy, residue and revert flag move only as the model's actions move them.
+fn check_run(file: &str, i: usize, prev: &OrchState, cur: &OrchState) {
+    let steps: Vec<ProjectedStep> = cur
+        .journal
+        .iter()
+        .enumerate()
+        .map(|(index, &action)| ProjectedStep { index, action })
+        .collect();
+    if let Err(r) = check(&steps) {
+        panic!("{file} step {i}: the Rust step relation refuses the journal: {r}");
+    }
+
+    // `doRollback` fires only under the rollback policy, on an admitted run (`anyOvercommit`).
+    if !prev.reverted && cur.reverted {
         assert_eq!(
-            init.verdict,
-            Verdict::Unjudged,
-            "{file} ({face}): init is Unjudged"
+            prev.policy,
+            FailurePolicy::Rollback,
+            "{file} step {i}: a rollback under {:?}",
+            prev.policy
         );
+        assert_eq!(
+            prev.verdict,
+            Verdict::Admitted,
+            "{file} step {i}: a rollback of an unadmitted run"
+        );
+        assert_eq!(
+            cur,
+            &rolled_back(prev),
+            "{file} step {i}: the rollback re-derived from the state before it and its journal disagrees"
+        );
+        return;
+    }
+
+    // `applyCreate` and `applyWire` append exactly their entry; a run end empties the journal.
+    let mut executed: Vec<OrchAction> = prev
+        .status
+        .iter()
+        .filter(|(f, s)| **s == Status::Missing && cur.status[*f] == Status::Converged)
+        .map(|(f, _)| OrchAction::DoCreate(*f))
+        .collect();
+    if !prev.port_wired && cur.port_wired {
+        executed.push(OrchAction::DoWire);
+    }
+    if cur.journal.is_empty() && executed.is_empty() {
+        if !prev.journal.is_empty() {
+            // A run end without a revert is `observe` or `applyAbort`: the census stands.
+            let stands = OrchState {
+                journal: Vec::new(),
+                verdict: Verdict::Unjudged,
+                census_occ: cur.census_occ,
+                ..prev.clone()
+            };
+            assert_eq!(
+                cur, &stands,
+                "{file} step {i}: a run end without `reverted` changes the census"
+            );
+        }
+    } else {
+        let mut appended = prev.journal.clone();
+        appended.extend(executed);
+        assert_eq!(
+            cur.journal, appended,
+            "{file} step {i}: the journal does not append exactly the executed create or wire"
+        );
+    }
+
+    assert_eq!(
+        cur.residue, prev.residue,
+        "{file} step {i}: residue changes only on a rollback step (`undoOne`)"
+    );
+    // `observe` and `admit` clear the flag and keep the journal and policy.
+    if prev.reverted && !cur.reverted {
         assert!(
-            !init.port_wired,
-            "{file} ({face}): init leaves the port unwired"
+            cur.journal == prev.journal && cur.policy == prev.policy,
+            "{file} step {i}: `reverted` clears outside observe or admit"
         );
-        for (f, _) in dispatch::TABLE {
-            assert!(
-                !init.refused[f],
-                "{file} ({face}): init refuses {}",
+    }
+    // `setPolicy` is the only policy change, at the loop boundary before admission.
+    if cur.policy != prev.policy {
+        assert!(
+            prev.verdict == Verdict::Unjudged
+                && cur.verdict == Verdict::Unjudged
+                && cur.journal == prev.journal,
+            "{file} step {i}: the policy changes outside `setPolicy`"
+        );
+    }
+}
+
+/// A refused step (bead dpaa2-controlplane-dla.3). The trace does not name the action the model
+/// attempted, so the state before it must itself refuse a class of action the Rust side judges.
+fn check_refused(file: &str, i: usize, before: &OrchState) {
+    // A standing admission refusal fires no create and no wire (`createGuardsOn`, `wireEnabledOn`).
+    let standing = before.verdict == Verdict::AdmissionRefused;
+    if standing {
+        assert!(
+            !rust_admits(before),
+            "{file}: the refused step after state {i} stands on a refusal the Rust admission does not re-derive"
+        );
+    }
+    // A recorded whole-intent refusal leaves no refusal pass to fire (`refuseEnabledOn`).
+    let spent = dispatch::TABLE
+        .iter()
+        .filter(|(_, d)| matches!(d, Disposition::Unimplemented { .. }))
+        .all(|(f, _)| before.refused[f] && before.pending[f] == 0);
+    assert!(
+        standing || spent,
+        "{file}: the refused step after state {i} has no refusal the Rust side re-derives"
+    );
+}
+
+/// Replays one frozen trace: init, the dpmac exemption, every pair, every refused step.
+fn replay(file: &str, face: &str, json: &str) {
+    let (states, refused) =
+        parse_orchestration_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        states.len() >= 2,
+        "{file} ({face}): a directed run has at least two populated states"
+    );
+
+    // The run starts at init: unjudged, nothing wired, no family refused.
+    let init = &states[0];
+    assert_eq!(
+        init.verdict,
+        Verdict::Unjudged,
+        "{file} ({face}): init is Unjudged"
+    );
+    assert!(
+        !init.port_wired,
+        "{file} ({face}): init leaves the port unwired"
+    );
+    // `init` (`pipeline.qnt`): an empty journal under the default policy, no residue, no revert.
+    assert!(
+        init.journal.is_empty() && init.residue == 0 && !init.reverted,
+        "{file} ({face}): init carries run state"
+    );
+    assert_eq!(
+        init.policy,
+        FailurePolicy::default(),
+        "{file} ({face}): init policy is not the Rust default"
+    );
+    // The model's family maps are total over its `TABLE`: an absent family is an error, never
+    // a zero (bead dpaa2-controlplane-dla.3).
+    let fams: BTreeSet<Family> = parse_model_table(&pipeline_qnt())
+        .unwrap_or_else(|e| panic!("pipeline.qnt: {e}"))
+        .into_iter()
+        .map(|(f, _)| f)
+        .collect();
+    for (i, s) in states.iter().enumerate() {
+        for (var, keys) in [
+            ("status", s.status.keys().copied().collect::<BTreeSet<_>>()),
+            ("pending", s.pending.keys().copied().collect()),
+            ("refused", s.refused.keys().copied().collect()),
+        ] {
+            assert_eq!(
+                keys, fams,
+                "{file} ({face}) state {i}: `{var}` is not keyed by exactly the model TABLE families"
+            );
+        }
+    }
+    for (f, _) in dispatch::TABLE {
+        assert!(
+            !init.refused[f],
+            "{file} ({face}): init refuses {}",
+            f.variant_name()
+        );
+    }
+
+    // Any trace family with no dispatch row is exactly dpmac (ADR-0023 design D10/D11).
+    let seen: BTreeSet<Family> = states
+        .iter()
+        .flat_map(|s| s.status.keys().copied())
+        .collect();
+    for f in seen {
+        if row_for(f).is_none() {
+            assert_eq!(
+                f,
+                Family::Dpmac,
+                "{file} ({face}): trace family {} has no dispatch row and is not the dpmac exemption",
                 f.variant_name()
             );
         }
+    }
 
-        // Any trace family with no dispatch row is exactly dpmac (ADR-0023 design D10/D11).
-        let seen: BTreeSet<Family> = states
-            .iter()
-            .flat_map(|s| s.status.keys().copied())
-            .collect();
-        for f in seen {
-            if row_for(f).is_none() {
-                assert_eq!(
-                    f,
-                    Family::Dpmac,
-                    "{file} ({face}): trace family {} has no dispatch row and is not the dpmac exemption",
-                    f.variant_name()
-                );
-            }
-        }
+    for (i, pair) in states.windows(2).enumerate() {
+        check_pair(file, i + 1, &pair[0], &pair[1]);
+    }
+    for i in refused {
+        check_refused(file, i, &states[i]);
+    }
+}
 
-        for (i, pair) in states.windows(2).enumerate() {
-            check_pair(file, i + 1, &pair[0], &pair[1]);
-        }
+#[test]
+fn orchestration_traces_replay_green() {
+    for (file, face) in TRACES {
+        replay(file, face, &load(file));
     }
 }
 
@@ -279,14 +504,7 @@ fn orchestration_traces_replay_green() {
 /// (resource-aware-orchestration task 3.2; ADR-0023 design D10/D11).
 #[test]
 fn row_set_twin_agrees_with_the_model() {
-    let qnt = {
-        let path = format!(
-            "{}/../../models/orchestration/pipeline.qnt",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
-    };
-    let out = row_set_findings(&qnt, dpaa2_api::plan::dispatch::TABLE);
+    let out = row_set_findings(&pipeline_qnt(), dpaa2_api::plan::dispatch::TABLE);
     assert!(out.is_empty(), "the row-set twin found drift: {out:?}");
 }
 
@@ -330,6 +548,10 @@ fn census(pending: &[(Family, i64)], pool_free: i64, global_free: i64) -> OrchSt
         pool_free,
         fdb_free: 0,
         global_free,
+        journal: Vec::new(),
+        policy: FailurePolicy::Rollback,
+        residue: 0,
+        reverted: false,
     }
 }
 
@@ -350,4 +572,112 @@ fn global_row_prices_only_bp_pending() {
 fn drained_global_row_refuses_bp_pending() {
     let prev = census(&[(Family::Dpbp, 1)], 4, 0);
     assert!(!rust_admits(&prev));
+}
+
+/// A state holding variables but no `status` fails the decode by name; the value-less
+/// `.fail()` state is still dropped (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_status_fails_decode() {
+    let json = load("unimplementedRefusesTest");
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let frozen = root["states"].as_array().unwrap().len();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("status").unwrap();
+    state.insert("statusRenamed".to_owned(), v);
+    let err =
+        parse_orchestration_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`status`"), "{err}");
+    let (states, refused) = parse_orchestration_trace(&json).unwrap();
+    assert_eq!(
+        states.len(),
+        frozen - 1,
+        "only the `.fail()` state is dropped"
+    );
+    assert_eq!(
+        refused,
+        [states.len() - 1],
+        "the `.fail()` step stays named"
+    );
+}
+
+/// A frozen trace with one value changed in memory (bead dpaa2-controlplane-dla.3).
+fn perturbed(file: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    edit(&mut root["states"]);
+    root.to_string()
+}
+
+#[test]
+#[should_panic(expected = "the journal does not append exactly the executed create or wire")]
+fn removed_journal_entry_fails_replay() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[10]["journal"].as_array_mut().unwrap().remove(1);
+    });
+    replay("overcommitRollbackTest", "perturbed", &json);
+}
+
+#[test]
+#[should_panic(expected = "a run end without `reverted` changes the census")]
+fn flipped_reverted_fails_replay() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[11]["reverted"] = false.into();
+    });
+    replay("overcommitRollbackTest", "perturbed", &json);
+}
+
+#[test]
+#[should_panic(expected = "residue changes only on a rollback step")]
+fn changed_residue_fails_replay() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[12]["residue"] = serde_json::json!({ "#bigint": "2" });
+    });
+    replay("overcommitRollbackTest", "perturbed", &json);
+}
+
+#[test]
+#[should_panic(
+    expected = "the rollback re-derived from the state before it and its journal disagrees"
+)]
+fn changed_rollback_census_fails_replay() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[11]["fdbFree"] = serde_json::json!({ "#bigint": "1" });
+    });
+    replay("overcommitRollbackTest", "perturbed", &json);
+}
+
+#[test]
+fn unknown_policy_tag_fails_decode() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[0]["policy"]["tag"] = "Continue".into();
+    });
+    let err = parse_orchestration_trace(&json).expect_err("an unknown policy must fail");
+    assert!(err.contains("unknown Policy tag `Continue`"), "{err}");
+}
+
+#[test]
+#[should_panic(expected = "the verdict resets but the journal is not emptied")]
+fn verdict_change_on_a_create_step_fails_replay() {
+    let json = perturbed("overcommitRollbackTest", |s| {
+        s[4]["verdict"]["tag"] = "Unjudged".into();
+    });
+    replay("overcommitRollbackTest", "perturbed", &json);
+}
+
+#[test]
+#[should_panic(expected = "`pending` is not keyed by exactly the model TABLE families")]
+fn absent_pending_family_fails_replay() {
+    let json = perturbed("convergeTest", |s| {
+        let map = s[2]["pending"]["#map"].as_array_mut().unwrap();
+        map.retain(|e| e[0]["tag"] != "Dpbp");
+    });
+    replay("convergeTest", "perturbed", &json);
+}
+
+#[test]
+#[should_panic(expected = "stands on a refusal the Rust admission does not re-derive")]
+fn refused_step_on_an_admitting_census_fails_replay() {
+    let json = perturbed("admissionRefusesTest", |s| {
+        s[3]["poolFree"] = serde_json::json!({ "#bigint": "4" });
+    });
+    replay("admissionRefusesTest", "perturbed", &json);
 }

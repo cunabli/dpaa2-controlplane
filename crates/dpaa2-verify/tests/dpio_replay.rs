@@ -14,6 +14,9 @@
 //! A `numPriorities` outside the `1..=8` MC range has no [`Priorities`] constructor, so it
 //! fails at decode — a model↔core divergence made loud.
 //!
+//! The probe draw's family (`dpmcp`) is read against the trace on every run: the probed dpio
+//! must hold a dpmcp the frozen core state carries (bead dpaa2-controlplane-dla.3).
+//!
 //! [`Priorities`]: dpaa2_api::families::dpio::Priorities
 
 use std::collections::BTreeSet;
@@ -23,10 +26,22 @@ use dpaa2_api::families::dpio::{
 };
 use dpaa2_verify::intent::dpio_itf::{DpioStep, DpioWorld, parse_dpio_trace};
 
-/// The model's regime ceilings lifted to the Rust seat arithmetic (`dpio_lifecycle.qnt` `NUM_CPUS = 2`,
-/// `NUM_THREADS = 1`; DPIO-I2).
+/// The model's regime ceilings lifted to the Rust seat arithmetic (`dpio_lifecycle.qnt` `NUM_CPUS`,
+/// `NUM_THREADS`; DPIO-I2), checked against the model text below.
 const CPUS: i64 = 2;
 const THREADS: i64 = 1;
+
+#[test]
+fn seat_ceilings_are_the_model_constants() {
+    for (name, rust) in [("NUM_CPUS", CPUS), ("NUM_THREADS", THREADS)] {
+        assert_eq!(
+            dpaa2_verify::itf::model_def("families/dpio_lifecycle.qnt", name)
+                .unwrap_or_else(|e| panic!("{e}")),
+            rust.to_string(),
+            "{name}"
+        );
+    }
+}
 
 /// Every committed trace under `models/traces/families/dpio/`, with the model face it pins.
 const TRACES: &[(&str, &str)] = &[
@@ -265,4 +280,22 @@ fn decode_rejects_priorities_out_of_range() {
           "probed":false,"regime":{"tag":"KernelSeat","value":{"#tup":[]}}}]]}}]}"##;
     let err = parse_dpio_trace(json).expect_err("numPriorities 9 has no constructor");
     assert!(err.contains("1..=8"), "{err}");
+}
+
+/// A renamed state variable fails the decode by name, never reads as a refused step; the
+/// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
+#[test]
+fn renamed_seats_fail_decode() {
+    let json = load("seatBoundRefusedTest");
+    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("dpioSeats").unwrap();
+    state.insert("dpioSeatsRenamed".to_owned(), v);
+    let err = parse_dpio_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`dpioSeats`"), "{err}");
+    let steps = parse_dpio_trace(&json).unwrap();
+    assert!(
+        matches!(steps[3], DpioStep::Refused),
+        "state 3 is the `.fail()` step"
+    );
 }

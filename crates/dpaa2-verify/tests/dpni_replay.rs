@@ -118,7 +118,9 @@ fn from_core(handle: Option<&Dpni>, mac: MacAddr, last: DpniOutcome) -> Observed
 
 /// Drives the core refusal witness the frozen refusal names (dpni-typestate design D2): the
 /// specific refused input is not recoverable from an `Absent` world, so the conformance is
-/// the refusal vocabulary and its core disposition, exactly what the model records.
+/// the refusal vocabulary and its core disposition, exactly what the model records. The dead
+/// item is read from the trace; the queue count and the unpriced dataplane are the run
+/// bodies' inputs, which the trace does not carry.
 fn witness_refusal(file: &str, step: usize, r: DpniRefusal) {
     match r {
         // The envelope refusal (num_queues 33 > 32): an out-of-envelope count has no
@@ -165,8 +167,12 @@ fn apply(
     prev: &DpniWorld,
     next: &DpniWorld,
 ) -> (Option<Dpni>, MacAddr, DpniOutcome) {
-    // A refusal: the world is unchanged but for `lastOutcome`.
+    // A refusal: the world is unchanged but for `lastOutcome`. Every refusing create of
+    // `dpni_scenario.qnt` is guarded on an absent dpni.
     if let DpniOutcome::Refused(r) = next.last_outcome {
+        if prev.dpni != DpniPhase::Absent {
+            finding(file, step, "a refusal not recorded over an absent dpni");
+        }
         witness_refusal(file, step, r);
         return (handle, mac, DpniOutcome::Refused(r));
     }
@@ -229,38 +235,58 @@ fn apply(
     }
 }
 
+/// Replays one frozen trace through the core, step by step.
+fn replay(file: &str, face: &str, json: &str) {
+    let states = parse_dpni_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        states.len() >= 2,
+        "{file}: a directed run has at least two states"
+    );
+
+    // The Rust world starts at `init`: no dpni, a zero primary MAC.
+    let mut handle: Option<Dpni> = None;
+    let mut mac = MacAddr::ZERO;
+    let mut last = DpniOutcome::Accepted;
+    assert_eq!(
+        from_core(handle.as_ref(), mac, last),
+        from_frozen(&states[0]),
+        "{file} ({face}): initial world diverges"
+    );
+
+    for (i, next) in states.iter().enumerate().skip(1) {
+        let prev = &states[i - 1];
+        let (new_handle, new_mac, outcome) = apply(file, i, handle, mac, prev, next);
+        handle = new_handle;
+        mac = new_mac;
+        last = outcome;
+        assert_eq!(
+            from_core(handle.as_ref(), mac, last),
+            from_frozen(next),
+            "{file} ({face}): world diverges after step {i}"
+        );
+    }
+}
+
 #[test]
 fn dpni_traces_replay_green() {
     for (file, face) in TRACES {
-        let states = parse_dpni_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            states.len() >= 2,
-            "{file}: a directed run has at least two states"
-        );
-
-        // The Rust world starts at `init`: no dpni, a zero primary MAC.
-        let mut handle: Option<Dpni> = None;
-        let mut mac = MacAddr::ZERO;
-        let mut last = DpniOutcome::Accepted;
-        assert_eq!(
-            from_core(handle.as_ref(), mac, last),
-            from_frozen(&states[0]),
-            "{file} ({face}): initial world diverges"
-        );
-
-        for (i, next) in states.iter().enumerate().skip(1) {
-            let prev = &states[i - 1];
-            let (new_handle, new_mac, outcome) = apply(file, i, handle, mac, prev, next);
-            handle = new_handle;
-            mac = new_mac;
-            last = outcome;
-            assert_eq!(
-                from_core(handle.as_ref(), mac, last),
-                from_frozen(next),
-                "{file} ({face}): world diverges after step {i}"
-            );
-        }
+        replay(file, face, &load(file));
     }
+}
+
+/// A refusal recorded over a created dpni is no model step, even with the world unchanged
+/// (bead dpaa2-controlplane-dla.3).
+#[test]
+#[should_panic(expected = "a refusal not recorded over an absent dpni")]
+fn refusal_over_a_created_dpni_fails_replay() {
+    let file = "scenarioPrimaryMacMutationTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    root["states"][2]["world"]["primaryMac"] = root["states"][1]["world"]["primaryMac"].clone();
+    root["states"][2]["world"]["lastOutcome"] = serde_json::json!({
+        "tag": "Refused",
+        "value": { "tag": "RangeViolation", "value": { "#tup": [] } },
+    });
+    replay(file, "perturbed", &root.to_string());
 }
 
 /// A tampered expectation must break the diff — the replay is load-bearing, not a rubber
