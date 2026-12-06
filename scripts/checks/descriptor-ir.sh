@@ -39,8 +39,9 @@ fail() {
 
 command -v python3 >/dev/null 2>&1 || fail "python3 not found"
 command -v cue >/dev/null 2>&1 || fail "cue not found on PATH"
-restool="${root%/*/*}/src/restool"
-[ -d "$restool/mc_v10" ] || fail "restool tree not found at $restool (mc_census.py --evidence reads it)"
+# RESTOOL_PATH names the restool source tree when the checkout is not its sibling (a git worktree).
+restool="${RESTOOL_PATH:-${root%/*/*}/src/restool}"
+[ -d "$restool/mc_v10" ] || fail "restool tree not found at $restool; set RESTOOL_PATH to the restool source tree (mc_census.py --evidence reads it)"
 
 cd "$data"
 
@@ -102,9 +103,9 @@ cue export ./dpaa2/lx2160a --out json --force --outfile dpaa2/lx2160a/gen/lx2160
   fail "cue export ./dpaa2/lx2160a"
 
 # --extract stays a manual step: it reads the out-of-repo vendor trees.
-python3 -I "$root/models/helpers/mc_census.py" --evidence >/dev/null ||
+python3 -I "$root/models/helpers/mc_census.py" --restool "$restool" --evidence >/dev/null ||
   fail "mc_census.py --evidence"
-python3 -I "$root/models/helpers/mc-ioctl-policy.py" >/dev/null ||
+python3 -I "$root/models/helpers/mc-ioctl-policy.py" --restool "$restool" >/dev/null ||
   fail "mc-ioctl-policy.py render"
 
 generated="../docs/baseline/mc-ioctl-policy.md ../models/core/ioctl_policy.qnt"
