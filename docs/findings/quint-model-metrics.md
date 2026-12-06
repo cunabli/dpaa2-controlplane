@@ -251,6 +251,11 @@ The dpdmux lifecycle line is bead dpaa2-controlplane-t799.8.4: the world
 record gains a field that holds the request of a refused create and the
 intent of every drift judgment, accepted or refused.
 
+The dpseci lifecycle has no line: bead dpaa2-controlplane-t799.8.5 gives its
+world record a field that holds the cfg of a refused create, but the machine
+has no `model:verify` script and no Apalache target, so the helper measures
+nothing for it.
+
 ## Final table on quint 0.35.0 / Apalache 0.62.4
 
 Bead dpaa2-controlplane-qhb re-ran the helper on the bumped pins, with the
