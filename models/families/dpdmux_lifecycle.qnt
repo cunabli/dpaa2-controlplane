@@ -230,11 +230,18 @@ module dpdmux_lifecycle {
 
   type Exit = ExitOk | ExitErr
 
+  // What the last recorded outcome was judged on, so a trace says what was
+  // refused or judged, not only the verdict (bead dpaa2-controlplane-t799.8.4).
+  // CreateAttempt beside a refused create; DriftJudgment beside every drift
+  // judgment, accepted or refused; NoAttempt beside every other outcome.
+  type Attempt = NoAttempt | CreateAttempt(CreateRequest) | DriftJudgment(CreateCfg)
+
   type World = {
     demux: DemuxState,
     belief: Belief,
     lastExit: Exit,
     lastOutcome: Outcome,
+    lastAttempt: Attempt,
     lastStep: Step,
   }
 
@@ -245,6 +252,7 @@ module dpdmux_lifecycle {
     belief: BeliefUnknown,
     lastExit: ExitOk,
     lastOutcome: Accepted,
+    lastAttempt: NoAttempt,
     lastStep: { executor: ExecNone, kind: KInit },
   }
 
@@ -267,7 +275,7 @@ module dpdmux_lifecycle {
   // ---- transitions ----
 
   // The create face (restool create): accepted only for a request classify
-  // accepts, else refused by name with nothing created.
+  // accepts, else refused by name with nothing created and the request recorded.
   action createAt(req: CreateRequest): bool = all {
     world.demux == Absent,
     val step = { executor: ExecRestool, kind: KCreate }
@@ -280,12 +288,14 @@ module dpdmux_lifecycle {
             belief: BeliefUnknown,
             lastExit: ExitOk,
             lastOutcome: Accepted,
+            lastAttempt: NoAttempt,
             lastStep: step,
           }
       | Refused(r) =>
           world' = world
             .with("lastExit", ExitErr)
             .with("lastOutcome", Refused(r))
+            .with("lastAttempt", CreateAttempt(req))
             .with("lastStep", step)
     },
   }
@@ -304,6 +314,7 @@ module dpdmux_lifecycle {
             .with("belief", BeliefUnknown)
             .with("lastExit", ExitOk)
             .with("lastOutcome", Accepted)
+            .with("lastAttempt", NoAttempt)
             .with("lastStep", { executor: ExecRestool, kind: KDestroy })
     } }
 
@@ -316,7 +327,8 @@ module dpdmux_lifecycle {
     .with("lastStep", { executor: ExecRestool, kind: KObserve })
 
   // The in-place drift judgment against an intent (DPDMUX-I4): immutable
-  // drift is a typed refusal and the world is untouched — no repair exists;
+  // drift is a typed refusal and the world is untouched but for the recorded
+  // outcome and judged intent — no repair exists;
   // a moved default_if is tolerated (the steering owner's attribute; our
   // tool issues no default_if setter, design non-goal).
   action judgeDriftAt(intent: CreateCfg): bool =
@@ -327,6 +339,7 @@ module dpdmux_lifecycle {
             .with("lastOutcome",
                   if (classifyDrift(intent, liveCfg(d)) == ImmutableDriftSeen) Refused(ImmutableDrift)
                   else Accepted)
+            .with("lastAttempt", DriftJudgment(intent))
             .with("lastStep", { executor: ExecRestool, kind: KObserve })
     } }
 
