@@ -4,7 +4,7 @@
 //! re-derived from `createGuardsOn`/`wireEnabledOn` against the journal fold, never read from
 //! the trace (process rule 6).
 //!
-//! The lift is the model's own journal projection (`pipeline.qnt:83` `JEntry`): only
+//! The lift is the model's own journal projection (`pipeline.qnt` `JEntry`): only
 //! `applyCreate` and `applyWire` append, so every create record lifts to `doCreate(f)` and a
 //! switch-port edge to `doWire`. Plain edges and binds are projected out by the model; they are
 //! carried as typed skips, never dropped silently (trace-consolidation design D7). The census projection emits no
@@ -14,7 +14,7 @@
 //! no journaled artifact, and status, pending, refusals, budgets, and occupancy are never
 //! journaled, so their conjuncts are honest-unknown (trace-consolidation design, Risks:
 //! under-determined fields compare as honest-unknown, never defaulted). The fold covers one run
-//! with no rollback inside it: a rollback ends the run (`pipeline.qnt:464` `undoOne`). A step
+//! with no rollback inside it: a rollback ends the run (`pipeline.qnt` `undoOne`). A step
 //! refuses iff some conjunct is false; it admits with its unknown conjuncts named.
 
 use std::collections::BTreeSet;
@@ -25,7 +25,7 @@ use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 
 use crate::board::adapter::Family;
 
-/// `CHILD_HOMED` (`pipeline.qnt:111`): the families whose create waits on the container dprc.
+/// `CHILD_HOMED` (`pipeline.qnt`): the families whose create waits on the container dprc.
 /// The one Rust copy, checked against the model text (bead dpaa2-controlplane-dla.3).
 pub const CHILD_HOMED: [Family; 5] = [
     Family::Dpni,
@@ -35,21 +35,21 @@ pub const CHILD_HOMED: [Family; 5] = [
     Family::Dpmcp,
 ];
 
-/// `GLOBAL_ROWS` (`pipeline.qnt:174`): the families whose create draws the MC-global bp row.
+/// `GLOBAL_ROWS` (`pipeline.qnt`): the families whose create draws the MC-global bp row.
 /// Checked against the model text (bead dpaa2-controlplane-dla.3).
 const GLOBAL_ROWS: [Family; 2] = [Family::Dpbp, Family::Dpdmux];
 
-/// An orchestration action the journal projection reaches (`pipeline.qnt:521` `doCreate`,
-/// `pipeline.qnt:525` `doWire`). It carries no verbs: the census projection emits none.
+/// An orchestration action the journal projection reaches (`pipeline.qnt` `doCreate`,
+/// `pipeline.qnt` `doWire`). It carries no verbs: the census projection emits none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrchestrationAction {
-    /// `doCreate(f)`, the step that appends `JCreate(f)` (`pipeline.qnt:408` `applyCreate`).
+    /// `doCreate(f)`, the step that appends `JCreate(f)` (`pipeline.qnt` `applyCreate`).
     DoCreate(Family),
-    /// `doWire`, the step that appends `JWire` (`pipeline.qnt:446` `applyWire`).
+    /// `doWire`, the step that appends `JWire` (`pipeline.qnt` `applyWire`).
     DoWire,
 }
 
-/// One lifted step: its journal position and the action it projects to (`pipeline.qnt:83`).
+/// One lifted step: its journal position and the action it projects to (`pipeline.qnt` `JEntry`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectedStep {
     /// The record's position in the journal.
@@ -58,7 +58,7 @@ pub struct ProjectedStep {
     pub action: OrchestrationAction,
 }
 
-/// A journal record the model's projection leaves out (`pipeline.qnt:80-83`): a plain edge or
+/// A journal record the model's projection leaves out (`pipeline.qnt` `JEntry`): a plain edge or
 /// a bind, which `JEntry` does not journal. Faithful, not lossy (trace-consolidation design D7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectedOut {
@@ -78,7 +78,7 @@ pub struct Projection {
     pub skipped: Vec<ProjectedOut>,
 }
 
-/// Lifts `journal` through the model's journal projection (`pipeline.qnt:83` `JEntry`; ADR-0025
+/// Lifts `journal` through the model's journal projection (`pipeline.qnt` `JEntry`; ADR-0025
 /// §1). Every record lands in one of the two lists, so the lift is total.
 #[must_use]
 pub fn lift(journal: &RunJournal) -> Projection {
@@ -116,7 +116,7 @@ pub fn lift(journal: &RunJournal) -> Projection {
 /// (trace-consolidation design, Risks; ADR-0025 §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UnknownConjunct {
-    /// `verdict == Admitted` (`pipeline.qnt:241`, `pipeline.qnt:295`): admission is pure.
+    /// `verdict == Admitted` (`pipeline.qnt` `createGuardsOn`, `wireEnabledOn`): admission is pure.
     Verdict,
     /// `status.get(f) == Missing` on a create, `status.get(Dpsw) == Converged` on the wire.
     Status(Family),
@@ -124,17 +124,17 @@ pub enum UnknownConjunct {
     Pending(Family),
     /// `not(refused.get(f))` (`createGuardsOn`).
     Refused(Family),
-    /// `companionsReady` (`pipeline.qnt:197`): the dpni waits on its dpbp converging.
+    /// `companionsReady` (`pipeline.qnt`): the dpni waits on its dpbp converging.
     Companion,
-    /// `containmentReady` (`pipeline.qnt:203`): a child-homed family waits on its dprc.
+    /// `containmentReady` (`pipeline.qnt`): a child-homed family waits on its dprc.
     Containment,
-    /// `poolFree > 0` (`pipeline.qnt:179` `budgetOkOn`, `PoolDraw`).
+    /// `poolFree > 0` (`pipeline.qnt` `budgetOkOn`, `PoolDraw`).
     PoolBudget,
     /// `fdbFree > 0` (`budgetOkOn`, `FdbDraw`).
     FdbBudget,
     /// `drawsGlobal(f) implies globalPoolFree > 0` (`budgetOkOn`).
     GlobalBudget,
-    /// `noUnimplementedPendingOn` (`pipeline.qnt:238`).
+    /// `noUnimplementedPendingOn` (`pipeline.qnt`).
     UnimplementedPending,
     /// `not(portWired)` (`wireEnabledOn`) before the run journals a wire: a prior run may have
     /// wired the port.
@@ -166,9 +166,9 @@ impl fmt::Display for UnknownConjunct {
 /// D6; ADR-0025 §2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefusalReason {
-    /// The family has no `TABLE` row (`pipeline.qnt:94`), so `doCreate(f)` is never enabled.
+    /// The family has no `TABLE` row (`pipeline.qnt` `TABLE`), so `doCreate(f)` is never enabled.
     NoTableRow(Family),
-    /// `isCreate(f)` (`pipeline.qnt:162`) is false: the row is `Unimplemented(trigger)`.
+    /// `isCreate(f)` (`pipeline.qnt` `isCreate`) is false: the row is `Unimplemented(trigger)`.
     Unimplemented {
         /// The created family.
         fam: Family,
@@ -249,7 +249,7 @@ impl fmt::Display for Refusal {
 }
 
 /// Re-runs the orchestration step relation over `steps`, folding the run's wires
-/// (`pipeline.qnt:241` `createGuardsOn`, `pipeline.qnt:295` `wireEnabledOn`; ADR-0025 §2; rule 6).
+/// (`pipeline.qnt` `createGuardsOn`, `wireEnabledOn`; ADR-0025 §2; rule 6).
 ///
 /// # Errors
 ///
@@ -302,7 +302,7 @@ fn draw_of(fam: Family) -> Result<DrawKind, RefusalReason> {
     }
 }
 
-/// `createGuardsOn` (`pipeline.qnt:241`): only `isCreate` is journal-determined.
+/// `createGuardsOn` (`pipeline.qnt`): only `isCreate` is journal-determined.
 fn create(fam: Family) -> Result<Vec<UnknownConjunct>, RefusalReason> {
     let draw = draw_of(fam)?;
     let mut unknowns = vec![
@@ -329,8 +329,8 @@ fn create(fam: Family) -> Result<Vec<UnknownConjunct>, RefusalReason> {
     Ok(unknowns)
 }
 
-/// `wireEnabledOn` (`pipeline.qnt:295`), then `applyWire`: `WANT_PORT` is statically true
-/// (`pipeline.qnt:115`) and `not(portWired)` is determined once the run journals a wire.
+/// `wireEnabledOn` (`pipeline.qnt`), then `applyWire`: `WANT_PORT` is statically true
+/// (`pipeline.qnt` `WANT_PORT`) and `not(portWired)` is determined once the run journals a wire.
 fn wire(wired: &mut bool) -> Result<Vec<UnknownConjunct>, RefusalReason> {
     if *wired {
         return Err(RefusalReason::PortWired);

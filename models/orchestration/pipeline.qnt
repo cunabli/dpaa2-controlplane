@@ -2,7 +2,12 @@
 // resource-aware-orchestration change design D1). Actions are the engine's
 // passes plus an observation action, an adversarial environment action, and a
 // rollback action over a run-journal projection (the executed creates of the
-// current loop, in execution order; plan-rollback design D8). The
+// current loop, in execution order; plan-rollback design D8). The environment may
+// refuse an undo, so a rollback can leave an object standing; an undo of an object
+// already pruned in the run refunds nothing (bead dpaa2-controlplane-t799.8.2). Runs
+// announce the pass a refused or judging step is and the guard conditions that block
+// it (`announcePass`, checked against `blockersOn`), so a trace names both (bead
+// dpaa2-controlplane-t799.8.2). The
 // state is the census-schema projection (ADR-0023 design D11), NOT the core
 // object machine — per-construct status, the switch-port edge, dpmac driver
 // occupancy, the two board-proven budget counts (container pools, dpsw FDB), and
@@ -146,6 +151,15 @@ module orchestration {
   // Set by a rollback, cleared by the re-admission (`observe`/`admit`): forbids any
   // re-dispatch of a rolled-back run before it is re-judged (ORCH-I3 restated, no oscillation).
   var reverted: bool
+  // The families whose create, made in this run, the environment will refuse to undo
+  // (bead dpaa2-controlplane-t799.8.2): a refused undo leaves the object standing.
+  var undoRefused: Set[Family]
+
+  // The pass a run announces just before a refused or judging step, with the guard
+  // conditions that block it (bead dpaa2-controlplane-t799.8.2). Every action but
+  // `announcePass` clears it, so an attempt shows only right after the announce.
+  type Attempt = NoAttempt | PassAttempt({ pass: Pass, because: Set[Blocker] })
+  var lastAttempt: Attempt
 
   // The vars bundled as one record (ADR-0023 design D11): the pure pass
   // twins and the ORCH-I6 pairwise diamond read and transform `State`, and `cur`
@@ -156,14 +170,14 @@ module orchestration {
     occ: Occupancy, censusOcc: Occupancy, portWired: bool,
     poolFree: int, globalPoolFree: int, fdbFree: int, verdict: Verdict, refused: Family -> bool,
     journal: List[JEntry], policy: Policy, residue: int, reverted: bool,
-    parent: Family -> Container,
+    parent: Family -> Container, undoRefused: Set[Family],
   }
   val cur: State = {
     status: status, pending: pending, occ: occ, censusOcc: censusOcc,
     portWired: portWired, poolFree: poolFree, globalPoolFree: globalPoolFree, fdbFree: fdbFree,
     verdict: verdict, refused: refused,
     journal: journal, policy: policy, residue: residue, reverted: reverted,
-    parent: parent,
+    parent: parent, undoRefused: undoRefused,
   }
 
   // ---- family-table helpers (ADR-0023 design D10/D11) ----
@@ -368,6 +382,8 @@ module orchestration {
     residue' = 0,
     reverted' = false,
     parent' = TABLE_FAMS.mapBy(f => if (CHILD_HOMED.contains(f)) Child else Root),
+    undoRefused' = Set(),
+    lastAttempt' = NoAttempt,
   }
 
   // ---- observation (the loop boundary) ----
@@ -383,6 +399,7 @@ module orchestration {
     // A new loop is a new run: empty journal, revert flag cleared. Residue is grow-only
     // across loops (plan-rollback design D5); the policy persists until re-chosen.
     journal' = [], reverted' = false, policy' = policy, residue' = residue, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // ---- admission (ADR-0023 design D5/D8: gross draw vs observed headroom) ----
@@ -406,6 +423,7 @@ module orchestration {
       // Admission is the re-judgement: it clears the revert flag (the drained budget is
       // re-judged here), carrying the journal/policy/residue (plan-rollback design D8).
       journal' = journal, policy' = policy, residue' = residue, reverted' = false, parent' = parent,
+      undoRefused' = undoRefused, lastAttempt' = NoAttempt,
     }
   }
 
@@ -471,11 +489,16 @@ module orchestration {
   //   - JWire returns nothing (a wire draws no FDB unit, V-DPSW-2). It clears the edge only when
   //     this journal also holds the dpsw create, whose teardown severs it; on an earlier dpsw the
   //     edge stays wired, as the engine reports it unreversed (rollback_exec.rs `execute`);
-  //   - a pool create placed in the root is irreversible residue: the kernel allocator claims it
-  //     and only a reboot returns it (ADR-0020 decisions 1-2; ADR-0003 section 7 for the dpio seat),
-  //     so its object, drawn-down plan and budgets stand;
-  //   - every other create is destroyed: status back to Missing, plan entry restored, budget
-  //     draw returned (a dpio returns no pool draw, as it never drew one).
+  //   - a create is checked in this order (bead dpaa2-controlplane-t799.8.2):
+  //     1. a pool create placed in the root is irreversible residue: the kernel allocator claims
+  //        it and only a reboot returns it (ADR-0020 decisions 1-2; ADR-0003 section 7 for the
+  //        dpio seat), so its object, drawn-down plan and budgets stand; no undo verb is sent;
+  //     2. an object already gone (pruned in this run) stays gone: its destroy fails and nothing
+  //        is refunded, as its prune already returned the draw;
+  //     3. a refused undo (`undoRefused`) leaves the object standing;
+  //     4. a dprc with a live resident stands, as it cannot be destroyed under one;
+  //     5. every other create is destroyed: status back to Missing, plan entry restored, budget
+  //        draw returned (a dpio returns no pool draw, as it never drew one).
   pure def undoOne(s: State, e: JEntry): State =
     match e {
       | JWire =>
@@ -486,8 +509,11 @@ module orchestration {
         val f = c.family
         if (execKind(f) == Some(PoolDraw) and c.parent == Root)
           { ...s, residue: s.residue + 1 }
+        else if (s.status.get(f) == Missing)
+          s
+        else if (s.undoRefused.contains(f))
+          s
         else if (f == Dprc and childLive(s.status, s.parent))
-          // Unreached: the model has no refused undo; bead dpaa2-controlplane-t799.8 models it.
           s
         else
           { ...s,
@@ -509,12 +535,12 @@ module orchestration {
   // revert flag raised so no re-dispatch slips through before the next admission re-judges.
   pure def applyRollback(s: State): State =
     val undone = reversed(s.journal).foldl(s, (acc, e) => undoOne(acc, e))
-    { ...undone, journal: [], verdict: Unjudged, reverted: true }
+    { ...undone, journal: [], verdict: Unjudged, reverted: true, undoRefused: Set() }
 
   // Abort (plan-rollback design D6): stop, keep the executed prefix on the board, end the
   // run so the next loop re-judges. No undo, no residue — the prefix is left standing.
   pure def applyAbort(s: State): State = { ...s,
-    journal: [], verdict: Unjudged, reverted: false,
+    journal: [], verdict: Unjudged, reverted: false, undoRefused: Set(),
   }
 
   // Commit a twin's resulting `State` onto the model vars (ADR-0023 design D11).
@@ -534,6 +560,8 @@ module orchestration {
     residue' = ns.residue,
     reverted' = ns.reverted,
     parent' = ns.parent,
+    undoRefused' = ns.undoRefused,
+    lastAttempt' = NoAttempt,
   }
 
   action doCreate(f: Family): bool = all { execEnabled(f), commitState(applyCreate(cur, f)) }
@@ -561,6 +589,7 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // The plan places a missing construct of a `PLAN_PLACED` family in the root or in the child
@@ -575,6 +604,7 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // ---- environment adversary (ADR-0023 design D7) ----
@@ -589,6 +619,7 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // A driver releases the dpmac back to free.
@@ -599,6 +630,7 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // The switch driver takes over the dpmac once the port is wired (the handover
@@ -610,6 +642,7 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // A converged construct drifts under the environment (spec scenario: the
@@ -623,6 +656,7 @@ module orchestration {
     pending' = pending, occ' = occ, censusOcc' = censusOcc, portWired' = portWired,
     poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // The environment withdraws an intent's claim on a converged construct, orphaning it
@@ -634,6 +668,7 @@ module orchestration {
     pending' = pending, occ' = occ, censusOcc' = censusOcc, portWired' = portWired,
     poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // A concurrent writer eats free budget headroom (never below zero — the board
@@ -644,12 +679,14 @@ module orchestration {
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
   action envEatFdb = all {
     fdbFree > 0, fdbFree' = fdbFree - 1,
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
   }
 
   // A create in another container draws the MC-global pool without moving the root
@@ -660,6 +697,21 @@ module orchestration {
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
     portWired' = portWired, poolFree' = poolFree, fdbFree' = fdbFree, verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
+  }
+
+  // The environment will refuse the undo of a create made in this run (bead
+  // dpaa2-controlplane-t799.8.2): a later rollback leaves that object standing, as the
+  // engine reports a failed undo unreversed and moves on (rollback_exec.rs `execute`).
+  action envRefuseUndo(f: Family): bool = all {
+    journal.foldl(false, (found, x) => found or (match x { | JCreate(c) => c.family == f | JWire => false })),
+    not(undoRefused.contains(f)),
+    undoRefused' = undoRefused.union(Set(f)),
+    status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
+    portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
+    verdict' = verdict, refused' = refused,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    lastAttempt' = NoAttempt,
   }
 
   action stutter = all {
@@ -667,6 +719,21 @@ module orchestration {
     portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
     verdict' = verdict, refused' = refused,
     journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused, lastAttempt' = NoAttempt,
+  }
+
+  // Records the pass the next step is and the guard conditions that block it, and leaves
+  // every other variable unchanged (bead dpaa2-controlplane-t799.8.2). It fires only when
+  // the claim is exactly what `blockersOn` computes. Runs call it; `step` does not.
+  action announcePass(p: Pass, because: Set[Blocker]): bool = all {
+    because != Set(),
+    blockersOn(cur, p) == because,
+    lastAttempt' = PassAttempt({ pass: p, because: because }),
+    status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,
+    portWired' = portWired, poolFree' = poolFree, globalPoolFree' = globalPoolFree, fdbFree' = fdbFree,
+    verdict' = verdict, refused' = refused,
+    journal' = journal, policy' = policy, residue' = residue, reverted' = reverted, parent' = parent,
+    undoRefused' = undoRefused,
   }
 
   action doEnv = any {
@@ -674,6 +741,7 @@ module orchestration {
     nondet f = TABLE_FAMS.oneOf() envDrift(f),
     nondet f = TABLE_FAMS.oneOf() envOrphan(f),
     envEatPool, envEatFdb, envEatGlobalPool,
+    nondet f = TABLE_FAMS.oneOf() envRefuseUndo(f),
   }
 
   action step = any {
@@ -744,10 +812,19 @@ module orchestration {
       (parent.get(f) == Child and (status.get(f) == Converged or status.get(f) == Drifted))
         implies status.get(Dprc) == Converged)
 
-  // Apalache-marked subset (ladder bounds): I1, I2, I3, I5, I7. ORCH-I4 (bounded
+  // BLOCKERS_EXACT keeps the named blockers tied to the real guards (bead
+  // dpaa2-controlplane-t799.8.2): a pass is enabled exactly when `blockersOn` names no
+  // blocker, and a create overcommits exactly when the budget is its only blocker. So a
+  // run's announced claim cannot drift from what the guards decide.
+  val BLOCKERS_EXACT: bool = and {
+    PASS_ALPHABET.forall(p => passEnabled(cur, p) == (blockersOn(cur, p) == Set())),
+    TABLE_FAMS.forall(f => overcommitAt(cur, f) == (blockersOn(cur, PCreate(f)) == Set(BudgetShort))),
+  }
+
+  // Apalache-marked subset (ladder bounds): I1, I2, I3, I5, I7 and BLOCKERS_EXACT. ORCH-I4 (bounded
   // convergence) is liveness, witnessed by `convergeTest`; ORCH-I6 (confluence)
   // is `ORCH_I6_pairwise` below — simulator-only, deliberately NOT a conjunct here.
-  val stateInvariants: bool = and { ORCH_I1, ORCH_I2, ORCH_I3, ORCH_I5, ORCH_I7 }
+  val stateInvariants: bool = and { ORCH_I1, ORCH_I2, ORCH_I3, ORCH_I5, ORCH_I7, BLOCKERS_EXACT }
 
   // ---- ORCH-I6 confluence (bounded pairwise, simulator-first) ----
   // ADR-0023 design "ORCH-I6" / resource-aware-orchestration task 7.1. The
@@ -773,6 +850,55 @@ module orchestration {
       | PRefuse(f) => refuseEnabledOn(s, f)
       | PWire => wireEnabledOn(s)
     }
+
+  // One named guard condition per variant (bead dpaa2-controlplane-t799.8.2), in the order
+  // of the guard it comes from; refuse reuses NothingPending and FamilyRefused, wire reuses NotAdmitted.
+  type Blocker =
+    | NotAdmitted | NoCreatePass | NotMissing | NothingPending | FamilyRefused
+    | CompanionsNotReady | ContainerNotReady | BudgetShort | UnimplementedPending
+    | NotDrifted
+    | NotOrphan | RootPoolObject | ResidentsStand
+    | NotUnimplemented
+    | PortNotWanted | PortWired | SwitchNotConverged | DpmacNotFree
+
+  // The guard conditions of pass p that are false in s (bead dpaa2-controlplane-t799.8.2):
+  // each condition mirrors one conjunct of `createGuardsOn`, `reconcileEnabledOn`,
+  // `pruneEnabledOn`, `refuseEnabledOn` or `wireEnabledOn`, next to its variant.
+  pure def blockersOn(s: State, p: Pass): Set[Blocker] =
+    val checks: Set[(bool, Blocker)] = match p {
+      | PCreate(f) => Set(
+          (s.verdict == Admitted, NotAdmitted),
+          (isCreate(f), NoCreatePass),
+          (s.status.get(f) == Missing, NotMissing),
+          (s.pending.get(f) > 0, NothingPending),
+          (not(s.refused.get(f)), FamilyRefused),
+          (companionsReady(f, s.status), CompanionsNotReady),
+          (containmentReady(f, s.status, s.parent), ContainerNotReady),
+          (budgetOkOn(s, f), BudgetShort),
+          (noUnimplementedPendingOn(s), UnimplementedPending),
+        )
+      | PReconcile(f) => Set(
+          (s.status.get(f) == Drifted, NotDrifted),
+        )
+      | PPrune(f) => Set(
+          (s.status.get(f) == Orphan, NotOrphan),
+          (not(execKind(f) == Some(PoolDraw) and s.parent.get(f) == Root), RootPoolObject),
+          ((f == Dprc) implies TABLE_FAMS.forall(c => s.parent.get(c) == Child implies s.status.get(c) == Missing), ResidentsStand),
+        )
+      | PRefuse(f) => Set(
+          (isUnimplemented(f), NotUnimplemented),
+          (s.pending.get(f) > 0, NothingPending),
+          (not(s.refused.get(f)), FamilyRefused),
+        )
+      | PWire => Set(
+          (s.verdict == Admitted, NotAdmitted),
+          (WANT_PORT, PortNotWanted),
+          (not(s.portWired), PortWired),
+          (s.status.get(Dpsw) == Converged, SwitchNotConverged),
+          (s.occ == Free, DpmacNotFree),
+        )
+    }
+    checks.filter(((holds, _)) => not(holds)).map(((_, b)) => b)
 
   pure def passApply(s: State, p: Pass): State =
     match p {
@@ -856,12 +982,17 @@ module orchestration {
   // ORCH-I3 admission refuses the gross draw: the environment eats the pool
   // headroom before admission, so the over-budget intent refuses whole and typed
   // and no verb dispatches (ADR-0023 design D8 gross draw).
+  // The dpseci refusal and the root placement clear every other blocker, so only the
+  // admission refusal stops the create (ruling R-QLM-55, bead dpaa2-controlplane-t799.8.2).
   run admissionRefusesTest =
     init
+      .then(doRefuse(Dpseci))
+      .then(setParent(Dpbp, Root))
       .then(envEatPool)
       .then(envEatPool)
       .then(admit)
       .expect(verdict == AdmissionRefused and refused.get(Dpbp))
+      .then(announcePass(PCreate(Dpbp), Set(NotAdmitted, FamilyRefused)))
       .then(doCreate(Dpbp).fail())
 
   // ORCH-I3 stable refusal: a refused intent re-observed and re-judged against
@@ -883,6 +1014,7 @@ module orchestration {
     init
       .then(doRefuse(Dpseci))
       .expect(refused.get(Dpseci) and pending.get(Dpseci) == 0)
+      .then(announcePass(PRefuse(Dpseci), Set(NothingPending, FamilyRefused)))
       .then(doRefuse(Dpseci).fail())
 
   // Spec scenario — the environment interferes between passes: a converged
@@ -980,6 +1112,7 @@ module orchestration {
         anyOvercommit, verdict == Admitted,
         overcommitAt(cur, Dpbp), not(execEnabled(Dpbp)),
       })
+      .then(announcePass(PCreate(Dpbp), Set(BudgetShort)))
       .then(doRollback)
       // Net identity: the wire, the dpsw, the child dpio and its dprc all unwind — portWired false,
       // dpsw's FDB draw returned, no residue. A dpio returns no pool draw, so the census pool is
@@ -1019,6 +1152,7 @@ module orchestration {
       .then(envEatPool)
       .then(envEatPool)
       .expect(poolFree == 0 and anyOvercommit and policy == Abort and verdict == Admitted)
+      .then(announcePass(PCreate(Dpcon), Set(BudgetShort)))
       .then(doAbort)
       // Abort leaves the executed prefix standing — no undo, so the wired port stays wired.
       .expect(and {
@@ -1054,6 +1188,7 @@ module orchestration {
       .then(envEatPool)
       .then(envEatPool)
       .expect(and { poolFree == 0, overcommitAt(cur, Dpcon), not(execEnabled(Dpcon)) })
+      .then(announcePass(PCreate(Dpcon), Set(BudgetShort)))
       .then(doRollback)
       .expect(and {
         reverted, verdict == Unjudged, journal == [], residue == 1,
@@ -1084,6 +1219,7 @@ module orchestration {
       .then(envEatGlobalPool)
       .then(envEatGlobalPool)
       .expect(and { globalPoolFree == 0, overcommitAt(cur, Dpdmux) })
+      .then(announcePass(PCreate(Dpdmux), Set(BudgetShort)))
       .then(doRollback)
       .expect(and {
         reverted, verdict == Unjudged, journal == [], residue == 0,
@@ -1155,6 +1291,7 @@ module orchestration {
     init
       .then(admit)
       .expect(verdict == Admitted and status.get(Dpsw) == Missing)
+      .then(announcePass(PWire, Set(SwitchNotConverged)))
       .then(doWire.fail())
 
   // Witness (plan-rollback design D2/D9; the rev-3 finding, ADR-0011): a hardware-side drain
@@ -1175,5 +1312,59 @@ module orchestration {
       .expect(and {
         globalPoolFree == 0, poolFree == 4,
         overcommitAt(cur, Dpbp), not(budgetOk(Dpbp)),
+      })
+
+  // A refused undo strands its container (rollback_exec.rs `execute`; bead
+  // dpaa2-controlplane-t799.8.2): the run creates the dprc, a child dpbp and a root dpdmux,
+  // and the environment refuses the dpbp undo. An FDB drain overcommits the pending dpsw
+  // create, and the rollback undoes the dpdmux but leaves the dpbp standing with its draw
+  // kept, so the dprc under it stands too; containment (ORCH-I7) holds.
+  run refusedUndoStrandsContainerTest =
+    init
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dprc))
+      .then(doCreate(Dpbp))
+      .then(doCreate(Dpdmux))
+      .then(envRefuseUndo(Dpbp))
+      .expect(and { undoRefused == Set(Dpbp), poolFree == 3, globalPoolFree == 2 })
+      .then(envEatFdb)
+      .then(envEatFdb)
+      .expect(fdbFree == 0)
+      .then(announcePass(PCreate(Dpsw), Set(BudgetShort)))
+      .then(doRollback)
+      .expect(and {
+        reverted, verdict == Unjudged, journal == [], undoRefused == Set(), residue == 0,
+        status.get(Dpbp) == Converged, pending.get(Dpbp) == 0,
+        status.get(Dprc) == Converged, pending.get(Dprc) == 0,
+        status.get(Dpdmux) == Missing, pending.get(Dpdmux) == 1,
+        poolFree == 3, globalPoolFree == 3, fdbFree == 0,
+        ORCH_I7,
+      })
+
+  // A create pruned inside its run is refunded once (bead dpaa2-controlplane-t799.8.2): the
+  // child dpbp is created, orphaned and pruned, which returns its draws. An FDB drain then
+  // overcommits the pending dpsw create; the rollback finds the dpbp already gone, so it
+  // restores no plan entry and returns no draw a second time.
+  run prunedCreateNotRefundedTest =
+    init
+      .then(doRefuse(Dpseci))
+      .then(admit)
+      .then(doCreate(Dprc))
+      .then(doCreate(Dpbp))
+      .expect(and { poolFree == 3, globalPoolFree == 3 })
+      .then(envOrphan(Dpbp))
+      .then(doPrune(Dpbp))
+      .expect(and { status.get(Dpbp) == Missing, pending.get(Dpbp) == 0, poolFree == 4, globalPoolFree == 4 })
+      .then(envEatFdb)
+      .then(envEatFdb)
+      .expect(fdbFree == 0)
+      .then(announcePass(PCreate(Dpsw), Set(BudgetShort)))
+      .then(doRollback)
+      .expect(and {
+        reverted, verdict == Unjudged, journal == [],
+        status.get(Dpbp) == Missing, pending.get(Dpbp) == 0,
+        poolFree == 4, globalPoolFree == 4,
+        status.get(Dprc) == Missing, pending.get(Dprc) == 1,
       })
 }
