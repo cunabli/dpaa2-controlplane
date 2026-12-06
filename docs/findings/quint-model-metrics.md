@@ -221,8 +221,9 @@ Nodes are the 125 modules under `models/`. Edges come from the `import` and
 
 ### Recorded attempts (bead dpaa2-controlplane-t799.8)
 
-A machine gains a state variable that holds the attempt a run announces
-before a refused step. Each machine is measured with the helper at depth 1 on
+A machine gains a record of the attempt behind a refused step: either a
+state variable written by an announce step before it, or a field of the world
+written by the refused step itself. Each machine is measured with the helper at depth 1 on
 quint 0.35.0 / Apalache 0.62.4, before and after its change.
 
 | machine | IR MB | wall | check ms | Apalache RSS GB | verdict |
@@ -230,6 +231,7 @@ quint 0.35.0 / Apalache 0.62.4, before and after its change.
 | link | 14.47 → 15.53 | 0:14.57 → 0:15.46 | 11340 → 12106 | 1.34 → 1.03 | ok → ok |
 | link, coded blockers | 15.49 → 16.20 | 0:15.36 → 0:18.68 | 12064 → 15263 | 1.33 → 1.53 | ok → ok |
 | orchestration | 15.52 → 20.83 | 0:44.35 → 1:08.54 | 42107 → 65663 | 3.03 → 3.59 | ok → ok |
+| dprc | 3.61 → 4.37 | 0:04.35 → 0:05.52 | 3488 → 4558 | 0.77 → 0.90 | ok → ok |
 
 The orchestration row also carries the set of families whose undo the
 environment refuses, and the invariant `BLOCKERS_EXACT`, which ranges over
@@ -240,6 +242,9 @@ The "link, coded blockers" row is bead dpaa2-controlplane-t799.8.1: the
 attempt also carries the claimed `ConnectBlocker` set, and the invariant
 `BLOCKERS_EXACT` ranges over every pair of the three ends. Its before is the
 tree with the first link row applied.
+
+The dprc line is bead dpaa2-controlplane-t799.8.3: the world record gains a
+field that names the verb each refused step tried, with no new variable.
 
 ## Final table on quint 0.35.0 / Apalache 0.62.4
 

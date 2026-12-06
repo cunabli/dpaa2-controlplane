@@ -13,12 +13,11 @@
 //! typestate call, so the wrapper weakens no compile-time guarantee — it lives here in
 //! the replay, not in the core.
 //!
-//! Refusal steps (world unchanged but for `lastOutcome = Refused(r)`) are consumed via
-//! [`dpaa2_api::plan::dprc::attribute_mc`] (the parcel's "attribution where the step is a
-//! refusal") plus a context-driven typestate drive. The refused verb is read from the
-//! refusal and the state before it where only one model action records it there; under
-//! lock, and for a plugged resident without topology changes, the trace keeps no action, so
-//! every candidate verb is attributed.
+//! Refusal steps (world unchanged but for `lastOutcome = Refused(r)` and `lastAttempt`) are
+//! re-derived from the recorded verb: the replay drives that verb, with its recorded resident
+//! id, on the container of the state before and requires the frozen refusal back, then
+//! attributes it through [`dpaa2_api::plan::dprc::attribute_mc`] or, for a move-out,
+//! [`plan_move_out`] (bead dpaa2-controlplane-t799.8.3).
 //!
 //! An accepted step that changes nothing observable (a bus event, an accepted
 //! `connect`, an accepted `spawn` whose grandchild is elided) is observationally one
@@ -30,13 +29,13 @@ use std::collections::BTreeSet;
 
 use dpaa2_api::families::dprc::{
     Container, ContainerState, Created, Declared, Destroyed, Emptied, Locked, Options, Outcome,
-    Parent, Plugged, Populated, Refusal, ResidentId, ResidentKind, ResidentOp, ResidentStep,
+    Parent, Phase, Plugged, Populated, Refusal, ResidentId, ResidentKind, ResidentOp, ResidentStep,
     Teardown, Unlocked, VfioBind,
 };
 use dpaa2_api::plan::dprc::{
     Attribution, OptionBit, PlanOutcome, Verb, attribute_mc, plan_move_out,
 };
-use dpaa2_verify::intent::dprc_itf::{WorldView, parse_dprc_trace};
+use dpaa2_verify::intent::dprc_itf::{Attempt, AttemptedVerb, WorldView, parse_dprc_trace};
 
 /// Every committed trace under `models/traces/families/`, with the model face it pins
 /// (the acceptance-criterion coverage list).
@@ -155,7 +154,7 @@ fn finding(file: &str, step: usize, msg: &str) -> ! {
 }
 
 /// The running Rust world projected into the same [`WorldView`] the trace decodes to.
-fn view(any: &AnyContainer, parent: &Parent, last: Outcome) -> WorldView {
+fn view(any: &AnyContainer, parent: &Parent, last: Outcome, attempt: Attempt) -> WorldView {
     WorldView {
         phase: with_any!(any, c => c.phase()),
         identity: with_any!(any, c => c.identity()),
@@ -164,6 +163,7 @@ fn view(any: &AnyContainer, parent: &Parent, last: Outcome) -> WorldView {
         residents: with_any!(any, c => c.residents().clone()),
         parent_residents: parent.residents().clone(),
         last_outcome: last,
+        last_attempt: attempt,
     }
 }
 
@@ -278,30 +278,150 @@ fn attribution_status(file: &str, step: usize, attr: &Attribution) -> u8 {
     }
 }
 
-/// The verbs whose `dprc_lifecycle.qnt` action records `r` from `prev`. Under lock every verb
-/// records 0x4 and the trace keeps no action, so each is a candidate. A move-out has no
-/// [`Verb`]; [`plan_move_out`] attributes it.
-fn refused_verbs(prev: &WorldView, r: Refusal) -> &'static [Verb] {
-    match r {
-        Refusal::SpawnViolation => &[Verb::SpawnChild],
-        Refusal::AllocViolation => &[Verb::CreateResident],
-        Refusal::TopologyLockGate if prev.phase == ContainerState::Locked => &[
-            Verb::SpawnChild,
-            Verb::CreateResident,
-            Verb::Connect,
-            Verb::DestroyContainer,
-        ],
-        Refusal::TopologyLockGate if !prev.options.topology_changes => &[Verb::Connect],
-        Refusal::TopologyLockGate => &[],
+/// The outcome of a create/assign drive; a duplicate id is the model's disabled guard.
+fn step_outcome<S: Phase>(file: &str, step: usize, placed: &ResidentStep<S>) -> Outcome {
+    match placed {
+        ResidentStep::Placed(_) => Outcome::Accepted,
+        ResidentStep::Refused(_, r) => Outcome::Refused(*r),
+        ResidentStep::Duplicate(_, id) => finding(file, step, &format!("duplicate {id:?}")),
     }
 }
 
-/// Consumes a refusal step: world unchanged, `lastOutcome = Refused(r)`. Drives
-/// `dprc_plan::attribute_mc` and a context-selected typestate refusing method, asserting
-/// both agree with the frozen refusal. Returns the outcome; the container is unchanged.
-fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, r: Refusal) {
-    for &verb in refused_verbs(prev, r) {
-        let attr = attribute_mc(r, prev.options, verb);
+/// The outcome of a destroy drive; a plugged resident is the model's disabled guard.
+fn teardown_outcome<S: Phase>(file: &str, step: usize, torn: &Teardown<Destroyed, S>) -> Outcome {
+    match torn {
+        Teardown::Done(_) => Outcome::Accepted,
+        Teardown::ResidentPlugged(_) => {
+            finding(file, step, "destroy blocked by a plugged resident")
+        }
+    }
+}
+
+/// Drives the recorded `verb` on a copy of the container and returns the outcome the real
+/// core gives; a verb the face has no method for is a finding naming both.
+fn drive_recorded(file: &str, step: usize, any: &AnyContainer, verb: AttemptedVerb) -> Outcome {
+    use AnyContainer as A;
+    use AttemptedVerb as V;
+    match (verb, any) {
+        (V::SpawnChild, A::Created(c)) => c.spawn_grandchild(),
+        (V::SpawnChild, A::Populated(c)) => c.spawn_grandchild(),
+        (V::SpawnChild, A::Locked(c)) => c.spawn_grandchild(),
+        (V::CreateResident(id), A::Created(c)) => {
+            step_outcome(file, step, &c.clone().create_resident(id))
+        }
+        (V::CreateResident(id), A::Populated(c)) => {
+            step_outcome(file, step, &c.clone().create_resident(id))
+        }
+        (V::CreateResident(id), A::Locked(c)) => c.create_resident(id),
+        (V::AssignResident(id), A::Created(c)) => {
+            step_outcome(file, step, &c.clone().assign_in(id))
+        }
+        (V::AssignResident(id), A::Populated(c)) => {
+            step_outcome(file, step, &c.clone().assign_in(id))
+        }
+        (V::AssignResident(id), A::Locked(c)) => c.assign_in(id),
+        (V::MoveResidentOut(id), A::Populated(c)) => {
+            op_outcome(file, step, c.clone().move_out(id, &mut Parent::new()))
+        }
+        (V::MoveResidentOut(id), A::Plugged(c)) => {
+            op_outcome(file, step, c.clone().move_out(id, &mut Parent::new()))
+        }
+        (V::MoveResidentOut(id), A::Locked(c)) => c.move_out(id),
+        (V::PlugResident(id), A::Populated(c)) => {
+            op_outcome(file, step, c.clone().plug_resident(id))
+        }
+        (V::PlugResident(id), A::Plugged(c)) => op_outcome(file, step, c.clone().plug_resident(id)),
+        (V::PlugResident(id), A::Locked(c)) => c.plug_resident(id),
+        (V::UnplugResident(id), A::Populated(c)) => {
+            op_outcome(file, step, c.clone().unplug_resident(id))
+        }
+        (V::UnplugResident(id), A::Plugged(c)) => {
+            op_outcome(file, step, c.clone().unplug_resident(id))
+        }
+        (V::UnplugResident(id), A::Locked(c)) => c.unplug_resident(id),
+        (V::Connect, A::Created(c)) => c.connect_endpoints(),
+        (V::Connect, A::Populated(c)) => c.connect_endpoints(),
+        (V::Connect, A::Plugged(c)) => c.connect_endpoints(),
+        (V::Connect, A::Locked(c)) => c.connect_endpoints(),
+        (V::DestroyContainer, A::Created(c)) => {
+            teardown_outcome(file, step, &c.clone().destroy(&mut Parent::new()))
+        }
+        (V::DestroyContainer, A::Populated(c)) => {
+            teardown_outcome(file, step, &c.clone().destroy(&mut Parent::new()))
+        }
+        (V::DestroyContainer, A::Plugged(c)) => {
+            teardown_outcome(file, step, &c.clone().destroy(&mut Parent::new()))
+        }
+        (V::DestroyContainer, A::Locked(c)) => c.destroy(),
+        (V::DestroyContainer, A::Emptied(c)) => {
+            let _ = c.clone().destroy();
+            Outcome::Accepted
+        }
+        _ => finding(
+            file,
+            step,
+            &format!(
+                "{verb:?} has no drive on the {:?} face",
+                with_any!(any, c => c.phase())
+            ),
+        ),
+    }
+}
+
+/// Consumes a refusal step: world unchanged, `lastOutcome = Refused(r)`. Drives the
+/// recorded `verb` on the real core and requires `r` back, then attributes it through
+/// `attribute_mc` (or `plan_move_out` for a move-out) to the same MC status. The container
+/// is unchanged.
+fn check_refusal(
+    file: &str,
+    step: usize,
+    any: &AnyContainer,
+    prev: &WorldView,
+    verb: AttemptedVerb,
+    r: Refusal,
+) {
+    let derived = drive_recorded(file, step, any, verb);
+    if derived != Outcome::Refused(r) {
+        finding(
+            file,
+            step,
+            &format!("{verb:?} re-derives {derived:?}, the trace records Refused({r:?})"),
+        );
+    }
+    assert!(
+        matches!(r.mc_status(), 4 | 6 | 8),
+        "{file}: refusal status out of band"
+    );
+
+    let plan_verb = match verb {
+        AttemptedVerb::SpawnChild => Some(Verb::SpawnChild),
+        AttemptedVerb::CreateResident(_) => Some(Verb::CreateResident),
+        AttemptedVerb::Connect => Some(Verb::Connect),
+        AttemptedVerb::DestroyContainer => Some(Verb::DestroyContainer),
+        _ => None,
+    };
+    let attr = if let Some(plan_verb) = plan_verb {
+        Some(attribute_mc(r, prev.options, plan_verb))
+    } else if let AttemptedVerb::MoveResidentOut(id) = verb {
+        let Some(res) = prev.residents.get(&id) else {
+            finding(
+                file,
+                step,
+                &format!("{verb:?} names no resident of the state before"),
+            );
+        };
+        match plan_move_out(prev.phase, res, id) {
+            PlanOutcome::Refused(attr) => Some(attr),
+            planned @ PlanOutcome::Step(_) => finding(
+                file,
+                step,
+                &format!("plan_move_out gives {planned:?} for {verb:?}"),
+            ),
+        }
+    } else {
+        None
+    };
+    if let Some(attr) = attr {
         let attr_status = attribution_status(file, step, &attr);
         assert_eq!(
             attr_status,
@@ -310,91 +430,17 @@ fn check_refusal(file: &str, step: usize, any: &AnyContainer, prev: &WorldView, 
             r.mc_status()
         );
     }
-    assert!(
-        matches!(r.mc_status(), 4 | 6 | 8),
-        "{file}: refusal status out of band"
-    );
+}
 
-    // Context-driven typestate drive: pick the verb the phase + refusal identify and
-    // assert the real core refuses with the same status.
-    let plugged = prev.residents.iter().find(|(_, res)| res.plugged);
-    match (prev.phase, r) {
-        (ContainerState::Locked, Refusal::TopologyLockGate) => {
-            let AnyContainer::Locked(c) = any else {
-                finding(file, step, "locked refusal on a non-Locked face");
-            };
-            // Drive all seven Locked refusing methods so the sweep trace (PASS2-F7 fold)
-            // witnesses the five untested by the earlier set (spawn/assign/move-out/unplug/destroy).
-            let lock = Outcome::Refused(Refusal::TopologyLockGate);
-            let id = ResidentId::new(9);
-            assert_eq!(c.connect_endpoints(), lock);
-            assert_eq!(c.create_resident(id), lock);
-            assert_eq!(c.spawn_grandchild(), lock);
-            assert_eq!(c.assign_in(id), lock);
-            assert_eq!(c.move_out(id), lock);
-            assert_eq!(c.unplug_resident(id), lock);
-            assert_eq!(c.destroy(), lock);
-        }
-        (_, Refusal::TopologyLockGate) if plugged.is_some() => {
-            // Plugged-move (DPRC-I3): drive move_out on the plugged resident (a clone) and
-            // the plan-level attribution.
-            let (&pid, res) = plugged.expect("just matched");
-            assert_eq!(
-                plan_move_out(prev.phase, res, pid),
-                PlanOutcome::Refused(Attribution::PluggedMove)
-            );
-            match any {
-                AnyContainer::Populated(c) => {
-                    assert_eq!(
-                        c.clone().move_out(pid, &mut Parent::new()),
-                        ResidentOp::Refused(Refusal::TopologyLockGate)
-                    );
-                }
-                AnyContainer::Plugged(c) => {
-                    assert_eq!(
-                        c.clone().move_out(pid, &mut Parent::new()),
-                        ResidentOp::Refused(Refusal::TopologyLockGate)
-                    );
-                }
-                _ => finding(file, step, "plugged-move refusal on a non-holder face"),
-            }
-        }
-        (ContainerState::Created | ContainerState::Populated, Refusal::TopologyLockGate) => {
-            // connect refused for want of TOPOLOGY_CHANGES.
-            match any {
-                AnyContainer::Created(c) => {
-                    assert_eq!(c.connect_endpoints(), Outcome::Refused(r));
-                }
-                AnyContainer::Populated(c) => {
-                    assert_eq!(c.connect_endpoints(), Outcome::Refused(r));
-                }
-                _ => finding(file, step, "connect refusal on another face"),
-            }
-        }
-        (ContainerState::Created | ContainerState::Populated, Refusal::SpawnViolation) => match any
-        {
-            AnyContainer::Created(c) => assert_eq!(c.spawn_grandchild(), Outcome::Refused(r)),
-            AnyContainer::Populated(c) => assert_eq!(c.spawn_grandchild(), Outcome::Refused(r)),
-            _ => finding(file, step, "spawn refusal on another face"),
-        },
-        (ContainerState::Created | ContainerState::Populated, Refusal::AllocViolation) => {
-            let fresh = ResidentId::new(9);
-            match any {
-                AnyContainer::Created(c) => assert!(matches!(
-                    c.clone().create_resident(fresh),
-                    ResidentStep::Refused(_, Refusal::AllocViolation)
-                )),
-                AnyContainer::Populated(c) => assert!(matches!(
-                    c.clone().create_resident(fresh),
-                    ResidentStep::Refused(_, Refusal::AllocViolation)
-                )),
-                _ => finding(file, step, "alloc refusal on another face"),
-            }
-        }
-        _ => finding(
+/// Requires `lastOutcome` to be refused exactly when `lastAttempt` names a verb.
+fn check_attempt_pairing(file: &str, step: usize, state: &WorldView) {
+    match (state.last_outcome, state.last_attempt) {
+        (Outcome::Accepted, Attempt::NoAttempt)
+        | (Outcome::Refused(_), Attempt::VerbAttempt(_)) => {}
+        (outcome, attempt) => finding(
             file,
             step,
-            &format!("unhandled refusal context {:?}/{r:?}", prev.phase),
+            &format!("lastOutcome {outcome:?} beside lastAttempt {attempt:?}"),
         ),
     }
 }
@@ -435,7 +481,10 @@ fn apply(
                 return (any, Outcome::Accepted);
             }
             Outcome::Refused(r) => {
-                check_refusal(file, step, &any, prev, r);
+                let Attempt::VerbAttempt(verb) = next.last_attempt else {
+                    finding(file, step, "a refused step records no attempt");
+                };
+                check_refusal(file, step, &any, prev, verb, r);
                 return (any, Outcome::Refused(r));
             }
         }
@@ -626,36 +675,50 @@ fn apply(
     );
 }
 
+/// Replays one trace through the typestate core, asserting the Rust world equals every
+/// frozen state.
+fn replay(file: &str, face: &str, json: &str) {
+    let states = parse_dprc_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    assert!(
+        states.len() >= 2,
+        "{file}: a directed run has at least two states"
+    );
+
+    // The Rust world starts at `init`: a declared container and an empty parent.
+    let mut any = AnyContainer::Declared(Container::declare());
+    let mut parent = Parent::new();
+    let mut last = Outcome::Accepted;
+    check_attempt_pairing(file, 0, &states[0]);
+    assert_eq!(
+        view(&any, &parent, last, Attempt::NoAttempt),
+        states[0],
+        "{file} ({face}): initial world diverges"
+    );
+
+    for (i, next) in states.iter().enumerate().skip(1) {
+        check_attempt_pairing(file, i, next);
+        let prev = &states[i - 1];
+        let (new_any, outcome) = apply(file, i, any, &mut parent, prev, next);
+        any = new_any;
+        last = outcome;
+        // The refusal branch drove the recorded verb; a refusal from any other branch
+        // changed the world and diverges below on that.
+        let attempt = match outcome {
+            Outcome::Accepted => Attempt::NoAttempt,
+            Outcome::Refused(_) => next.last_attempt,
+        };
+        assert_eq!(
+            view(&any, &parent, last, attempt),
+            *next,
+            "{file} ({face}): world diverges after step {i}"
+        );
+    }
+}
+
 #[test]
 fn dprc_traces_replay_green() {
     for (file, face) in TRACES {
-        let states = parse_dprc_trace(&load(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(
-            states.len() >= 2,
-            "{file}: a directed run has at least two states"
-        );
-
-        // The Rust world starts at `init`: a declared container and an empty parent.
-        let mut any = AnyContainer::Declared(Container::declare());
-        let mut parent = Parent::new();
-        let mut last = Outcome::Accepted;
-        assert_eq!(
-            view(&any, &parent, last),
-            states[0],
-            "{file} ({face}): initial world diverges"
-        );
-
-        for (i, next) in states.iter().enumerate().skip(1) {
-            let prev = &states[i - 1];
-            let (new_any, outcome) = apply(file, i, any, &mut parent, prev, next);
-            any = new_any;
-            last = outcome;
-            assert_eq!(
-                view(&any, &parent, last),
-                *next,
-                "{file} ({face}): world diverges after step {i}"
-            );
-        }
+        replay(file, face, &load(file));
     }
 }
 
@@ -677,7 +740,7 @@ fn replay_detects_a_diverging_world() {
     };
     let (created, _) = apply("lifecycleTest", 1, any, &mut parent, &states[0], &states[1]);
     assert_ne!(
-        view(&created, &parent, Outcome::Accepted),
+        view(&created, &parent, Outcome::Accepted, Attempt::NoAttempt),
         tampered,
         "a flipped option mask must diverge from the driven world"
     );
@@ -686,13 +749,185 @@ fn replay_detects_a_diverging_world() {
 /// A refusal the decoded phase calls Created, met on a container of another face, fails rather
 /// than skips (bead dpaa2-controlplane-dla.3).
 #[test]
-#[should_panic(expected = "spawn refusal on another face")]
+#[should_panic(expected = "SpawnChild re-derives Refused(TopologyLockGate)")]
 fn refusal_on_another_face_fails_replay() {
     let file = "spawnRefused0x6Test";
     let states = parse_dprc_trace(&load(file)).unwrap();
     assert_eq!(states[1].phase, ContainerState::Created);
     let locked = AnyContainer::Locked(Container::declare().create(states[1].options).lock());
-    check_refusal(file, 2, &locked, &states[1], Refusal::SpawnViolation);
+    check_refusal(
+        file,
+        2,
+        &locked,
+        &states[1],
+        AttemptedVerb::SpawnChild,
+        Refusal::SpawnViolation,
+    );
+}
+
+/// A recorded verb the face has no method for fails by name, never skips (bead
+/// dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "SpawnChild has no drive on the Emptied face")]
+fn verb_without_a_drive_on_the_face_fails_replay() {
+    let file = "spawnRefused0x6Test";
+    let states = parse_dprc_trace(&load(file)).unwrap();
+    let Teardown::Done(emptied) = Container::declare()
+        .create(states[1].options)
+        .empty(&mut Parent::new())
+    else {
+        panic!("an empty container empties");
+    };
+    check_refusal(
+        file,
+        2,
+        &AnyContainer::Emptied(emptied),
+        &states[1],
+        AttemptedVerb::SpawnChild,
+        Refusal::SpawnViolation,
+    );
+}
+
+/// A frozen trace with its states changed in memory.
+fn perturbed(file: &str, change: impl FnOnce(&mut Vec<serde_json::Value>)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    change(root["states"].as_array_mut().unwrap());
+    root.to_string()
+}
+
+/// The `lastAttempt` of the first state whose recorded verb carries `tag`.
+fn attempt_tagged<'a>(states: &'a mut [serde_json::Value], tag: &str) -> &'a mut serde_json::Value {
+    states
+        .iter_mut()
+        .map(|s| &mut s["world"]["lastAttempt"])
+        .find(|a| a["value"]["tag"] == tag)
+        .unwrap_or_else(|| panic!("no state records {tag}"))
+}
+
+/// A recorded verb as ITF JSON: `payload` is a resident id, or `None` for a unit verb.
+fn verb_json(tag: &str, payload: Option<u32>) -> serde_json::Value {
+    let value = payload.map_or_else(
+        || serde_json::json!({ "#tup": [] }),
+        |id| serde_json::json!({ "#bigint": id.to_string() }),
+    );
+    serde_json::json!({ "tag": tag, "value": value })
+}
+
+/// The spawn refusal re-recorded as a create the Created face accepts fails the replay
+/// (bead dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "CreateResident(resident.1) re-derives Accepted")]
+fn verb_swapped_to_an_accepted_one_fails_replay() {
+    let file = "spawnRefused0x6Test";
+    let json = perturbed(file, |states| {
+        attempt_tagged(states, "SpawnChild")["value"] = verb_json("CreateResident", Some(1));
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// Under lock, a create re-recorded as a move-out of a resident the state before does not
+/// hold fails the replay (bead dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "MoveResidentOut(resident.9) names no resident of the state before")]
+fn locked_verb_swapped_to_an_absent_resident_fails_replay() {
+    let file = "lockStripsCreateTest";
+    let json = perturbed(file, |states| {
+        attempt_tagged(states, "CreateResident")["value"] = verb_json("MoveResidentOut", Some(9));
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// Under lock, a move-out re-recorded with a resident id the state before does not hold
+/// fails the replay (bead dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "MoveResidentOut(resident.9) names no resident of the state before")]
+fn locked_move_out_of_an_absent_resident_fails_replay() {
+    let file = "lockStripSweepTest";
+    let json = perturbed(file, |states| {
+        attempt_tagged(states, "MoveResidentOut")["value"]["value"] =
+            serde_json::json!({ "#bigint": "9" });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// The lock-strip sweep records each of six verbs under lock exactly once, so each
+/// refusing `Container<Locked>` method it drives keeps a caller (bead
+/// dpaa2-controlplane-t799.8.3).
+#[test]
+fn sweep_records_each_locked_verb_once() {
+    let root: serde_json::Value = serde_json::from_str(&load("lockStripSweepTest")).unwrap();
+    let mut verbs: Vec<&str> = root["states"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["world"])
+        .filter(|w| w["child"]["phase"]["tag"] == "Locked")
+        .filter_map(|w| w["lastAttempt"]["value"]["tag"].as_str())
+        .collect();
+    verbs.sort_unstable();
+    let expected = [
+        "AssignResident",
+        "Connect",
+        "DestroyContainer",
+        "MoveResidentOut",
+        "SpawnChild",
+        "UnplugResident",
+    ];
+    assert_eq!(verbs, expected);
+}
+
+/// A refused step whose attempt is removed fails the replay (bead
+/// dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "lastOutcome Refused(TopologyLockGate) beside lastAttempt NoAttempt")]
+fn refused_step_without_an_attempt_fails_replay() {
+    let file = "connectNoTopologyRefused0x4Test";
+    let json = perturbed(file, |states| {
+        *attempt_tagged(states, "Connect") =
+            serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// An accepted step that records a verb fails the replay (bead dpaa2-controlplane-t799.8.3).
+#[test]
+#[should_panic(expected = "lastOutcome Accepted beside lastAttempt VerbAttempt(Connect)")]
+fn accepted_step_with_an_attempt_fails_replay() {
+    let file = "connectWithTopologyTest";
+    let json = perturbed(file, |states| {
+        let last = states.last_mut().expect("a run has states");
+        assert_eq!(last["world"]["lastOutcome"]["tag"], "Accepted");
+        last["world"]["lastAttempt"] =
+            serde_json::json!({ "tag": "VerbAttempt", "value": verb_json("Connect", None) });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A missing `lastAttempt`, an unknown verb tag or a wrong payload fails the decode by name
+/// (bead dpaa2-controlplane-t799.8.3).
+#[test]
+fn attempt_decodes_strictly() {
+    let file = "lockStripSweepTest";
+    let missing = perturbed(file, |states| {
+        states[0]["world"]
+            .as_object_mut()
+            .unwrap()
+            .remove("lastAttempt");
+    });
+    let err = parse_dprc_trace(&missing).expect_err("a missing lastAttempt must fail");
+    assert!(err.contains("`lastAttempt`"), "{err}");
+
+    let unknown = perturbed(file, |states| {
+        attempt_tagged(states, "DestroyContainer")["value"]["tag"] = "Unknown".into();
+    });
+    let err = parse_dprc_trace(&unknown).expect_err("an unknown verb tag must fail");
+    assert!(err.contains("unknown Verb tag `Unknown`"), "{err}");
+
+    let payload = perturbed(file, |states| {
+        attempt_tagged(states, "AssignResident")["value"] = verb_json("AssignResident", None);
+    });
+    let err = parse_dprc_trace(&payload).expect_err("a wrong payload must fail");
+    assert!(err.contains("verb `AssignResident` payload"), "{err}");
 }
 
 /// The frozen trace set covers every model face the freeze contract names, so a dropped

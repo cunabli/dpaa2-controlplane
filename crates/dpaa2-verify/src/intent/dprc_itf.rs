@@ -7,9 +7,9 @@
 //! container states. This reader reduces each frozen state to a `WorldView` built
 //! from the real [`dpaa2_api::families::dprc`] value types, so `tests/dprc_replay.rs` can drive
 //! the task-2.1 typestate core through the same transitions and assert the Rust world
-//! equals the frozen world at every step. The transition between two states is not
-//! named in the ITF; the replayer infers it from the state delta, mirroring
-//! `dprc_lifecycle.qnt`'s action set (see `dprc_replay.rs`).
+//! equals the frozen world at every step. An accepted transition is not named in the ITF;
+//! the replayer infers it from the state delta, mirroring `dprc_lifecycle.qnt`'s action set
+//! (see `dprc_replay.rs`). A refused step names its verb in `lastAttempt`.
 //!
 //! Mapping (the only place the two encodings are reconciled) — every sum tag is the
 //! Rust variant name verbatim (the ADR-0014 lint-bijection makes them identical
@@ -17,6 +17,7 @@
 //! - `ContainerState` incl. `Plugged(VfioBind)`, `Outcome`/`Refusal`, `ResidentKind`,
 //!   `VfioBind` ⇒ the [`dpaa2_api::families::dprc`] enums of the same name;
 //! - `Resident { id, kind, plugged }` ⇒ a `ResidentId`-keyed `Resident` entry;
+//! - `Attempt`/`Verb` ⇒ `Attempt`/`AttemptedVerb`, the resident id as a `ResidentId`;
 //! - `#bigint` strings ⇒ `u32` (`itf::num`).
 //!
 //! The ghost fields `createdByUs` and `labelVoided` are not replayed: the model marks them
@@ -35,7 +36,7 @@ use dpaa2_api::families::dprc::{
 use crate::itf::{field, num, set_items, tag, text};
 
 /// The comparable projection of one frozen `world` state (`dprc_lifecycle.qnt` `type World`):
-/// the child container plus the parent's residents and the recorded outcome. Built
+/// the child container plus the parent's residents, the recorded outcome and attempt. Built
 /// from the real [`dpaa2_api::families::dprc`] types so the replay's `==` against a Rust-driven
 /// container is the whole conformance check.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -54,6 +55,39 @@ pub struct WorldView {
     pub parent_residents: BTreeMap<ResidentId, Resident>,
     /// The recorded outcome of the transition that produced this state.
     pub last_outcome: Outcome,
+    /// The verb the transition tried when it was refused (bead dpaa2-controlplane-t799.8.3).
+    pub last_attempt: Attempt,
+}
+
+/// The verb a refused step tried (`dprc_lifecycle.qnt` `type Verb`), the resident id on the
+/// five resident verbs. Named apart from `dpaa2_api::plan::dprc::Verb`, which has four.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AttemptedVerb {
+    /// `spawnGrandchild`.
+    SpawnChild,
+    /// `createResidentAt`.
+    CreateResident(ResidentId),
+    /// `assignResidentInAt`.
+    AssignResident(ResidentId),
+    /// `moveResidentOutAt`.
+    MoveResidentOut(ResidentId),
+    /// `plugResidentAt`.
+    PlugResident(ResidentId),
+    /// `unplugResidentAt`.
+    UnplugResident(ResidentId),
+    /// `connectEndpoints`.
+    Connect,
+    /// `destroyContainer`.
+    DestroyContainer,
+}
+
+/// The recorded attempt (`dprc_lifecycle.qnt` `type Attempt`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// Beside an accepted outcome.
+    NoAttempt,
+    /// Beside a refused outcome: the verb refused.
+    VerbAttempt(AttemptedVerb),
 }
 
 /// The `bool` at an ITF record field.
@@ -112,6 +146,50 @@ fn outcome(v: &Value) -> Result<Outcome, String> {
     }
 }
 
+/// The resident id payload of a resident verb.
+fn verb_resident(v: &Value) -> Result<ResidentId, String> {
+    num(field(v, "value")?)
+        .map(ResidentId::new)
+        .map_err(|e| format!("verb `{}` payload: {e}", tag(v).unwrap_or_default()))
+}
+
+/// The empty payload of a unit verb.
+fn verb_unit(v: &Value) -> Result<(), String> {
+    if v["value"] == serde_json::json!({ "#tup": [] }) {
+        Ok(())
+    } else {
+        Err(format!(
+            "verb `{}` payload is not empty: {}",
+            tag(v).unwrap_or_default(),
+            v["value"]
+        ))
+    }
+}
+
+/// A `Verb` sum value (`dprc_lifecycle.qnt` `type Verb`).
+fn attempted_verb(v: &Value) -> Result<AttemptedVerb, String> {
+    Ok(match tag(v)? {
+        "SpawnChild" => verb_unit(v).map(|()| AttemptedVerb::SpawnChild)?,
+        "CreateResident" => AttemptedVerb::CreateResident(verb_resident(v)?),
+        "AssignResident" => AttemptedVerb::AssignResident(verb_resident(v)?),
+        "MoveResidentOut" => AttemptedVerb::MoveResidentOut(verb_resident(v)?),
+        "PlugResident" => AttemptedVerb::PlugResident(verb_resident(v)?),
+        "UnplugResident" => AttemptedVerb::UnplugResident(verb_resident(v)?),
+        "Connect" => verb_unit(v).map(|()| AttemptedVerb::Connect)?,
+        "DestroyContainer" => verb_unit(v).map(|()| AttemptedVerb::DestroyContainer)?,
+        other => return Err(format!("unknown Verb tag `{other}`")),
+    })
+}
+
+/// An `Attempt` sum value (`dprc_lifecycle.qnt` `type Attempt`).
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    match tag(v)? {
+        "NoAttempt" => Ok(Attempt::NoAttempt),
+        "VerbAttempt" => Ok(Attempt::VerbAttempt(attempted_verb(field(v, "value")?)?)),
+        other => Err(format!("unknown Attempt tag `{other}`")),
+    }
+}
+
 /// One `Resident` record (`dprc_lifecycle.qnt` `type Resident`) as an id-keyed entry.
 fn resident(v: &Value) -> Result<(ResidentId, Resident), String> {
     Ok((
@@ -157,6 +235,7 @@ fn world_view(w: &Value) -> Result<WorldView, String> {
         residents: residents(field(child, "residents")?)?,
         parent_residents: residents(field(w, "parentResidents")?)?,
         last_outcome: outcome(field(w, "lastOutcome")?)?,
+        last_attempt: attempt(field(w, "lastAttempt")?)?,
     })
 }
 
