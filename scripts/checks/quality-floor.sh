@@ -23,6 +23,9 @@ run sh "$here/string-slots.sh"
 run sh "$here/gate-coverage.sh"
 run sh "$here/descriptor-ir.sh"
 run sh "$here/embedded-inputs.sh"
+run sh "$here/process-refs.sh" snapshots
+run sh "$here/process-refs.sh" literals
+run sh "$here/test-process-refs.sh"
 run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings

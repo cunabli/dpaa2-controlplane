@@ -1,0 +1,2 @@
+# process-refs.sh allowlist: `<path-prefix><TAB><reason>`, one row per exempt path.
+# A row without a reason fails; a row that exempts no hit is stale.

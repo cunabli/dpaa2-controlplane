@@ -1,7 +1,7 @@
 ## 1. Skeleton
 
-- [ ] 1.1 Seal the records drafted at proposal: ADR-0029 (the operator surface is a public contract), the ADR-0018 amendment (frontend crate apart from the engine library), the two roadmap rows, and the `CONTEXT.md` operator-surface terms
-- [ ] 1.2 Land the two process-reference scans (committed CLI snapshots; non-test string literals in every crate) as `scripts/checks/` lanes wired into the quality floor in report-only mode, with an allowlist file whose rows carry reasons (design D12)
+- [x] 1.1 Seal the records drafted at proposal: ADR-0029 (the operator surface is a public contract), the ADR-0018 amendment (frontend crate apart from the engine library), the two roadmap rows, and the `CONTEXT.md` operator-surface terms
+- [x] 1.2 Land the two process-reference scans (committed CLI snapshots; non-test string literals in every crate) as `scripts/checks/` lanes wired into the quality floor in report-only mode, with an allowlist file whose rows carry reasons (design D12)
 - [ ] 1.3 Move the frontend verbatim into a new `crates/dpaa2-cli` (`main.rs`, `render.rs`, the render tests and their snapshots); `dpaa2-tools` becomes a library without `clap`; the snapshot diff is empty (design D1)
 - [ ] 1.4 Introduce the run function and the board provider; add the four parents and the global option set beside the flat commands; add the command-tree tests (`clap` self-check, a help snapshot per command, the help reference walk) and the first `trycmd` cases for help, version and usage errors; lay the module tree out by outcome with the commands table macro, and add the two layout tests (module at the command path; no command module imports another) (design D2, D16, D17)
 

@@ -17,6 +17,7 @@ output
 !/scripts/checks/
 /scripts/checks/*
 !/scripts/checks/*.sh
+!/scripts/checks/*.allow
 !/scripts/hooks/
 /scripts/hooks/*
 !/scripts/hooks/*.mjs
