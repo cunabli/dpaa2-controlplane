@@ -261,6 +261,10 @@ world record a field that holds the cfg of a refused create, but the machine
 has no `model:verify` script and no Apalache target, so the helper measures
 nothing for it.
 
+The dpni scenario module has no line for the same reason: bead dpaa2-controlplane-t799.8.7
+gives its world record a field that holds the input of a refused create, but
+the module has no `model:verify` script, so the helper measures nothing for it.
+
 ## Final table on quint 0.35.0 / Apalache 0.62.4
 
 Bead dpaa2-controlplane-qhb re-ran the helper on the bumped pins, with the

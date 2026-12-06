@@ -24,6 +24,11 @@
 //! - the `CreateCfg` numeric fields ⇒ the refined range newtypes;
 //! - `primaryMac` (a six-element `List[int]`) ⇒ `MacAddr`'s octets.
 //!
+//! `Attempt` ⇒ the enum of the same name: the input a refused create was judged on, so the
+//! replay re-derives the refusal (bead dpaa2-controlplane-t799.8.7). A recorded raw cfg is
+//! decoded into a `RawCfg` of bare counts, and `RawCfg::refine` is the one path that builds a
+//! `DpniCfg` through the range constructors, for a created block and a refused one alike.
+//!
 //! The rebuild-refusal machine (`dpni_rebuild.qnt`, its `World` with `createdThisRun`,
 //! `observed`, and `disposition`) has no frozen trace, so nothing replays it; its law runs
 //! only under `quint test` (bead dpaa2-controlplane-dla.3).
@@ -32,9 +37,11 @@ use serde_json::Value;
 
 use dpaa2_api::core::model::MacAddr;
 use dpaa2_api::families::dpni::{
-    DistKeySize, DpniCfg, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
-    NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, Unrepresentable, VlanFilterEntries,
+    DistKeySize, DpniCfg, DpniOpt, FsEntries, InterfaceConstruct, MacFilterEntries, NumCeetmCh,
+    NumCgs, NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, Unrepresentable,
+    VlanFilterEntries,
 };
+use dpaa2_api::intent::Dataplane;
 
 use crate::itf::{field, num, set_items, tag};
 
@@ -69,8 +76,90 @@ pub enum DpniOutcome {
     Refused(DpniRefusal),
 }
 
+/// A create block as recorded (`dpni.qnt` `type CreateCfg`): each range field a bare count
+/// the range constructors have not judged yet.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct RawCfg {
+    /// The options mask (named flags and escapes only).
+    pub options: OptionMask,
+    /// `numQueues`.
+    pub num_queues: u16,
+    /// `numTcs`.
+    pub num_tcs: u16,
+    /// `macFilterEntries`.
+    pub mac_filter_entries: u16,
+    /// `vlanFilterEntries`.
+    pub vlan_filter_entries: u16,
+    /// `qosEntries`.
+    pub qos_entries: u16,
+    /// `fsEntries`.
+    pub fs_entries: u16,
+    /// `numCgs`.
+    pub num_cgs: u16,
+    /// `distKeySize`.
+    pub dist_key_size: u16,
+    /// `numCeetmCh`.
+    pub num_ceetm_ch: u16,
+    /// `numOpr`.
+    pub num_opr: u16,
+    /// `rootContainer`.
+    pub root_container: bool,
+}
+
+impl RawCfg {
+    /// Builds the full refined [`DpniCfg`] through each field's range constructor.
+    ///
+    /// # Errors
+    ///
+    /// Names the first field outside the board-verified create envelope.
+    pub fn refine(&self) -> Result<DpniCfg, String> {
+        Ok(DpniCfg {
+            options: self.options.clone(),
+            num_queues: ranged("numQueues", self.num_queues, NumQueues::new)?,
+            num_tcs: ranged("numTcs", self.num_tcs, NumTcs::new)?,
+            mac_filter_entries: ranged(
+                "macFilterEntries",
+                self.mac_filter_entries,
+                MacFilterEntries::new,
+            )?,
+            vlan_filter_entries: ranged(
+                "vlanFilterEntries",
+                self.vlan_filter_entries,
+                VlanFilterEntries::new,
+            )?,
+            qos_entries: ranged("qosEntries", self.qos_entries, QosEntries::new)?,
+            fs_entries: ranged("fsEntries", self.fs_entries, FsEntries::new)?,
+            num_cgs: ranged("numCgs", self.num_cgs, NumCgs::new)?,
+            dist_key_size: ranged("distKeySize", self.dist_key_size, DistKeySize::new)?,
+            num_ceetm_ch: ranged("numCeetmCh", self.num_ceetm_ch, NumCeetmCh::new)?,
+            num_opr: ranged("numOpr", self.num_opr, NumOpr::new)?,
+            root_container: self.root_container,
+        })
+    }
+}
+
+/// What the recorded outcome was judged on (`dpni_scenario.qnt` `type Attempt`).
+// The variant names mirror the model's tags, so they share its `Attempt` suffix.
+#[allow(clippy::enum_variant_names)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// Beside init and every accepted step (`NoAttempt`).
+    NoAttempt,
+    /// Beside an unpriced managed create: its dataplane and construct (`CreateDerivedAttempt`).
+    CreateDerivedAttempt {
+        /// The requested dataplane.
+        dataplane: Dataplane,
+        /// The requested interface construct.
+        interface: InterfaceConstruct,
+    },
+    /// Beside an out-of-envelope bare create: the cfg refused (`CreateRawAttempt`).
+    CreateRawAttempt(RawCfg),
+    /// Beside a dead-option create: the item refused (`CreateUnrepresentableAttempt`).
+    CreateUnrepresentableAttempt(Unrepresentable),
+}
+
 /// One frozen `world` state (`dpni_scenario` `type World`): the create state, the runtime
-/// primary MAC, and the recorded outcome.
+/// primary MAC, the recorded outcome, and what that outcome was judged on.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DpniWorld {
     /// The dpni create state (with the full create block for a created dpni).
@@ -79,6 +168,8 @@ pub struct DpniWorld {
     pub primary_mac: MacAddr,
     /// The recorded outcome of the transition that produced this state.
     pub last_outcome: DpniOutcome,
+    /// What the recorded outcome was judged on (`world.lastAttempt`).
+    pub last_attempt: Attempt,
 }
 
 /// One named MC flag (`dpni.qnt` `type DpniOpt`).
@@ -120,37 +211,46 @@ fn option_mask(v: &Value) -> Result<OptionMask, String> {
     Ok(mask)
 }
 
-/// A refined range field: the `#bigint` at JSON key `key`, fed to the newtype constructor
+/// A refined range field: the count `v` of JSON key `key`, fed to the newtype constructor
 /// `ctor`. A frozen value outside the board-verified envelope fails the constructor — a
 /// loud model↔core divergence.
 fn ranged<T>(
-    cfg: &Value,
     key: &str,
+    v: u16,
     ctor: impl Fn(u16) -> Result<T, dpaa2_api::core::error::Error>,
 ) -> Result<T, String> {
-    let raw = num(field(cfg, key)?)?;
-    let v = u16::try_from(raw).map_err(|_| format!("{key} {raw} exceeds u16"))?;
     ctor(v).map_err(|e| format!("{key}: {e}"))
 }
 
-/// The create block (`dpni.qnt` `type CreateCfg`) as the full refined [`DpniCfg`].
-fn create_cfg(v: &Value) -> Result<DpniCfg, String> {
-    Ok(DpniCfg {
+/// The `#bigint` at JSON key `key` as a bare count.
+fn count(cfg: &Value, key: &str) -> Result<u16, String> {
+    let raw = num(field(cfg, key)?)?;
+    u16::try_from(raw).map_err(|_| format!("{key} {raw} exceeds u16"))
+}
+
+/// The create block (`dpni.qnt` `type CreateCfg`) as a [`RawCfg`], not yet judged.
+fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
+    Ok(RawCfg {
         options: option_mask(field(v, "options")?)?,
-        num_queues: ranged(v, "numQueues", NumQueues::new)?,
-        num_tcs: ranged(v, "numTcs", NumTcs::new)?,
-        mac_filter_entries: ranged(v, "macFilterEntries", MacFilterEntries::new)?,
-        vlan_filter_entries: ranged(v, "vlanFilterEntries", VlanFilterEntries::new)?,
-        qos_entries: ranged(v, "qosEntries", QosEntries::new)?,
-        fs_entries: ranged(v, "fsEntries", FsEntries::new)?,
-        num_cgs: ranged(v, "numCgs", NumCgs::new)?,
-        dist_key_size: ranged(v, "distKeySize", DistKeySize::new)?,
-        num_ceetm_ch: ranged(v, "numCeetmCh", NumCeetmCh::new)?,
-        num_opr: ranged(v, "numOpr", NumOpr::new)?,
+        num_queues: count(v, "numQueues")?,
+        num_tcs: count(v, "numTcs")?,
+        mac_filter_entries: count(v, "macFilterEntries")?,
+        vlan_filter_entries: count(v, "vlanFilterEntries")?,
+        qos_entries: count(v, "qosEntries")?,
+        fs_entries: count(v, "fsEntries")?,
+        num_cgs: count(v, "numCgs")?,
+        dist_key_size: count(v, "distKeySize")?,
+        num_ceetm_ch: count(v, "numCeetmCh")?,
+        num_opr: count(v, "numOpr")?,
         root_container: field(v, "rootContainer")?
             .as_bool()
             .ok_or("rootContainer is not a bool")?,
     })
+}
+
+/// The create block (`dpni.qnt` `type CreateCfg`) as the full refined [`DpniCfg`].
+fn create_cfg(v: &Value) -> Result<DpniCfg, String> {
+    raw_cfg(v)?.refine()
 }
 
 /// The dpni create state (`dpni_lifecycle.qnt` `type DpniState`).
@@ -200,6 +300,52 @@ fn outcome(v: &Value) -> Result<DpniOutcome, String> {
     })
 }
 
+/// A `Dataplane` sum value (`types.qnt` `type Dataplane`).
+fn dataplane(v: &Value) -> Result<Dataplane, String> {
+    Ok(match tag(v)? {
+        "KernelNetlink" => Dataplane::KernelNetlink,
+        "UserspacePoll" => Dataplane::UserspacePoll,
+        "UserspaceEvent" => Dataplane::UserspaceEvent,
+        other => return Err(format!("unknown Dataplane tag `{other}`")),
+    })
+}
+
+/// An `InterfaceConstruct` sum value (`dpni.qnt` `type InterfaceConstruct`).
+fn interface_construct(v: &Value) -> Result<InterfaceConstruct, String> {
+    Ok(match tag(v)? {
+        "PhysicalPort" => InterfaceConstruct::PhysicalPort,
+        "InjectionPair" => InterfaceConstruct::InjectionPair,
+        "Loopback" => InterfaceConstruct::Loopback,
+        "FabricPort" => InterfaceConstruct::FabricPort,
+        other => return Err(format!("unknown InterfaceConstruct tag `{other}`")),
+    })
+}
+
+/// The `CreateDerivedAttempt` payload: the requested dataplane and interface construct.
+fn derived_attempt(request: &Value) -> Result<Attempt, String> {
+    Ok(Attempt::CreateDerivedAttempt {
+        dataplane: dataplane(field(request, "dataplane")?)?,
+        interface: interface_construct(field(request, "interface")?)?,
+    })
+}
+
+/// An `Attempt` sum value (`dpni_scenario` `type Attempt`).
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "CreateDerivedAttempt" => derived_attempt(field(v, "value")?)
+            .map_err(|e| format!("CreateDerivedAttempt payload: {e}"))?,
+        "CreateRawAttempt" => Attempt::CreateRawAttempt(
+            raw_cfg(field(v, "value")?).map_err(|e| format!("CreateRawAttempt payload: {e}"))?,
+        ),
+        "CreateUnrepresentableAttempt" => Attempt::CreateUnrepresentableAttempt(
+            unrepresentable(field(v, "value")?)
+                .map_err(|e| format!("CreateUnrepresentableAttempt payload: {e}"))?,
+        ),
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 /// The six-octet primary MAC (`dpni_scenario` `type MacBytes = List[int]`).
 fn primary_mac(v: &Value) -> Result<MacAddr, String> {
     let items = v.as_array().ok_or("primaryMac is not a list")?;
@@ -222,6 +368,7 @@ fn world_view(w: &Value) -> Result<DpniWorld, String> {
         dpni: dpni_phase(field(w, "dpni")?)?,
         primary_mac: primary_mac(field(w, "primaryMac")?)?,
         last_outcome: outcome(field(w, "lastOutcome")?)?,
+        last_attempt: attempt(field(w, "lastAttempt")?)?,
     })
 }
 

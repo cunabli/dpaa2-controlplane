@@ -38,16 +38,28 @@ module dpni_scenario {
   type MacBytes = List[int]
   pure val ZERO_MAC: MacBytes = [0, 0, 0, 0, 0, 0]
 
+  // What the last recorded outcome was judged on, so a trace says which input
+  // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.7).
+  // A refusing create records its input; NoAttempt beside every acceptance.
+  type Attempt =
+    | NoAttempt
+    | CreateDerivedAttempt({ dataplane: Dataplane, interface: InterfaceConstruct })
+    | CreateRawAttempt(CreateCfg)
+    | CreateUnrepresentableAttempt(Unrepresentable)
+
   // The scenario world: dpni_lifecycle's create state plus the runtime MAC.
   type World = {
     dpni: DpniState,
     primaryMac: MacBytes,
     lastOutcome: Outcome,
+    lastAttempt: Attempt,
   }
 
   var world: World
 
-  action init = world' = { dpni: Absent, primaryMac: ZERO_MAC, lastOutcome: Accepted }
+  action init = world' = {
+    dpni: Absent, primaryMac: ZERO_MAC, lastOutcome: Accepted, lastAttempt: NoAttempt,
+  }
 
   // The managed create face (dpni_lifecycle.createDerivedAt, carrying the MAC).
   action createDerivedAt(dp: Dataplane, ic: InterfaceConstruct): bool = all {
@@ -57,8 +69,11 @@ module dpni_scenario {
           world' = world
             .with("dpni", Created(profileCfg(p)))
             .with("lastOutcome", Accepted)
+            .with("lastAttempt", NoAttempt)
       | Unpriced =>
-          world' = world.with("lastOutcome", Refused(UnpricedDataplane))
+          world' = world
+            .with("lastOutcome", Refused(UnpricedDataplane))
+            .with("lastAttempt", CreateDerivedAttempt({ dataplane: dp, interface: ic }))
     },
   }
 
@@ -67,22 +82,32 @@ module dpni_scenario {
   action createRawAt(cfg: CreateCfg): bool = all {
     world.dpni == Absent,
     if (inEnvelope(cfg))
-      world' = world.with("dpni", Created(cfg)).with("lastOutcome", Accepted)
+      world' = world
+        .with("dpni", Created(cfg))
+        .with("lastOutcome", Accepted)
+        .with("lastAttempt", NoAttempt)
     else
-      world' = world.with("lastOutcome", Refused(RangeViolation)),
+      world' = world
+        .with("lastOutcome", Refused(RangeViolation))
+        .with("lastAttempt", CreateRawAttempt(cfg)),
   }
 
   // A create carrying a dead option / num_rx_tcs: refused by name, nothing created.
   action createUnrepresentableAt(u: Unrepresentable): bool = all {
     world.dpni == Absent,
-    world' = world.with("lastOutcome", Refused(DeadOptionRefusal(u))),
+    world' = world
+      .with("lastOutcome", Refused(DeadOptionRefusal(u)))
+      .with("lastAttempt", CreateUnrepresentableAttempt(u)),
   }
 
   // The one runtime mutation in today's create contract (dpni-typestate design D1): the primary
   // MAC moves, the immutable create block is untouched.
   action setPrimaryMacTo(mac: MacBytes): bool = all {
     world.dpni != Absent,
-    world' = world.with("primaryMac", mac).with("lastOutcome", Accepted),
+    world' = world
+      .with("primaryMac", mac)
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // A non-zero primary MAC for the mutation walk (locally administered, last octet 7).
