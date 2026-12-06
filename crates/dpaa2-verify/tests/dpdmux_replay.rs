@@ -23,11 +23,12 @@
 //! sit beside an attempt that can produce it. A state equal to the one before is a kept state (a
 //! `check` or a stutter) and keeps its verdict (bead dpaa2-controlplane-t799.8.4).
 //!
-//! The edge refusals ride the core machine (`models/main.qnt`, traces under `edges/`): each run
-//! ends in a refused connect, and [`plan_shared_uplink`] re-derives the refusal from the frozen
-//! pre-state (the demux's container, plugged flag, and interfaces) and the offered edge
-//! transcribed from the run body. The refused connect freezes a value-less state, so its
-//! operands cannot be read.
+//! The edge refusals ride the core machine (`models/families/dpdmux_scenario.qnt`
+//! `dpdmux_scenario`, traces under `edges/`): each run announces the connect it tries and the
+//! blockers it claims, then the refused connect. The offered edge is read from the announce, and
+//! [`plan_shared_uplink`] re-derives the refusal from the frozen pre-state (the demux's
+//! container, plugged flag, and interfaces) and that edge. Every claimed blocker must mean the
+//! refusal Rust returns (bead dpaa2-controlplane-t799.8.8).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -41,9 +42,10 @@ use dpaa2_api::families::dpdmux::{
 use dpaa2_api::plan::connect::legal_ports;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, ObservedDemux, plan_shared_uplink};
 use dpaa2_verify::intent::dpdmux_itf::{
-    Attempt, Belief, CreateRequest, DemuxPhase, DemuxState, DemuxView, DpdmuxWorld, Executor,
-    ModelRefusal, RuleState, StepKind, parse_core_trace, parse_dpdmux_trace,
+    Attempt, Belief, CoreAttempt, CreateRequest, DemuxPhase, DemuxState, DemuxView, DpdmuxWorld,
+    Executor, ModelRefusal, RuleState, StepKind, parse_core_trace, parse_dpdmux_trace,
 };
+use dpaa2_verify::intent::link_itf::ConnectBlocker;
 
 /// Every committed trace under `models/traces/families/dpdmux/`, with the model law it pins.
 const TRACES: &[(&str, &str)] = &[
@@ -85,33 +87,12 @@ const TRACES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Every committed edge trace under `models/traces/families/dpdmux/edges/` (`models/main.qnt`
-/// `main`): the edge its refused final connect offered to `dpdmux.0`, transcribed from the run
-/// body, and the plan refusal that edge earns.
-const EDGE_TRACES: &[(&str, (u32, ObjectRef), MuxRefusal)] = &[
-    (
-        "DPDMUX_I8NonZeroUplinkTest",
-        (1, ObjectRef::new(Family::Dpmac, 8)),
-        MuxRefusal::IllegalEdge {
-            ifx: 1,
-            peer: ObjectRef::new(Family::Dpmac, 8),
-        },
-    ),
-    (
-        "DPDMUX_I8DpniUplinkRefusedTest",
-        (0, ObjectRef::new(Family::Dpni, 0)),
-        MuxRefusal::IllegalEdge {
-            ifx: 0,
-            peer: ObjectRef::new(Family::Dpni, 0),
-        },
-    ),
-    (
-        "DPDMUX_UplinkHeldRefusedTest",
-        (0, ObjectRef::new(Family::Dpmac, 9)),
-        MuxRefusal::UplinkHeld {
-            observed: ObjectRef::new(Family::Dpmac, 8),
-        },
-    ),
+/// Every committed edge trace under `models/traces/families/dpdmux/edges/`
+/// (`models/families/dpdmux_scenario.qnt` `dpdmux_scenario`).
+const EDGE_TRACES: &[&str] = &[
+    "DPDMUX_I8NonZeroUplinkTest",
+    "DPDMUX_I8DpniUplinkRefusedTest",
+    "DPDMUX_UplinkHeldRefusedTest",
 ];
 
 fn load(file: &str) -> String {
@@ -126,30 +107,83 @@ fn load_edge(file: &str) -> String {
     load(&format!("edges/{file}"))
 }
 
-/// The refusal [`plan_shared_uplink`] re-derives for an edge trace: the frozen run must end in
-/// the refused connect, and the demux read-back is the pre-state's `dpdmux.0` container,
-/// plugged flag, and interfaces.
-fn edge_refusal(file: &str, json: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
-    let steps = parse_core_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
-    let (Some(None), Some(Some(prior))) = (steps.last(), steps.iter().rev().nth(1)) else {
-        panic!("{file}: the run must end in a refused connect after a world");
+/// Requires a claimed blocker to mean the refusal Rust returns: `PortsIllegal` the illegal
+/// pairing of the offered interface and peer, `LeftEndConnected`/`RightEndConnected` the held
+/// uplink with the demux on the claimed side. No other blocker has a dpdmux plan face.
+fn check_blocker(
+    file: &str,
+    blocker: ConnectBlocker,
+    demux_is_left: bool,
+    offered: (u32, ObjectRef),
+    refusal: MuxRefusal,
+) {
+    let agrees = match blocker {
+        ConnectBlocker::PortsIllegal => {
+            refusal
+                == MuxRefusal::IllegalEdge {
+                    ifx: offered.0,
+                    peer: offered.1,
+                }
+        }
+        ConnectBlocker::LeftEndConnected | ConnectBlocker::RightEndConnected => {
+            let claimed_left = blocker == ConnectBlocker::LeftEndConnected;
+            claimed_left == demux_is_left && matches!(refusal, MuxRefusal::UplinkHeld { .. })
+        }
+        other => {
+            panic!("{file}: the announce claims {other:?}, which no dpdmux plan refusal means")
+        }
     };
-    let Some(&(parent, plugged)) = prior.objs.get(&(Family::Dpdmux, 0)) else {
-        panic!("{file}: dpdmux.0 stands");
+    assert!(
+        agrees,
+        "{file}: the announce claims {blocker:?}, Rust refuses {refusal:?}"
+    );
+}
+
+/// The offered edge and the refusal [`plan_shared_uplink`] re-derives for an edge trace: the
+/// frozen run must end in a world, an announce of the same world, and the refused connect. The
+/// announce names the demux end and the peer; the demux read-back is the pre-state's container,
+/// plugged flag, and interfaces of that demux. Every claimed blocker is judged against the
+/// refusal.
+fn edge_refusal(file: &str, json: &str) -> ((u32, ObjectRef), MuxRefusal) {
+    let steps = parse_core_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let [.., Some((before, _)), Some((prior, announced)), None] = steps.as_slice() else {
+        panic!("{file}: the run must end in a world, an announce, and a refused connect");
+    };
+    let CoreAttempt::ConnectAttempt {
+        left,
+        right,
+        because,
+    } = announced
+    else {
+        panic!("{file}: no connect is announced before the refused connect");
+    };
+    assert_eq!(before, prior, "{file}: the announce changes the world");
+    let (demux, peer, demux_is_left) = match (left.0, right.0) {
+        (Family::Dpdmux, other) if other != Family::Dpdmux => (left, right, true),
+        (other, Family::Dpdmux) if other != Family::Dpdmux => (right, left, false),
+        _ => finding(
+            file,
+            steps.len() - 2,
+            "the announced connect has no single dpdmux end",
+        ),
+    };
+    let offered = (demux.2, ObjectRef::new(peer.0, peer.1));
+    let Some(&(parent, plugged)) = prior.objs.get(&(Family::Dpdmux, demux.1)) else {
+        panic!("{file}: dpdmux.{} stands", demux.1);
     };
     let Some((Family::Dprc, container)) = parent else {
-        panic!("{file}: dpdmux.0 lives in no container");
+        panic!("{file}: dpdmux.{} lives in no container", demux.1);
     };
-    let peer = offered.1;
     assert!(
-        prior.objs.contains_key(&(peer.family(), peer.ordinal())),
-        "{file}: the offered peer {peer} stands before the refused connect"
+        prior.objs.contains_key(&(peer.0, peer.1)),
+        "{file}: the offered peer {} stands before the refused connect",
+        offered.1
     );
     let mut interfaces = BTreeMap::new();
     for &(x, y) in &prior.conns {
-        for (end, peer) in [(x, y), (y, x)] {
-            if (end.0, end.1) == (Family::Dpdmux, 0) {
-                interfaces.insert(end.2, ObjectRef::new(peer.0, peer.1));
+        for (end, other) in [(x, y), (y, x)] {
+            if (end.0, end.1) == (Family::Dpdmux, demux.1) {
+                interfaces.insert(end.2, ObjectRef::new(other.0, other.1));
             }
         }
     }
@@ -161,7 +195,7 @@ fn edge_refusal(file: &str, json: &str, offered: (u32, ObjectRef)) -> MuxRefusal
         plugged: Some(plugged),
     };
     let label = ConstructName::from("shared");
-    match plan_shared_uplink(
+    let refusal = match plan_shared_uplink(
         &label,
         DprcId::new(container),
         &KERNEL_CFG,
@@ -171,7 +205,15 @@ fn edge_refusal(file: &str, json: &str, offered: (u32, ObjectRef)) -> MuxRefusal
     ) {
         MuxPlan::Refused(r) => r,
         MuxPlan::Steps(steps) => panic!("{file}: the model refused, the plan issues {steps:?}"),
+    };
+    assert!(
+        !because.is_empty(),
+        "{file}: the announce claims no blocker"
+    );
+    for &blocker in because {
+        check_blocker(file, blocker, demux_is_left, offered, refusal);
     }
+    (offered, refusal)
 }
 
 fn trace(file: &str) -> Vec<DpdmuxWorld> {
@@ -466,7 +508,7 @@ fn every_refusal_face_is_reached() {
     }
     let edges: Vec<MuxRefusal> = EDGE_TRACES
         .iter()
-        .map(|&(file, offered, _)| edge_refusal(file, &load_edge(file), offered))
+        .map(|file| edge_refusal(file, &load_edge(file)).1)
         .collect();
     assert!(
         edges
@@ -480,16 +522,13 @@ fn every_refusal_face_is_reached() {
     );
 }
 
-/// Each edge trace's refusal is re-derived by the plan from the frozen pre-state, and the
-/// illegal ones are exactly those the port law refuses (`core/connect.qnt` `legalPorts`).
+/// Each edge trace's refusal is re-derived by the plan from the frozen pre-state and the
+/// announced edge, every claimed blocker means it, and the illegal ones are exactly those the
+/// port law refuses (`core/connect.qnt` `legalPorts`).
 #[test]
 fn edge_refusals_re_derive_through_the_plan() {
-    for &(file, offered, face) in EDGE_TRACES {
-        assert_eq!(
-            edge_refusal(file, &load_edge(file), offered),
-            face,
-            "{file}"
-        );
+    for file in EDGE_TRACES {
+        let (offered, face) = edge_refusal(file, &load_edge(file));
         let (ifx, peer) = offered;
         let illegal = !legal_ports(Family::Dpdmux, ifx, peer.family(), 0);
         assert_eq!(
@@ -620,30 +659,45 @@ fn every_committed_trace_is_listed() {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter_map(|n| n.strip_suffix(".itf.json").map(str::to_owned))
         .collect();
-    let listed: BTreeSet<String> = EDGE_TRACES.iter().map(|t| t.0.to_owned()).collect();
+    let listed: BTreeSet<String> = EDGE_TRACES.iter().map(|&t| t.to_owned()).collect();
     assert_eq!(
         on_disk, listed,
         "the edge traces on disk are exactly EDGE_TRACES"
     );
 }
 
+/// The key of the core state variable of one frozen state, found by the end of its name.
+fn core_key(state: &serde_json::Value) -> String {
+    state
+        .as_object()
+        .unwrap()
+        .keys()
+        .find(|k| k.ends_with("::s"))
+        .expect("a valued state holds the core state")
+        .clone()
+}
+
 /// A renamed state variable fails the decode by name, never reads as a refused step; the
 /// value-less `.fail()` state still reads as refused (bead dpaa2-controlplane-dla.3).
 #[test]
 fn renamed_core_state_fails_decode() {
-    let json = std::fs::read_to_string(format!(
-        "{}/../../models/traces/families/dpdmux/edges/DPDMUX_I8NonZeroUplinkTest.itf.json",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap();
-    let mut root: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let state = root["states"][0].as_object_mut().unwrap();
-    let v = state.remove("main::machine::s").unwrap();
-    state.insert("main::machine::sRenamed".to_owned(), v);
-    let err = parse_core_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    let json = load_edge("DPDMUX_I8NonZeroUplinkTest");
+    let renamed = perturbed(&json, |s| {
+        let state = s[0].as_object_mut().unwrap();
+        let key = state.keys().find(|k| k.ends_with("::s")).unwrap().clone();
+        let v = state.remove(&key).unwrap();
+        state.insert(format!("{key}Renamed"), v);
+    });
+    let err = parse_core_trace(&renamed).expect_err("a renamed variable must fail");
     assert!(err.contains("`s`"), "{err}");
-    let steps = parse_core_trace(&json).unwrap();
-    assert!(steps[2].is_none(), "state 2 is the `.fail()` step");
+    let root: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let refused = root["states"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|state| state.as_object().unwrap().keys().all(|k| k == "#meta"))
+        .expect("the run holds the `.fail()` step");
+    assert!(parse_core_trace(&json).unwrap()[refused].is_none());
 }
 
 /// A frozen trace with one edit applied in memory to its `states`.
@@ -653,18 +707,27 @@ fn perturbed(json: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
     root.to_string()
 }
 
-/// The `objs` entry of `fam`.`num` in one frozen core state.
-fn core_obj<'a>(
-    state: &'a mut serde_json::Value,
-    fam: &str,
-    num: &str,
-) -> &'a mut serde_json::Value {
-    state["main::machine::s"]["objs"]["#map"]
-        .as_array_mut()
+/// The `objs` entry map of one frozen core state.
+fn core_objs(state: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
+    let key = core_key(state);
+    state[key]["objs"]["#map"].as_array_mut().unwrap()
+}
+
+/// The index of the state that announces a connect.
+fn announce_index(states: &serde_json::Value) -> usize {
+    states
+        .as_array()
         .unwrap()
-        .iter_mut()
-        .find(|e| e[0]["fam"]["tag"] == fam && e[0]["num"]["#bigint"] == num)
-        .unwrap()
+        .iter()
+        .position(|state| state["lastAttempt"]["tag"] == "ConnectAttempt")
+        .expect("the run announces a connect")
+}
+
+/// Applies `edit` to the world before the announce and to the announce, so both stay equal.
+fn edit_pre_state(states: &mut serde_json::Value, edit: impl Fn(&mut serde_json::Value)) {
+    let announce = announce_index(states);
+    edit(&mut states[announce - 1]);
+    edit(&mut states[announce]);
 }
 
 #[test]
@@ -672,10 +735,15 @@ fn core_obj<'a>(
 fn demux_without_container_fails_edge_replay() {
     let file = "DPDMUX_UplinkHeldRefusedTest";
     let json = perturbed(&load_edge(file), |s| {
-        core_obj(&mut s[2], "Dpdmux", "0")[1]["parent"] =
-            serde_json::json!({ "tag": "None", "value": { "#tup": [] } });
+        edit_pre_state(s, |state| {
+            let demux = core_objs(state)
+                .iter_mut()
+                .find(|e| e[0]["fam"]["tag"] == "Dpdmux")
+                .unwrap();
+            demux[1]["parent"] = unit("None");
+        });
     });
-    edge_refusal(file, &json, EDGE_TRACES[2].1);
+    edge_refusal(file, &json);
 }
 
 #[test]
@@ -683,12 +751,132 @@ fn demux_without_container_fails_edge_replay() {
 fn absent_offered_peer_fails_edge_replay() {
     let file = "DPDMUX_I8NonZeroUplinkTest";
     let json = perturbed(&load_edge(file), |s| {
-        let objs = s[1]["main::machine::s"]["objs"]["#map"]
-            .as_array_mut()
-            .unwrap();
-        objs.retain(|e| !(e[0]["fam"]["tag"] == "Dpmac" && e[0]["num"]["#bigint"] == "8"));
+        let attempt = &s[announce_index(s)]["lastAttempt"]["value"];
+        let peer = if attempt["left"]["obj"]["fam"]["tag"] == "Dpdmux" {
+            attempt["right"]["obj"].clone()
+        } else {
+            attempt["left"]["obj"].clone()
+        };
+        edit_pre_state(s, |state| core_objs(state).retain(|e| e[0] != peer));
     });
-    edge_refusal(file, &json, EDGE_TRACES[0].1);
+    edge_refusal(file, &json);
+}
+
+/// The announced connect of an edge trace, as mutable JSON.
+fn announced(states: &mut serde_json::Value) -> &mut serde_json::Value {
+    let announce = announce_index(states);
+    &mut states[announce]["lastAttempt"]["value"]
+}
+
+/// An announce moved to the free uplink offers an edge Rust accepts
+/// (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the model refused, the plan issues")]
+fn announce_on_another_interface_fails_edge_replay() {
+    let file = "DPDMUX_I8NonZeroUplinkTest";
+    let json = perturbed(&load_edge(file), |s| {
+        announced(s)["left"]["port"] = serde_json::json!({ "#bigint": "0" });
+    });
+    edge_refusal(file, &json);
+}
+
+/// A claimed held end where Rust refuses an illegal pairing fails
+/// (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the announce claims LeftEndConnected, Rust refuses IllegalEdge")]
+fn illegal_pairing_claimed_as_held_fails_edge_replay() {
+    let file = "DPDMUX_I8NonZeroUplinkTest";
+    let json = perturbed(&load_edge(file), |s| {
+        announced(s)["because"] = serde_json::json!({ "#set": [unit("LeftEndConnected")] });
+    });
+    edge_refusal(file, &json);
+}
+
+/// A claimed illegal pairing where Rust refuses a held uplink fails
+/// (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the announce claims PortsIllegal, Rust refuses UplinkHeld")]
+fn held_uplink_claimed_as_illegal_fails_edge_replay() {
+    let file = "DPDMUX_UplinkHeldRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        announced(s)["because"] = serde_json::json!({ "#set": [unit("PortsIllegal")] });
+    });
+    edge_refusal(file, &json);
+}
+
+/// An announce that claims no blocker fails (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the announce claims no blocker")]
+fn empty_claim_fails_edge_replay() {
+    let file = "DPDMUX_I8DpniUplinkRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        announced(s)["because"] = serde_json::json!({ "#set": [] });
+    });
+    edge_refusal(file, &json);
+}
+
+/// A refused connect with no announce before it fails (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "no connect is announced before the refused connect")]
+fn refused_connect_without_announce_fails_edge_replay() {
+    let file = "DPDMUX_I8DpniUplinkRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        let announce = announce_index(s);
+        s[announce]["lastAttempt"] = unit("NoAttempt");
+    });
+    edge_refusal(file, &json);
+}
+
+/// An announce the refused connect does not follow fails (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the run must end in a world, an announce, and a refused connect")]
+fn announce_without_refused_step_fails_edge_replay() {
+    let file = "DPDMUX_UplinkHeldRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        let announce = announce_index(s);
+        s.as_array_mut().unwrap().truncate(announce + 1);
+    });
+    edge_refusal(file, &json);
+}
+
+/// An announce whose world differs from the state before fails (bead dpaa2-controlplane-t799.8.8).
+#[test]
+#[should_panic(expected = "the announce changes the world")]
+fn announce_that_changes_the_world_fails_edge_replay() {
+    let file = "DPDMUX_UplinkHeldRefusedTest";
+    let json = perturbed(&load_edge(file), |s| {
+        let announce = announce_index(s);
+        core_objs(&mut s[announce]).retain(|e| e[0]["fam"]["tag"] != "Dpdmux");
+    });
+    edge_refusal(file, &json);
+}
+
+/// A missing `lastAttempt`, an unknown blocker tag, and a malformed announced end fail the
+/// decode by name (bead dpaa2-controlplane-t799.8.8).
+#[test]
+fn malformed_edge_attempt_fails_decode() {
+    let json = load_edge("DPDMUX_UplinkHeldRefusedTest");
+    let missing = perturbed(&json, |s| {
+        s[0].as_object_mut().unwrap().remove("lastAttempt");
+    });
+    let err = parse_core_trace(&missing).expect_err("a missing attempt must fail");
+    assert!(err.contains("state has no `lastAttempt` variable"), "{err}");
+    let unknown = perturbed(&json, |s| {
+        announced(s)["because"] = serde_json::json!({ "#set": [unit("GuessedBlocker")] });
+    });
+    let err = parse_core_trace(&unknown).expect_err("an unknown blocker must fail");
+    assert!(
+        err.contains("unknown ConnectBlocker tag `GuessedBlocker`"),
+        "{err}"
+    );
+    let malformed = perturbed(&json, |s| {
+        announced(s)["right"]
+            .as_object_mut()
+            .unwrap()
+            .remove("port");
+    });
+    let err = parse_core_trace(&malformed).expect_err("a malformed end must fail");
+    assert!(err.contains("missing field `port`"), "{err}");
 }
 
 #[test]

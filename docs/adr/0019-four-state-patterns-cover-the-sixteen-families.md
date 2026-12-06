@@ -267,7 +267,10 @@ focused machine lives.
   every module of a file an import names, so a vocabulary module never
   shares a file with a machine: importing vocabulary loads no machine.
 - **Tier 3 — `models/main.qnt`**: the baseline-id test surface over the
-  corpus machine.
+  corpus machine. A baseline-id run that needs a variable the corpus
+  machine does not carry lives in its family's `_scenario` module, which
+  instantiates the corpus machine and declares that variable, so the
+  corpus machine and every trace frozen from it keep their shape.
 
 **Pattern ownership.** Mechanisms belong to the pattern; machines
 belong to the family. Every family — whatever its pattern — owns its

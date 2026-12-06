@@ -154,7 +154,10 @@ models/
 │                         each hold a thin <fam>_lifecycle instantiating it, and
 │                         dpio_lifecycle.qnt holds a standalone dpio_lifecycle
 │                         (unpooled seats + probe-time dpmcp draw), the ADR-0019
-│                         focused-machine tier
+│                         focused-machine tier. dpdmux_scenario.qnt holds the
+│                         refused dpdmux edge connects over the core machine,
+│                         each announcing why it is refused
+│                         (bead dpaa2-controlplane-t799.8.8)
 ├── helpers/              source-derived generators: mc-ioctl-policy.py writes
 │                         core/ioctl_policy.qnt and docs/baseline/mc-ioctl-policy.md
 │                         from the reference kernel whitelist; intent-inventory.py

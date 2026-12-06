@@ -27,17 +27,21 @@
 //! failing.
 //!
 //! The edge refusals live on the core machine, not in `dpdmux_lifecycle`: `parse_core_trace`
-//! reads the `models/main.qnt` dpdmux edge runs (`models/traces/families/dpdmux/edges/`) down to
-//! the objects present (with container and plugged flag) and the edges standing, a `.fail()`
-//! step decoding to `None`. [`crate::itf`] lists the `CoreState` part this reads.
+//! reads the dpdmux edge runs of `models/families/dpdmux_scenario.qnt` module `dpdmux_scenario`
+//! (`models/traces/families/dpdmux/edges/`) down to the objects present (with container and
+//! plugged flag) and the edges standing, a `.fail()` step decoding to `None`. Each valued state
+//! also carries `lastAttempt`, the connect a run announces before its refused step and the
+//! blockers it claims, so the refused operands are read from the trace
+//! (bead dpaa2-controlplane-t799.8.8). [`crate::itf`] lists the `CoreState` part this reads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method, ObservableSig, Refusal, SteeringOwner};
 
+use crate::intent::link_itf::{ConnectBlocker, connect_blocker};
 use crate::itf::{field, num, obj_ref, opt_obj_ref, set_items, state_var, tag, value_less};
 
 /// Where the demux or its companion dpmcp lands (`dpdmux_lifecycle.qnt` `Scope`).
@@ -407,10 +411,45 @@ fn core_end(v: &Value) -> Result<CoreEnd, String> {
     Ok((fam, n, num(field(v, "port")?)?))
 }
 
-fn core_slice(state: &Value) -> Result<Option<CoreSlice>, String> {
+/// The connect an edge run announces (`dpdmux_scenario.qnt` `Attempt`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum CoreAttempt {
+    /// No connect announced (`NoAttempt`).
+    NoAttempt,
+    /// The connect the next, refused step attempts and why (`ConnectAttempt`).
+    ConnectAttempt {
+        /// The left end.
+        left: CoreEnd,
+        /// The right end.
+        right: CoreEnd,
+        /// The claimed blockers.
+        because: BTreeSet<ConnectBlocker>,
+    },
+}
+
+fn core_attempt(v: &Value) -> Result<CoreAttempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => CoreAttempt::NoAttempt,
+        "ConnectAttempt" => {
+            let ends = field(v, "value")?;
+            CoreAttempt::ConnectAttempt {
+                left: core_end(field(ends, "left")?)?,
+                right: core_end(field(ends, "right")?)?,
+                because: set_items(field(ends, "because")?)?
+                    .iter()
+                    .map(connect_blocker)
+                    .collect::<Result<_, _>>()?,
+            }
+        }
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
+fn core_slice(state: &Value) -> Result<Option<(CoreSlice, CoreAttempt)>, String> {
     if value_less(state) {
         return Ok(None);
     }
+    let attempt = core_attempt(state_var(state, "lastAttempt")?)?;
     let s = state_var(state, "s")?;
     let mut objs = BTreeMap::new();
     for entry in field(s, "objs")?["#map"]
@@ -430,16 +469,17 @@ fn core_slice(state: &Value) -> Result<Option<CoreSlice>, String> {
         let pair = conn["#tup"].as_array().ok_or("conn is not a pair")?;
         conns.push((core_end(&pair[0])?, core_end(&pair[1])?));
     }
-    Ok(Some(CoreSlice { objs, conns }))
+    Ok(Some((CoreSlice { objs, conns }, attempt)))
 }
 
-/// Parses a frozen core-machine trace into its per-state [`CoreSlice`]s; `None` is a `.fail()`
-/// step, the disabled-guard sentinel.
+/// Parses a frozen dpdmux edge trace into its per-state [`CoreSlice`]s, each with its announced
+/// [`CoreAttempt`]; `None` is a `.fail()` step, the disabled-guard sentinel.
 ///
 /// # Errors
 ///
-/// Returns a description of the first structural mismatch or an unknown family tag.
-pub fn parse_core_trace(json: &str) -> Result<Vec<Option<CoreSlice>>, String> {
+/// Returns a description of the first structural mismatch or an unknown family, attempt, or
+/// blocker tag.
+pub fn parse_core_trace(json: &str) -> Result<Vec<Option<(CoreSlice, CoreAttempt)>>, String> {
     let root: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     field(&root, "states")?
         .as_array()

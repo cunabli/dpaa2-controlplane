@@ -114,13 +114,6 @@ module link_lifecycle {
 
   var world: World
 
-  // One reason a connect is refused, one variant per conjunct of
-  // core/connect.canConnect, in its order (bead dpaa2-controlplane-t799.8.1).
-  type ConnectBlocker =
-    | LeftEndInvalid | RightEndInvalid | PairIllegal | PortsIllegal
-    | LeftSwitchPortUnbound | RightSwitchPortUnbound
-    | LeftEndConnected | RightEndConnected
-
   // The attempt a run announces just before a refused step, so the trace
   // records what the refused step tried and why. Every other action clears it.
   type Attempt =
@@ -331,22 +324,6 @@ module link_lifecycle {
         .with("residues", world.residues.union(Set(DeclinedVisibility(o)))),
     lastAttempt' = NoAttempt,
   }
-
-  // The canConnect conjuncts that are false for a and b, each condition next to
-  // its blocker (bead dpaa2-controlplane-t799.8.1).
-  pure def connectBlockers(s: CoreState, params: Family -> FamilyParams,
-                           a: Endpoint, b: Endpoint): Set[ConnectBlocker] =
-    val checks: Set[(bool, ConnectBlocker)] = Set(
-      (validEndpoint(s, params, a), LeftEndInvalid),
-      (validEndpoint(s, params, b), RightEndInvalid),
-      (legalPair(a.obj.fam, b.obj.fam), PairIllegal),
-      (legalPorts(a, b), PortsIllegal),
-      (dpswPortBound(params, a), LeftSwitchPortUnbound),
-      (dpswPortBound(params, b), RightSwitchPortUnbound),
-      (not(connected(s, a)), LeftEndConnected),
-      (not(connected(s, b)), RightEndConnected),
-    )
-    checks.filter(((holds, _)) => not(holds)).map(((_, blocker)) => blocker)
 
   // ---- nondet wrappers (random simulation) ----
 

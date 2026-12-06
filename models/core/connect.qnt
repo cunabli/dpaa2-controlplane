@@ -114,4 +114,27 @@ module connect {
     not(connected(s, a)),
     not(connected(s, b)),
   }
+
+  // One reason a connect is refused, one variant per conjunct of
+  // core/connect.canConnect, in its order (bead dpaa2-controlplane-t799.8.1).
+  type ConnectBlocker =
+    | LeftEndInvalid | RightEndInvalid | PairIllegal | PortsIllegal
+    | LeftSwitchPortUnbound | RightSwitchPortUnbound
+    | LeftEndConnected | RightEndConnected
+
+  // The canConnect conjuncts that are false for a and b, each condition next to
+  // its blocker (bead dpaa2-controlplane-t799.8.1).
+  pure def connectBlockers(s: CoreState, params: Family -> FamilyParams,
+                           a: Endpoint, b: Endpoint): Set[ConnectBlocker] =
+    val checks: Set[(bool, ConnectBlocker)] = Set(
+      (validEndpoint(s, params, a), LeftEndInvalid),
+      (validEndpoint(s, params, b), RightEndInvalid),
+      (legalPair(a.obj.fam, b.obj.fam), PairIllegal),
+      (legalPorts(a, b), PortsIllegal),
+      (dpswPortBound(params, a), LeftSwitchPortUnbound),
+      (dpswPortBound(params, b), RightSwitchPortUnbound),
+      (not(connected(s, a)), LeftEndConnected),
+      (not(connected(s, b)), RightEndConnected),
+    )
+    checks.filter(((holds, _)) => not(holds)).map(((_, blocker)) => blocker)
 }

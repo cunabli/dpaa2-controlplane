@@ -234,6 +234,8 @@ quint 0.35.0 / Apalache 0.62.4, before and after its change.
 | dprc | 3.61 → 4.37 | 0:04.35 → 0:05.52 | 3488 → 4558 | 0.77 → 0.90 | ok → ok |
 | dpdmux lifecycle | 5.09 → 5.97 | 0:23.05 → 0:27.26 | 21846 → 25970 | 4.23 → 3.83 | ok → ok |
 | dpsw | 3.85 → 4.44 | 0:25.97 → 0:23.61 | 25004 → 22598 | 2.83 → 4.50 | ok → ok |
+| main (connect blockers in core/connect) | 66.51 → 67.04 | 4:54.78 → 4:15.73 | 284334 → 245316 | 5.92 → 5.92 | ok → ok |
+| link (blockers read from core/connect) | 16.20 → 16.12 | 0:18.89 → 0:17.77 | 15463 → 14327 | 1.51 → 1.61 | ok → ok |
 
 The orchestration row also carries the set of families whose undo the
 environment refuses, and the invariant `BLOCKERS_EXACT`, which ranges over
@@ -264,6 +266,16 @@ nothing for it.
 The dpni scenario module has no line for the same reason: bead dpaa2-controlplane-t799.8.7
 gives its world record a field that holds the input of a refused create, but
 the module has no `model:verify` script, so the helper measures nothing for it.
+
+The main and the second link lines are bead dpaa2-controlplane-t799.8.8. The
+three refused dpdmux edge runs moved to `families/dpdmux_scenario.qnt`, which
+declares the attempt variable, so the core machine is unchanged. The connect
+blockers moved to `core/connect.qnt`. Each figure is one sample. The scenario
+module is not a helper target. `pnpm model:verify:dpdmux` checks its
+`BLOCKERS_EXACT` by Apalache at depth 1 with the module's own init and step,
+after the lifecycle machine: verdict NoError, check 153087 ms, wall 2:41 in
+one sample. It was also checked by simulation, 200 samples of 40 steps, with
+no violation.
 
 ## Final table on quint 0.35.0 / Apalache 0.62.4
 
