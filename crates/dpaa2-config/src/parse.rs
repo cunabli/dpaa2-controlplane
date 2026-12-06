@@ -20,7 +20,7 @@ use dpaa2_api::contract::ConfigSource;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, Family};
 use dpaa2_api::core::model::{DpmacId, MacAddr, MacMode};
-use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::core::types::{ConstructName, NameError, TenantName};
 use dpaa2_api::intent::{
     Crypto, Dataplane, DpconPriority, Extra, Fabric, Intent, Isolation, KERNEL, Link, Member, Port,
     SharedUplink, Switching, Tenant, TenantRef,
@@ -53,9 +53,428 @@ impl ConfigSource for TomlConfig {
     }
 }
 
-/// Shorthand for a validation failure.
-fn cfg(msg: impl Into<String>) -> Error {
-    Error::Config(msg.into())
+/// The site whose tenant reference names no declared tenant, as a [`ParseRefusal::TenantAbsent`]
+/// names it. A crypto block has no name, so its 1-based declaration position stands in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TenantReferrer {
+    /// A port's owning tenant (the port's name).
+    Port(ConstructName),
+    /// A link end (the link's name).
+    Link(ConstructName),
+    /// A fabric's forwarder (the fabric's name).
+    Fabric(ConstructName),
+    /// A `[[crypto]]` block's tenant (the block's 1-based position).
+    Crypto(usize),
+    /// An `[extra.<tenant>]` table's tenant.
+    Extra,
+}
+
+/// One refusal the parser gives, with the names it refuses. Its [`Display`](std::fmt::Display)
+/// is the operator-facing sentence that [`parse_str`] carries in [`Error::Config`]
+/// (bead dpaa2-controlplane-t799.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParseRefusal {
+    /// The TOML does not deserialize into the schema; carries the upstream message.
+    Malformed(String),
+    /// The document has no `[intent]` table.
+    MissingIntentTable,
+    /// The `[intent]` table has no `schema` key.
+    MissingSchemaKey,
+    /// The `[intent]` schema version is not the accepted one.
+    UnknownSchemaVersion {
+        /// The stated version.
+        version: i64,
+    },
+    /// A declared table name is not a valid interface name.
+    InvalidName {
+        /// The table family (`tenant`, `port`, ...).
+        kind: &'static str,
+        /// The declared name; a tenant name crosses as a construct name.
+        name: ConstructName,
+        /// Why the name is invalid.
+        reason: NameError,
+    },
+    /// `[tenant.kernel]` declares the reserved tenant name.
+    ReservedKernel {
+        /// The reserved name.
+        name: TenantName,
+    },
+    /// Two construct families declare the same name.
+    DuplicateName {
+        /// The duplicated name.
+        name: ConstructName,
+    },
+    /// A `renamed = { from }` value is not a valid interface name.
+    InvalidRenameSource {
+        /// The table family (`tenant`, `port`, ...).
+        kind: &'static str,
+        /// The renaming table's name; a tenant name crosses as a construct name.
+        name: ConstructName,
+        /// Why the source is invalid.
+        reason: NameError,
+    },
+    /// A `renamed = { from }` names a declared construct that is not itself renamed away.
+    RenamedFromDeclared {
+        /// The table family (`tenant`, `port`, ...).
+        kind: &'static str,
+        /// The renaming construct; a tenant name crosses as a construct name.
+        construct: ConstructName,
+        /// The source that would be claimed twice.
+        from: ConstructName,
+    },
+    /// A restricted tenant names no pool holder.
+    RestrictedWithoutPool {
+        /// The tenant.
+        tenant: TenantName,
+    },
+    /// A tenant that is not restricted names a pool holder.
+    PoolWithoutRestricted {
+        /// The tenant.
+        tenant: TenantName,
+        /// The named pool holder.
+        pool: TenantName,
+    },
+    /// A tenant's `dpcon_priority` is outside the addressable range.
+    DpconPriorityOutOfRange {
+        /// The tenant.
+        tenant: TenantName,
+        /// The stated priority.
+        value: i64,
+    },
+    /// A fabric's `mac_table_size` is outside the accepted range.
+    MacTableSizeOutOfRange {
+        /// The fabric.
+        fabric: ConstructName,
+        /// The stated size.
+        value: i64,
+    },
+    /// A construct sets a count that is derived from the intent.
+    CountDeclared {
+        /// The construct, as the sentence names it (e.g. ``tenant `router` ``).
+        subject: String,
+        /// The count key.
+        field: &'static str,
+    },
+    /// A port pins a DPNI index.
+    DpniPinned {
+        /// The port.
+        port: ConstructName,
+        /// The pinned value.
+        dpni: String,
+    },
+    /// A port's `dpmac` is not a `dpmac.N` reference.
+    MalformedDpmac {
+        /// The port.
+        port: ConstructName,
+    },
+    /// A port's `mac` is not a MAC address.
+    MalformedMac {
+        /// The port.
+        port: ConstructName,
+        /// The stated value.
+        mac: String,
+    },
+    /// A tenant reference names no declared tenant.
+    TenantAbsent {
+        /// The referencing site.
+        referrer: TenantReferrer,
+        /// The absent tenant.
+        tenant: TenantName,
+    },
+    /// A link names a `rate`.
+    LinkWithRate {
+        /// The link.
+        link: ConstructName,
+    },
+    /// A link names one tenant at both ends.
+    LinkSelfLoop {
+        /// The link.
+        link: ConstructName,
+        /// The tenant named twice.
+        tenant: TenantName,
+    },
+    /// A fabric sets a key that is derived from the intent.
+    DerivedFabricKey {
+        /// The fabric.
+        fabric: ConstructName,
+        /// The key.
+        field: &'static str,
+    },
+    /// A fabric member is no declared port, tenant, or fabric.
+    MemberUnresolved {
+        /// The fabric.
+        fabric: ConstructName,
+        /// The member.
+        member: ConstructName,
+    },
+    /// A shared uplink's `steered_by` names no tenant.
+    SteeringTenantUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The steering tenant.
+        tenant: TenantName,
+        /// The accepted values, sorted.
+        accepted: Vec<String>,
+    },
+    /// A shared uplink's `uplink` names no declared port.
+    UplinkUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The named port.
+        port: ConstructName,
+        /// The accepted values, in name order.
+        accepted: Vec<String>,
+    },
+    /// A shared uplink's port declares a MAC that would never actuate.
+    UplinkPortDeclaresMac {
+        /// The uplink port.
+        port: ConstructName,
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+    },
+    /// A shared uplink consumer names no tenant.
+    ConsumerUnresolved {
+        /// The shared uplink.
+        shared_uplink: ConstructName,
+        /// The consumer.
+        tenant: TenantName,
+        /// The accepted values, sorted.
+        accepted: Vec<String>,
+    },
+    /// An `[extra.<tenant>]` family is not a known family.
+    UnknownExtraFamily {
+        /// The tenant.
+        tenant: TenantName,
+        /// The family token.
+        family: String,
+    },
+}
+
+impl ParseRefusal {
+    /// Every variant's name, in declaration order.
+    pub const VARIANTS: [&'static str; 27] = [
+        "Malformed",
+        "MissingIntentTable",
+        "MissingSchemaKey",
+        "UnknownSchemaVersion",
+        "InvalidName",
+        "ReservedKernel",
+        "DuplicateName",
+        "InvalidRenameSource",
+        "RenamedFromDeclared",
+        "RestrictedWithoutPool",
+        "PoolWithoutRestricted",
+        "DpconPriorityOutOfRange",
+        "MacTableSizeOutOfRange",
+        "CountDeclared",
+        "DpniPinned",
+        "MalformedDpmac",
+        "MalformedMac",
+        "TenantAbsent",
+        "LinkWithRate",
+        "LinkSelfLoop",
+        "DerivedFabricKey",
+        "MemberUnresolved",
+        "SteeringTenantUnresolved",
+        "UplinkUnresolved",
+        "UplinkPortDeclaresMac",
+        "ConsumerUnresolved",
+        "UnknownExtraFamily",
+    ];
+
+    /// This variant's name, the token [`ParseRefusal::VARIANTS`] lists.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Malformed(_) => "Malformed",
+            Self::MissingIntentTable => "MissingIntentTable",
+            Self::MissingSchemaKey => "MissingSchemaKey",
+            Self::UnknownSchemaVersion { .. } => "UnknownSchemaVersion",
+            Self::InvalidName { .. } => "InvalidName",
+            Self::ReservedKernel { .. } => "ReservedKernel",
+            Self::DuplicateName { .. } => "DuplicateName",
+            Self::InvalidRenameSource { .. } => "InvalidRenameSource",
+            Self::RenamedFromDeclared { .. } => "RenamedFromDeclared",
+            Self::RestrictedWithoutPool { .. } => "RestrictedWithoutPool",
+            Self::PoolWithoutRestricted { .. } => "PoolWithoutRestricted",
+            Self::DpconPriorityOutOfRange { .. } => "DpconPriorityOutOfRange",
+            Self::MacTableSizeOutOfRange { .. } => "MacTableSizeOutOfRange",
+            Self::CountDeclared { .. } => "CountDeclared",
+            Self::DpniPinned { .. } => "DpniPinned",
+            Self::MalformedDpmac { .. } => "MalformedDpmac",
+            Self::MalformedMac { .. } => "MalformedMac",
+            Self::TenantAbsent { .. } => "TenantAbsent",
+            Self::LinkWithRate { .. } => "LinkWithRate",
+            Self::LinkSelfLoop { .. } => "LinkSelfLoop",
+            Self::DerivedFabricKey { .. } => "DerivedFabricKey",
+            Self::MemberUnresolved { .. } => "MemberUnresolved",
+            Self::SteeringTenantUnresolved { .. } => "SteeringTenantUnresolved",
+            Self::UplinkUnresolved { .. } => "UplinkUnresolved",
+            Self::UplinkPortDeclaresMac { .. } => "UplinkPortDeclaresMac",
+            Self::ConsumerUnresolved { .. } => "ConsumerUnresolved",
+            Self::UnknownExtraFamily { .. } => "UnknownExtraFamily",
+        }
+    }
+}
+
+impl std::fmt::Display for ParseRefusal {
+    #[allow(clippy::too_many_lines)] // one sentence per variant
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Malformed(message) => f.write_str(message),
+            Self::MissingIntentTable => write!(
+                f,
+                "the file has no `[intent]` table; this build accepts schema versions: {ACCEPTED_SCHEMA}"
+            ),
+            Self::MissingSchemaKey => write!(
+                f,
+                "the `[intent]` table has no `schema` key; this build accepts schema versions: {ACCEPTED_SCHEMA}"
+            ),
+            Self::UnknownSchemaVersion { version } => write!(
+                f,
+                "unknown schema version {version}; this build accepts schema versions: {ACCEPTED_SCHEMA}"
+            ),
+            Self::InvalidName { kind, name, reason } => {
+                write!(
+                    f,
+                    "`[{kind}.{name}]` is not a valid interface name: {reason}"
+                )
+            }
+            Self::ReservedKernel { name } => write!(
+                f,
+                "`[tenant.{name}]` declares the reserved tenant name `{name}`, which is \
+                 reserved for the root dataplane and never declared"
+            ),
+            Self::DuplicateName { name } => write!(f, "duplicate construct name `{name}`"),
+            Self::InvalidRenameSource { kind, name, reason } => write!(
+                f,
+                "`[{kind}.{name}]` declares an invalid rename source: {reason}"
+            ),
+            Self::RenamedFromDeclared {
+                kind,
+                construct,
+                from,
+            } => write!(
+                f,
+                "`[{kind}.{construct}]` declares `renamed = {{ from = \"{from}\" }}` but `{from}` is \
+                 currently declared and not itself renamed; a construct cannot be claimed twice"
+            ),
+            Self::RestrictedWithoutPool { tenant } => write!(
+                f,
+                "tenant `{tenant}` is `restricted` but names no `pool` holder"
+            ),
+            Self::PoolWithoutRestricted { tenant, pool } => write!(
+                f,
+                "tenant `{tenant}` names a `pool` (`{pool}`) but is not `restricted`; a pool is legal \
+                 only on a restricted tenant"
+            ),
+            Self::DpconPriorityOutOfRange { tenant, value } => write!(
+                f,
+                "tenant `{tenant}` `dpcon_priority` {value} is outside the addressable range 0..={}",
+                DpconPriority::HI
+            ),
+            Self::MacTableSizeOutOfRange { fabric, value } => write!(
+                f,
+                "fabric `{fabric}` `mac_table_size` {value} is outside the accepted range 1..=65535"
+            ),
+            Self::CountDeclared { subject, field } => write!(
+                f,
+                "{subject} sets `{field}`, but that count is derived from the intent, not declared"
+            ),
+            Self::DpniPinned { port, dpni } => write!(
+                f,
+                "port `{port}` pins a DPNI index (`dpni = \"{dpni}\"`); DPNI identity is derived from \
+                 the DPMAC edge and must not be set"
+            ),
+            Self::MalformedDpmac { port } => write!(f, "port `{port}` has malformed `dpmac`"),
+            Self::MalformedMac { port, mac } => {
+                write!(f, "port `{port}` has malformed MAC `{mac}`")
+            }
+            Self::TenantAbsent { referrer, tenant } => match referrer {
+                TenantReferrer::Port(port) => write!(
+                    f,
+                    "port `{port}` names tenant `{tenant}`, which is not declared"
+                ),
+                TenantReferrer::Link(link) => write!(
+                    f,
+                    "link `{link}` names tenant `{tenant}`, which is not declared"
+                ),
+                TenantReferrer::Fabric(fabric) => write!(
+                    f,
+                    "fabric `{fabric}` is forwarded by tenant `{tenant}`, which is not declared"
+                ),
+                TenantReferrer::Crypto(index) => write!(
+                    f,
+                    "`[[crypto]]` #{index} names tenant `{tenant}`, which is not declared"
+                ),
+                TenantReferrer::Extra => write!(
+                    f,
+                    "`[extra.{tenant}]` names tenant `{tenant}`, which is not declared"
+                ),
+            },
+            Self::LinkWithRate { link } => write!(
+                f,
+                "link `{link}` names a `rate`; a link carries no rate, only its two tenant ends"
+            ),
+            Self::LinkSelfLoop { link, tenant } => write!(
+                f,
+                "link `{link}` names the same tenant `{tenant}` at both ends; a link joins two \
+                 distinct tenants"
+            ),
+            Self::DerivedFabricKey { fabric, field } => write!(
+                f,
+                "fabric `{fabric}` sets `{field}`, but that is derived from the intent, never declared"
+            ),
+            Self::MemberUnresolved { fabric, member } => write!(
+                f,
+                "fabric `{fabric}` names member `{member}`, which is not a declared port, tenant, \
+                 or fabric"
+            ),
+            Self::SteeringTenantUnresolved {
+                shared_uplink,
+                tenant,
+                accepted,
+            } => write!(
+                f,
+                "shared uplink `{shared_uplink}` sets `steered_by` to `{tenant}`, which is neither a \
+                 declared tenant nor `{KERNEL}`; accepted values: {}",
+                accepted.join(", ")
+            ),
+            Self::UplinkUnresolved {
+                shared_uplink,
+                port,
+                accepted,
+            } => write!(
+                f,
+                "shared uplink `{shared_uplink}` sets `uplink` to `{port}`, which is not a declared \
+                 port; accepted values: {}",
+                accepted.join(", ")
+            ),
+            Self::UplinkPortDeclaresMac {
+                port,
+                shared_uplink,
+            } => write!(
+                f,
+                "port `{port}` is the uplink of shared uplink `{shared_uplink}` and declares a MAC; \
+                 the uplink port's MAC has no actuation (the demux feeds it, no dpni inherits it): \
+                 remove `mac`/`mac_mode` from the port"
+            ),
+            Self::ConsumerUnresolved {
+                shared_uplink,
+                tenant,
+                accepted,
+            } => write!(
+                f,
+                "shared uplink `{shared_uplink}` lists `{tenant}` in `consumers`, which is neither a \
+                 declared tenant nor `{KERNEL}`; accepted values: {}",
+                accepted.join(", ")
+            ),
+            Self::UnknownExtraFamily { tenant, family } => {
+                write!(f, "`[extra.{tenant}]` names unknown family `{family}`")
+            }
+        }
+    }
 }
 
 /// Expands to the `(field-name, value)` slice of the six rejected count keys every
@@ -75,27 +494,20 @@ macro_rules! counts_of {
 }
 
 /// Deserializes the document into the raw schema (design D10; restool-baseline: serde stays here).
-fn deserialize(text: &str) -> Result<RawIntent, Error> {
-    toml::from_str(text).map_err(|e| cfg(e.message().to_owned()))
+fn deserialize(text: &str) -> Result<RawIntent, ParseRefusal> {
+    toml::from_str(text).map_err(|e| ParseRefusal::Malformed(e.message().to_owned()))
 }
 
 /// Checks the mandatory `[intent]` table and its `schema` key (topology-config spec:
 /// missing table, missing key, or an unknown version all name the accepted versions).
-fn require_schema(raw: &RawIntent) -> Result<(), Error> {
-    let table = raw.intent.as_ref().ok_or_else(|| {
-        cfg(format!(
-            "the file has no `[intent]` table; this build accepts schema versions: {ACCEPTED_SCHEMA}"
-        ))
-    })?;
-    let schema = table.schema.ok_or_else(|| {
-        cfg(format!(
-            "the `[intent]` table has no `schema` key; this build accepts schema versions: {ACCEPTED_SCHEMA}"
-        ))
-    })?;
+fn require_schema(raw: &RawIntent) -> Result<(), ParseRefusal> {
+    let table = raw
+        .intent
+        .as_ref()
+        .ok_or(ParseRefusal::MissingIntentTable)?;
+    let schema = table.schema.ok_or(ParseRefusal::MissingSchemaKey)?;
     if schema != ACCEPTED_SCHEMA {
-        return Err(cfg(format!(
-            "unknown schema version {schema}; this build accepts schema versions: {ACCEPTED_SCHEMA}"
-        )));
+        return Err(ParseRefusal::UnknownSchemaVersion { version: schema });
     }
     Ok(())
 }
@@ -111,6 +523,15 @@ fn require_schema(raw: &RawIntent) -> Result<(), Error> {
 /// `renamed = { from }` whose source is an invalid interface name or names a
 /// currently-declared construct that is not itself renamed away (ADR-0015 decision 10).
 pub fn parse_str(text: &str) -> Result<Intent, Error> {
+    parse_str_typed(text).map_err(|refusal| Error::Config(refusal.to_string()))
+}
+
+/// Parses and validates TOML text like [`parse_str`], returning the typed refusal
+/// whose [`Display`](std::fmt::Display) is the text [`parse_str`] reports.
+///
+/// # Errors
+/// Returns the [`ParseRefusal`] for every refusal [`parse_str`] gives.
+pub fn parse_str_typed(text: &str) -> Result<Intent, ParseRefusal> {
     let raw = deserialize(text)?;
     require_schema(&raw)?;
     convert(&raw)
@@ -128,8 +549,9 @@ pub fn parse_str(text: &str) -> Result<Intent, Error> {
 /// Returns [`Error::Config`] on malformed TOML, an unknown field, or a missing/unknown
 /// `[intent]` schema version.
 pub fn parse_schema(text: &str) -> Result<(), Error> {
-    let raw = deserialize(text)?;
-    require_schema(&raw)
+    deserialize(text)
+        .and_then(|raw| require_schema(&raw))
+        .map_err(|refusal| Error::Config(refusal.to_string()))
 }
 
 /// Validates the raw document and converts it into the neutral [`Intent`]. Tenants,
@@ -144,7 +566,7 @@ pub fn parse_schema(text: &str) -> Result<(), Error> {
 /// deserialization boundary, so no bare `String` name flows through the validation or
 /// the built [`Intent`] (types.rs: names cannot be confused among one another).
 #[allow(clippy::too_many_lines)] // one linear pass per construct family, by design
-fn convert(raw: &RawIntent) -> Result<Intent, Error> {
+fn convert(raw: &RawIntent) -> Result<Intent, ParseRefusal> {
     // ADR-0015 decision 13: a declared construct name serves verbatim as the netdev
     // name and its restool label, so it must be a valid Linux interface name and must
     // never match the reserved `family.N` handle pattern. Validate every DECLARED name
@@ -169,10 +591,10 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
                 .map(|n| ("shared_uplink", n.as_str(), n.validate())),
         );
     for (kind, name, result) in declared {
-        result.map_err(|e| {
-            cfg(format!(
-                "`[{kind}.{name}]` is not a valid interface name: {e}"
-            ))
+        result.map_err(|reason| ParseRefusal::InvalidName {
+            kind,
+            name: name.into(),
+            reason,
         })?;
     }
 
@@ -186,10 +608,7 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         // deliberately across the config→api seam (design D11; restool-baseline) — a dedup would leave a
         // programmatic Intent unguarded and break raw-conformance.
         if name.is_kernel() {
-            return Err(cfg(format!(
-                "`[tenant.kernel]` declares the reserved tenant name `{KERNEL}`, which is \
-                 reserved for the root dataplane and never declared"
-            )));
+            return Err(ParseRefusal::ReservedKernel { name: name.clone() });
         }
         tenant_names.insert(name.clone());
     }
@@ -242,7 +661,7 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         .iter()
         .map(|(name, l)| {
             if !constructs.insert(name.clone()) {
-                return Err(cfg(format!("duplicate construct name `{name}`")));
+                return Err(ParseRefusal::DuplicateName { name: name.clone() });
             }
             convert_link(name, l, &tenant_names)
         })
@@ -256,7 +675,7 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
             // but `constructs` spans ports, links, and fabrics, so this still catches the
             // cross-type collision — a fabric named like a port or link — that TOML does not.
             if !constructs.insert(name.clone()) {
-                return Err(cfg(format!("duplicate construct name `{name}`")));
+                return Err(ParseRefusal::DuplicateName { name: name.clone() });
             }
             convert_fabric(name, f, &tenant_names, &port_names, &fabric_names)
         })
@@ -267,7 +686,7 @@ fn convert(raw: &RawIntent) -> Result<Intent, Error> {
         .iter()
         .map(|(name, u)| {
             if !constructs.insert(name.clone()) {
-                return Err(cfg(format!("duplicate construct name `{name}`")));
+                return Err(ParseRefusal::DuplicateName { name: name.clone() });
             }
             convert_shared_uplink(name, u, &tenant_names, &raw.port)
         })
@@ -345,14 +764,16 @@ fn construct_is_declared_unrenamed(raw: &RawIntent, target: &ConstructName) -> b
 /// `rename_double_claim_refusals`, both namespaces); the config duplicates the check
 /// deliberately across the config→api seam (design D11; restool-baseline) — a dedup would leave a
 /// programmatic Intent unguarded and break raw-conformance.
-fn check_renames(raw: &RawIntent) -> Result<(), Error> {
+fn check_renames(raw: &RawIntent) -> Result<(), ParseRefusal> {
     for (name, t) in &raw.tenant {
         let Some(r) = &t.renamed else { continue };
-        r.from.validate().map_err(|e| {
-            cfg(format!(
-                "`[tenant.{name}]` declares an invalid rename source: {e}"
-            ))
-        })?;
+        r.from
+            .validate()
+            .map_err(|reason| ParseRefusal::InvalidRenameSource {
+                kind: "tenant",
+                name: name.into(),
+                reason,
+            })?;
         // Tenant namespace: a `from` naming another declared tenant that carries no
         // clause of its own is the genuine contradiction (the target stays itself).
         if raw
@@ -360,11 +781,11 @@ fn check_renames(raw: &RawIntent) -> Result<(), Error> {
             .get(&r.from)
             .is_some_and(|target| target.renamed.is_none())
         {
-            return Err(cfg(format!(
-                "`[tenant.{name}]` declares `renamed = {{ from = \"{from}\" }}` but `{from}` is \
-                 currently declared and not itself renamed; a construct cannot be claimed twice",
-                from = r.from
-            )));
+            return Err(ParseRefusal::RenamedFromDeclared {
+                kind: "tenant",
+                construct: name.into(),
+                from: (&r.from).into(),
+            });
         }
     }
 
@@ -381,23 +802,25 @@ fn check_renames(raw: &RawIntent) -> Result<(), Error> {
         );
     for (kind, name, renamed) in constructs {
         let Some(r) = renamed else { continue };
-        r.from.validate().map_err(|e| {
-            cfg(format!(
-                "`[{kind}.{name}]` declares an invalid rename source: {e}"
-            ))
-        })?;
+        r.from
+            .validate()
+            .map_err(|reason| ParseRefusal::InvalidRenameSource {
+                kind,
+                name: name.clone(),
+                reason,
+            })?;
         if construct_is_declared_unrenamed(raw, &r.from) {
-            return Err(cfg(format!(
-                "`[{kind}.{name}]` declares `renamed = {{ from = \"{from}\" }}` but `{from}` is \
-                 currently declared and not itself renamed; a construct cannot be claimed twice",
-                from = r.from
-            )));
+            return Err(ParseRefusal::RenamedFromDeclared {
+                kind,
+                construct: name.clone(),
+                from: r.from.clone(),
+            });
         }
     }
     Ok(())
 }
 
-fn convert_tenant(name: &TenantName, t: &RawTenant) -> Result<Tenant, Error> {
+fn convert_tenant(name: &TenantName, t: &RawTenant) -> Result<Tenant, ParseRefusal> {
     let name = name.clone();
     reject_counts(&format!("tenant `{name}`"), counts_of!(t))?;
 
@@ -417,15 +840,13 @@ fn convert_tenant(name: &TenantName, t: &RawTenant) -> Result<Tenant, Error> {
     let pool = t.pool.clone().filter(|p| !p.as_str().is_empty());
     match (restricted, &pool) {
         (true, None) => {
-            return Err(cfg(format!(
-                "tenant `{name}` is `restricted` but names no `pool` holder"
-            )));
+            return Err(ParseRefusal::RestrictedWithoutPool { tenant: name });
         }
         (false, Some(pool)) => {
-            return Err(cfg(format!(
-                "tenant `{name}` names a `pool` (`{pool}`) but is not `restricted`; a pool is legal \
-                 only on a restricted tenant"
-            )));
+            return Err(ParseRefusal::PoolWithoutRestricted {
+                tenant: name,
+                pool: pool.clone(),
+            });
         }
         _ => {}
     }
@@ -460,15 +881,13 @@ fn convert_tenant(name: &TenantName, t: &RawTenant) -> Result<Tenant, Error> {
 /// Converts the optional `dpcon_priority` knob through [`DpconPriority::new`] — the range
 /// authority stays in dpaa2-api (cross-dprc-links design D9) — mapping any refusal (out of the
 /// `u8` range or above the addressable ceiling) into the config idiom naming the tenant and key.
-fn convert_priority(tenant: &TenantName, raw: i64) -> Result<DpconPriority, Error> {
+fn convert_priority(tenant: &TenantName, raw: i64) -> Result<DpconPriority, ParseRefusal> {
     u8::try_from(raw)
         .ok()
         .and_then(|v| DpconPriority::new(v).ok())
-        .ok_or_else(|| {
-            cfg(format!(
-                "tenant `{tenant}` `dpcon_priority` {raw} is outside the addressable range 0..={}",
-                DpconPriority::HI
-            ))
+        .ok_or_else(|| ParseRefusal::DpconPriorityOutOfRange {
+            tenant: tenant.clone(),
+            value: raw,
         })
 }
 
@@ -476,11 +895,12 @@ fn convert_priority(tenant: &TenantName, raw: i64) -> Result<DpconPriority, Erro
 /// schema bound owns the `NonZero` law (dpsw-typestate design D3), so zero is refused here;
 /// `u16::MAX` caps it because the neutral field is `u16`. Any refusal names the fabric, the
 /// key, the raw value, and the accepted range — the [`convert_priority`] idiom.
-fn convert_mac_table_size(fabric: &ConstructName, raw: i64) -> Result<u16, Error> {
+fn convert_mac_table_size(fabric: &ConstructName, raw: i64) -> Result<u16, ParseRefusal> {
     u16::try_from(raw).ok().filter(|&v| v >= 1).ok_or_else(|| {
-        cfg(format!(
-            "fabric `{fabric}` `mac_table_size` {raw} is outside the accepted range 1..=65535"
-        ))
+        ParseRefusal::MacTableSizeOutOfRange {
+            fabric: fabric.clone(),
+            value: raw,
+        }
     })
 }
 
@@ -488,12 +908,16 @@ fn convert_mac_table_size(fabric: &ConstructName, raw: i64) -> Result<u16, Error
 /// (topology-config spec: "A count field is rejected" — every construct table, not just
 /// the tenant). `subject` names the offending construct (e.g. ``tenant `router` ``);
 /// each `field` is a literal key name, not a semantic name slot, so it stays a `&str`.
-fn reject_counts(subject: &str, counts: &[(&str, Option<i64>)]) -> Result<(), Error> {
+fn reject_counts(
+    subject: &str,
+    counts: &[(&'static str, Option<i64>)],
+) -> Result<(), ParseRefusal> {
     for (field, value) in counts {
         if value.is_some() {
-            return Err(cfg(format!(
-                "{subject} sets `{field}`, but that count is derived from the intent, not declared"
-            )));
+            return Err(ParseRefusal::CountDeclared {
+                subject: subject.to_owned(),
+                field,
+            });
         }
     }
     Ok(())
@@ -503,23 +927,26 @@ fn convert_port(
     name: &ConstructName,
     p: &RawPort,
     tenants: &HashSet<TenantName>,
-) -> Result<Port, Error> {
+) -> Result<Port, ParseRefusal> {
     if let Some(dpni) = &p.dpni {
-        return Err(cfg(format!(
-            "port `{name}` pins a DPNI index (`dpni = \"{dpni}\"`); DPNI identity is derived from \
-             the DPMAC edge and must not be set"
-        )));
+        return Err(ParseRefusal::DpniPinned {
+            port: name.clone(),
+            dpni: dpni.clone(),
+        });
     }
     // The name's interface-name validity is checked once, up front, over every declared
     // family (see `convert`; ADR-0015 decision 13), so the port path only clones it here.
     let name = name.clone();
     reject_counts(&format!("port `{name}`"), counts_of!(p))?;
     let dpmac =
-        parse_dpmac(&p.dpmac).ok_or_else(|| cfg(format!("port `{name}` has malformed `dpmac`")))?;
+        parse_dpmac(&p.dpmac).ok_or_else(|| ParseRefusal::MalformedDpmac { port: name.clone() })?;
     let mac = match &p.mac {
         Some(s) => Some(
             s.parse::<MacAddr>()
-                .map_err(|_| cfg(format!("port `{name}` has malformed MAC `{s}`")))?,
+                .map_err(|_| ParseRefusal::MalformedMac {
+                    port: name.clone(),
+                    mac: s.clone(),
+                })?,
         ),
         None => None,
     };
@@ -536,9 +963,10 @@ fn convert_port(
     // `compile` also refuses this (`TenantAbsent`); the config duplicates the check
     // deliberately — a dedup would silently break raw-conformance.
     if !resolves(&tenant, tenants) {
-        return Err(cfg(format!(
-            "port `{name}` names tenant `{tenant}`, which is not declared"
-        )));
+        return Err(ParseRefusal::TenantAbsent {
+            referrer: TenantReferrer::Port(name),
+            tenant,
+        });
     }
     Ok(Port {
         name,
@@ -555,13 +983,11 @@ fn convert_link(
     name: &ConstructName,
     l: &RawLink,
     tenants: &HashSet<TenantName>,
-) -> Result<Link, Error> {
+) -> Result<Link, ParseRefusal> {
     let name = name.clone();
     reject_counts(&format!("link `{name}`"), counts_of!(l))?;
     if l.rate.is_some() {
-        return Err(cfg(format!(
-            "link `{name}` names a `rate`; a link carries no rate, only its two tenant ends"
-        )));
+        return Err(ParseRefusal::LinkWithRate { link: name });
     }
     let interface_a = l.interface_a.clone();
     let interface_b = l.interface_b.clone();
@@ -569,9 +995,10 @@ fn convert_link(
     // deliberately — a dedup would silently break raw-conformance.
     for end in [&interface_a, &interface_b] {
         if !resolves(end, tenants) {
-            return Err(cfg(format!(
-                "link `{name}` names tenant `{end}`, which is not declared"
-            )));
+            return Err(ParseRefusal::TenantAbsent {
+                referrer: TenantReferrer::Link(name),
+                tenant: end.clone(),
+            });
         }
     }
     // `compile` also refuses this (`Refusal::LinkSelfLoop`, `dpaa2-api` `refuse.rs`
@@ -579,10 +1006,10 @@ fn convert_link(
     // the config→api seam (design D11; restool-baseline) — a dedup would leave a programmatic Intent
     // unguarded and break raw-conformance.
     if interface_a == interface_b {
-        return Err(cfg(format!(
-            "link `{name}` names the same tenant `{interface_a}` at both ends; a link joins two \
-             distinct tenants"
-        )));
+        return Err(ParseRefusal::LinkSelfLoop {
+            link: name,
+            tenant: interface_a,
+        });
     }
     // Normalise each end into the `TenantRef` sum (vocabulary-v2 D2): an explicit
     // `kernel` end becomes `TenantRef::Kernel`. The resolve and self-loop checks
@@ -601,7 +1028,7 @@ fn convert_fabric(
     tenants: &HashSet<TenantName>,
     ports: &HashSet<ConstructName>,
     fabrics: &HashSet<ConstructName>,
-) -> Result<Fabric, Error> {
+) -> Result<Fabric, ParseRefusal> {
     let name = name.clone();
     reject_counts(&format!("fabric `{name}`"), counts_of!(f))?;
     // The flooding/broadcast configs and the control-interface flag are bindability-law
@@ -613,18 +1040,20 @@ fn convert_fabric(
         ("ctrl_if", f.ctrl_if.is_some()),
     ] {
         if set {
-            return Err(cfg(format!(
-                "fabric `{name}` sets `{field}`, but that is derived from the intent, never declared"
-            )));
+            return Err(ParseRefusal::DerivedFabricKey {
+                fabric: name,
+                field,
+            });
         }
     }
     let forwarded_by = f.forwarded_by.clone();
     // `compile` also refuses this (`TenantAbsent`); the config duplicates the check
     // deliberately — a dedup would silently break raw-conformance.
     if !resolves(&forwarded_by, tenants) {
-        return Err(cfg(format!(
-            "fabric `{name}` is forwarded by tenant `{forwarded_by}`, which is not declared"
-        )));
+        return Err(ParseRefusal::TenantAbsent {
+            referrer: TenantReferrer::Fabric(name),
+            tenant: forwarded_by,
+        });
     }
     let switching = match f.switching {
         RawSwitching::Hardware => Switching::Hardware,
@@ -662,7 +1091,7 @@ fn classify_member(
     tenants: &HashSet<TenantName>,
     ports: &HashSet<ConstructName>,
     fabrics: &HashSet<ConstructName>,
-) -> Result<Member, Error> {
+) -> Result<Member, ParseRefusal> {
     let as_construct = raw_member.clone();
     let as_tenant = TenantName::from(raw_member.as_str());
     if ports.contains(&as_construct) {
@@ -672,10 +1101,10 @@ fn classify_member(
     } else if fabrics.contains(&as_construct) {
         Ok(Member::Fabric(as_construct))
     } else {
-        Err(cfg(format!(
-            "fabric `{fabric}` names member `{raw_member}`, which is not a declared port, tenant, \
-             or fabric"
-        )))
+        Err(ParseRefusal::MemberUnresolved {
+            fabric: fabric.clone(),
+            member: raw_member.clone(),
+        })
     }
 }
 
@@ -695,46 +1124,41 @@ fn convert_shared_uplink(
     u: &RawSharedUplink,
     tenants: &HashSet<TenantName>,
     ports: &BTreeMap<ConstructName, RawPort>,
-) -> Result<SharedUplink, Error> {
+) -> Result<SharedUplink, ParseRefusal> {
     let name = name.clone();
     reject_counts(&format!("shared uplink `{name}`"), counts_of!(u))?;
     let accepted_tenants = || {
-        let mut v: Vec<&str> = tenants.iter().map(TenantName::as_str).collect();
-        v.push(KERNEL);
+        let mut v: Vec<String> = tenants.iter().map(TenantName::to_string).collect();
+        v.push(KERNEL.to_owned());
         v.sort_unstable();
-        v.join(", ")
+        v
     };
     if !resolves(&u.steered_by, tenants) {
-        return Err(cfg(format!(
-            "shared uplink `{name}` sets `steered_by` to `{}`, which is neither a declared tenant \
-             nor `{KERNEL}`; accepted values: {}",
-            u.steered_by,
-            accepted_tenants()
-        )));
+        return Err(ParseRefusal::SteeringTenantUnresolved {
+            shared_uplink: name,
+            tenant: u.steered_by.clone(),
+            accepted: accepted_tenants(),
+        });
     }
     let Some(port) = ports.get(&u.uplink) else {
-        let accepted: Vec<&str> = ports.keys().map(ConstructName::as_str).collect();
-        return Err(cfg(format!(
-            "shared uplink `{name}` sets `uplink` to `{}`, which is not a declared port; \
-             accepted values: {}",
-            u.uplink,
-            accepted.join(", ")
-        )));
+        return Err(ParseRefusal::UplinkUnresolved {
+            shared_uplink: name,
+            port: u.uplink.clone(),
+            accepted: ports.keys().map(ConstructName::to_string).collect(),
+        });
     };
     if port.mac.is_some() || port.mac_mode == RawMacMode::Actuate {
-        return Err(cfg(format!(
-            "port `{}` is the uplink of shared uplink `{name}` and declares a MAC; the uplink \
-             port's MAC has no actuation (the demux feeds it, no dpni inherits it): remove \
-             `mac`/`mac_mode` from the port",
-            u.uplink
-        )));
+        return Err(ParseRefusal::UplinkPortDeclaresMac {
+            port: u.uplink.clone(),
+            shared_uplink: name,
+        });
     }
     if let Some(c) = u.consumers.iter().find(|c| !resolves(c, tenants)) {
-        return Err(cfg(format!(
-            "shared uplink `{name}` lists `{c}` in `consumers`, which is neither a declared \
-             tenant nor `{KERNEL}`; accepted values: {}",
-            accepted_tenants()
-        )));
+        return Err(ParseRefusal::ConsumerUnresolved {
+            shared_uplink: name,
+            tenant: c.clone(),
+            accepted: accepted_tenants(),
+        });
     }
     Ok(SharedUplink {
         name,
@@ -753,13 +1177,14 @@ fn convert_crypto(
     index: usize,
     k: &RawCrypto,
     tenants: &HashSet<TenantName>,
-) -> Result<Crypto, Error> {
+) -> Result<Crypto, ParseRefusal> {
     let tenant = k.tenant.clone();
     reject_counts(&format!("`[[crypto]]` #{index}"), counts_of!(k))?;
     if !resolves(&tenant, tenants) {
-        return Err(cfg(format!(
-            "`[[crypto]]` #{index} names tenant `{tenant}`, which is not declared"
-        )));
+        return Err(ParseRefusal::TenantAbsent {
+            referrer: TenantReferrer::Crypto(index),
+            tenant,
+        });
     }
     Ok(Crypto {
         tenant,
@@ -776,11 +1201,12 @@ fn convert_extra(
     family: &str,
     count: i64,
     tenants: &HashSet<TenantName>,
-) -> Result<Extra, Error> {
+) -> Result<Extra, ParseRefusal> {
     if !resolves(tenant, tenants) {
-        return Err(cfg(format!(
-            "`[extra.{tenant}]` names tenant `{tenant}`, which is not declared"
-        )));
+        return Err(ParseRefusal::TenantAbsent {
+            referrer: TenantReferrer::Extra,
+            tenant: tenant.clone(),
+        });
     }
     let family = parse_family(tenant, family)?;
     Ok(Extra {
@@ -794,12 +1220,15 @@ fn convert_extra(
 /// refuses a non-companion family or a count below 1 (`ExtraNotCompanion`,
 /// `ExtraNotPositive`); the config only parses the name. `tenant` names the owning
 /// `[extra.<tenant>]` table in the error subject.
-fn parse_family(tenant: &TenantName, name: &str) -> Result<Family, Error> {
+fn parse_family(tenant: &TenantName, name: &str) -> Result<Family, ParseRefusal> {
     ALL_FAMILIES
         .iter()
         .copied()
         .find(|f| f.as_str() == name)
-        .ok_or_else(|| cfg(format!("`[extra.{tenant}]` names unknown family `{name}`")))
+        .ok_or_else(|| ParseRefusal::UnknownExtraFamily {
+            tenant: tenant.clone(),
+            family: name.to_owned(),
+        })
 }
 
 /// Parses a `dpmac.N` reference into a [`DpmacId`].

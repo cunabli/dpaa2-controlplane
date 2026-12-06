@@ -52,19 +52,25 @@ fn model_spelling(adr_name: &str) -> &str {
     }
 }
 
-/// The constructor names of `refuse.qnt`'s `type Refusal =` sum type, in
-/// declaration order — the source of truth for the refusal vocabulary.
-fn parse_refusal_variants(refuse_qnt: &str) -> Vec<String> {
+/// The constructor names of the one-per-line sum type `type <sum_type> =` in a model
+/// text, in declaration order. Comment lines inside the block are skipped; the first
+/// other line without a leading `| ` closes it.
+#[must_use]
+pub fn sum_type_variants(qnt: &str, sum_type: &str) -> Vec<String> {
+    let header = format!("type {sum_type} =");
     let mut out = Vec::new();
     let mut in_block = false;
-    for line in refuse_qnt.lines() {
-        if line.trim_start().starts_with("type Refusal =") {
+    for line in qnt.lines() {
+        if line.trim_start().starts_with(&header) {
             in_block = true;
             continue;
         }
         if in_block {
+            if line.trim().starts_with("//") {
+                continue;
+            }
             let Some(rest) = line.trim().strip_prefix("| ") else {
-                break; // the first non-`|` line closes the sum type
+                break;
             };
             let name: String = rest
                 .chars()
@@ -302,7 +308,7 @@ fn r11_refusals(
     adr_md: &str,
     out: &mut Vec<String>,
 ) {
-    let variants = parse_refusal_variants(refuse_qnt);
+    let variants = sum_type_variants(refuse_qnt, "Refusal");
     let is_variant = |v: &str| variants.iter().any(|x| x == v);
 
     // (a1) witnesses ⟺ variants, bijectively.
@@ -470,7 +476,7 @@ fn r14_rust_copies(
 ) {
     // Refusals: model spelling (ReservedAnchor/ForeignAnchor) is canonical; map
     // each Rust name through the anchor alias before comparing.
-    let model_refusals = parse_refusal_variants(refuse_qnt);
+    let model_refusals = sum_type_variants(refuse_qnt, "Refusal");
     for v in &model_refusals {
         if !rust_refusals.iter().any(|r| model_spelling(r) == v) {
             out.push(format!(
@@ -892,7 +898,7 @@ Two warnings attach: `UnknownCeiling` (…).
     #[test]
     fn parses_refusal_variants_and_witnesses() {
         assert_eq!(
-            parse_refusal_variants(REFUSE),
+            sum_type_variants(REFUSE, "Refusal"),
             vec!["TenantAbsent", "ReservedAnchor", "Infeasible"]
         );
         // The catch-all, wAccepted and the warning/structure witnesses drop out.

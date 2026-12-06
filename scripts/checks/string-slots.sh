@@ -32,7 +32,7 @@ crates/dpaa2-api/src/intent/refuse/compile_tests.rs:fn port(name: &str, dpmac: u
 crates/dpaa2-api/src/intent/refuse/compile_tests.rs:fn tenant(name: &str, dp: Dataplane, cores: i64, iso: Isolation) -> Tenant {
 crates/dpaa2-api/src/intent/refuse/compile_tests.rs:let mk = |name: &str, dpmac: u32, from: Option<&str>| Port {
 crates/dpaa2-api/src/core/types.rs:fn err(name: &str) -> NameError {
-crates/dpaa2-config/src/parse.rs:fn parse_family(tenant: &TenantName, name: &str) -> Result<Family, Error> {
+crates/dpaa2-config/src/parse.rs:fn parse_family(tenant: &TenantName, name: &str) -> Result<Family, ParseRefusal> {
 crates/dpaa2-tools/src/link.rs:pub fn link_path(dir: &Path, name: &str) -> PathBuf {
 crates/dpaa2-tools/src/link.rs:pub fn render_link(mac: MacAddr, name: &str) -> String {
 crates/dpaa2-verify/src/board/adapter.rs:fn pick<'a>(picks: &'a Value, name: &str) -> Result<&'a Value, String> {
