@@ -192,10 +192,16 @@ module dpsw_lifecycle {
 
   type DpswState = Absent | Switch(SwitchData)
 
+  // What the last recorded outcome was judged on, so a trace says which cfg
+  // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.6).
+  // CreateAttempt beside a refused create; NoAttempt beside every other outcome.
+  type Attempt = NoAttempt | CreateAttempt(CreateCfg)
+
   type World = {
     dpsw: DpswState,
     pool: Pool,
     lastOutcome: Outcome,
+    lastAttempt: Attempt,
   }
 
   var world: World
@@ -204,6 +210,7 @@ module dpsw_lifecycle {
     dpsw: Absent,
     pool: { dpmcp: PROBE_DRAW.dpmcp, dpbp: PROBE_DRAW.dpbp },  // exactly the census, one each
     lastOutcome: Accepted,
+    lastAttempt: NoAttempt,
   }
 
   pure def isBound(w: World): bool =
@@ -212,9 +219,9 @@ module dpsw_lifecycle {
   // ---- transitions ----
 
   // The create face: accepted only for a kernel-bindable cfg, else refused by
-  // name with nothing created (DPSW-I1/I2). No repair transition exists — the
-  // cfg is immutable, so drift is destroy-and-recreate (baseline "Attribute
-  // mutability").
+  // name with nothing created and the cfg recorded (DPSW-I1/I2). No repair
+  // transition exists — the cfg is immutable, so drift is destroy-and-recreate
+  // (baseline "Attribute mutability").
   action createAt(cfg: CreateCfg): bool = all {
     world.dpsw == Absent,
     match classify(cfg) {
@@ -222,8 +229,11 @@ module dpsw_lifecycle {
           world' = world
             .with("dpsw", Switch({ cfg: cfg, phase: PhaseCreated, mcDefaults: true }))
             .with("lastOutcome", Accepted)
+            .with("lastAttempt", NoAttempt)
       | Refused(r) =>
-          world' = world.with("lastOutcome", Refused(r))
+          world' = world
+            .with("lastOutcome", Refused(r))
+            .with("lastAttempt", CreateAttempt(cfg))
     },
   }
 
@@ -284,7 +294,8 @@ module dpsw_lifecycle {
     world' = world
       .with("dpsw", Absent)
       .with("pool", poolAfterDestroy(world))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   action stutter: bool = world' = world

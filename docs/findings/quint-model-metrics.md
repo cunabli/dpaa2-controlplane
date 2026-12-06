@@ -233,6 +233,7 @@ quint 0.35.0 / Apalache 0.62.4, before and after its change.
 | orchestration | 15.52 → 20.83 | 0:44.35 → 1:08.54 | 42107 → 65663 | 3.03 → 3.59 | ok → ok |
 | dprc | 3.61 → 4.37 | 0:04.35 → 0:05.52 | 3488 → 4558 | 0.77 → 0.90 | ok → ok |
 | dpdmux lifecycle | 5.09 → 5.97 | 0:23.05 → 0:27.26 | 21846 → 25970 | 4.23 → 3.83 | ok → ok |
+| dpsw | 3.85 → 4.44 | 0:25.97 → 0:23.61 | 25004 → 22598 | 2.83 → 4.50 | ok → ok |
 
 The orchestration row also carries the set of families whose undo the
 environment refuses, and the invariant `BLOCKERS_EXACT`, which ranges over
@@ -250,6 +251,10 @@ field that names the verb each refused step tried, with no new variable.
 The dpdmux lifecycle line is bead dpaa2-controlplane-t799.8.4: the world
 record gains a field that holds the request of a refused create and the
 intent of every drift judgment, accepted or refused.
+
+The dpsw line is bead dpaa2-controlplane-t799.8.6: the refused create
+records its cfg. Each figure is one sample. The Apalache RSS rose from 2.83
+to 4.50 GB while the check time fell from 25004 to 22598 ms.
 
 The dpseci lifecycle has no line: bead dpaa2-controlplane-t799.8.5 gives its
 world record a field that holds the cfg of a refused create, but the machine

@@ -11,20 +11,24 @@
 //!
 //!   - a model-created block is one [`DpswCfg::new`] accepts, reading back the same twelve
 //!     fields (the accept direction of class-for-class agreement; DPSW-I1);
-//!   - each refusal trace maps class-for-class to the Rust [`Refusal`] variant, nothing created;
+//!   - a refusal left nothing created, and [`DpswCfg::new`] refuses the cfg the model records in
+//!     `lastAttempt` with the same class; a state equal to the one before is a kept state and is
+//!     not re-judged (bead dpaa2-controlplane-t799.8.6);
+//!   - a refusal sits beside a `CreateAttempt` and an acceptance beside `NoAttempt`;
 //!   - the pool arithmetic (probe draws, competitor defers, destroy returns) is internally
 //!     consistent step to step and matches the model `PROBE_DRAW` constants (DPSW-I9);
 //!   - the reset facet (`mcDefaults`) and the phase vocabulary replay (DPSW-I4; DPSW-I9).
 //!
 //! The probe draw constants are compared with the frozen init pool on every run (the model's
-//! `init` is `pool = PROBE_DRAW`), and each refusal trace's expected class with the outcome the
-//! trace records; `POOL_DPBP_CEIL` is checked against the model text (bead
+//! `init` is `pool = PROBE_DRAW`); `POOL_DPBP_CEIL` is checked against the model text (bead
 //! dpaa2-controlplane-dla.3).
 //!
 //! The three property twins transcribe the model's pure operators and assert they agree with
 //! the production surface over a generated input surface: the `classify` bindability order
-//! (`dpsw_lifecycle.qnt` lines ~152-230), the census judge including the poison rule (`dpsw_lifecycle.qnt` lines
-//! ~590-660), and the `dpswPortBound` switch-port bound (`models/core/connect.qnt` lines ~38-45).
+//! (`dpsw_lifecycle.qnt` `Refusal`, `Outcome`, `classify`), the census judge including the
+//! poison rule (`dpsw_lifecycle.qnt` `sigCensus`, `censusDelta`, `observedSigsOf`,
+//! `judgeCensus`), and the `dpswPortBound` switch-port bound (`models/core/connect.qnt`
+//! `dpswPortBound`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,7 +42,9 @@ use dpaa2_api::plan::connect::dpsw_port_bound;
 use dpaa2_api::plan::dpsw::{
     CensusDelta, FamilyJudgment, ObservableSig, ObservedFace, judge_census,
 };
-use dpaa2_verify::intent::dpsw_itf::{DpswState, DpswWorld, RawCfg, SwitchView, parse_dpsw_trace};
+use dpaa2_verify::intent::dpsw_itf::{
+    Attempt, DpswState, DpswWorld, RawCfg, SwitchView, parse_dpsw_trace,
+};
 use proptest::prelude::*;
 
 /// The probe draw and pool ceiling transcribed from `dpsw_lifecycle.qnt` `dpsw_lifecycle` `PROBE_DRAW`
@@ -171,14 +177,14 @@ fn check_created(file: &str, i: usize, sw: &SwitchView) {
 }
 
 /// The per-state conformance: a created switch is accepted-and-read-back by `DpswCfg::new`, a
-/// refusal left nothing created, and an absent state is one of the model's transitions out of
-/// the state before it.
+/// refusal left nothing created and re-derives from the recorded cfg, an absent state is one of
+/// the model's transitions out of the state before it, and the outcome sits beside an attempt
+/// that can produce it.
 fn check_state(file: &str, i: usize, prev: Option<&DpswWorld>, w: &DpswWorld) {
     match (&w.dpsw, w.last_outcome) {
         (DpswState::Switch(sw), None) => check_created(file, i, sw),
         // `createAt` refuses only over an absent switch and keeps the world; a pool step or a
-        // stutter carries the recorded refusal on. The refused cfg is not in the trace, so
-        // `DpswCfg::new` cannot re-derive the class here.
+        // stutter carries the recorded refusal on.
         (DpswState::Absent, Some(r)) => {
             if prev.is_none_or(|p| {
                 p.dpsw != DpswState::Absent || (p.last_outcome != Some(r) && p.pool != w.pool)
@@ -188,6 +194,11 @@ fn check_state(file: &str, i: usize, prev: Option<&DpswWorld>, w: &DpswWorld) {
                     i,
                     "a refusal not recorded over an unchanged absent world",
                 );
+            }
+            if prev != Some(w)
+                && let Attempt::CreateAttempt(raw) = &w.last_attempt
+            {
+                check_refused(file, i, raw, r);
             }
         }
         // Init, a destroy, a pool step, or a stutter: none follows a recorded refusal.
@@ -200,6 +211,32 @@ fn check_state(file: &str, i: usize, prev: Option<&DpswWorld>, w: &DpswWorld) {
             file,
             i,
             &format!("a created switch carries a refusal {r:?} — model↔core contradiction"),
+        ),
+    }
+    match (w.last_outcome, &w.last_attempt) {
+        (Some(_), Attempt::CreateAttempt(_)) | (None, Attempt::NoAttempt) => {}
+        (outcome, attempt) => finding(
+            file,
+            i,
+            &format!("lastOutcome {outcome:?} beside lastAttempt {attempt:?}"),
+        ),
+    }
+}
+
+/// A refused create: `DpswCfg::new` refuses the recorded cfg with the frozen class (bead
+/// dpaa2-controlplane-t799.8.6).
+fn check_refused(file: &str, i: usize, raw: &RawCfg, class: Refusal) {
+    match DpswCfg::new(to_create(file, i, raw)) {
+        Err(r) if r == class => {}
+        Err(r) => finding(
+            file,
+            i,
+            &format!("DpswCfg::new refuses the recorded cfg as {r:?}, the model froze {class:?}"),
+        ),
+        Ok(_) => finding(
+            file,
+            i,
+            &format!("DpswCfg::new accepts the recorded cfg the model refused as {class:?}"),
         ),
     }
 }
@@ -251,29 +288,159 @@ fn refusal_after_a_destroy_fails_replay() {
     replay(file, "perturbed", &root.to_string());
 }
 
-/// The refusal traces leave nothing created and carry the class the model recorded — the
-/// refuse direction at the state level (full class-for-class agreement is the property twin).
+/// Requires a refused step in a trace exactly when its run name says `Refused`.
+fn check_refusal_named(file: &str, json: &str) {
+    let refused = parse_dpsw_trace(json)
+        .unwrap_or_else(|e| panic!("{file}: {e}"))
+        .iter()
+        .any(|w| w.last_outcome.is_some() && matches!(w.last_attempt, Attempt::CreateAttempt(_)));
+    assert_eq!(
+        refused,
+        file.contains("Refused"),
+        "{file}: holding a refused step disagrees with the run name"
+    );
+}
+
+/// A trace holds a refused step exactly when its run name says `Refused` (bead dpaa2-controlplane-t799.8.6).
 #[test]
-fn refusal_traces_create_nothing_and_name_the_class() {
-    let expected: &[(&str, Refusal)] = &[
-        ("vendorRecipeRefusedTest", Refusal::VendorRecipeShape),
-        ("ctrlIfDisabledRefusedTest", Refusal::UnbindableCfg),
-        ("fewFdbsRefusedTest", Refusal::UnbindableCfg),
-    ];
-    for (file, class) in expected {
-        let states = parse_dpsw_trace(&load(file)).unwrap();
-        let last = states.last().unwrap();
-        assert_eq!(
-            last.dpsw,
-            DpswState::Absent,
-            "{file}: a refusal creates nothing"
-        );
-        assert_eq!(
-            last.last_outcome,
-            Some(*class),
-            "{file}: the frozen refusal names {class:?}"
-        );
+fn refused_steps_appear_exactly_in_traces_named_refused() {
+    for (file, _) in TRACES {
+        check_refusal_named(file, &load(file));
     }
+}
+
+/// A trace named `Refused` whose refusals turn accepted fails the check (bead dpaa2-controlplane-t799.8.6).
+#[test]
+#[should_panic(
+    expected = "vendorRecipeRefusedTest: holding a refused step disagrees with the run name"
+)]
+fn refusal_named_trace_without_a_refused_step_fails() {
+    let file = "vendorRecipeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = world_where(s, "CreateAttempt", "Refused");
+        w["lastOutcome"] = serde_json::json!({ "tag": "Accepted", "value": { "#tup": [] } });
+        w["lastAttempt"] = serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    check_refusal_named(file, &json);
+}
+
+/// The trace JSON with `edit` applied to its states.
+fn perturbed(json: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(json).unwrap();
+    edit(&mut root["states"]);
+    root.to_string()
+}
+
+/// The first frozen `world` whose `lastAttempt` and `lastOutcome` carry these tags.
+fn world_where<'a>(
+    states: &'a mut serde_json::Value,
+    attempt: &str,
+    outcome: &str,
+) -> &'a mut serde_json::Value {
+    states
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|s| &mut s["world"])
+        .find(|w| w["lastAttempt"]["tag"] == attempt && w["lastOutcome"]["tag"] == outcome)
+        .unwrap_or_else(|| panic!("no state records {attempt} beside {outcome}"))
+}
+
+/// A refused create whose recorded cfg `DpswCfg::new` accepts fails the replay (bead
+/// dpaa2-controlplane-t799.8.6).
+#[test]
+#[should_panic(
+    expected = "DpswCfg::new accepts the recorded cfg the model refused as UnbindableCfg"
+)]
+fn refused_create_of_an_accepted_cfg_fails_replay() {
+    let file = "fewFdbsRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let cfg = &mut world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"];
+        cfg["maxFdbs"] = cfg["numIfs"].clone();
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refused create whose recorded cfg `DpswCfg::new` refuses with another class fails the
+/// replay (bead dpaa2-controlplane-t799.8.6).
+#[test]
+#[should_panic(
+    expected = "DpswCfg::new refuses the recorded cfg as VendorRecipeShape, the model froze UnbindableCfg"
+)]
+fn refused_create_of_another_class_fails_replay() {
+    let file = "fewFdbsRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let cfg = &mut world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"];
+        cfg["floodingCfg"] =
+            serde_json::json!({ "tag": "FloodingPerVlan", "value": { "#tup": [] } });
+        cfg["broadcastCfg"] =
+            serde_json::json!({ "tag": "BroadcastPerObject", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refusal beside no attempt fails the pairing (bead dpaa2-controlplane-t799.8.6).
+#[test]
+#[should_panic(expected = "lastOutcome Some(VendorRecipeShape) beside lastAttempt NoAttempt")]
+fn refusal_without_an_attempt_fails_replay() {
+    let file = "vendorRecipeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"] =
+            serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A create attempt beside an accepted create fails the pairing (bead
+/// dpaa2-controlplane-t799.8.6).
+#[test]
+#[should_panic(expected = "lastOutcome None beside lastAttempt CreateAttempt")]
+fn create_attempt_beside_an_acceptance_fails_replay() {
+    let file = "createBindableAcceptedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = s
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .map(|s| &mut s["world"])
+            .find(|w| w["dpsw"]["tag"] == "Switch")
+            .unwrap();
+        w["lastAttempt"] =
+            serde_json::json!({ "tag": "CreateAttempt", "value": w["dpsw"]["value"]["cfg"] });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A missing `lastAttempt`, an unknown attempt tag, and a malformed recorded cfg fail the decode
+/// by name (bead dpaa2-controlplane-t799.8.6).
+#[test]
+fn malformed_attempt_fails_decode() {
+    let json = load("ctrlIfDisabledRefusedTest");
+    let missing = perturbed(&json, |s| {
+        s[0]["world"].as_object_mut().unwrap().remove("lastAttempt");
+    });
+    let err = parse_dpsw_trace(&missing).expect_err("a missing attempt must fail");
+    assert!(err.contains("missing field `lastAttempt`"), "{err}");
+    let unknown = perturbed(&json, |s| {
+        s[0]["world"]["lastAttempt"] =
+            serde_json::json!({ "tag": "GuessedAttempt", "value": { "#tup": [] } });
+    });
+    let err = parse_dpsw_trace(&unknown).expect_err("an unknown attempt must fail");
+    assert!(
+        err.contains("unknown Attempt tag `GuessedAttempt`"),
+        "{err}"
+    );
+    let malformed = perturbed(&json, |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("numIfs");
+    });
+    let err = parse_dpsw_trace(&malformed).expect_err("a malformed payload must fail");
+    assert!(
+        err.contains("CreateAttempt payload: missing field `numIfs`"),
+        "{err}"
+    );
 }
 
 /// The pool arithmetic replays internally consistent step to step and matches the model
@@ -396,7 +563,7 @@ fn bound_switch_without_an_unbound_state_fails_replay() {
     check_reset_facet(file, &root.to_string());
 }
 
-/// A transcription of the model's `classify` (`dpsw_lifecycle.qnt` `dpsw_lifecycle` lines ~208-211, on
+/// A transcription of the model's `classify` (`dpsw_lifecycle.qnt` `dpsw_lifecycle`, on
 /// `isVendorRecipeShape`/`kernelBindable`/`ctrlIfEnabled`): the ls-addsw vendor shape first (so
 /// a vendor recipe is named by its own refusal), then any other DPSW-I1 unbindable clause.
 /// `None` is `Accepted`; `Some(r)` is `Refused(r)`.
@@ -422,7 +589,7 @@ fn classify_twin(
     }
 }
 
-/// The multiset count map transcribed from `dpsw_lifecycle.qnt` `sigCensus` (lines ~615-619).
+/// The multiset count map transcribed from `dpsw_lifecycle.qnt` `sigCensus`.
 fn census_twin(sigs: &[ObservableSig]) -> BTreeMap<ObservableSig, i64> {
     let mut m = BTreeMap::new();
     for s in sigs {
@@ -431,7 +598,7 @@ fn census_twin(sigs: &[ObservableSig]) -> BTreeMap<ObservableSig, i64> {
     m
 }
 
-/// The multiset delta transcribed from `dpsw_lifecycle.qnt` `censusDelta` (lines ~626-633): a planned
+/// The multiset delta transcribed from `dpsw_lifecycle.qnt` `censusDelta`: a planned
 /// surplus is a create count, an observed surplus a destroy count.
 fn delta_twin(
     planned: &BTreeMap<ObservableSig, i64>,
@@ -451,7 +618,7 @@ fn delta_twin(
     delta
 }
 
-/// The census judge transcribed from `dpsw_lifecycle.qnt` `judgeCensus`/`observedSigsOf` (lines ~644-659):
+/// The census judge transcribed from `dpsw_lifecycle.qnt` `judgeCensus`/`observedSigsOf`:
 /// any unobservable member poisons the whole face (judges nothing); only an all-observed census
 /// yields a delta (DPSW-I7; ADR-0018).
 fn judge_twin(planned: &[ObservableSig], faces: &[ObservedFace]) -> FamilyJudgment {
