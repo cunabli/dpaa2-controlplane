@@ -1,0 +1,44 @@
+## 1. Skeleton
+
+- [ ] 1.1 Seal the records drafted at proposal: ADR-0029 (the operator surface is a public contract), the ADR-0018 amendment (frontend crate apart from the engine library), the two roadmap rows, and the `CONTEXT.md` operator-surface terms
+- [ ] 1.2 Land the two process-reference scans (committed CLI snapshots; non-test string literals in every crate) as `scripts/checks/` lanes wired into the quality floor in report-only mode, with an allowlist file whose rows carry reasons (design D12)
+- [ ] 1.3 Move the frontend verbatim into a new `crates/dpaa2-cli` (`main.rs`, `render.rs`, the render tests and their snapshots); `dpaa2-tools` becomes a library without `clap`; the snapshot diff is empty (design D1)
+- [ ] 1.4 Introduce the run function and the board provider; add the four parents and the global option set beside the flat commands; add the command-tree tests (`clap` self-check, a help snapshot per command, the help reference walk) and the first `trycmd` cases for help, version and usage errors; lay the module tree out by outcome with the commands table macro, and add the two layout tests (module at the command path; no command module imports another) (design D2, D16, D17)
+
+## 2. Output foundation
+
+- [ ] 2.1 Add the typed report with its table and JSON renderers (`list`, `show` and tree shapes), `--format`, and the stream discipline: report on stdout, diagnostics on stderr under `-v`/`-q`; a report's fields are declared once through the report table macro that yields the type, its JSON keys and its table labels (design D3, D5, D9, D17)
+- [ ] 2.2 Add the color policy as a pure function with its truth-table test, `--color`, the palette, and the ASCII-only guarantee (design D10)
+- [ ] 2.3 Add the CUE result schema package under `api/` with accept and refusal fixtures, the floor lane that vets every committed JSON snapshot, and the test that fails on a command without a JSON snapshot (design D6)
+- [ ] 2.4 Add the error catalogue under `api/` with its exported, drift-checked JSON; the exhaustive mapping from library errors and refusals to codes, generated from one error-code table macro; the error report in both forms; the five exit codes; `--explain`; the committed code list and its removal test (design D7, D8)
+- [ ] 2.5 Add `--trace <FILE>` by wrapping the seated backends in the existing recorder and writing the Trace on success and on failure (design D11)
+
+## 3. The intent parent
+
+- [ ] 3.1 Add `intent check`: parse and validate the intent file with no board, refusals as coded reports
+- [ ] 3.2 Add `intent plan` over the existing dry-run path as a typed report: transitions with classes and headline, admission rows, switch and shared-uplink previews, the failure policy, derivations in plain words with no rule identifier or evidence anchor (design D12)
+- [ ] 3.3 Add `intent apply` over the existing ensure path with `--allow`, `--on-failure`, `--deadline` and `--prune` in one shared option struct; no link files; the report shows each port's kernel interface name (design D13)
+- [ ] 3.4 Add `intent status`: board against intent only, obligation rows, the kernel interface name as an observation, exit 0 or 1
+
+## 4. The mc and systemd parents
+
+- [ ] 4.1 Add `mc version`, `mc tree`, `mc capacity`, `mc backend` and `mc wait-ready`; rename the options to `--backend auto|restool` and `--root` (design D14)
+- [ ] 4.2 Add `systemd service plan` and `systemd service apply`: the shared convergence, then the existing link step; the exit code covers both halves (design D13)
+
+## 5. Object read verbs and the cutover
+
+- [ ] 5.1 Add the `List` and `Show` verb traits, the generic dispatch, the family table macro and the table-against-library test; land `dprc` as the first family, and `list` for all sixteen families, one module per family under `object/families/` (design D4, D17)
+- [ ] 5.2 Add `object dpni show`: attributes, the link with its peer and connection state, the kernel binding; counters only if the library exposes the read
+- [ ] 5.3 Add `object dpmac show`: the port-detail view moved from status, with every counter under its board name
+- [ ] 5.4 Add `show` for `dpbp`, `dpio`, `dpcon` and `dpmcp`
+- [ ] 5.5 Add `object dpseci show`: the crypto surface moved from status
+- [ ] 5.6 Add `object dpsw show`: attributes and the per-interface sub-table moved from status
+- [ ] 5.7 Add `object dpdmux show`: attributes and the per-interface block moved from status
+- [ ] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap
+- [ ] 5.9 Cut over: delete the flat commands and the old renderers; switch the provisioning unit, the packaging notes, the install script and the harness script generator to the new commands; turn the README examples into `trycmd` cases; dissolve what remains of the moved `main.rs` and `render.rs` so no module renders or dispatches more than one command (design D17)
+
+## 6. Close-out
+
+- [ ] 6.1 Reword every operator-visible string the literal scan reports, across all crates, text only; update the assertions that match them in the same commit; flip both scans to enforcing
+- [ ] 6.2 Bring the docs up to date: README usage, the crate list in `CLAUDE.md` and README, the roadmap row status, the packaging README; record the verified answers to the design's open questions
+- [ ] 6.3 Run the epic review for the change and resolve its findings as child tasks before archive

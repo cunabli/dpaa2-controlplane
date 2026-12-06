@@ -125,8 +125,18 @@ payload types live in `families/<f>.rs`, referenced by new top-level
   into the backend-neutral model. Stays flat (3 modules).
   Restructure trigger: tile #5+, when per-family intent options give
   `schema`/`parse` a families echo worth mirroring.
-- **dpaa2-tools** — imperative shell driving convergence. Stays flat
-  (6 modules). Restructure trigger: a second frontend (the TUI).
+- **dpaa2-tools** — imperative shell driving convergence: the engine,
+  the status computation and the link-file step, as a library. It
+  carries no argument parser and owns no binary. Stays flat.
+- **dpaa2-cli** — the operator frontend: the `dpaa2ctl` binary, its
+  command tree, the typed reports and their table and JSON renderers,
+  the error-code mapping (ADR-0029). It depends on dpaa2-tools and
+  never the reverse, so the shell stays usable by any frontend and a
+  frontend refactor cannot reach convergence. A frontend is a driving
+  adapter: it translates an operator's words into calls on the shell
+  and the contract, and projects what comes back; it renders no
+  judgment of its own. A further frontend (a TUI) is a sibling of this
+  crate over the same library.
 - **dpaa2-verify** — test harness, already split by this principle
   (bead dpaa2-controlplane-26v, commit 8cdd61b): `board/` renders
   board-mutating artifacts inside the ADR-0003 envelope, `intent/` is

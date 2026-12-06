@@ -1,0 +1,40 @@
+## ADDED Requirements
+
+### Requirement: The mc parent shows board-wide facts
+`dpaa2ctl mc` SHALL offer four read-only commands, each showing one fact
+that belongs to no single object: `version` (the firmware version on the
+board and the version the tool is built for), `tree` (every object drawn
+by containment), `capacity` (per family: the ceiling, the number in use,
+the number free, and unknown where the board gives no measurement) and
+`backend` (per family: how its commands reach the firmware in this
+invocation).
+
+#### Scenario: The tree draws containment
+- **WHEN** the operator runs `dpaa2ctl mc tree` on a board with a child
+  container
+- **THEN** the child container's objects are drawn beneath it and the
+  root's objects beneath the root
+
+#### Scenario: An unmeasured ceiling is unknown
+- **WHEN** the board gives no measurement for a family's ceiling
+- **THEN** `mc capacity` renders that family's ceiling and free count as
+  unknown, never as zero
+
+### Requirement: The backend is chosen per invocation and visible
+`--backend auto|restool` SHALL select how commands reach the firmware:
+`auto` (the default) routes each family as the library's migration record
+states, and `restool` forces every family through restool. `mc backend`
+SHALL state the route each family takes under the chosen value.
+
+#### Scenario: The forced route is reported
+- **WHEN** the operator runs `dpaa2ctl mc backend --backend restool`
+- **THEN** every family row reads restool
+
+### Requirement: Readiness can be waited for
+`dpaa2ctl mc wait-ready --timeout <seconds>` SHALL block until the
+firmware answers a command, exiting 0, or until the timeout elapses,
+exiting 1. It SHALL read no intent file.
+
+#### Scenario: A silent firmware times out as a negative answer
+- **WHEN** the firmware does not answer within the timeout
+- **THEN** the exit code is 1 and no error report is written

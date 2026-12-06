@@ -116,3 +116,44 @@ _Avoid_: emitter, sink
 **Projection**:
 Any derived view over witnesses (a report, a lift input, an export).
 _Avoid_: view, transform
+
+### Operator surface
+
+**Intent**:
+The declared topology an operator wants the board to carry; the only
+thing the reconciler converges toward.
+_Avoid_: config (for the declared topology), desired state
+
+**Object**:
+One Management Complex resource addressed as `family.N`, acted on
+directly without the reconciler.
+_Avoid_: resource (for a single addressed instance), device
+
+**Porcelain**:
+The commands that act through intent; safe by default, with consent
+stated as overridable options.
+_Avoid_: high-level commands, user commands
+
+**Plumbing**:
+The commands that act on one object directly, for a privileged expert;
+never ask, always scriptable.
+_Avoid_: low-level commands, expert mode, raw mode
+
+**Plan**:
+The ordered steps a run would take to reach the intent, shown without
+taking them.
+_Avoid_: dry-run, preview
+
+**Apply**:
+The act of converging the board to the intent.
+_Avoid_: ensure, reconcile (as the operator-facing verb), sync
+
+**Status**:
+The operator-facing answer to whether the board matches the intent.
+Never a judgment's outcome; that is a Verdict.
+_Avoid_: state (for this answer), health
+
+**Diagnostics**:
+What the tool says about its own working, at a chosen verbosity; never
+part of a command's result and never a Trace.
+_Avoid_: debug output, logs (for the result), trace (for verbosity)
