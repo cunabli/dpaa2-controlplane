@@ -23,8 +23,8 @@
 //   DPDMUX-I5 main.qnt DPDMUX_I5Test;
 //   DPDMUX-I6 dpdmux_lifecycle VendorRecipeUnrepresentable + vendorRecipeRefusedTest;
 //   DPDMUX-I7 dpdmux_lifecycle BeliefFromReadBackOnly + judgeCensus;
-//   DPDMUX-I8 core/connect.qnt legalPorts + main.qnt DPDMUX_I8Test/DPDMUX_I8NonZeroUplinkTest
-//     /DPDMUX_I8DpniUplinkRefusedTest;
+//   DPDMUX-I8 core/connect.qnt legalPorts + main.qnt DPDMUX_I8Test
+//     + families/dpdmux_scenario.qnt DPDMUX_I8NonZeroUplinkTest/DPDMUX_I8DpniUplinkRefusedTest;
 //   V-DPDMUX-2 downlink teardown core/connect.qnt edgeDestroyOnly (machine.qnt
 //     disconnectEdgeAt) + main.qnt DPDMUX_V2DownlinkDisconnectRefusedTest
 //     /DPDMUX_V2DownlinkDestroyTeardownTest;

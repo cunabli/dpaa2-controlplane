@@ -848,24 +848,12 @@ module main {
       .then(check(s.objs.get(dpmcp0).allocatedBy == Some(dpdmux0)))
 
   // DPDMUX-I8: interface 0 is the uplink — only dpdmux.N.0 may face a
-  // dpmac (connect.legalPorts, MC ≥ 10.37); a downlink port is refused.
+  // dpmac (connect.legalPorts, MC ≥ 10.37); a downlink port is refused. The
+  // refused connects live in families/dpdmux_scenario.qnt (bead dpaa2-controlplane-t799.8.8).
   run DPDMUX_I8Test =
     init
       .then(createObjectAt(Dpdmux, dprc1))
       .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
-
-  run DPDMUX_I8NonZeroUplinkTest =
-    init
-      .then(createObjectAt(Dpdmux, dprc1))
-      .then(connectEdgeAt({ obj: dpdmux0, port: 1 }, ep(mac8)).fail())
-
-  // DPDMUX-I8 / V-DPDMUX-2: a dpni is refused on the uplink — pinned 10.39
-  // accepts it there and cannot undo it (connect.legalPorts, ADR-0009).
-  run DPDMUX_I8DpniUplinkRefusedTest =
-    init
-      .then(createObjectAt(Dpni, dprc1))
-      .then(createObjectAt(Dpdmux, dprc1))
-      .then(connectEdgeAt(ep(dpni0), { obj: dpdmux0, port: 0 }).fail())
 
   // V-DPDMUX-2: a downlink dpni connects, then its disconnect is refused
   // (connect.edgeDestroyOnly, either end) — the edge survives…
@@ -884,14 +872,6 @@ module main {
       .then(connectEdgeAt(ep(dpni0), { obj: dpdmux0, port: 1 }))
       .then(destroyAt(dpni0))
       .then(check(not(s.conns.exists(c => c._1.obj == dpdmux0 or c._2.obj == dpdmux0))))
-
-  // The uplink held by another dpmac refuses a second one on interface 0
-  // (cardinality; plan/dpdmux.rs MuxRefusal::UplinkHeld, dpdmux-typestate task 8.1).
-  run DPDMUX_UplinkHeldRefusedTest =
-    init
-      .then(createObjectAt(Dpdmux, dprc1))
-      .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac8)))
-      .then(connectEdgeAt({ obj: dpdmux0, port: 0 }, ep(mac9)).fail())
 
   // V-DPDMUX-3 rev 1: the dpmac uplink disconnects cleanly, so it is a
   // severed-witness edge, not destroy-only (dpdmux-typestate design D3;

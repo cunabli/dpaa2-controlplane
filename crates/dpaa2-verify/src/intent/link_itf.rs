@@ -110,8 +110,9 @@ pub struct AttemptEnd {
     pub port: u32,
 }
 
-/// One reason a connect is refused (`link_lifecycle.qnt` `type ConnectBlocker`; bead
-/// dpaa2-controlplane-t799.8.1), in the model's declaration order.
+/// One reason a connect is refused (`core/connect.qnt` `ConnectBlocker`;
+/// bead dpaa2-controlplane-t799.8.1), in the model's declaration order. The link and the dpdmux
+/// edge readers both decode it (bead dpaa2-controlplane-t799.8.8).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[allow(missing_docs)]
 pub enum ConnectBlocker {
@@ -255,7 +256,7 @@ fn attempt_end(v: &Value) -> Result<AttemptEnd, String> {
     })
 }
 
-fn connect_blocker(v: &Value) -> Result<ConnectBlocker, String> {
+pub(crate) fn connect_blocker(v: &Value) -> Result<ConnectBlocker, String> {
     Ok(match tag(v)? {
         "LeftEndInvalid" => ConnectBlocker::LeftEndInvalid,
         "RightEndInvalid" => ConnectBlocker::RightEndInvalid,
