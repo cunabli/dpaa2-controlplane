@@ -22,6 +22,10 @@
 //! [`dpaa2_api::families::dpsw`] types of the same name; the `Outcome` sum ⇒ `Option<Refusal>`
 //! (`None` is `Accepted`, `Some(r)` is `Refused(r)`), the crate's accepted-or-refused idiom; the
 //! `Pool` record ⇒ plain `Pool` counts the replay does the draw arithmetic over.
+//!
+//! `Attempt` ⇒ the enum of the same name: the cfg a refused create was judged on, decoded into
+//! the same `RawCfg` as a created block, so the replay re-derives the refusal class through
+//! `DpswCfg::new` (bead dpaa2-controlplane-t799.8.6).
 
 use std::collections::BTreeSet;
 
@@ -97,8 +101,17 @@ pub struct Pool {
     pub dpbp: i64,
 }
 
-/// One frozen `world` state (`dpsw_lifecycle` `type World`): the create state, the pool, and
-/// the recorded verdict of the transition that produced it.
+/// What the recorded outcome was judged on (`dpsw_lifecycle.qnt` `type Attempt`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// Beside init, an accepted create, and a destroy (`NoAttempt`).
+    NoAttempt,
+    /// Beside a refused create: the reported cfg refused (`CreateAttempt`).
+    CreateAttempt(RawCfg),
+}
+
+/// One frozen `world` state (`dpsw_lifecycle` `type World`): the create state, the pool, the
+/// recorded verdict of the transition that produced it, and what that verdict was judged on.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DpswWorld {
     /// The dpsw create state (with the reported view for a created switch).
@@ -108,6 +121,8 @@ pub struct DpswWorld {
     /// The recorded outcome (`world.lastOutcome`): `None` is `Accepted`, `Some(r)` is
     /// `Refused(r)`.
     pub last_outcome: Option<Refusal>,
+    /// What the recorded outcome was judged on (`world.lastAttempt`).
+    pub last_attempt: Attempt,
 }
 
 /// A 16-bit range field (`dpsw_lifecycle.qnt` `CreateCfg` range fields): a frozen value beyond the
@@ -234,12 +249,24 @@ fn pool(v: &Value) -> Result<Pool, String> {
     })
 }
 
+/// An `Attempt` sum value (`dpsw_lifecycle` `type Attempt`).
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "CreateAttempt" => Attempt::CreateAttempt(
+            raw_cfg(field(v, "value")?).map_err(|e| format!("CreateAttempt payload: {e}"))?,
+        ),
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 /// One frozen `world` state as a [`DpswWorld`].
 fn world_view(w: &Value) -> Result<DpswWorld, String> {
     Ok(DpswWorld {
         dpsw: dpsw_state(field(w, "dpsw")?)?,
         pool: pool(field(w, "pool")?)?,
         last_outcome: outcome(field(w, "lastOutcome")?)?,
+        last_attempt: attempt(field(w, "lastAttempt")?)?,
     })
 }
 
