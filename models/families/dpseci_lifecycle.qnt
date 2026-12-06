@@ -123,19 +123,26 @@ module dpseci_lifecycle {
 
   type DpseciState = Absent | Created(CreateCfg)
 
+  // What the last recorded outcome was judged on, so a trace says which cfg
+  // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.5).
+  // CreateAttempt beside a refused create; NoAttempt beside every other outcome.
+  type Attempt = NoAttempt | CreateAttempt(CreateCfg)
+
   type World = {
     dpseci: DpseciState,
     lastOutcome: Outcome,
+    lastAttempt: Attempt,
   }
 
   var world: World
 
-  action init = world' = { dpseci: Absent, lastOutcome: Accepted }
+  action init = world' = { dpseci: Absent, lastOutcome: Accepted, lastAttempt: NoAttempt }
 
   // ---- transitions ----
 
   // The create face: accepted only when the restool parser accepts the cfg,
-  // else refused by name with nothing created (baseline V-DPSECI-1 rev 1).
+  // else refused by name with nothing created and the cfg recorded (baseline
+  // V-DPSECI-1 rev 1).
   action createAt(cfg: CreateCfg): bool = all {
     world.dpseci == Absent,
     match classify(cfg) {
@@ -143,8 +150,11 @@ module dpseci_lifecycle {
           world' = world
             .with("dpseci", Created(cfg))
             .with("lastOutcome", Accepted)
+            .with("lastAttempt", NoAttempt)
       | Refused(r) =>
-          world' = world.with("lastOutcome", Refused(r))
+          world' = world
+            .with("lastOutcome", Refused(r))
+            .with("lastAttempt", CreateAttempt(cfg))
     },
   }
 
@@ -153,7 +163,10 @@ module dpseci_lifecycle {
   // destroy, not repair. Modeled so the machine can cycle under simulation.
   action destroy: bool = all {
     world.dpseci != Absent,
-    world' = world.with("dpseci", Absent).with("lastOutcome", Accepted),
+    world' = world
+      .with("dpseci", Absent)
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   action stutter: bool = world' = world

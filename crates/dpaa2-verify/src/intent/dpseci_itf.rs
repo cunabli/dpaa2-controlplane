@@ -19,6 +19,10 @@
 //! escape, and `Refusal` ⇒ the [`dpaa2_api::families::dpseci`] types of the same name; the
 //! `Outcome` sum ⇒ `Option<Refusal>` (`None` is `Accepted`, `Some(r)` is `Refused(r)`), the
 //! crate's accepted-or-refused idiom rather than a restated two-entry vocabulary.
+//!
+//! `Attempt` ⇒ the enum of the same name: the cfg a refused create was judged on, decoded into
+//! the same `RawCfg` as a created block, so the replay re-derives the refusal class through
+//! `DpseciCfg::new` (bead dpaa2-controlplane-t799.8.5).
 
 use serde_json::Value;
 
@@ -49,8 +53,17 @@ pub enum DpseciPhase {
     Created(RawCfg),
 }
 
-/// One frozen `world` state (`dpseci_lifecycle` `type World`): the create state and the
-/// recorded verdict of the transition that produced it.
+/// What the recorded outcome was judged on (`dpseci_lifecycle.qnt` `type Attempt`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// Beside init, an accepted create, and a destroy (`NoAttempt`).
+    NoAttempt,
+    /// Beside a refused create: the reported cfg refused (`CreateAttempt`).
+    CreateAttempt(RawCfg),
+}
+
+/// One frozen `world` state (`dpseci_lifecycle` `type World`): the create state, the
+/// recorded verdict of the transition that produced it, and what that verdict was judged on.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DpseciWorld {
     /// The dpseci create state (with the reported block for a created dpseci).
@@ -58,6 +71,8 @@ pub struct DpseciWorld {
     /// The recorded outcome (`world.lastOutcome`): `None` is `Accepted`, `Some(r)` is
     /// `Refused(r)`.
     pub last_outcome: Option<Refusal>,
+    /// What the recorded outcome was judged on (`world.lastAttempt`).
+    pub last_attempt: Attempt,
 }
 
 /// One named MC flag (`dpseci_lifecycle.qnt` `type DpseciOpt`).
@@ -131,11 +146,23 @@ fn outcome(v: &Value) -> Result<Option<Refusal>, String> {
     })
 }
 
+/// An `Attempt` sum value (`dpseci_lifecycle` `type Attempt`).
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "CreateAttempt" => Attempt::CreateAttempt(
+            raw_cfg(field(v, "value")?).map_err(|e| format!("CreateAttempt payload: {e}"))?,
+        ),
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 /// One frozen `world` state as a [`DpseciWorld`].
 fn world_view(w: &Value) -> Result<DpseciWorld, String> {
     Ok(DpseciWorld {
         dpseci: dpseci_phase(field(w, "dpseci")?)?,
         last_outcome: outcome(field(w, "lastOutcome")?)?,
+        last_attempt: attempt(field(w, "lastAttempt")?)?,
     })
 }
 

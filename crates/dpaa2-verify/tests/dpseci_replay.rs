@@ -13,7 +13,10 @@
 //!   - DPSECI-I4: `DpseciCfg::congestion_backstop` equals whether `HAS_CG` is set — the backstop
 //!     with-CG, no backstop without-CG;
 //!   - a raw escape rides the mask attributed, never merged into the named flags;
-//!   - a refusal left nothing created (`DpseciPhase::Absent`).
+//!   - a refusal left nothing created (`DpseciPhase::Absent`), and `DpseciCfg::new` refuses the
+//!     cfg the model records in `lastAttempt` with the same class; a state equal to the one
+//!     before is a kept state and is not re-judged (bead dpaa2-controlplane-t799.8.5);
+//!   - a refusal sits beside a `CreateAttempt` and an acceptance beside `NoAttempt`.
 //!
 //! The property twin transcribes the model's `classify` order (queue envelope → count match →
 //! per-entry range, the restool parse order, V-DPSECI-1 rev 1) and asserts it agrees with
@@ -24,7 +27,9 @@
 use std::collections::BTreeSet;
 
 use dpaa2_api::families::dpseci::{DpseciCfg, DpseciOpt, OptionMask, RawEscape, Refusal};
-use dpaa2_verify::intent::dpseci_itf::{DpseciPhase, DpseciWorld, RawCfg, parse_dpseci_trace};
+use dpaa2_verify::intent::dpseci_itf::{
+    Attempt, DpseciPhase, DpseciWorld, RawCfg, parse_dpseci_trace,
+};
 use proptest::prelude::*;
 
 /// Every committed trace under `models/traces/families/dpseci/`, with the model face it pins.
@@ -81,16 +86,21 @@ fn finding(file: &str, step: usize, msg: &str) -> ! {
 }
 
 /// The per-state conformance: a created block is accepted-and-read-back by `DpseciCfg::new`
-/// (DPSECI-I4 backstop and escape attribution with it), a refusal left nothing created, and an
-/// absent state is one of the model's transitions out of the state before it.
+/// (DPSECI-I4 backstop and escape attribution with it), a refusal left nothing created and
+/// re-derives from the recorded cfg, an absent state is one of the model's transitions out of
+/// the state before it, and the outcome sits beside an attempt that can produce it.
 fn check_state(file: &str, i: usize, prev: Option<&DpseciWorld>, w: &DpseciWorld) {
     match (&w.dpseci, w.last_outcome) {
         (DpseciPhase::Created(raw), None) => check_created(file, i, raw),
-        // `createAt` refuses only over an absent dpseci and keeps it. The refused cfg is not
-        // in the trace, so `DpseciCfg::new` cannot re-derive the class here.
-        (DpseciPhase::Absent, Some(_)) => {
+        // `createAt` refuses only over an absent dpseci and keeps it.
+        (DpseciPhase::Absent, Some(class)) => {
             if prev.is_none_or(|p| p.dpseci != DpseciPhase::Absent) {
                 finding(file, i, "a refusal not recorded over an absent dpseci");
+            }
+            if prev != Some(w)
+                && let Attempt::CreateAttempt(raw) = &w.last_attempt
+            {
+                check_refused(file, i, raw, class);
             }
         }
         // Init, a destroy of a created dpseci, or a stutter.
@@ -103,6 +113,32 @@ fn check_state(file: &str, i: usize, prev: Option<&DpseciWorld>, w: &DpseciWorld
             file,
             i,
             &format!("a created object carries a refusal {r:?} — model↔core contradiction"),
+        ),
+    }
+    match (w.last_outcome, &w.last_attempt) {
+        (Some(_), Attempt::CreateAttempt(_)) | (None, Attempt::NoAttempt) => {}
+        (outcome, attempt) => finding(
+            file,
+            i,
+            &format!("lastOutcome {outcome:?} beside lastAttempt {attempt:?}"),
+        ),
+    }
+}
+
+/// A refused create: `DpseciCfg::new` refuses the recorded cfg with the frozen class (bead
+/// dpaa2-controlplane-t799.8.5).
+fn check_refused(file: &str, i: usize, raw: &RawCfg, class: Refusal) {
+    match DpseciCfg::new(raw.options.clone(), raw.num_queues, raw.priorities.clone()) {
+        Err(r) if r == class => {}
+        Err(r) => finding(
+            file,
+            i,
+            &format!("DpseciCfg::new refuses the recorded cfg as {r:?}, the model froze {class:?}"),
+        ),
+        Ok(_) => finding(
+            file,
+            i,
+            &format!("DpseciCfg::new accepts the recorded cfg the model refused as {class:?}"),
         ),
     }
 }
@@ -148,8 +184,9 @@ fn replay(file: &str, face: &str, json: &str) {
         DpseciWorld {
             dpseci: DpseciPhase::Absent,
             last_outcome: None,
+            last_attempt: Attempt::NoAttempt,
         },
-        "{file} ({face}): a directed run starts at init (Absent, Accepted)"
+        "{file} ({face}): a directed run starts at init (Absent, Accepted, NoAttempt)"
     );
     for (i, w) in states.iter().enumerate() {
         check_state(file, i, i.checked_sub(1).map(|p| &states[p]), w);
@@ -177,36 +214,164 @@ fn refusal_after_a_destroy_fails_replay() {
     replay(file, "perturbed", &root.to_string());
 }
 
-/// The refusal traces leave nothing created and carry the class the model recorded — proving the
-/// refuse direction at the state level (the full class-for-class agreement is the property twin).
+/// Requires a refused step in a trace exactly when its run name says `Refused`.
+fn check_refusal_named(file: &str, json: &str) {
+    let refused = parse_dpseci_trace(json)
+        .unwrap_or_else(|e| panic!("{file}: {e}"))
+        .iter()
+        .any(|w| w.last_outcome.is_some() && matches!(w.last_attempt, Attempt::CreateAttempt(_)));
+    assert_eq!(
+        refused,
+        file.contains("Refused"),
+        "{file}: holding a refused step disagrees with the run name"
+    );
+}
+
+/// A trace holds a refused step exactly when its run name says `Refused` (bead dpaa2-controlplane-t799.8.5).
 #[test]
-fn refusal_traces_create_nothing_and_name_the_class() {
-    let expected: &[(&str, Refusal)] = &[
-        ("priorityZeroRefusedTest", Refusal::PriorityOutOfRange),
-        ("priorityAboveEightRefusedTest", Refusal::PriorityOutOfRange),
-        (
-            "priorityCountMismatchRefusedTest",
-            Refusal::PriorityCountMismatch,
-        ),
-        (
-            "queueCountOutOfRangeRefusedTest",
-            Refusal::QueueCountOutOfRange,
-        ),
-    ];
-    for (file, class) in expected {
-        let states = parse_dpseci_trace(&load(file)).unwrap();
-        let last = states.last().unwrap();
-        assert_eq!(
-            last.dpseci,
-            DpseciPhase::Absent,
-            "{file}: a refusal creates nothing"
-        );
-        assert_eq!(
-            last.last_outcome,
-            Some(*class),
-            "{file}: the frozen refusal names {class:?}"
-        );
+fn refused_steps_appear_exactly_in_traces_named_refused() {
+    for (file, _) in TRACES {
+        check_refusal_named(file, &load(file));
     }
+}
+
+/// A trace named `Refused` whose refusals turn accepted fails the check (bead dpaa2-controlplane-t799.8.5).
+#[test]
+#[should_panic(
+    expected = "priorityZeroRefusedTest: holding a refused step disagrees with the run name"
+)]
+fn refusal_named_trace_without_a_refused_step_fails() {
+    let file = "priorityZeroRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = world_where(s, "CreateAttempt", "Refused");
+        w["lastOutcome"] = serde_json::json!({ "tag": "Accepted", "value": { "#tup": [] } });
+        w["lastAttempt"] = serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    check_refusal_named(file, &json);
+}
+
+/// The trace JSON with `edit` applied to its states.
+fn perturbed(json: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(json).unwrap();
+    edit(&mut root["states"]);
+    root.to_string()
+}
+
+/// The first frozen `world` whose `lastAttempt` and `lastOutcome` carry these tags.
+fn world_where<'a>(
+    states: &'a mut serde_json::Value,
+    attempt: &str,
+    outcome: &str,
+) -> &'a mut serde_json::Value {
+    states
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|s| &mut s["world"])
+        .find(|w| w["lastAttempt"]["tag"] == attempt && w["lastOutcome"]["tag"] == outcome)
+        .unwrap_or_else(|| panic!("no state records {attempt} beside {outcome}"))
+}
+
+/// ITF priorities from plain numbers.
+fn priorities(values: &[u32]) -> serde_json::Value {
+    values
+        .iter()
+        .map(|p| serde_json::json!({ "#bigint": p.to_string() }))
+        .collect()
+}
+
+/// A refused create whose recorded cfg `DpseciCfg::new` accepts fails the replay (bead
+/// dpaa2-controlplane-t799.8.5).
+#[test]
+#[should_panic(
+    expected = "DpseciCfg::new accepts the recorded cfg the model refused as PriorityOutOfRange"
+)]
+fn refused_create_of_an_accepted_cfg_fails_replay() {
+    let file = "priorityZeroRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"]["priorities"] =
+            priorities(&[1, 1]);
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refused create whose recorded cfg `DpseciCfg::new` refuses with another class fails the
+/// replay (bead dpaa2-controlplane-t799.8.5).
+#[test]
+#[should_panic(
+    expected = "DpseciCfg::new refuses the recorded cfg as PriorityCountMismatch, the model froze PriorityOutOfRange"
+)]
+fn refused_create_of_another_class_fails_replay() {
+    let file = "priorityZeroRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"]["priorities"] =
+            priorities(&[1]);
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refusal beside no attempt fails the pairing (bead dpaa2-controlplane-t799.8.5).
+#[test]
+#[should_panic(expected = "lastOutcome Some(QueueCountOutOfRange) beside lastAttempt NoAttempt")]
+fn refusal_without_an_attempt_fails_replay() {
+    let file = "queueCountOutOfRangeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"] =
+            serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A create attempt beside an accepted create fails the pairing (bead
+/// dpaa2-controlplane-t799.8.5).
+#[test]
+#[should_panic(expected = "lastOutcome None beside lastAttempt CreateAttempt")]
+fn create_attempt_beside_an_acceptance_fails_replay() {
+    let file = "createAcceptedReadbackTest";
+    let json = perturbed(&load(file), |s| {
+        let w = s
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .map(|s| &mut s["world"])
+            .find(|w| w["dpseci"]["tag"] == "Created")
+            .unwrap();
+        w["lastAttempt"] =
+            serde_json::json!({ "tag": "CreateAttempt", "value": w["dpseci"]["value"] });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A missing `lastAttempt`, an unknown attempt tag, and a malformed recorded cfg fail the decode
+/// by name (bead dpaa2-controlplane-t799.8.5).
+#[test]
+fn malformed_attempt_fails_decode() {
+    let json = load("priorityZeroRefusedTest");
+    let missing = perturbed(&json, |s| {
+        s[0]["world"].as_object_mut().unwrap().remove("lastAttempt");
+    });
+    let err = parse_dpseci_trace(&missing).expect_err("a missing attempt must fail");
+    assert!(err.contains("missing field `lastAttempt`"), "{err}");
+    let unknown = perturbed(&json, |s| {
+        s[0]["world"]["lastAttempt"] =
+            serde_json::json!({ "tag": "GuessedAttempt", "value": { "#tup": [] } });
+    });
+    let err = parse_dpseci_trace(&unknown).expect_err("an unknown attempt must fail");
+    assert!(
+        err.contains("unknown Attempt tag `GuessedAttempt`"),
+        "{err}"
+    );
+    let malformed = perturbed(&json, |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("numQueues");
+    });
+    let err = parse_dpseci_trace(&malformed).expect_err("a malformed payload must fail");
+    assert!(
+        err.contains("CreateAttempt payload: missing field `numQueues`"),
+        "{err}"
+    );
 }
 
 /// The raw-escape trace keeps the escape attributed: it rides the escapes set with its raw
