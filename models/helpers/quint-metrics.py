@@ -238,7 +238,7 @@ def main() -> int:
     if args.self_check:
         self_check()
         return 0
-    out = Path(args.out_dir)
+    out = Path(args.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     graph = module_graph(REPO / "models")
     cols = ["bytes", "modules_bytes", "table_bytes", "types_bytes", "effects_bytes", "types_n",
