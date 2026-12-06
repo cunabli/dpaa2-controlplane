@@ -11,8 +11,19 @@
 //! **observation** projection (dpni-typestate design D4): a created dpni is compared as its
 //! read-back [`DpniObservation`], which drops write-only `dist_key_size`, so the write-only
 //! trace's `dist_key_size = 56` is created (accept parity, checked at decode) yet never
-//! rides the comparison. Refusal steps carry the refused class in the frozen `lastOutcome`;
-//! the replayer drives the matching core refusal witness (dpni-typestate design D2).
+//! rides the comparison. A refusal step records its class in `lastOutcome` and its input in
+//! `lastAttempt`; the replayer re-derives the class from that input through the core
+//! (dpni-typestate design D2; bead dpaa2-controlplane-t799.8.7):
+//!
+//!   - an out-of-envelope cfg is refused by the range constructors `RawCfg::refine` drives,
+//!     the same ones a created block is decoded through;
+//!   - an unpriced dataplane and construct derive no profile under [`derive_profile`];
+//!   - a dead option is named by its own refusal.
+//!
+//! Every state pairs its outcome with an attempt that can produce it: a range refusal beside
+//! a raw cfg, an unpriced refusal beside a derived request, a dead-option refusal beside the
+//! same item, an acceptance beside `NoAttempt`. A trace holds a refused step exactly when its
+//! run name says `Refused`.
 //!
 //! A create block whose frozen field falls outside the board-verified envelope has no Rust
 //! constructor, so the decode fails and the replay panics — a model↔core divergence made
@@ -22,12 +33,11 @@ use std::collections::BTreeSet;
 
 use dpaa2_api::core::model::MacAddr;
 use dpaa2_api::families::dpni::{
-    DistKeySize, Dpni, DpniDisposition, DpniObservation, DpniOpt, InterfaceConstruct, NumQueues,
-    ProfileOutcome, RawEscape, derive_profile, drift_disposition,
+    DistKeySize, Dpni, DpniDisposition, DpniObservation, DpniOpt, NumQueues, ProfileOutcome,
+    RawEscape, derive_profile, drift_disposition,
 };
-use dpaa2_api::intent::Dataplane;
 use dpaa2_verify::intent::dpni_itf::{
-    DpniOutcome, DpniPhase, DpniRefusal, DpniWorld, parse_dpni_trace,
+    Attempt, DpniOutcome, DpniPhase, DpniRefusal, DpniWorld, parse_dpni_trace,
 };
 
 /// Every committed trace under `models/traces/families/dpni/`, with the model face it pins
@@ -116,28 +126,70 @@ fn from_core(handle: Option<&Dpni>, mac: MacAddr, last: DpniOutcome) -> Observed
     }
 }
 
-/// Drives the core refusal witness the frozen refusal names (dpni-typestate design D2): the
-/// specific refused input is not recoverable from an `Absent` world, so the conformance is
-/// the refusal vocabulary and its core disposition, exactly what the model records. The dead
-/// item is read from the trace; the queue count and the unpriced dataplane are the run
-/// bodies' inputs, which the trace does not carry.
-fn witness_refusal(file: &str, step: usize, r: DpniRefusal) {
-    match r {
-        // The envelope refusal (num_queues 33 > 32): an out-of-envelope count has no
-        // refined constructor (dpni_lifecycle.qnt `createOutOfEnvelopeRefusedTest`).
-        DpniRefusal::RangeViolation => {
-            assert!(
-                NumQueues::new(33).is_err(),
-                "{file}: an out-of-envelope num_queues must have no constructor"
-            );
+/// An outcome sits beside an attempt that can produce it (bead dpaa2-controlplane-t799.8.7).
+fn check_pairing(file: &str, step: usize, w: &DpniWorld) {
+    match (w.last_outcome, &w.last_attempt) {
+        (DpniOutcome::Accepted, Attempt::NoAttempt)
+        | (DpniOutcome::Refused(DpniRefusal::RangeViolation), Attempt::CreateRawAttempt(_))
+        | (
+            DpniOutcome::Refused(DpniRefusal::UnpricedDataplane),
+            Attempt::CreateDerivedAttempt { .. },
+        ) => {}
+        (
+            DpniOutcome::Refused(DpniRefusal::DeadOption(u)),
+            Attempt::CreateUnrepresentableAttempt(recorded),
+        ) if u == *recorded => {}
+        (outcome, attempt) => finding(
+            file,
+            step,
+            &format!("lastOutcome {outcome:?} beside lastAttempt {attempt:?}"),
+        ),
+    }
+}
+
+/// Re-derives the frozen refusal class from the input the model recorded beside it
+/// (dpni-typestate design D2; bead dpaa2-controlplane-t799.8.7). The class is matched to the
+/// attempt variant by `check_pairing`, which reports a refusal beside `NoAttempt`.
+fn check_refused(file: &str, step: usize, class: DpniRefusal, attempt: &Attempt) {
+    match attempt {
+        // The range constructors a created block is decoded through refuse the recorded cfg
+        // (dpni_lifecycle.qnt `inEnvelope`).
+        Attempt::CreateRawAttempt(raw) => {
+            if let Ok(cfg) = raw.refine() {
+                finding(
+                    file,
+                    step,
+                    &format!(
+                        "the range constructors accept the recorded cfg the model refused as \
+                         {class:?}: {cfg:?}"
+                    ),
+                );
+            }
         }
-        // The dead option / num_rx_tcs is named and refused, and folds into the crate's
-        // error idiom (dpni_lifecycle.qnt `DeadOptionRefusal`).
-        DpniRefusal::DeadOption(u) => {
+        // The recorded request derives no profile (dpni.qnt `deriveProfile`).
+        Attempt::CreateDerivedAttempt {
+            dataplane,
+            interface,
+        } => {
+            let profile = derive_profile(*dataplane, *interface);
+            if profile != ProfileOutcome::Unpriced {
+                finding(
+                    file,
+                    step,
+                    &format!(
+                        "derive_profile({dataplane:?}, {interface:?}) gives {profile:?}, the \
+                         model refused it as {class:?}"
+                    ),
+                );
+            }
+        }
+        // The recorded dead option / num_rx_tcs is named and refused, and folds into the
+        // crate's error idiom (dpni_lifecycle.qnt `DeadOptionRefusal`).
+        Attempt::CreateUnrepresentableAttempt(u) => {
             let refusal = u.refuse();
             assert_eq!(
                 refusal.option(),
-                u,
+                *u,
                 "{file}: dead-option refusal names {u:?}"
             );
             assert!(
@@ -145,16 +197,8 @@ fn witness_refusal(file: &str, step: usize, r: DpniRefusal) {
                 "{file}: rendered refusal names the item"
             );
         }
-        // UserspaceEvent is unpriced and derives no profile (dpni.qnt `deriveProfile`).
-        DpniRefusal::UnpricedDataplane => {
-            assert_eq!(
-                derive_profile(Dataplane::UserspaceEvent, InterfaceConstruct::Loopback),
-                ProfileOutcome::Unpriced,
-                "{file}: UserspaceEvent derives no profile"
-            );
-        }
+        Attempt::NoAttempt => {}
     }
-    let _ = step;
 }
 
 /// Applies the transition inferred from `prev`→`next` to the running core, driving the real
@@ -173,7 +217,7 @@ fn apply(
         if prev.dpni != DpniPhase::Absent {
             finding(file, step, "a refusal not recorded over an absent dpni");
         }
-        witness_refusal(file, step, r);
+        check_refused(file, step, r, &next.last_attempt);
         return (handle, mac, DpniOutcome::Refused(r));
     }
 
@@ -247,6 +291,7 @@ fn replay(file: &str, face: &str, json: &str) {
     let mut handle: Option<Dpni> = None;
     let mut mac = MacAddr::ZERO;
     let mut last = DpniOutcome::Accepted;
+    check_pairing(file, 0, &states[0]);
     assert_eq!(
         from_core(handle.as_ref(), mac, last),
         from_frozen(&states[0]),
@@ -256,6 +301,7 @@ fn replay(file: &str, face: &str, json: &str) {
     for (i, next) in states.iter().enumerate().skip(1) {
         let prev = &states[i - 1];
         let (new_handle, new_mac, outcome) = apply(file, i, handle, mac, prev, next);
+        check_pairing(file, i, next);
         handle = new_handle;
         mac = new_mac;
         last = outcome;
@@ -287,6 +333,200 @@ fn refusal_over_a_created_dpni_fails_replay() {
         "value": { "tag": "RangeViolation", "value": { "#tup": [] } },
     });
     replay(file, "perturbed", &root.to_string());
+}
+
+/// Requires a refused step in a trace exactly when its run name says `Refused`.
+fn check_refusal_named(file: &str, json: &str) {
+    let refused = parse_dpni_trace(json)
+        .unwrap_or_else(|e| panic!("{file}: {e}"))
+        .iter()
+        .any(|w| {
+            matches!(w.last_outcome, DpniOutcome::Refused(_))
+                && w.last_attempt != Attempt::NoAttempt
+        });
+    assert_eq!(
+        refused,
+        file.contains("Refused"),
+        "{file}: holding a refused step disagrees with the run name"
+    );
+}
+
+/// A trace holds a refused step exactly when its run name says `Refused` (bead dpaa2-controlplane-t799.8.7).
+#[test]
+fn refused_steps_appear_exactly_in_traces_named_refused() {
+    for (file, _) in TRACES {
+        check_refusal_named(file, &load(file));
+    }
+}
+
+/// A trace named `Refused` whose refusals turn accepted fails the check (bead dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(
+    expected = "scenarioEnvelopeRefusedTest: holding a refused step disagrees with the run name"
+)]
+fn refusal_named_trace_without_a_refused_step_fails() {
+    let file = "scenarioEnvelopeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = world_where(s, "CreateRawAttempt");
+        w["lastOutcome"] = serde_json::json!({ "tag": "Accepted", "value": { "#tup": [] } });
+        w["lastAttempt"] = serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    check_refusal_named(file, &json);
+}
+
+/// The trace JSON with `edit` applied to its states.
+fn perturbed(json: &str, edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut root: serde_json::Value = serde_json::from_str(json).unwrap();
+    edit(&mut root["states"]);
+    root.to_string()
+}
+
+/// The first frozen `world` whose `lastAttempt` carries this tag.
+fn world_where<'a>(states: &'a mut serde_json::Value, attempt: &str) -> &'a mut serde_json::Value {
+    states
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|s| &mut s["world"])
+        .find(|w| w["lastAttempt"]["tag"] == attempt)
+        .unwrap_or_else(|| panic!("no state records {attempt}"))
+}
+
+/// A range refusal whose recorded cfg sits inside the envelope fails the replay (bead
+/// dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(
+    expected = "the range constructors accept the recorded cfg the model refused as RangeViolation"
+)]
+fn range_refusal_of_an_in_envelope_cfg_fails_replay() {
+    let file = "scenarioEnvelopeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateRawAttempt")["lastAttempt"]["value"]["numQueues"] =
+            serde_json::json!({ "#bigint": "32" });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// An unpriced refusal whose recorded request is priced fails the replay (bead
+/// dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(
+    expected = "derive_profile(UserspacePoll, Loopback) gives Derived(Pmd), the model refused it as UnpricedDataplane"
+)]
+fn unpriced_refusal_of_a_priced_request_fails_replay() {
+    let file = "scenarioUnpricedRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateDerivedAttempt")["lastAttempt"]["value"]["dataplane"] =
+            serde_json::json!({ "tag": "UserspacePoll", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A dead-option refusal beside another recorded item fails the pairing (bead
+/// dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(
+    expected = "lastOutcome Refused(DeadOption(MaxSenders)) beside lastAttempt CreateUnrepresentableAttempt(NumRxTcs)"
+)]
+fn dead_option_refusal_beside_another_item_fails_replay() {
+    let file = "scenarioDeadOptionRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateUnrepresentableAttempt")["lastAttempt"]["value"] =
+            serde_json::json!({ "tag": "NumRxTcs", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refusal beside no attempt fails the pairing (bead dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(expected = "lastOutcome Refused(RangeViolation) beside lastAttempt NoAttempt")]
+fn refusal_without_an_attempt_fails_replay() {
+    let file = "scenarioEnvelopeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateRawAttempt")["lastAttempt"] =
+            serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A raw attempt beside an accepted create fails the pairing (bead dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(expected = "lastOutcome Accepted beside lastAttempt CreateRawAttempt")]
+fn attempt_beside_an_accepted_create_fails_replay() {
+    let file = "scenarioPmdCreateReadbackTest";
+    let json = perturbed(&load(file), |s| {
+        let w = s
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .map(|s| &mut s["world"])
+            .find(|w| w["dpni"]["tag"] == "Created")
+            .unwrap();
+        w["lastAttempt"] =
+            serde_json::json!({ "tag": "CreateRawAttempt", "value": w["dpni"]["value"] });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A refusal beside the attempt of another create face fails the pairing (bead
+/// dpaa2-controlplane-t799.8.7).
+#[test]
+#[should_panic(
+    expected = "lastOutcome Refused(UnpricedDataplane) beside lastAttempt CreateUnrepresentableAttempt(MaxSenders)"
+)]
+fn refusal_beside_another_attempt_variant_fails_replay() {
+    let file = "scenarioUnpricedRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateDerivedAttempt")["lastAttempt"] = serde_json::json!({
+            "tag": "CreateUnrepresentableAttempt",
+            "value": { "tag": "MaxSenders", "value": { "#tup": [] } },
+        });
+    });
+    replay(file, "perturbed", &json);
+}
+
+/// A missing `lastAttempt`, an unknown attempt tag, and a malformed recorded payload fail the
+/// decode by name (bead dpaa2-controlplane-t799.8.7).
+#[test]
+fn malformed_attempt_fails_decode() {
+    let json = load("scenarioEnvelopeRefusedTest");
+    let missing = perturbed(&json, |s| {
+        s[0]["world"].as_object_mut().unwrap().remove("lastAttempt");
+    });
+    let err = parse_dpni_trace(&missing).expect_err("a missing attempt must fail");
+    assert!(err.contains("missing field `lastAttempt`"), "{err}");
+    let unknown = perturbed(&json, |s| {
+        s[0]["world"]["lastAttempt"] =
+            serde_json::json!({ "tag": "GuessedAttempt", "value": { "#tup": [] } });
+    });
+    let err = parse_dpni_trace(&unknown).expect_err("an unknown attempt must fail");
+    assert!(
+        err.contains("unknown Attempt tag `GuessedAttempt`"),
+        "{err}"
+    );
+    let malformed = perturbed(&json, |s| {
+        world_where(s, "CreateRawAttempt")["lastAttempt"]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("numQueues");
+    });
+    let err = parse_dpni_trace(&malformed).expect_err("a malformed payload must fail");
+    assert!(
+        err.contains("CreateRawAttempt payload: missing field `numQueues`"),
+        "{err}"
+    );
+    let unpriced = load("scenarioUnpricedRefusedTest");
+    let malformed = perturbed(&unpriced, |s| {
+        world_where(s, "CreateDerivedAttempt")["lastAttempt"]["value"]["interface"] =
+            serde_json::json!({ "tag": "GuessedConstruct", "value": { "#tup": [] } });
+    });
+    let err = parse_dpni_trace(&malformed).expect_err("a malformed request must fail");
+    assert!(
+        err.contains(
+            "CreateDerivedAttempt payload: unknown InterfaceConstruct tag `GuessedConstruct`"
+        ),
+        "{err}"
+    );
 }
 
 /// A tampered expectation must break the diff — the replay is load-bearing, not a rubber
