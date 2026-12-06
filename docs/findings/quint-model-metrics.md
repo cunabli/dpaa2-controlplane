@@ -229,6 +229,12 @@ quint 0.35.0 / Apalache 0.62.4, before and after its change.
 |---|---|---|---|---|---|
 | link | 14.47 → 15.53 | 0:14.57 → 0:15.46 | 11340 → 12106 | 1.34 → 1.03 | ok → ok |
 | link, coded blockers | 15.49 → 16.20 | 0:15.36 → 0:18.68 | 12064 → 15263 | 1.33 → 1.53 | ok → ok |
+| orchestration | 15.52 → 20.83 | 0:44.35 → 1:08.54 | 42107 → 65663 | 3.03 → 3.59 | ok → ok |
+
+The orchestration row also carries the set of families whose undo the
+environment refuses, and the invariant `BLOCKERS_EXACT`, which ranges over
+every pass. With the two variables alone the check took 44110 ms and the IR
+was 19.13 MB; the invariant adds the rest.
 
 The "link, coded blockers" row is bead dpaa2-controlplane-t799.8.1: the
 attempt also carries the claimed `ConnectBlocker` set, and the invariant

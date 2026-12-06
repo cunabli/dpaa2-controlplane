@@ -19,7 +19,7 @@
 //! states the same). Any other asymmetry — a family on one side only, a draw-kind or
 //! disposition-kind disagreement, or a divergent `Unimplemented` trigger string — is a finding.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -28,7 +28,7 @@ use dpaa2_api::plan::dispatch::{Disposition, DrawKind};
 use dpaa2_api::plan::rollback::FailurePolicy;
 
 use crate::intent::orchestration::OrchestrationAction;
-use crate::itf::{family_of_tag, field, int64, tag, value_less};
+use crate::itf::{family_of_tag, field, int64, set_items, tag, value_less};
 
 /// Per-construct status (`pipeline.qnt` `type Status`): the four dispositions the engine observes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,6 +95,62 @@ pub struct OrchestrationEntry {
     pub parent: Option<Container>,
 }
 
+/// An engine pass a run can announce (`pipeline.qnt` `type Pass`; bead
+/// dpaa2-controlplane-t799.8.2).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pass {
+    /// `PCreate(f)`.
+    Create(Family),
+    /// `PReconcile(f)`.
+    Reconcile(Family),
+    /// `PPrune(f)`.
+    Prune(Family),
+    /// `PRefuse(f)`.
+    Refuse(Family),
+    /// `PWire`.
+    Wire,
+}
+
+/// One named guard condition that blocks a pass (`pipeline.qnt` `type Blocker`; bead
+/// dpaa2-controlplane-t799.8.2), in the model's declaration order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[allow(missing_docs)]
+pub enum Blocker {
+    NotAdmitted,
+    NoCreatePass,
+    NotMissing,
+    NothingPending,
+    FamilyRefused,
+    CompanionsNotReady,
+    ContainerNotReady,
+    BudgetShort,
+    UnimplementedPending,
+    NotDrifted,
+    NotOrphan,
+    RootPoolObject,
+    ResidentsStand,
+    NotUnimplemented,
+    PortNotWanted,
+    PortWired,
+    SwitchNotConverged,
+    DpmacNotFree,
+}
+
+/// The pass a run announces right before a refused, rollback or abort step (`pipeline.qnt`
+/// `type Attempt`; bead dpaa2-controlplane-t799.8.2).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// No pass announced (`NoAttempt`).
+    NoAttempt,
+    /// The announced pass and the guard conditions the model claims block it (`PassAttempt`).
+    PassAttempt {
+        /// The announced pass.
+        pass: Pass,
+        /// The claimed blockers.
+        because: BTreeSet<Blocker>,
+    },
+}
+
 /// One frozen orchestration state, reduced to the census-schema projection (ADR-0023 design D11).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OrchestrationState {
@@ -129,6 +185,11 @@ pub struct OrchestrationState {
     pub reverted: bool,
     /// The plan's placement per family (`parent`; ADR-0020 decisions 1-3).
     pub parent: BTreeMap<Family, Container>,
+    /// The families whose undo the environment refuses this run (`undoRefused`; bead
+    /// dpaa2-controlplane-t799.8.2).
+    pub undo_refused: BTreeSet<Family>,
+    /// The pass announced in this state, if any (`lastAttempt`).
+    pub last_attempt: Attempt,
 }
 
 fn status_of(v: &Value) -> Result<Status, String> {
@@ -196,6 +257,63 @@ fn journal_entry_of(v: &Value) -> Result<OrchestrationEntry, String> {
     })
 }
 
+fn family_of(v: &Value) -> Result<Family, String> {
+    let t = tag(v)?;
+    family_of_tag(t).ok_or_else(|| format!("unknown family tag `{t}`"))
+}
+
+fn pass_of(v: &Value) -> Result<Pass, String> {
+    Ok(match tag(v)? {
+        "PCreate" => Pass::Create(family_of(field(v, "value")?)?),
+        "PReconcile" => Pass::Reconcile(family_of(field(v, "value")?)?),
+        "PPrune" => Pass::Prune(family_of(field(v, "value")?)?),
+        "PRefuse" => Pass::Refuse(family_of(field(v, "value")?)?),
+        "PWire" => Pass::Wire,
+        other => return Err(format!("unknown Pass tag `{other}`")),
+    })
+}
+
+fn blocker_of(v: &Value) -> Result<Blocker, String> {
+    Ok(match tag(v)? {
+        "NotAdmitted" => Blocker::NotAdmitted,
+        "NoCreatePass" => Blocker::NoCreatePass,
+        "NotMissing" => Blocker::NotMissing,
+        "NothingPending" => Blocker::NothingPending,
+        "FamilyRefused" => Blocker::FamilyRefused,
+        "CompanionsNotReady" => Blocker::CompanionsNotReady,
+        "ContainerNotReady" => Blocker::ContainerNotReady,
+        "BudgetShort" => Blocker::BudgetShort,
+        "UnimplementedPending" => Blocker::UnimplementedPending,
+        "NotDrifted" => Blocker::NotDrifted,
+        "NotOrphan" => Blocker::NotOrphan,
+        "RootPoolObject" => Blocker::RootPoolObject,
+        "ResidentsStand" => Blocker::ResidentsStand,
+        "NotUnimplemented" => Blocker::NotUnimplemented,
+        "PortNotWanted" => Blocker::PortNotWanted,
+        "PortWired" => Blocker::PortWired,
+        "SwitchNotConverged" => Blocker::SwitchNotConverged,
+        "DpmacNotFree" => Blocker::DpmacNotFree,
+        other => return Err(format!("unknown Blocker tag `{other}`")),
+    })
+}
+
+fn attempt_of(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "PassAttempt" => {
+            let a = field(v, "value")?;
+            Attempt::PassAttempt {
+                pass: pass_of(field(a, "pass")?)?,
+                because: set_items(field(a, "because")?)?
+                    .iter()
+                    .map(blocker_of)
+                    .collect::<Result<_, _>>()?,
+            }
+        }
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 fn bool_of(v: &Value) -> Result<bool, String> {
     v.as_bool().ok_or_else(|| format!("not a bool: {v}"))
 }
@@ -240,6 +358,11 @@ fn orch_state(s: &Value) -> Result<OrchestrationState, String> {
         residue: int64(field(s, "residue")?)?,
         reverted: bool_of(field(s, "reverted")?)?,
         parent: family_map(field(s, "parent")?, container_of)?,
+        undo_refused: set_items(field(s, "undoRefused")?)?
+            .iter()
+            .map(family_of)
+            .collect::<Result<_, _>>()?,
+        last_attempt: attempt_of(field(s, "lastAttempt")?)?,
     })
 }
 
@@ -467,6 +590,23 @@ mod tests {
         assert_eq!(
             crate::itf::model_def("orchestration/pipeline.qnt", "PLAN_PLACED").unwrap(),
             format!("Set({})", names.join(", "))
+        );
+    }
+
+    #[test]
+    fn decodes_an_announced_attempt() {
+        let v: Value = serde_json::from_str(
+            r##"{"tag": "PassAttempt", "value": {
+                "because": {"#set": [{"tag": "BudgetShort", "value": {"#tup": []}}]},
+                "pass": {"tag": "PCreate", "value": {"tag": "Dpsw", "value": {"#tup": []}}}}}"##,
+        )
+        .unwrap();
+        assert_eq!(
+            attempt_of(&v).unwrap(),
+            Attempt::PassAttempt {
+                pass: Pass::Create(Family::Dpsw),
+                because: BTreeSet::from([Blocker::BudgetShort]),
+            }
         );
     }
 
