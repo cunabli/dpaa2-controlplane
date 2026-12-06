@@ -4,6 +4,10 @@
 // moved here from main.qnt so the core machine gains no variable; their traces
 // are frozen under traces/families/dpdmux/edges/ (dpdmux-typestate task 8.1).
 //
+// These runs judge edges only. The core machine carries no demux config or
+// label, so the runs fix none; config and drift are judged in dpdmux_lifecycle
+// (bead dpaa2-controlplane-t799.9).
+//
 //   pnpm exec quint test models/families/dpdmux_scenario.qnt --main=dpdmux_scenario
 //
 //   pnpm model:verify:dpdmux
