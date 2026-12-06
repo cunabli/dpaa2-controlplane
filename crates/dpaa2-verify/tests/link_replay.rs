@@ -45,7 +45,8 @@ use dpaa2_api::plan::connect::{
     reification_policy,
 };
 use dpaa2_verify::intent::link_itf::{
-    ContainerBind, LinkResidue, LinkStep, LinkWorld, WirePhase, parse_link_trace,
+    Attempt, ConnectBlocker, ContainerBind, LinkResidue, LinkStep, LinkWorld, WirePhase,
+    parse_link_trace,
 };
 use proptest::prelude::*;
 
@@ -243,7 +244,7 @@ fn wire_actions(steps: &[LinkStep]) -> Vec<WireAction> {
     let worlds: Vec<&LinkWorld> = steps
         .iter()
         .filter_map(|s| match s {
-            LinkStep::World(w) => Some(w),
+            LinkStep::World(w, _) => Some(w),
             LinkStep::Refused => None,
         })
         .collect();
@@ -308,15 +309,89 @@ fn replay_wire_law(actions: &[WireAction]) -> Result<Vec<WireTransition>, &'stat
     Ok(out)
 }
 
-/// The traces that end in a `.fail()` step, each a cardinality-one connect refusal: the
-/// value-less step keeps no operands, so a refused step of another kind must be named here.
+/// The traces that end in a `.fail()` step, each a cardinality-one connect refusal whose operands
+/// the state before it announces; a refused step of another kind must be named here.
 const REFUSED_TRACES: &[&str] = &["connectAlreadyConnectedRefusedTest"];
+
+/// A refused step (beads dpaa2-controlplane-dla.3, dpaa2-controlplane-t799.8.1): the state before
+/// it announces the connect, each claimed blocker is judged on it, and the claim is re-derived.
+fn check_refused(file: &str, face: &str, i: usize, before: &LinkStep) {
+    // A new pairing on a held end refuses, never a silent rewire (DPRC-I5).
+    let LinkStep::World(
+        prev,
+        Attempt::ConnectAttempt {
+            left,
+            right,
+            because,
+        },
+    ) = before
+    else {
+        finding(
+            file,
+            i,
+            "a refused step with no announced attempt before it",
+        );
+    };
+    for n in [left.dpni, right.dpni] {
+        if !prev.endpoints.contains_key(&n) {
+            finding(file, i, "an announced end does not stand in the world");
+        }
+    }
+    let standing_peer = |n: u32| {
+        prev.conns
+            .iter()
+            .find_map(|&(x, y)| match n {
+                _ if x == n => Some(y),
+                _ if y == n => Some(x),
+                _ => None,
+            })
+            .map(|peer| ObjectRef::new(Family::Dpni, peer))
+    };
+    for blocker in because {
+        match blocker {
+            ConnectBlocker::LeftEndConnected => {
+                let verdict = plan_wire(
+                    LinkEndState::Resolved(world_end(prev, left.dpni)),
+                    LinkEndState::Resolved(world_end(prev, right.dpni)),
+                    standing_peer(left.dpni),
+                    standing_peer(right.dpni),
+                );
+                assert!(
+                    matches!(&verdict, WirePlan::HeldByOtherPeer(r)
+                            if r.end.dpni.into_inner() == left.dpni
+                                && Some(r.observed_peer) == standing_peer(left.dpni)),
+                    "{file} ({face}): the refused connect names the standing peer of the held end, got {verdict:?}"
+                );
+            }
+            other => finding(
+                file,
+                i,
+                &format!("the replay has no Rust judgment for the claimed blocker {other:?}"),
+            ),
+        }
+    }
+    let derived: BTreeSet<ConnectBlocker> = [
+        (left.dpni, ConnectBlocker::LeftEndConnected),
+        (right.dpni, ConnectBlocker::RightEndConnected),
+    ]
+    .into_iter()
+    .filter(|&(n, _)| standing_peer(n).is_some())
+    .map(|(_, blocker)| blocker)
+    .collect();
+    if &derived != because {
+        finding(
+            file,
+            i,
+            &format!("the claim {because:?} is not the re-derived {derived:?}"),
+        );
+    }
+}
 
 /// Replays one frozen trace step by step.
 fn replay(file: &str, face: &str, json: &str) {
     let steps = parse_link_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
     assert!(
-        matches!(steps.first(), Some(LinkStep::World(w)) if w.phase == WirePhase::EndsExist),
+        matches!(steps.first(), Some(LinkStep::World(w, _)) if w.phase == WirePhase::EndsExist),
         "{file} ({face}): a directed run starts at the ends-exist world"
     );
     assert_eq!(
@@ -333,39 +408,25 @@ fn replay(file: &str, face: &str, json: &str) {
                     steps.len() - 1,
                     "{file} ({face}): a refused (.fail) step must be terminal"
                 );
-                // A new pairing on a held end refuses, never a silent rewire (DPRC-I5).
-                let LinkStep::World(prev) = &steps[i - 1] else {
-                    finding(file, i, "a refused step must follow a world");
-                };
-                if prev.conns.is_empty() {
-                    finding(file, i, "a refused connect with no held edge before it");
-                }
-                // The refused operands are not in the trace: the second peer is an end that
-                // does not stand, in the held end's container. Every end of every edge is held.
-                let fresh_ord = prev.endpoints.keys().max().map_or(0, |n| n + 1);
-                for &(x, y) in &prev.conns {
-                    for (held_ord, peer_ord) in [(x, y), (y, x)] {
-                        let held = world_end(prev, held_ord);
-                        let standing_peer = ObjectRef::new(Family::Dpni, peer_ord);
-                        let fresh = end(fresh_ord, held.container.into_inner());
-                        let verdict = plan_wire(
-                            LinkEndState::Resolved(held),
-                            LinkEndState::Resolved(fresh),
-                            Some(standing_peer),
-                            None,
-                        );
-                        assert!(
-                            matches!(&verdict, WirePlan::HeldByOtherPeer(r) if r.observed_peer == standing_peer),
-                            "{file} ({face}): the refused connect names the standing peer, got {verdict:?}"
-                        );
-                        assert!(
-                            !matches!(verdict, WirePlan::Connect(_)),
-                            "{file} ({face}): a held end never plans a silent connect"
+                check_refused(file, face, i, &steps[i - 1]);
+            }
+            LinkStep::World(w, attempt) => {
+                // An announce claims a blocker, changes nothing else and is refused at once.
+                if let Attempt::ConnectAttempt { because, .. } = attempt {
+                    if because.is_empty() {
+                        finding(file, i, "an announce claims no blocker");
+                    }
+                    if !matches!(steps.get(i + 1), Some(LinkStep::Refused)) {
+                        finding(
+                            file,
+                            i,
+                            "an announced attempt is not followed by a refused step",
                         );
                     }
+                    if i == 0 || !matches!(&steps[i - 1], LinkStep::World(prev, _) if prev == w) {
+                        finding(file, i, "an announce changes the world");
+                    }
                 }
-            }
-            LinkStep::World(w) => {
                 stood.extend(w.endpoints.iter().map(|(&n, e)| (n, e.container)));
                 check_state(file, i, w, &stood);
             }
@@ -387,18 +448,148 @@ fn with_state(file: &str, at: usize, state: serde_json::Value) -> String {
     root.to_string()
 }
 
-/// A refused connect after a world with no edge is not the cardinality-one refusal
-/// (bead dpaa2-controlplane-dla.3).
+/// The index of the state that announces a connect.
+fn announce_at(states: &[serde_json::Value]) -> usize {
+    states
+        .iter()
+        .position(|s| s["lastAttempt"]["tag"] == "ConnectAttempt")
+        .expect("the refused run announces a connect")
+}
+
+/// The refused connect's trace with the announcing state changed in memory.
+fn with_announce(change: impl FnOnce(&mut serde_json::Value)) -> String {
+    let file = "connectAlreadyConnectedRefusedTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    let at = announce_at(root["states"].as_array().unwrap());
+    change(&mut root["states"][at]);
+    root.to_string()
+}
+
+/// The claimed blocker set of an announcing state.
+fn claim(state: &mut serde_json::Value) -> &mut Vec<serde_json::Value> {
+    state["lastAttempt"]["value"]["because"]["#set"]
+        .as_array_mut()
+        .unwrap()
+}
+
+/// A claim naming the free right end instead of the held left one fails by name (bead
+/// dpaa2-controlplane-t799.8.1).
 #[test]
-#[should_panic(expected = "a refused connect with no held edge before it")]
+#[should_panic(expected = "no Rust judgment for the claimed blocker RightEndConnected")]
+fn claim_swapped_to_the_right_end_fails_replay() {
+    let json = with_announce(|state| {
+        claim(state)[0]["tag"] = "RightEndConnected".into();
+    });
+    replay("connectAlreadyConnectedRefusedTest", "perturbed", &json);
+}
+
+/// An announce that claims no blocker fails (bead dpaa2-controlplane-t799.8.1).
+#[test]
+#[should_panic(expected = "an announce claims no blocker")]
+fn empty_claim_fails_replay() {
+    let json = with_announce(|state| claim(state).clear());
+    replay("connectAlreadyConnectedRefusedTest", "perturbed", &json);
+}
+
+/// A claim that gains a second blocker fails by name (bead dpaa2-controlplane-t799.8.1).
+#[test]
+#[should_panic(expected = "no Rust judgment for the claimed blocker PairIllegal")]
+fn claim_with_a_second_blocker_fails_replay() {
+    let json = with_announce(|state| {
+        claim(state).push(serde_json::json!({ "tag": "PairIllegal", "value": { "#tup": [] } }));
+    });
+    replay("connectAlreadyConnectedRefusedTest", "perturbed", &json);
+}
+
+/// When the right end is held too, a claim of the left end alone is not the re-derived one: the
+/// announce and the state before it gain a fourth end wired to the right end (bead
+/// dpaa2-controlplane-t799.8.1).
+#[test]
+#[should_panic(expected = "is not the re-derived")]
+fn claim_missing_a_held_right_end_fails_replay() {
+    let file = "connectAlreadyConnectedRefusedTest";
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    let states = root["states"].as_array_mut().unwrap();
+    let at = announce_at(states);
+    let right = states[at]["lastAttempt"]["value"]["right"].clone();
+    for state in &mut states[at - 1..=at] {
+        let core = &mut state["world"]["core"];
+        let objs = core["objs"]["#map"].as_array_mut().unwrap();
+        let mut fourth = objs
+            .iter()
+            .find(|entry| entry[0] == right["obj"])
+            .unwrap()
+            .clone();
+        fourth[0]["num"] = serde_json::json!({ "#bigint": "3" });
+        objs.push(fourth.clone());
+        let mut fourth_end = right.clone();
+        fourth_end["obj"] = fourth[0].clone();
+        core["conns"]["#set"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "#tup": [right, fourth_end] }));
+    }
+    replay(file, "perturbed", &root.to_string());
+}
+
+/// A missing `because` field or an unknown blocker fails the decode by name (bead
+/// dpaa2-controlplane-t799.8.1).
+#[test]
+fn claim_decodes_strictly() {
+    let json = with_announce(|state| {
+        state["lastAttempt"]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("because");
+    });
+    let err = parse_link_trace(&json).expect_err("a missing claim must fail");
+    assert!(err.contains("missing field `because`"), "{err}");
+    let json = with_announce(|state| {
+        claim(state)[0]["tag"] = "LeftEndHeld".into();
+    });
+    let err = parse_link_trace(&json).expect_err("an unknown blocker must fail");
+    assert!(
+        err.contains("unknown ConnectBlocker tag `LeftEndHeld`"),
+        "{err}"
+    );
+}
+
+/// A refused connect announced when no end is held is not the cardinality-one refusal: the
+/// planner connects the free pair (beads dpaa2-controlplane-dla.3, dpaa2-controlplane-t799.8).
+#[test]
+#[should_panic(expected = "names the standing peer of the held end, got Connect")]
 fn refused_connect_without_a_held_edge_fails_replay() {
     let file = "connectAlreadyConnectedRefusedTest";
-    let first: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
-    replay(
-        file,
-        "perturbed",
-        &with_state(file, 1, first["states"][0].clone()),
-    );
+    let mut root: serde_json::Value = serde_json::from_str(&load(file)).unwrap();
+    for state in root["states"].as_array_mut().unwrap() {
+        if let Some(world) = state.get_mut("world") {
+            world["core"]["conns"] = serde_json::json!({ "#set": [] });
+            world["phase"] = serde_json::json!({ "tag": "EndsExist", "value": { "#tup": [] } });
+        }
+    }
+    replay(file, "perturbed", &root.to_string());
+}
+
+/// An announced attempt on the pair already connected is not refused: the planner finds the
+/// edge wired and plans nothing (bead dpaa2-controlplane-t799.8).
+#[test]
+#[should_panic(expected = "names the standing peer of the held end, got Nothing")]
+fn refused_connect_of_the_connected_pair_fails_replay() {
+    let json = with_announce(|state| {
+        state["lastAttempt"]["value"]["right"]["obj"]["num"] =
+            serde_json::json!({ "#bigint": "1" });
+    });
+    replay("connectAlreadyConnectedRefusedTest", "perturbed", &json);
+}
+
+/// A refused step whose prior state announces no attempt fails (bead dpaa2-controlplane-t799.8).
+#[test]
+#[should_panic(expected = "a refused step with no announced attempt before it")]
+fn refused_step_without_an_announce_fails_replay() {
+    let json = with_announce(|state| {
+        state["lastAttempt"] = serde_json::json!({ "tag": "NoAttempt", "value": { "#tup": [] } });
+    });
+    replay("connectAlreadyConnectedRefusedTest", "perturbed", &json);
 }
 
 /// A stale node names an end no world of the run holds (bead dpaa2-controlplane-dla.3).
@@ -582,7 +773,7 @@ fn inverted_teardown_is_rejected() {
 #[test]
 fn accepted_destroy_removes_the_edge() {
     let steps = parse_link_trace(&load("destroyConnectedEndRemovesEdgeTest")).unwrap();
-    let Some(LinkStep::World(last)) = steps.last() else {
+    let Some(LinkStep::World(last, _)) = steps.last() else {
         panic!("the accepted destroy ends at a world, not a refusal sentinel")
     };
     assert_eq!(
@@ -598,7 +789,7 @@ fn accepted_destroy_removes_the_edge() {
     // The engine keeps disconnect-before-destroy as POLICY: the bare connect→destroy the board
     // accepts still cannot be built here — the destroy holds no disconnect proof to consume.
     let connected = match &steps[1] {
-        LinkStep::World(w) => w,
+        LinkStep::World(w, _) => w,
         LinkStep::Refused => panic!("state 1 is the connected world"),
     };
     let (a, b) = (connected.conns[0].0, connected.conns[0].1);
@@ -755,7 +946,19 @@ fn renamed_world_fails_decode() {
     assert!(err.contains("`world`"), "{err}");
     let steps = parse_link_trace(&json).unwrap();
     assert!(
-        matches!(steps[2], LinkStep::Refused),
-        "state 2 is the `.fail()` step"
+        matches!(steps.last(), Some(LinkStep::Refused)),
+        "the last state is the `.fail()` step"
     );
+}
+
+/// A renamed `lastAttempt` fails the decode by name (bead dpaa2-controlplane-t799.8).
+#[test]
+fn renamed_last_attempt_fails_decode() {
+    let mut root: serde_json::Value =
+        serde_json::from_str(&load("connectAlreadyConnectedRefusedTest")).unwrap();
+    let state = root["states"][0].as_object_mut().unwrap();
+    let v = state.remove("lastAttempt").unwrap();
+    state.insert("lastAttemptRenamed".to_owned(), v);
+    let err = parse_link_trace(&root.to_string()).expect_err("a renamed variable must fail");
+    assert!(err.contains("`lastAttempt`"), "{err}");
 }

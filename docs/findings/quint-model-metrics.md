@@ -219,6 +219,22 @@ Nodes are the 125 modules under `models/`. Edges come from the `import` and
 | dpaa2-controlplane-irx | each family machine moves to its own file (`families/<f>_lifecycle.qnt`, `dpni_scenario.qnt`, `dpni_rebuild.qnt`), so importing `params` loads no machine | 157.17 / 116.64 / 105.33 / 104.95 → 66.45 / 14.45 / 16.08 / 42.92 |
 | dpaa2-controlplane-qhb | toolchain moves to quint 0.35.0 / Apalache 0.62.4; no model change | 66.45 / 14.45 / 16.08 / 42.92 → 66.51 / 14.47 / 16.10 / 42.95 |
 
+### Recorded attempts (bead dpaa2-controlplane-t799.8)
+
+A machine gains a state variable that holds the attempt a run announces
+before a refused step. Each machine is measured with the helper at depth 1 on
+quint 0.35.0 / Apalache 0.62.4, before and after its change.
+
+| machine | IR MB | wall | check ms | Apalache RSS GB | verdict |
+|---|---|---|---|---|---|
+| link | 14.47 → 15.53 | 0:14.57 → 0:15.46 | 11340 → 12106 | 1.34 → 1.03 | ok → ok |
+| link, coded blockers | 15.49 → 16.20 | 0:15.36 → 0:18.68 | 12064 → 15263 | 1.33 → 1.53 | ok → ok |
+
+The "link, coded blockers" row is bead dpaa2-controlplane-t799.8.1: the
+attempt also carries the claimed `ConnectBlocker` set, and the invariant
+`BLOCKERS_EXACT` ranges over every pair of the three ends. Its before is the
+tree with the first link row applied.
+
 ## Final table on quint 0.35.0 / Apalache 0.62.4
 
 Bead dpaa2-controlplane-qhb re-ran the helper on the bumped pins, with the

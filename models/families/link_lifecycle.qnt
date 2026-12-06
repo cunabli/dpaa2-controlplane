@@ -37,12 +37,15 @@
 //     discharge — state face below, witness postBindCreateObligatedTest;
 //   LINK_I3 cardinality one / disconnect-before-reconnect — state face below
 //     (DPRC-I5 promoted from candidate), guard witnesses
-//     connectAlreadyConnectedRefusedTest / reconnectAfterDisconnectTest;
+//     connectAlreadyConnectedRefusedTest (a connected end offered another
+//     peer) / reconnectAfterDisconnectTest;
 //   LINK_I4 MC-refused patterns surface as refusals — action-guard property
 //     only (the .fail() run), no state face, so no stateInvariants conjunct.
-// Apalache-marked subset: the stateInvariants conjunction (LINK_I1/I2/I3) —
-//   all three are state-expressible over World or finite-quantified endpoints,
-//   and verify at bounded depth 1 (mirrors dpmac_lifecycle / dpni_lifecycle).
+//     The run announces the coded reason (ConnectBlocker) it is refused for.
+// Apalache-marked subset: the stateInvariants conjunction (LINK_I1/I2/I3 and
+//   BLOCKERS_EXACT) — all four are state-expressible over World or
+//   finite-quantified endpoints, and verify at bounded depth 1 (mirrors
+//   dpmac_lifecycle / dpni_lifecycle).
 module link_lifecycle {
   // The shared types and the connection surface this module consumes: the
   // dpni↔dpni edge legality (legalPair), the connect gate (canConnect), the
@@ -110,6 +113,21 @@ module link_lifecycle {
   }
 
   var world: World
+
+  // One reason a connect is refused, one variant per conjunct of
+  // core/connect.canConnect, in its order (bead dpaa2-controlplane-t799.8.1).
+  type ConnectBlocker =
+    | LeftEndInvalid | RightEndInvalid | PairIllegal | PortsIllegal
+    | LeftSwitchPortUnbound | RightSwitchPortUnbound
+    | LeftEndConnected | RightEndConnected
+
+  // The attempt a run announces just before a refused step, so the trace
+  // records what the refused step tried and why. Every other action clears it.
+  type Attempt =
+    | NoAttempt
+    | ConnectAttempt({ left: Endpoint, right: Endpoint, because: Set[ConnectBlocker] })
+
+  var lastAttempt: Attempt
 
   // ---- the two dpni ends and the containers they may sit in ----
 
@@ -185,20 +203,24 @@ module link_lifecycle {
   // The ends already exist bound (plugged, kernel-visible): the post-bind face,
   // where connect of already-visible endpoints is the legal starting move
   // (cross-dprc-links design D4). No obligation or residue stands at init.
-  action initAt(leftContainer: ObjId, rightContainer: ObjId): bool =
+  action initAt(leftContainer: ObjId, rightContainer: ObjId): bool = all {
     world' = { core: bothEndsExist(leftContainer, rightContainer),
                phase: EndsExist, containerBind: Bound,
-               obligations: Set(), residues: Set() }
+               obligations: Set(), residues: Set() },
+    lastAttempt' = NoAttempt,
+  }
 
   action init = initAt(rootContainer, rootContainer)
 
   // The populate face (cross-dprc-links design D4): ends exist unbound, the container
   // unplugged — the fresh-convergence starting point that connect lives on
   // before bind.
-  action initPopulatedAt(leftContainer: ObjId, rightContainer: ObjId): bool =
+  action initPopulatedAt(leftContainer: ObjId, rightContainer: ObjId): bool = all {
     world' = { core: bothEndsPopulated(leftContainer, rightContainer),
                phase: EndsExist, containerBind: Populated,
-               obligations: Set(), residues: Set() }
+               obligations: Set(), residues: Set() },
+    lastAttempt' = NoAttempt,
+  }
 
   // ---- transitions (guards via core/connect operators) ----
 
@@ -216,6 +238,7 @@ module link_lifecycle {
     world' = world
       .with("core", world.core.with("conns", world.core.conns.union(Set((a, b)))))
       .with("phase", Connected),
+    lastAttempt' = NoAttempt,
   }
 
   // disconnect: tear the edge — the only teardown verb dpni↔dpni carries
@@ -228,6 +251,7 @@ module link_lifecycle {
     world' = world
       .with("core", world.core.with("conns", world.core.conns.exclude(Set((a, b)))))
       .with("phase", Disconnected),
+    lastAttempt' = NoAttempt,
   }
 
   // end-destroy: destroy one dpni end. The MC accepts it connected or not
@@ -254,6 +278,7 @@ module link_lifecycle {
         if (world.core.objs.get(o).busVisible)
           world.residues.union(Set(StaleNode(o)))
         else world.residues),
+    lastAttempt' = NoAttempt,
   }
 
   // bind: plug the container, so both ends become kernel-visible — the third
@@ -267,6 +292,7 @@ module link_lifecycle {
       .with("core", world.core.with("objs",
         world.core.objs.keys().mapBy(k =>
           world.core.objs.get(k).with("plugged", true).with("busVisible", true)))),
+    lastAttempt' = NoAttempt,
   }
 
   // post-bind create: an end created after the container is Bound is MC-accepted
@@ -281,6 +307,7 @@ module link_lifecycle {
       .with("core", world.core.with("objs",
         world.core.objs.put(o, mcAcceptedInvisibleEnd(container))))
       .with("obligations", world.obligations.union(Set({ endpoint: o }))),
+    lastAttempt' = NoAttempt,
   }
 
   // rebind discharge: the only way a DeferredVisibility obligation clears
@@ -302,7 +329,24 @@ module link_lifecycle {
       world' = world
         .with("obligations", world.obligations.exclude(Set({ endpoint: o })))
         .with("residues", world.residues.union(Set(DeclinedVisibility(o)))),
+    lastAttempt' = NoAttempt,
   }
+
+  // The canConnect conjuncts that are false for a and b, each condition next to
+  // its blocker (bead dpaa2-controlplane-t799.8.1).
+  pure def connectBlockers(s: CoreState, params: Family -> FamilyParams,
+                           a: Endpoint, b: Endpoint): Set[ConnectBlocker] =
+    val checks: Set[(bool, ConnectBlocker)] = Set(
+      (validEndpoint(s, params, a), LeftEndInvalid),
+      (validEndpoint(s, params, b), RightEndInvalid),
+      (legalPair(a.obj.fam, b.obj.fam), PairIllegal),
+      (legalPorts(a, b), PortsIllegal),
+      (dpswPortBound(params, a), LeftSwitchPortUnbound),
+      (dpswPortBound(params, b), RightSwitchPortUnbound),
+      (not(connected(s, a)), LeftEndConnected),
+      (not(connected(s, b)), RightEndConnected),
+    )
+    checks.filter(((holds, _)) => not(holds)).map(((_, blocker)) => blocker)
 
   // ---- nondet wrappers (random simulation) ----
 
@@ -336,7 +380,7 @@ module link_lifecycle {
     rebindDischargeAt(o, c)
   }
 
-  action stutter = world' = world
+  action stutter = all { world' = world, lastAttempt' = NoAttempt }
 
   // The canonical init is Bound root↔root, so bindContainerAt's Populated guard
   // never fires from here — the populate face is swept by the directed runs
@@ -409,20 +453,39 @@ module link_lifecycle {
   // (cross-dprc-links design D2/D7). This is an action-guard property, not a
   // World predicate: the machine admits the refusable move and lets the
   // core/connect guards reject it, witnessed by the .fail() run
-  // (connectAlreadyConnectedRefusedTest). It carries no stateInvariants conjunct
+  // (connectAlreadyConnectedRefusedTest), whose announce names the blocker
+  // BLOCKERS_EXACT ties to the guard. It carries no stateInvariants conjunct
   // — there is no reachable state to quantify over.
 
+  // BLOCKERS_EXACT keeps the named blockers tied to the real guard (bead
+  // dpaa2-controlplane-t799.8.1): a connect is admitted exactly when
+  // connectBlockers names no blocker, so an announced claim cannot drift.
+  val BLOCKERS_EXACT: bool =
+    ENDS.forall(a => ENDS.forall(b =>
+      canConnect(world.core, ALL_PARAMS, portZero(a), portZero(b))
+        == (connectBlockers(world.core, ALL_PARAMS, portZero(a), portZero(b)) == Set())))
+
   // The simulator/Apalache conjunction (pnpm model:simulate passes
-  // --invariant=stateInvariants): the three state-expressible invariants.
-  // LINK_I4 is guard-only and stays a directed run, not a conjunct.
+  // --invariant=stateInvariants): the three state-expressible invariants and
+  // BLOCKERS_EXACT. LINK_I4 is guard-only and stays a directed run, not a conjunct.
   val stateInvariants: bool = and {
     LINK_I1,
     LINK_I2,
     LINK_I3,
+    BLOCKERS_EXACT,
   }
 
   // A stutter-check step for directed runs (holds the state and checks p).
-  action check(p: bool): bool = all { p, world' = world }
+  action check(p: bool): bool = all { p, world' = world, lastAttempt' = NoAttempt }
+
+  // Records the attempted connect and why it is refused, and leaves the world
+  // unchanged. It fires only when the claim is exactly what connectBlockers computes.
+  action announceConnect(left: Endpoint, right: Endpoint, because: Set[ConnectBlocker]): bool = all {
+    because != Set(),
+    connectBlockers(world.core, ALL_PARAMS, left, right) == because,
+    world' = world,
+    lastAttempt' = ConnectAttempt({ left: left, right: right, because: because }),
+  }
 
   // ---- directed runs (rung 2a): the canonical lifecycle and the refusals ----
 
@@ -457,13 +520,21 @@ module link_lifecycle {
         not(world.core.objs.keys().contains(dpniLeft)),
       })
 
-  // Cardinality one: connecting an already-connected end is refused — the
-  // refusal is canConnect's not(connected) clause, not a local guard
-  // (object-model.md §2, DPNI-I9).
-  run connectAlreadyConnectedRefusedTest =
+  // Cardinality one: connecting an already-connected end to another peer is
+  // refused — the refusal is canConnect's not(connected) clause, not a local
+  // guard (object-model.md §2, DPNI-I9). The third end is minted and made
+  // visible first, and the announce claims the held left end as the only
+  // blocker, so it fires only if connectBlockers computes exactly that.
+  run connectAlreadyConnectedRefusedTest = {
+    val left = portZero(dpniLeft)
+    val otherPeer = portZero(dpniThird)
     init
-      .then(connectWireAt(portZero(dpniLeft), portZero(dpniRight)))
-      .then(connectWireAt(portZero(dpniLeft), portZero(dpniRight)).fail())
+      .then(connectWireAt(left, portZero(dpniRight)))
+      .then(createEndpointPostBindAt(dpniThird, rootContainer))
+      .then(rebindDischargeAt(dpniThird, Granted))
+      .then(announceConnect(left, otherPeer, Set(LeftEndConnected)))
+      .then(connectWireAt(left, otherPeer).fail())
+  }
 
   // disconnect-before-reconnect: once the edge is torn, canConnect is met
   // again and the same ends reconnect.

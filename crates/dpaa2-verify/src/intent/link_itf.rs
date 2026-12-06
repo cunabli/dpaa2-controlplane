@@ -2,12 +2,15 @@
 //! emitted by `models/families/link_lifecycle.qnt` module `link_lifecycle` via `pnpm model:freeze-link`).
 //!
 //! The dpni↔dpni wire twin of the dpmac/dpseci readers ([`crate::intent::dpmac_itf`],
-//! [`crate::intent::dpseci_itf`]): the surface walks ONE state var — `world: World` — whose
-//! record fields are the wire-typestate vocabulary the Rust [`dpaa2_api::plan::connect`] and
+//! [`crate::intent::dpseci_itf`]): the surface walks two state vars. `world: World` holds the
+//! record fields of the wire-typestate vocabulary the Rust [`dpaa2_api::plan::connect`] and
 //! [`dpaa2_api::families::dprc`] surfaces reason at, so this reader reduces each frozen `world`
 //! to a `LinkWorld` and `tests/link_replay.rs` drives the real judgments through the same
-//! states. The transition between two states is not named in the ITF; the replayer infers it
-//! from the field delta, mirroring `link_lifecycle`'s action set (cross-dprc-links design D7).
+//! states. `lastAttempt: Attempt` names the connect a run announces just before its `.fail()`
+//! step and the blockers it claims, so the replayer reads the refused operands and the reason
+//! from the trace (beads dpaa2-controlplane-t799.8, dpaa2-controlplane-t799.8.1). The transition between two states is not named in the ITF; the
+//! replayer infers it from the field delta, mirroring `link_lifecycle`'s action set
+//! (cross-dprc-links design D7).
 //!
 //! A `.fail()` directed step (the cardinality-one guard refusal) froze no variable values (only
 //! `#meta`); it decodes to `LinkStep::Refused`, the disabled-guard sentinel the replayer witnesses
@@ -98,11 +101,51 @@ pub struct LinkWorld {
     pub residues: Vec<LinkResidue>,
 }
 
+/// One end of an announced connect (`link_lifecycle.qnt` `type Endpoint`, Dpni objects only).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AttemptEnd {
+    /// The dpni ordinal (`Endpoint.obj`).
+    pub dpni: u32,
+    /// The port (`Endpoint.port`).
+    pub port: u32,
+}
+
+/// One reason a connect is refused (`link_lifecycle.qnt` `type ConnectBlocker`; bead
+/// dpaa2-controlplane-t799.8.1), in the model's declaration order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[allow(missing_docs)]
+pub enum ConnectBlocker {
+    LeftEndInvalid,
+    RightEndInvalid,
+    PairIllegal,
+    PortsIllegal,
+    LeftSwitchPortUnbound,
+    RightSwitchPortUnbound,
+    LeftEndConnected,
+    RightEndConnected,
+}
+
+/// The connect a step announces (`link_lifecycle.qnt` `type Attempt`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// No connect announced (`NoAttempt`).
+    NoAttempt,
+    /// The connect the next, refused step attempts and why (`ConnectAttempt`).
+    ConnectAttempt {
+        /// The left end.
+        left: AttemptEnd,
+        /// The right end.
+        right: AttemptEnd,
+        /// The claimed blockers.
+        because: BTreeSet<ConnectBlocker>,
+    },
+}
+
 /// One frozen step of a directed link run.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LinkStep {
-    /// A state with the `world` var decoded.
-    World(LinkWorld),
+    /// A state with the `world` and `lastAttempt` vars decoded.
+    World(LinkWorld, Attempt),
     /// A `.fail()` step: the guard was disabled, so quint froze no variable values. The replayer
     /// witnesses the refused action against the prior world (the cardinality-one guard).
     Refused,
@@ -205,6 +248,46 @@ fn residue(v: &Value) -> Result<LinkResidue, String> {
     })
 }
 
+fn attempt_end(v: &Value) -> Result<AttemptEnd, String> {
+    Ok(AttemptEnd {
+        dpni: dpni_ordinal(field(v, "obj")?)?,
+        port: num(field(v, "port")?)?,
+    })
+}
+
+fn connect_blocker(v: &Value) -> Result<ConnectBlocker, String> {
+    Ok(match tag(v)? {
+        "LeftEndInvalid" => ConnectBlocker::LeftEndInvalid,
+        "RightEndInvalid" => ConnectBlocker::RightEndInvalid,
+        "PairIllegal" => ConnectBlocker::PairIllegal,
+        "PortsIllegal" => ConnectBlocker::PortsIllegal,
+        "LeftSwitchPortUnbound" => ConnectBlocker::LeftSwitchPortUnbound,
+        "RightSwitchPortUnbound" => ConnectBlocker::RightSwitchPortUnbound,
+        "LeftEndConnected" => ConnectBlocker::LeftEndConnected,
+        "RightEndConnected" => ConnectBlocker::RightEndConnected,
+        other => return Err(format!("unknown ConnectBlocker tag `{other}`")),
+    })
+}
+
+/// An `Attempt` sum value (`link_lifecycle.qnt` `type Attempt`).
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "ConnectAttempt" => {
+            let ends = field(v, "value")?;
+            Attempt::ConnectAttempt {
+                left: attempt_end(field(ends, "left")?)?,
+                right: attempt_end(field(ends, "right")?)?,
+                because: set_items(field(ends, "because")?)?
+                    .iter()
+                    .map(connect_blocker)
+                    .collect::<Result<_, _>>()?,
+            }
+        }
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 fn residues(v: &Value) -> Result<Vec<LinkResidue>, String> {
     set_items(v)?.iter().map(residue).collect()
 }
@@ -217,14 +300,17 @@ fn link_step(state: &Value) -> Result<LinkStep, String> {
     }
     let world = state_var(state, "world")?;
     let core = field(world, "core")?;
-    Ok(LinkStep::World(LinkWorld {
-        phase: wire_phase(field(world, "phase")?)?,
-        container_bind: container_bind(field(world, "containerBind")?)?,
-        endpoints: endpoints(core)?,
-        conns: conns(core)?,
-        obligations: obligations(field(world, "obligations")?)?,
-        residues: residues(field(world, "residues")?)?,
-    }))
+    Ok(LinkStep::World(
+        LinkWorld {
+            phase: wire_phase(field(world, "phase")?)?,
+            container_bind: container_bind(field(world, "containerBind")?)?,
+            endpoints: endpoints(core)?,
+            conns: conns(core)?,
+            obligations: obligations(field(world, "obligations")?)?,
+            residues: residues(field(world, "residues")?)?,
+        },
+        attempt(state_var(state, "lastAttempt")?)?,
+    ))
 }
 
 /// Parses a frozen link-lifecycle trace into its per-state [`LinkStep`]s.
