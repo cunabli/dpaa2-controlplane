@@ -29,6 +29,9 @@
 //! [`plan_shared_uplink`] re-derives the refusal from the frozen pre-state (the demux's
 //! container, plugged flag, and interfaces) and that edge. Every claimed blocker must mean the
 //! refusal Rust returns (bead dpaa2-controlplane-t799.8.8).
+//!
+//! The core machine models no demux cfg and no label, so the replay picks them. The refusal is
+//! checked to be the same under several cfgs and labels (bead dpaa2-controlplane-t799.9).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -139,12 +142,38 @@ fn check_blocker(
     );
 }
 
-/// The offered edge and the refusal [`plan_shared_uplink`] re-derives for an edge trace: the
+/// The labels and cfgs an edge refusal is judged under: the kernel block, a two-downlink block,
+/// and the DPDK-flow CUSTOM block.
+const EDGE_SETTINGS: [(&str, DpdmuxCfg); 3] = [
+    ("shared", KERNEL_CFG),
+    (
+        "downlinks",
+        DpdmuxCfg {
+            num_ifs: 2,
+            ..KERNEL_CFG
+        },
+    ),
+    (
+        "flow",
+        DpdmuxCfg {
+            method: Method::Custom,
+            ..KERNEL_CFG
+        },
+    ),
+];
+
+/// The offered edge, the demux side, the claimed blockers, and the plan of an edge trace: the
 /// frozen run must end in a world, an announce of the same world, and the refused connect. The
 /// announce names the demux end and the peer; the demux read-back is the pre-state's container,
-/// plugged flag, and interfaces of that demux. Every claimed blocker is judged against the
-/// refusal.
-fn edge_refusal(file: &str, json: &str) -> ((u32, ObjectRef), MuxRefusal) {
+/// plugged flag, and interfaces of that demux, with the signature of `board`.
+/// [`plan_shared_uplink`] plans the offered edge for `intent` under `label`.
+fn edge_plan(
+    file: &str,
+    json: &str,
+    label: &str,
+    intent: &DpdmuxCfg,
+    board: &DpdmuxCfg,
+) -> ((u32, ObjectRef), bool, BTreeSet<ConnectBlocker>, MuxPlan) {
     let steps = parse_core_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
     let [.., Some((before, _)), Some((prior, announced)), None] = steps.as_slice() else {
         panic!("{file}: the run must end in a world, an announce, and a refused connect");
@@ -187,30 +216,48 @@ fn edge_refusal(file: &str, json: &str) -> ((u32, ObjectRef), MuxRefusal) {
             }
         }
     }
-    // The core machine models no create block and no label: the read-back signature is the
-    // intent's own, so the census converges and only the edges decide.
     let read_back = ObservedDemux {
-        sig: observable_sig_of(&KERNEL_CFG).into(),
+        sig: observable_sig_of(board).into(),
         interfaces,
         plugged: Some(plugged),
     };
-    let label = ConstructName::from("shared");
-    let refusal = match plan_shared_uplink(
-        &label,
+    let plan = plan_shared_uplink(
+        &ConstructName::from(label),
         DprcId::new(container),
-        &KERNEL_CFG,
+        intent,
         &[offered],
         true,
         Some(&read_back),
-    ) {
-        MuxPlan::Refused(r) => r,
-        MuxPlan::Steps(steps) => panic!("{file}: the model refused, the plan issues {steps:?}"),
-    };
+    );
+    (offered, demux_is_left, because.clone(), plan)
+}
+
+/// The offered edge and the refusal [`plan_shared_uplink`] re-derives for an edge trace. Every
+/// claimed blocker is judged against the refusal.
+fn edge_refusal(file: &str, json: &str) -> ((u32, ObjectRef), MuxRefusal) {
+    // The core machine holds no demux cfg and no label, so the replay picks them. The refusal
+    // must be the same under every setting whose board agrees with its intent (bead dpaa2-controlplane-t799.9).
+    let mut first: Option<(&str, MuxRefusal)> = None;
+    let mut judged = None;
+    for (label, cfg) in EDGE_SETTINGS {
+        let (offered, demux_is_left, because, plan) = edge_plan(file, json, label, &cfg, &cfg);
+        let refusal = match plan {
+            MuxPlan::Refused(r) => r,
+            MuxPlan::Steps(steps) => panic!("{file}: the model refused, the plan issues {steps:?}"),
+        };
+        let (first_label, first_refusal) = *first.get_or_insert((label, refusal));
+        assert_eq!(
+            refusal, first_refusal,
+            "{file}: the setting {label} refuses {refusal:?}, the setting {first_label} refuses {first_refusal:?}"
+        );
+        judged = Some((offered, demux_is_left, because, refusal));
+    }
+    let (offered, demux_is_left, because, refusal) = judged.expect("at least one edge setting");
     assert!(
         !because.is_empty(),
         "{file}: the announce claims no blocker"
     );
-    for &blocker in because {
+    for blocker in because {
         check_blocker(file, blocker, demux_is_left, offered, refusal);
     }
     (offered, refusal)
@@ -536,6 +583,30 @@ fn edge_refusals_re_derive_through_the_plan() {
             matches!(face, MuxRefusal::IllegalEdge { .. }),
             "{file}"
         );
+    }
+}
+
+/// A demux that reads back another cfg than the intent refuses the held uplink as drift, while
+/// an illegal edge still refuses first: the agreement the edge replay fixes matters
+/// (bead dpaa2-controlplane-t799.9).
+#[test]
+fn drifted_demux_refuses_the_held_uplink_as_drift() {
+    let drifted = DpdmuxCfg {
+        num_ifs: 2,
+        ..KERNEL_CFG
+    };
+    for file in EDGE_TRACES {
+        let (offered, _, _, plan) =
+            edge_plan(file, &load_edge(file), "shared", &KERNEL_CFG, &drifted);
+        let want = if *file == "DPDMUX_UplinkHeldRefusedTest" {
+            MuxRefusal::Drift(Refusal::ImmutableDrift)
+        } else {
+            MuxRefusal::IllegalEdge {
+                ifx: offered.0,
+                peer: offered.1,
+            }
+        };
+        assert_eq!(plan, MuxPlan::Refused(want), "{file}");
     }
 }
 
