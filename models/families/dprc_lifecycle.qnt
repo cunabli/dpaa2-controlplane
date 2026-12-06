@@ -19,7 +19,8 @@
 //     TopologyLockGate (0x4, No privilege). The refusal is a first-class
 //     recorded outcome (lastOutcome), a taken transition that leaves the
 //     container unchanged — not a dropped guard — so the trace shows WHICH bit
-//     refused (spec scenario "Refusal statuses are distinguishable").
+//     refused (spec scenario "Refusal statuses are distinguishable"), and
+//     lastAttempt records which verb was refused (bead dpaa2-controlplane-t799.8.3).
 //   - Eviction law (ADR-0007 §3): destroy of a NON-EMPTY container is a valid
 //     transition, not an error (dprc.md unknown-register #1 Answered). The two
 //     resident kinds behave differently: CreatedIn residents die with the
@@ -131,6 +132,23 @@ module dprc_lifecycle {
     | Accepted
     | Refused(Refusal)
 
+  // The verb a refused step tried, so a trace says what was refused, not only
+  // why (bead dpaa2-controlplane-t799.8.3). The int is the resident id.
+  type Verb =
+    | SpawnChild
+    | CreateResident(int)
+    | AssignResident(int)
+    | MoveResidentOut(int)
+    | PlugResident(int)
+    | UnplugResident(int)
+    | Connect
+    | DestroyContainer
+
+  // NoAttempt beside Accepted; VerbAttempt beside every Refused.
+  type Attempt =
+    | NoAttempt
+    | VerbAttempt(Verb)
+
   // MC status codes (0x4/0x6/0x8 == decimal 4/6/8): a reconciler must read
   // three distinct values, never collapse them to one denial (design D4; ADR-0003).
   pure def mcStatus(o: Outcome): int =
@@ -188,6 +206,7 @@ module dprc_lifecycle {
     child: Container,             // the child container under test
     parentResidents: Set[Resident], // the parent — the eviction destination
     lastOutcome: Outcome,         // the recorded outcome of the last transition
+    lastAttempt: Attempt,         // the verb a refusal refused; NoAttempt when accepted
     // Ghost fields — model-only knowledge (NOT part of the Rust twin; the
     // ADR-0002 isomorphism law binds only Container/the phase sum). They let
     // DPRC-I12 speak about creation provenance and label-void history in state.
@@ -226,6 +245,7 @@ module dprc_lifecycle {
             .filter(r => r.kind == AssignedIn)
             .map(r => r.with("plugged", false))))
      .with("lastOutcome", Accepted)
+     .with("lastAttempt", NoAttempt)
 
   // ---- init ----
 
@@ -239,6 +259,7 @@ module dprc_lifecycle {
     },
     parentResidents: Set(),
     lastOutcome: Accepted,
+    lastAttempt: NoAttempt,
     createdByUs: false,          // ghost: nothing created yet
     labelVoided: false,          // ghost: no label voided yet
   }
@@ -255,7 +276,8 @@ module dprc_lifecycle {
         .with("phase", Created)
         .with("options", opts)
         .with("identity", POOL_IDENTITY))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // The managed create face: dpaa2ctl always labels the containers it creates
@@ -273,7 +295,8 @@ module dprc_lifecycle {
         .with("identity", POOL_IDENTITY)
         .with("label", label))
       .with("createdByUs", true)
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // Spawn a grandchild container. SPAWN_ALLOWED absent => SpawnViolation (0x6);
@@ -282,11 +305,15 @@ module dprc_lifecycle {
   action spawnGrandchild: bool = all {
     unpluggedFace(world.child) or isLocked(world.child),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(SpawnChild))
     else if (not(world.child.options.spawn))
-      world' = world.with("lastOutcome", Refused(SpawnViolation))
+      world' = world
+        .with("lastOutcome", Refused(SpawnViolation))
+        .with("lastAttempt", VerbAttempt(SpawnChild))
     else
-      world' = world.with("lastOutcome", Accepted),
+      world' = world.with("lastOutcome", Accepted).with("lastAttempt", NoAttempt),
   }
 
   // Create a resident IN the child (a CreatedIn object). ALLOC_ALLOWED absent =>
@@ -296,16 +323,21 @@ module dprc_lifecycle {
     unpluggedFace(world.child) or isLocked(world.child),
     not(world.child.residents.exists(r => r.id == id)),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(CreateResident(id)))
     else if (not(world.child.options.alloc))
-      world' = world.with("lastOutcome", Refused(AllocViolation))
+      world' = world
+        .with("lastOutcome", Refused(AllocViolation))
+        .with("lastAttempt", VerbAttempt(CreateResident(id)))
     else
       world' = world
         .with("child", world.child
           .with("residents", world.child.residents
             .union(Set({ id: id, kind: CreatedIn, plugged: false })))
           .with("phase", Populated))
-        .with("lastOutcome", Accepted),
+        .with("lastOutcome", Accepted)
+        .with("lastAttempt", NoAttempt),
   }
 
   // Assign a foreign object IN (an AssignedIn resident) — valid only on the
@@ -314,14 +346,17 @@ module dprc_lifecycle {
     unpluggedFace(world.child) or isLocked(world.child),
     not(world.child.residents.exists(r => r.id == id)),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(AssignResident(id)))
     else
       world' = world
         .with("child", world.child
           .with("residents", world.child.residents
             .union(Set({ id: id, kind: AssignedIn, plugged: false })))
           .with("phase", Populated))
-        .with("lastOutcome", Accepted),
+        .with("lastOutcome", Accepted)
+        .with("lastAttempt", NoAttempt),
   }
 
   // Move a resident OUT (assign one hop up). Plugged-move precondition
@@ -334,14 +369,17 @@ module dprc_lifecycle {
       theOne.size() == 1,
       isActive(world.child),
       if (isLocked(world.child) or theOne.exists(r => r.plugged))
-        world' = world.with("lastOutcome", Refused(TopologyLockGate))
+        world' = world
+          .with("lastOutcome", Refused(TopologyLockGate))
+          .with("lastAttempt", VerbAttempt(MoveResidentOut(id)))
       else
         world' = world
           .with("child", world.child
             .with("residents", world.child.residents.filter(r => r.id != id)))
           .with("parentResidents",
             world.parentResidents.union(theOne.map(r => r.with("plugged", false))))
-          .with("lastOutcome", Accepted),
+          .with("lastOutcome", Accepted)
+          .with("lastAttempt", NoAttempt),
     }
 
   // Plug a resident (assign --plugged=1) — the kernel bind/unbind lever. Under
@@ -350,26 +388,32 @@ module dprc_lifecycle {
   action plugResidentAt(id: int): bool = all {
     world.child.residents.exists(r => r.id == id and not(r.plugged)),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(PlugResident(id)))
     else
       world' = world
         .with("child", world.child
           .with("residents", world.child.residents
             .map(r => if (r.id == id) r.with("plugged", true) else r)))
-        .with("lastOutcome", Accepted),
+        .with("lastOutcome", Accepted)
+        .with("lastAttempt", NoAttempt),
   }
 
   // Unplug a resident (assign --plugged=0). Symmetric lock strip (0x4).
   action unplugResidentAt(id: int): bool = all {
     world.child.residents.exists(r => r.id == id and r.plugged),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(UnplugResident(id)))
     else
       world' = world
         .with("child", world.child
           .with("residents", world.child.residents
             .map(r => if (r.id == id) r.with("plugged", false) else r)))
-        .with("lastOutcome", Accepted),
+        .with("lastOutcome", Accepted)
+        .with("lastAttempt", NoAttempt),
   }
 
   // connect/disconnect issued ON the child. TOPOLOGY_CHANGES_ALLOWED absent (the
@@ -378,9 +422,11 @@ module dprc_lifecycle {
   action connectEndpoints: bool = all {
     unpluggedFace(world.child) or isPlugged(world.child) or isLocked(world.child),
     if (isLocked(world.child) or not(world.child.options.topologyChanges))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(Connect))
     else
-      world' = world.with("lastOutcome", Accepted),
+      world' = world.with("lastOutcome", Accepted).with("lastAttempt", NoAttempt),
   }
 
   // Hand the container to the kernel/VFIO: Populated -> Plugged(Unbound).
@@ -388,7 +434,8 @@ module dprc_lifecycle {
     world.child.phase == Populated,
     world' = world
       .with("child", world.child.with("phase", Plugged(Unbound)))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // Bind/unbind vfio-fsl-mc — meaningful only on the Plugged face.
@@ -396,14 +443,16 @@ module dprc_lifecycle {
     world.child.phase == Plugged(Unbound),
     world' = world
       .with("child", world.child.with("phase", Plugged(BoundVfioFslMc)))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   action unbindVfio: bool = all {
     world.child.phase == Plugged(BoundVfioFslMc),
     world' = world
       .with("child", world.child.with("phase", Plugged(Unbound)))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // set-locked 1: lock the child and its hierarchy.
@@ -411,7 +460,8 @@ module dprc_lifecycle {
     unpluggedFace(world.child),
     world' = world
       .with("child", world.child.with("phase", Locked))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // set-locked 0 (from the root): restore the unlocked face.
@@ -420,7 +470,8 @@ module dprc_lifecycle {
     world' = world
       .with("child", world.child.with("phase",
         if (world.child.residents == Set()) Created else Populated))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // set-label — accepted on a locked child (V-DPRC-3): label drift on a locked
@@ -434,7 +485,8 @@ module dprc_lifecycle {
     world' = world
       .with("child", world.child.with("label", newLabel))
       .with("labelVoided", world.labelVoided or (newLabel == ""))
-      .with("lastOutcome", Accepted),
+      .with("lastOutcome", Accepted)
+      .with("lastAttempt", NoAttempt),
   }
 
   // Clean empty-first teardown -> Emptied (the NXP destroy_dynamic_dpl order,
@@ -456,7 +508,9 @@ module dprc_lifecycle {
     unpluggedFace(world.child) or isPlugged(world.child)
       or world.child.phase == Emptied or isLocked(world.child),
     if (isLocked(world.child))
-      world' = world.with("lastOutcome", Refused(TopologyLockGate))
+      world' = world
+        .with("lastOutcome", Refused(TopologyLockGate))
+        .with("lastAttempt", VerbAttempt(DestroyContainer))
     else all {
       world.child.residents.forall(r => not(r.plugged)),
       world' = evictInto(world, Destroyed),
@@ -467,11 +521,11 @@ module dprc_lifecycle {
   // unbind, or a stray rescan notification. DPRC-I7 (Breaking, dprc.md
   // "Kernel-side behavior"): object removal is Linux-side only — the MC
   // object and its residents survive untouched — so the event leaves `world`
-  // unchanged but for the recorded outcome. No transition maps a bus event to
-  // Destroyed; the action exists so DPRC_I7Test can witness that absence.
+  // unchanged but for the recorded outcome and attempt. No transition maps a bus
+  // event to Destroyed; the action exists so DPRC_I7Test can witness that absence.
   action busRemoveEvent: bool = all {
     isActive(world.child),
-    world' = world.with("lastOutcome", Accepted),
+    world' = world.with("lastOutcome", Accepted).with("lastAttempt", NoAttempt),
   }
 
   action stutter: bool = world' = world
@@ -800,13 +854,13 @@ module dprc_lifecycle {
         world.parentResidents.exists(r => r.id == 1 and not(r.plugged)),
       })
 
-  // PASS2-F7 (folded) — one lock-strip sweep witnessing the five Container<Locked>
-  // refusing methods no trace or unit test reaches (Pass 2 trace map: spawn, assign,
-  // move-out, unplug, destroy under lock; connect + create already replayed). Plug
+  // PASS2-F7 (folded) — one lock-strip sweep witnessing six Container<Locked>
+  // refusing methods (spawn, assign, move-out, unplug, connect, destroy under lock;
+  // create is replayed by lockStripsCreateTest). Plug
   // resident 1 pre-lock so the unplug/move arms are enabled under lock; each verb is
   // refused No privilege (0x4, DPRC-I11 remainder, docs/baseline/dprc.md permission
-  // matrix), leaving the world unchanged but for the recorded refusal — the phase
-  // stays Locked throughout.
+  // matrix), leaving the world unchanged but for the recorded refusal and attempt —
+  // the phase stays Locked throughout.
   run lockStripSweepTest =
     init
       .then(createContainerWith(DEFAULT_OPTIONS))
@@ -817,6 +871,7 @@ module dprc_lifecycle {
       .then(assignResidentInAt(2))
       .then(moveResidentOutAt(1))
       .then(unplugResidentAt(1))
+      .then(connectEndpoints)
       .then(destroyContainer)
       .expect(and {
         world.child.phase == Locked,
