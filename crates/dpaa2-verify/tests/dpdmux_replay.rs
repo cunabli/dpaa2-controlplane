@@ -17,11 +17,11 @@
 //!   - a bind is a kernel-evb owner step that leaves the rule table honest-unknown (DPDMUX-I2/I3).
 //!
 //! Verdicts are re-derived, never trusted, on every state where the model judges: an accepted
-//! create reads its request from the demux it created, a destroy records `Accepted`, and an
-//! unscripted observe is a read-back whose belief is the standing demux's. [`SCRIPTS`] holds only
-//! what the trace cannot carry: the request of a refused create (the model keeps the world) and
-//! the intent of a drift judgment (the model stores none), each at its state index, because a
-//! refused step can freeze a state equal to a stutter.
+//! create reads its request from the demux it created, a refused create and a drift judgment
+//! read the request or intent the model records in `lastAttempt`, a destroy records `Accepted`,
+//! and any other observe is a read-back whose belief is the standing demux's. Each outcome must
+//! sit beside an attempt that can produce it. A state equal to the one before is a kept state (a
+//! `check` or a stutter) and keeps its verdict (bead dpaa2-controlplane-t799.8.4).
 //!
 //! The edge refusals ride the core machine (`models/main.qnt`, traces under `edges/`): each run
 //! ends in a refused connect, and [`plan_shared_uplink`] re-derives the refusal from the frozen
@@ -41,8 +41,8 @@ use dpaa2_api::families::dpdmux::{
 use dpaa2_api::plan::connect::legal_ports;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, ObservedDemux, plan_shared_uplink};
 use dpaa2_verify::intent::dpdmux_itf::{
-    Belief, DemuxPhase, DemuxState, DemuxView, DpdmuxWorld, Executor, ModelRefusal, RuleState,
-    Scope, StepKind, parse_core_trace, parse_dpdmux_trace,
+    Attempt, Belief, CreateRequest, DemuxPhase, DemuxState, DemuxView, DpdmuxWorld, Executor,
+    ModelRefusal, RuleState, StepKind, parse_core_trace, parse_dpdmux_trace,
 };
 
 /// Every committed trace under `models/traces/families/dpdmux/`, with the model law it pins.
@@ -112,109 +112,6 @@ const EDGE_TRACES: &[(&str, (u32, ObjectRef), MuxRefusal)] = &[
             observed: ObjectRef::new(Family::Dpmac, 8),
         },
     ),
-];
-
-/// A create request (`dpdmux_lifecycle.qnt` `CreateRequest`); `owner: None` is the model's `Restool`,
-/// which has no Rust owner.
-#[derive(Clone, Copy)]
-struct Req {
-    owner: Option<SteeringOwner>,
-    scope: Scope,
-    companion: Scope,
-    cfg: DpdmuxCfg,
-}
-
-/// The transcribed `dpdmux_lifecycle.qnt` sample requests and configs.
-const KERNEL_REQ: Req = Req {
-    owner: Some(SteeringOwner::KernelEvb),
-    scope: Scope::Child,
-    companion: Scope::Child,
-    cfg: KERNEL_CFG,
-};
-const SHARED2_CFG: DpdmuxCfg = DpdmuxCfg {
-    num_ifs: 2,
-    ..KERNEL_CFG
-};
-const DPDK_REQ: Req = Req {
-    owner: Some(SteeringOwner::DpdkFlow),
-    scope: Scope::Root,
-    companion: Scope::Root,
-    cfg: DpdmuxCfg {
-        method: Method::Custom,
-        ..KERNEL_CFG
-    },
-};
-const EVB_CUSTOM_REQ: Req = Req {
-    owner: Some(SteeringOwner::KernelEvb),
-    ..DPDK_REQ
-};
-const DPDK_MAC_REQ: Req = Req {
-    owner: Some(SteeringOwner::DpdkFlow),
-    ..KERNEL_REQ
-};
-const RESTOOL_REQ: Req = Req {
-    owner: None,
-    ..KERNEL_REQ
-};
-const VENDOR_RECIPE_REQ: Req = Req {
-    companion: Scope::Root,
-    cfg: DpdmuxCfg {
-        sends_custom_key_size: true,
-        ..KERNEL_CFG
-    },
-    ..KERNEL_REQ
-};
-const VENDOR_NO_CKS_REQ: Req = Req {
-    companion: Scope::Root,
-    ..KERNEL_REQ
-};
-
-/// The verdict-producing input a directed step applied that the trace does not carry.
-#[derive(Clone, Copy)]
-enum Input {
-    /// A refused `createAt(req)`.
-    Create(Req),
-    /// `judgeDriftAt(intent)`.
-    Drift(DpdmuxCfg),
-}
-
-/// One trace's script: its name, its state count, and each `(state index, input)` pair.
-type Script = (&'static str, usize, &'static [(usize, Input)]);
-
-/// Per trace: the state count and, at each state index a refused create or a drift judgment
-/// landed on, the input transcribed from the `dpdmux_lifecycle.qnt` run body.
-const SCRIPTS: &[Script] = &[
-    ("createKernelAcceptedTest", 2, &[]),
-    ("createDpdkAcceptedTest", 2, &[]),
-    (
-        "inoperableMethodRefusedTest",
-        6,
-        &[
-            (1, Input::Create(EVB_CUSTOM_REQ)),
-            (3, Input::Create(DPDK_MAC_REQ)),
-            (5, Input::Create(RESTOOL_REQ)),
-        ],
-    ),
-    (
-        "vendorRecipeRefusedTest",
-        4,
-        &[
-            (1, Input::Create(VENDOR_RECIPE_REQ)),
-            (3, Input::Create(VENDOR_NO_CKS_REQ)),
-        ],
-    ),
-    (
-        "immutableDriftRefusedTest",
-        6,
-        &[
-            (3, Input::Drift(KERNEL_CFG)),
-            (5, Input::Drift(SHARED2_CFG)),
-        ],
-    ),
-    ("childDestroyExitLiesTest", 5, &[]),
-    ("destroyReadBackAbsentTest", 5, &[]),
-    ("bindNeverKnownCleanTest", 9, &[]),
-    ("bindIsOwnerStepTest", 3, &[]),
 ];
 
 fn load(file: &str) -> String {
@@ -306,7 +203,7 @@ fn steering_of(owner: SteeringOwner, method: Method) -> Option<Steering> {
 
 /// The create verdict over the Rust surfaces, in the model's `classify` order: the V5 gate, the
 /// companion placement, then the matrix (`operable`, cross-checked against the type law).
-fn classify(req: &Req) -> Option<ModelRefusal> {
+fn classify(req: &CreateRequest) -> Option<ModelRefusal> {
     let operable_here = req.owner.is_some_and(|o| {
         let typed = steering_of(o, req.cfg.method).is_some();
         assert_eq!(typed, operable(o, req.cfg.method), "type law vs operable");
@@ -419,33 +316,56 @@ fn dpdmux_traces_replay_green() {
     }
 }
 
-/// Re-derives every verdict one trace froze. A state equal to its predecessor is a stutter
-/// unless the script names it; a bind, a skip-mask write, a default-if move, and a read-back
-/// leave the verdict as it was (`dpdmux_lifecycle.qnt` leaves `lastOutcome` on those steps).
-fn replay_verdicts(file: &str, len: usize, script: &[(usize, Input)], json: &str) {
+/// Requires each recorded outcome beside an attempt that can produce it: an immutable drift
+/// beside a drift judgment, any other refusal beside a create attempt, and an acceptance
+/// beside no attempt or a drift judgment.
+fn check_attempt_pairing(file: &str, i: usize, w: &DpdmuxWorld) {
+    match (w.last_outcome, w.last_attempt) {
+        (Some(ModelRefusal::Family(Refusal::ImmutableDrift)), Attempt::DriftJudgment(_))
+        | (
+            Some(
+                ModelRefusal::CustomKeySizeGate
+                | ModelRefusal::CompanionMisplaced
+                | ModelRefusal::InoperableMethod,
+            ),
+            Attempt::CreateAttempt(_),
+        )
+        | (None, Attempt::NoAttempt | Attempt::DriftJudgment(_)) => {}
+        (outcome, attempt) => finding(
+            file,
+            i,
+            &format!("lastOutcome {outcome:?} beside lastAttempt {attempt:?}"),
+        ),
+    }
+}
+
+/// Re-derives every verdict one trace froze. A state equal to its predecessor is a kept state;
+/// a bind, a skip-mask write, a default-if move, and a read-back leave the verdict as it was
+/// (`dpdmux_lifecycle.qnt` leaves `lastOutcome` on those steps).
+fn replay_verdicts(file: &str, json: &str) {
     let states = parse_dpdmux_trace(json).unwrap_or_else(|e| panic!("{file}: {e}"));
-    assert_eq!(
-        states.len(),
-        len,
-        "{file}: the run shape changed; re-transcribe"
-    );
     let mut verdict = None;
     for (i, w) in states.iter().enumerate() {
+        check_attempt_pairing(file, i, w);
         let prev = i.checked_sub(1).map(|p| &states[p]);
-        let scripted = script
-            .iter()
-            .find(|(at, _)| *at == i)
-            .map(|(_, input)| input);
-        verdict = match (w.kind, scripted) {
-            (_, None) if prev == Some(w) => verdict,
+        verdict = match (w.kind, w.last_attempt) {
+            _ if prev == Some(w) => verdict,
             // Init is `Accepted`; `destroyAt` records `Accepted` whatever the object does.
-            (StepKind::Init | StepKind::Destroy, None) => None,
-            (StepKind::Create, Some(Input::Create(req))) => {
-                let v = classify(req);
+            (StepKind::Init | StepKind::Destroy, Attempt::NoAttempt) => None,
+            (StepKind::Init | StepKind::Destroy, _) => {
+                finding(file, i, "an init or a destroy records an attempt")
+            }
+            (StepKind::Create, Attempt::CreateAttempt(req)) => {
+                let v = classify(&req);
                 match (&w.demux, v) {
                     (DemuxState::Absent, Some(_)) => {
                         assert!(!w.last_exit_ok, "{file} step {i}: a refusal exits non-zero");
                     }
+                    (DemuxState::Absent, None) => finding(
+                        file,
+                        i,
+                        &format!("Rust accepts the recorded request {req:?} of a refused create"),
+                    ),
                     _ => finding(file, i, "create verdict and demux state disagree"),
                 }
                 if prev.is_none_or(|p| (&p.demux, p.belief) != (&w.demux, w.belief)) {
@@ -453,34 +373,37 @@ fn replay_verdicts(file: &str, len: usize, script: &[(usize, Input)], json: &str
                 }
                 v
             }
+            (StepKind::Create, Attempt::DriftJudgment(_)) => {
+                finding(file, i, "a create records a drift judgment")
+            }
             // An accepted create: the demux it froze is its request.
-            (StepKind::Create, None) => {
+            (StepKind::Create, Attempt::NoAttempt) => {
                 let DemuxState::Demux(d) = &w.demux else {
-                    finding(file, i, "a refused create the script does not name");
+                    finding(file, i, "a refused create records no request");
                 };
-                classify(&Req {
+                classify(&CreateRequest {
                     owner: Some(d.owner),
                     scope: d.scope,
                     companion: d.companion,
                     cfg: d.cfg,
                 })
             }
-            (StepKind::Observe, Some(Input::Drift(intent))) => {
+            // A read-back sets the belief; a drift judgment keeps it.
+            (StepKind::Observe, Attempt::DriftJudgment(intent))
+                if prev.is_some_and(|p| p.belief == w.belief) =>
+            {
                 let DemuxState::Demux(d) = &w.demux else {
                     finding(file, i, "a drift judgment over an absent demux");
                 };
-                if prev.is_none_or(|p| p.belief != w.belief) {
-                    finding(file, i, "a drift judgment changes the belief");
-                }
-                let v = classify_drift(intent, &live(d)).refusal();
+                let v = classify_drift(&intent, &live(d)).refusal();
                 assert_eq!(
-                    census_converged(intent, &observable_sig_of(&live(d)).into()),
+                    census_converged(&intent, &observable_sig_of(&live(d)).into()),
                     v.is_none(),
                     "{file} step {i}: the census and the drift verdict disagree"
                 );
                 v.map(ModelRefusal::Family)
             }
-            (StepKind::Observe, None) => {
+            (StepKind::Observe, _) => {
                 let read_back = match &w.demux {
                     DemuxState::Absent => Belief::Absent,
                     DemuxState::Demux(d) => Belief::Present(observable_sig_of(&d.cfg)),
@@ -489,13 +412,12 @@ fn replay_verdicts(file: &str, len: usize, script: &[(usize, Input)], json: &str
                     finding(
                         file,
                         i,
-                        "an unscripted observe is not a read-back of the standing demux",
+                        "an observe that judges no drift is not a read-back of the standing demux",
                     );
                 }
                 verdict
             }
-            (StepKind::Bind | StepKind::SetDefaultIf | StepKind::WriteSkipMask, None) => verdict,
-            (_, Some(_)) => finding(file, i, "a scripted input lands on a step of another kind"),
+            (StepKind::Bind | StepKind::SetDefaultIf | StepKind::WriteSkipMask, _) => verdict,
         };
         if w.last_outcome != verdict {
             finding(
@@ -510,13 +432,12 @@ fn replay_verdicts(file: &str, len: usize, script: &[(usize, Input)], json: &str
     }
 }
 
-/// Every verdict a trace froze is re-derived by the Rust judgments, from the frozen state where
-/// it carries the input and from the script where it does not.
+/// Every verdict a trace froze is re-derived by the Rust judgments from the frozen state and the
+/// attempt it records.
 #[test]
 fn verdicts_re_derive_through_the_rust_judgments() {
-    assert_eq!(SCRIPTS.len(), TRACES.len(), "every trace has a script");
-    for (file, len, script) in SCRIPTS {
-        replay_verdicts(file, *len, script, &load(file));
+    for (file, _) in TRACES {
+        replay_verdicts(file, &load(file));
     }
 }
 
@@ -777,18 +698,20 @@ fn changed_created_owner_fails_verdict_replay() {
     let json = perturbed(&load(file), |s| {
         s[1]["world"]["demux"]["value"]["owner"]["tag"] = "DpdkFlow".into();
     });
-    replay_verdicts(file, 2, &[], &json);
+    replay_verdicts(file, &json);
 }
 
 #[test]
-#[should_panic(expected = "an unscripted observe is not a read-back of the standing demux")]
+#[should_panic(
+    expected = "an observe that judges no drift is not a read-back of the standing demux"
+)]
 fn unread_back_observe_fails_verdict_replay() {
     let file = "destroyReadBackAbsentTest";
     let json = perturbed(&load(file), |s| {
         s[4]["world"]["belief"] =
             serde_json::json!({ "tag": "BeliefUnknown", "value": { "#tup": [] } });
     });
-    replay_verdicts(file, 5, &[], &json);
+    replay_verdicts(file, &json);
 }
 
 #[test]
@@ -810,4 +733,181 @@ fn absent_belief_over_a_standing_demux_fails_plan_replay() {
             serde_json::json!({ "tag": "BelievedAbsent", "value": { "#tup": [] } });
     });
     replay_plans(file, &json, &mut BTreeSet::new());
+}
+
+/// The first frozen `world` whose `lastAttempt` and `lastOutcome` carry these tags.
+fn world_where<'a>(
+    states: &'a mut serde_json::Value,
+    attempt: &str,
+    outcome: &str,
+) -> &'a mut serde_json::Value {
+    states
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|s| &mut s["world"])
+        .find(|w| w["lastAttempt"]["tag"] == attempt && w["lastOutcome"]["tag"] == outcome)
+        .unwrap_or_else(|| panic!("no state records {attempt} beside {outcome}"))
+}
+
+/// A unit sum value as ITF JSON.
+fn unit(tag: &str) -> serde_json::Value {
+    serde_json::json!({ "tag": tag, "value": { "#tup": [] } })
+}
+
+/// A refused create whose recorded request Rust accepts fails the replay (bead
+/// dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(expected = "Rust accepts the recorded request")]
+fn refused_create_of_an_accepted_request_fails_verdict_replay() {
+    let file = "inoperableMethodRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let request = &mut world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"];
+        request["owner"] = unit("KernelEvb");
+        request["cfg"]["method"] = unit("MethodMac");
+    });
+    replay_verdicts(file, &json);
+}
+
+/// A refused create whose recorded request Rust refuses for another reason fails the replay
+/// (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(
+    expected = "Rust re-derives Some(CompanionMisplaced), the model froze Some(InoperableMethod)"
+)]
+fn refused_create_of_another_refusal_fails_verdict_replay() {
+    let file = "inoperableMethodRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"]["value"]["companion"] =
+            unit("ChildScope");
+    });
+    replay_verdicts(file, &json);
+}
+
+/// An accepted drift judgment whose recorded intent moves an immutable field fails the replay
+/// (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(expected = "Rust re-derives Some(Family(ImmutableDrift)), the model froze None")]
+fn accepted_drift_judgment_of_a_drifted_intent_fails_verdict_replay() {
+    let file = "immutableDriftRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "DriftJudgment", "Accepted")["lastAttempt"]["value"]["numIfs"] =
+            serde_json::json!({ "#bigint": "2" });
+    });
+    replay_verdicts(file, &json);
+}
+
+/// A refused drift judgment whose recorded intent matches the standing demux fails the replay
+/// (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(expected = "Rust re-derives None, the model froze Some(Family(ImmutableDrift))")]
+fn refused_drift_judgment_of_a_matching_intent_fails_verdict_replay() {
+    let file = "immutableDriftRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "DriftJudgment", "Refused")["lastAttempt"]["value"]["numIfs"] =
+            serde_json::json!({ "#bigint": "1" });
+    });
+    replay_verdicts(file, &json);
+}
+
+/// A refusal beside no attempt fails the pairing (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(expected = "lastOutcome Some(CustomKeySizeGate) beside lastAttempt NoAttempt")]
+fn refusal_without_an_attempt_fails_verdict_replay() {
+    let file = "vendorRecipeRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        world_where(s, "CreateAttempt", "Refused")["lastAttempt"] = unit("NoAttempt");
+    });
+    replay_verdicts(file, &json);
+}
+
+/// A create attempt beside an acceptance fails the pairing (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(expected = "lastOutcome None beside lastAttempt CreateAttempt")]
+fn create_attempt_beside_an_acceptance_fails_verdict_replay() {
+    let file = "createKernelAcceptedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = &mut s[1]["world"];
+        let request = serde_json::json!({
+            "owner": w["demux"]["value"]["owner"],
+            "scope": w["demux"]["value"]["scope"],
+            "companion": w["demux"]["value"]["companion"],
+            "cfg": w["demux"]["value"]["cfg"],
+        });
+        w["lastAttempt"] = serde_json::json!({ "tag": "CreateAttempt", "value": request });
+    });
+    replay_verdicts(file, &json);
+}
+
+/// Requires a refused step in a trace exactly when its run name says `Refused`.
+fn check_refusal_named(file: &str, json: &str) {
+    let refused = parse_dpdmux_trace(json)
+        .unwrap_or_else(|e| panic!("{file}: {e}"))
+        .iter()
+        .any(|w| {
+            w.last_outcome.is_some()
+                && matches!(
+                    w.last_attempt,
+                    Attempt::CreateAttempt(_) | Attempt::DriftJudgment(_)
+                )
+        });
+    assert_eq!(
+        refused,
+        file.contains("Refused"),
+        "{file}: holding a refused step disagrees with the run name"
+    );
+}
+
+/// A trace holds a refused step exactly when its run name says `Refused` (bead dpaa2-controlplane-t799.8.4).
+#[test]
+fn refused_steps_appear_exactly_in_traces_named_refused() {
+    for (file, _) in TRACES {
+        check_refusal_named(file, &load(file));
+    }
+}
+
+/// A trace named `Refused` whose refusals turn accepted fails the check (bead dpaa2-controlplane-t799.8.4).
+#[test]
+#[should_panic(
+    expected = "immutableDriftRefusedTest: holding a refused step disagrees with the run name"
+)]
+fn refusal_named_trace_without_a_refused_step_fails() {
+    let file = "immutableDriftRefusedTest";
+    let json = perturbed(&load(file), |s| {
+        let w = world_where(s, "DriftJudgment", "Refused");
+        w["lastOutcome"] = unit("Accepted");
+        w["lastAttempt"] = unit("NoAttempt");
+    });
+    check_refusal_named(file, &json);
+}
+
+/// A missing `lastAttempt` and an unknown attempt tag fail the decode by name (bead
+/// dpaa2-controlplane-t799.8.4).
+#[test]
+fn malformed_attempt_fails_decode() {
+    let json = load("immutableDriftRefusedTest");
+    let missing = perturbed(&json, |s| {
+        s[0]["world"].as_object_mut().unwrap().remove("lastAttempt");
+    });
+    let err = parse_dpdmux_trace(&missing).expect_err("a missing attempt must fail");
+    assert!(err.contains("missing field `lastAttempt`"), "{err}");
+    let unknown = perturbed(&json, |s| {
+        s[0]["world"]["lastAttempt"] = unit("GuessedAttempt");
+    });
+    let err = parse_dpdmux_trace(&unknown).expect_err("an unknown attempt must fail");
+    assert!(
+        err.contains("unknown Attempt tag `GuessedAttempt`"),
+        "{err}"
+    );
+    let malformed = perturbed(&json, |s| {
+        world_where(s, "DriftJudgment", "Refused")["lastAttempt"]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("numIfs");
+    });
+    let err = parse_dpdmux_trace(&malformed).expect_err("a malformed payload must fail");
+    assert!(
+        err.contains("DriftJudgment payload: missing field `numIfs`"),
+        "{err}"
+    );
 }

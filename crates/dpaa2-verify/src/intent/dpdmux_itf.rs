@@ -21,6 +21,11 @@
 //! ⇒ `Option<ModelRefusal>`. The stored skip mask is not decoded: under the conservative facet
 //! no judgment reads it (DPDMUX-I3; dpdmux-typestate design D8).
 //!
+//! `Attempt` ⇒ the enum of the same name: what the recorded outcome was judged on, a refused
+//! create's `CreateRequest` or a drift judgment's intent (bead dpaa2-controlplane-t799.8.4). A
+//! request may name the `Restool` owner, so a request owner decodes to `None` there instead of
+//! failing.
+//!
 //! The edge refusals live on the core machine, not in `dpdmux_lifecycle`: `parse_core_trace`
 //! reads the `models/main.qnt` dpdmux edge runs (`models/traces/families/dpdmux/edges/`) down to
 //! the objects present (with container and plugged flag) and the edges standing, a `.fail()`
@@ -114,6 +119,31 @@ pub enum ModelRefusal {
     Family(Refusal),
 }
 
+/// A create request (`dpdmux_lifecycle.qnt` `CreateRequest`); `owner: None` is the model's
+/// `Restool`, which has no Rust owner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CreateRequest {
+    /// The steering owner (`owner`).
+    pub owner: Option<SteeringOwner>,
+    /// The demux's container (`scope`).
+    pub scope: Scope,
+    /// The companion dpmcp's container (`companion`).
+    pub companion: Scope,
+    /// The create block (`cfg`).
+    pub cfg: DpdmuxCfg,
+}
+
+/// What the recorded outcome was judged on (`dpdmux_lifecycle.qnt` `Attempt`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Attempt {
+    /// Beside init, an accepted create, and a destroy (`NoAttempt`).
+    NoAttempt,
+    /// Beside a refused create: the request refused (`CreateAttempt`).
+    CreateAttempt(CreateRequest),
+    /// Beside a drift judgment, accepted or refused: the intent judged (`DriftJudgment`).
+    DriftJudgment(DpdmuxCfg),
+}
+
 /// Who executed a step (`dpdmux_lifecycle.qnt` `Executor`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Executor {
@@ -155,6 +185,8 @@ pub struct DpdmuxWorld {
     pub last_exit_ok: bool,
     /// The recorded outcome: `None` is `Accepted`.
     pub last_outcome: Option<ModelRefusal>,
+    /// What the recorded outcome was judged on.
+    pub last_attempt: Attempt,
     /// Who executed the last step.
     pub executor: Executor,
     /// The last step's kind.
@@ -267,6 +299,37 @@ fn outcome(v: &Value) -> Result<Option<ModelRefusal>, String> {
     })
 }
 
+/// A request owner: the model's `Restool` is `None`.
+fn request_owner(v: &Value) -> Result<Option<SteeringOwner>, String> {
+    if tag(v)? == "Restool" {
+        Ok(None)
+    } else {
+        owner(v).map(Some)
+    }
+}
+
+fn request(v: &Value) -> Result<CreateRequest, String> {
+    Ok(CreateRequest {
+        owner: request_owner(field(v, "owner")?)?,
+        scope: scope(field(v, "scope")?)?,
+        companion: scope(field(v, "companion")?)?,
+        cfg: cfg(field(v, "cfg")?)?,
+    })
+}
+
+fn attempt(v: &Value) -> Result<Attempt, String> {
+    Ok(match tag(v)? {
+        "NoAttempt" => Attempt::NoAttempt,
+        "CreateAttempt" => Attempt::CreateAttempt(
+            request(field(v, "value")?).map_err(|e| format!("CreateAttempt payload: {e}"))?,
+        ),
+        "DriftJudgment" => Attempt::DriftJudgment(
+            cfg(field(v, "value")?).map_err(|e| format!("DriftJudgment payload: {e}"))?,
+        ),
+        other => return Err(format!("unknown Attempt tag `{other}`")),
+    })
+}
+
 fn executor(v: &Value) -> Result<Executor, String> {
     Ok(match tag(v)? {
         "ExecNone" => Executor::None,
@@ -300,6 +363,7 @@ fn world_view(w: &Value) -> Result<DpdmuxWorld, String> {
             other => return Err(format!("unknown Exit tag `{other}`")),
         },
         last_outcome: outcome(field(w, "lastOutcome")?)?,
+        last_attempt: attempt(field(w, "lastAttempt")?)?,
         executor: executor(field(step, "executor")?)?,
         kind: kind(field(step, "kind")?)?,
     })
