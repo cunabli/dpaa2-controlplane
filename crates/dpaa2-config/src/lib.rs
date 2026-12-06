@@ -10,4 +10,6 @@
 mod parse;
 mod schema;
 
-pub use parse::{TomlConfig, load, parse_schema, parse_str};
+pub use parse::{
+    ParseRefusal, TenantReferrer, TomlConfig, load, parse_schema, parse_str, parse_str_typed,
+};

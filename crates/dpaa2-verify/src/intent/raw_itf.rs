@@ -5,7 +5,7 @@
 //! MBT conformance (task 3.3e, bead gqf.48): the model is the oracle. Each trace's
 //! frozen `raw` (a `RawIntent` mirroring the post-3.3b/3.3c/3.3d TOML surface) is
 //! serialized here to a TOML document on the *real* `dpaa2-config` surface, fed
-//! through `dpaa2_config::parse_str`, and the Rust verdict is asserted to agree
+//! through `dpaa2_config::parse_str_typed`, and the Rust verdict is asserted to agree
 //! with the model's frozen `verdict` (`ModelVerdict`, the model's own `parse`).
 //! The harness that drives it lives in `tests/raw_conformance.rs`.
 //!
@@ -26,10 +26,10 @@
 //!   `crate::intent::intent_itf` machinery), `ParseRefused(Set[RawRefusal])` ⇒ the model
 //!   refusal set. `parse.rs` short-circuits with ONE error while the model carries
 //!   the whole set (the `intent_raw.qnt` DEVIATION), so on the refused arm the
-//!   harness asserts the Rust error corresponds to *at least one* refusal in the
-//!   set, via `RawRefusal::matches_error` — a per-variant matcher anchored to the
-//!   exact `parse.rs` spellings (read from `crates/dpaa2-config/src/parse.rs`, not
-//!   guessed).
+//!   harness asserts the Rust refusal corresponds to *at least one* refusal in the
+//!   set. The matcher lives beside the harness in `tests/raw_conformance.rs`: each
+//!   model refusal maps to one typed `dpaa2_config::ParseRefusal` variant and every
+//!   model payload field must be equal (bead dpaa2-controlplane-t799.10).
 //!
 //! Name slots cross into their dpaa2-api newtypes (`TenantName`, `ConstructName`)
 //! at this ITF boundary, exactly as the config's serde layer does, so no bare
@@ -287,61 +287,6 @@ impl RawRefusal {
             RawRefusal::SteeringTenantUnresolved { .. } => Kind::SteeringTenantUnresolved,
             RawRefusal::UplinkUnresolved { .. } => Kind::UplinkUnresolved,
             RawRefusal::ConsumerUnresolved { .. } => Kind::ConsumerUnresolved,
-        }
-    }
-
-    /// Whether a `parse.rs` [`dpaa2_api::core::error::Error::Config`] message `e` corresponds to
-    /// this model refusal. Each arm anchors on the distinctive substring of the
-    /// exact `parse.rs` spelling (plus the payload name where it disambiguates), so
-    /// the harness can assert the short-circuited Rust error is *one of* the model's
-    /// refusal set (the `intent_raw.qnt` DEVIATION). The spellings are read from
-    /// `crates/dpaa2-config/src/parse.rs`; see the module for the source clauses.
-    #[must_use]
-    pub fn matches_error(&self, e: &str) -> bool {
-        match self {
-            // convert: "... declares the reserved tenant name `kernel`, which is reserved ...".
-            RawRefusal::ReservedKernel { .. } => e.contains("reserved"),
-            // convert: "duplicate construct name `<n>`" (the cross-family collision, the
-            // only DuplicateName path left once ports/links are keyed, task 3.3d).
-            RawRefusal::DuplicateName { name } => {
-                e.contains("duplicate") && e.contains(name.as_str())
-            }
-            // convert_link: "... names the same tenant `<t>` at both ends ...".
-            RawRefusal::RawLinkSelfLoop { .. } => e.contains("both ends"),
-            // classify_member: "... names member `<m>`, which is not a declared port, tenant, or fabric".
-            RawRefusal::RawMemberUnresolved { member, .. } => {
-                e.contains("not a declared") && e.contains(member.as_str())
-            }
-            // parse_family: "`[extra.<t>]` names unknown family `<f>`".
-            RawRefusal::UnknownExtraFamily { family, .. } => {
-                e.contains("unknown family") && e.contains(family.as_str())
-            }
-            // convert_{port,link,fabric,crypto,extra}: "... `<t>`, which is not declared".
-            // Disjoint from RawMemberUnresolved's "not a declared" (the article "a").
-            RawRefusal::TenantAbsent { tenant, .. } => {
-                e.contains("not declared") && e.contains(tenant.as_str())
-            }
-            // convert_tenant: "... names a `pool` (`<p>`) but is not `restricted`; ...".
-            RawRefusal::PoolWithoutRestricted { .. } => e.contains("but is not `restricted`"),
-            // convert_tenant: "... is `restricted` but names no `pool` holder".
-            RawRefusal::RestrictedWithoutPool { .. } => e.contains("names no `pool`"),
-            // check_renames: "... `<from>` is currently declared and not itself renamed;
-            // a construct cannot be claimed twice" (task 6.3).
-            RawRefusal::RenamedFromDeclared { from, .. } => {
-                e.contains("not itself renamed") && e.contains(from.as_str())
-            }
-            // convert_shared_uplink: "shared uplink `<u>` sets `steered_by` to `<t>`, ...".
-            RawRefusal::SteeringTenantUnresolved { tenant, .. } => {
-                e.contains("sets `steered_by` to") && e.contains(tenant.as_str())
-            }
-            // convert_shared_uplink: "shared uplink `<u>` sets `uplink` to `<p>`, ...".
-            RawRefusal::UplinkUnresolved { port, .. } => {
-                e.contains("sets `uplink` to") && e.contains(port.as_str())
-            }
-            // convert_shared_uplink: "shared uplink `<u>` lists `<t>` in `consumers`, ...".
-            RawRefusal::ConsumerUnresolved { tenant, .. } => {
-                e.contains("in `consumers`") && e.contains(tenant.as_str())
-            }
         }
     }
 }
@@ -785,121 +730,5 @@ mod tests {
         let doc = to_toml(&raw);
         assert!(doc.contains("[port.p1]"), "{doc}");
         assert!(doc.contains("[fabric.p1]"), "{doc}");
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)] // one case per refusal variant
-    fn matcher_anchors_each_variant_on_its_parse_rs_spelling() {
-        // The exact spellings from crates/dpaa2-config/src/parse.rs.
-        let cases: &[(RawRefusal, &str, bool)] = &[
-            (
-                RawRefusal::ReservedKernel {
-                    name: "kernel".into(),
-                },
-                "`[tenant.kernel]` declares the reserved tenant name `kernel`, which is reserved",
-                true,
-            ),
-            (
-                RawRefusal::DuplicateName { name: "p1".into() },
-                "duplicate construct name `p1`",
-                true,
-            ),
-            (
-                RawRefusal::RawLinkSelfLoop {
-                    link: "l1".into(),
-                    tenant: "c1".into(),
-                },
-                "link `l1` names the same tenant `c1` at both ends; a link joins two distinct tenants",
-                true,
-            ),
-            (
-                RawRefusal::RawMemberUnresolved {
-                    fabric: "f1".into(),
-                    member: "ghost".into(),
-                },
-                "fabric `f1` names member `ghost`, which is not a declared port, tenant, or fabric",
-                true,
-            ),
-            (
-                RawRefusal::UnknownExtraFamily {
-                    tenant: "c1".into(),
-                    family: "dpwidget".into(),
-                },
-                "`[extra.c1]` names unknown family `dpwidget`",
-                true,
-            ),
-            (
-                RawRefusal::TenantAbsent {
-                    referrer: Referrer::Port("p1".into()),
-                    tenant: "ghost".into(),
-                },
-                "port `p1` names tenant `ghost`, which is not declared",
-                true,
-            ),
-            (
-                RawRefusal::PoolWithoutRestricted {
-                    tenant: "stray".into(),
-                    pool: "restr".into(),
-                },
-                "tenant `stray` names a `pool` (`restr`) but is not `restricted`; a pool is legal only on a restricted tenant",
-                true,
-            ),
-            (
-                RawRefusal::RestrictedWithoutPool {
-                    tenant: "restr".into(),
-                },
-                "tenant `restr` is `restricted` but names no `pool` holder",
-                true,
-            ),
-            (
-                RawRefusal::RenamedFromDeclared {
-                    construct: "e0".into(),
-                    from: "wan0".into(),
-                },
-                "`[port.e0]` declares `renamed = { from = \"wan0\" }` but `wan0` is currently \
-                 declared and not itself renamed; a construct cannot be claimed twice",
-                true,
-            ),
-            (
-                RawRefusal::SteeringTenantUnresolved {
-                    shared_uplink: "up0".into(),
-                    tenant: "ghost".into(),
-                },
-                "shared uplink `up0` sets `steered_by` to `ghost`, which is neither a declared \
-                 tenant nor `kernel`; accepted values: c1, c2, kernel",
-                true,
-            ),
-            (
-                RawRefusal::UplinkUnresolved {
-                    shared_uplink: "up0".into(),
-                    port: "ghost".into(),
-                },
-                "shared uplink `up0` sets `uplink` to `ghost`, which is not a declared port; \
-                 accepted values: p1",
-                true,
-            ),
-            (
-                RawRefusal::ConsumerUnresolved {
-                    shared_uplink: "up0".into(),
-                    tenant: "ghost".into(),
-                },
-                "shared uplink `up0` lists `ghost` in `consumers`, which is neither a declared \
-                 tenant nor `kernel`; accepted values: c1, c2, kernel",
-                true,
-            ),
-            // A member-unresolved message must NOT read as a TenantAbsent ("not a
-            // declared" is disjoint from "not declared").
-            (
-                RawRefusal::TenantAbsent {
-                    referrer: Referrer::Fabric("f1".into()),
-                    tenant: "ghost".into(),
-                },
-                "fabric `f1` names member `ghost`, which is not a declared port, tenant, or fabric",
-                false,
-            ),
-        ];
-        for (r, msg, want) in cases {
-            assert_eq!(r.matches_error(msg), *want, "{r:?} vs `{msg}`");
-        }
     }
 }
