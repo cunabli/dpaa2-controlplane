@@ -62,8 +62,8 @@ module dpmac_lifecycle {
   // downstream of a demux (dpdmux.N.M, M ≥ 1) inherit nothing from this
   // port, and their MAC derivation is an intent-layer rule of its own
   // (ADR-0001 C2; dpdmux-typestate design D4).
-  type MacBytes = List[int]
-  pure val BOOT_MAC: MacBytes = [2, 0, 0, 0, 0, 7]
+  type MacAddr = List[int]
+  pure val BOOT_MAC: MacAddr = [2, 0, 0, 0, 0, 7]
 
   // ---- the DPC-born attribute surface (DPMAC-I3) ----
 
@@ -255,7 +255,7 @@ module dpmac_lifecycle {
     peer: PeerObservation,            // the last endpoint-query evidence
     standaloneBound: bool,            // driver-link read-back
     macNetdev: bool,                  // macN netdev presence (CONFIG_FSL_DPAA2_MAC_NETDEVS)
-    macAddr: MacBytes,                // immutable (DPMAC-I2)
+    macAddr: MacAddr,                // immutable (DPMAC-I2)
     attributes: DpmacAttributes,      // observe-only surface (DPMAC-I3)
     firmware: FirmwareVersion,        // counter vocabulary index (DPMAC-I7)
     linkStateUp: LinkStateUp,         // readable directional channel (DPMAC-I4)

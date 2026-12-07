@@ -360,11 +360,11 @@ impl OptionMask {
 // ---- the immutable create block (dpni-typestate design D1) ----
 
 /// The validated create block — the twelve live create options as one record
-/// (`dpni.qnt` `type CreateCfg`; `docs/baseline/dpni.md` "Option inventory").
+/// (`dpni.qnt` `type DpniCfg`; `docs/baseline/dpni.md` "Option inventory").
 ///
 /// Every field is a refined type ([range types](NumQueues) / [`OptionMask`]) or the
 /// container placement, so an out-of-envelope create block cannot be built. Once a
-/// block parameterizes a [`Dpni`] it is immutable — the model's `Created(CreateCfg)`
+/// block parameterizes a [`Dpni`] it is immutable — the model's `Created(DpniCfg)`
 /// payload — because [`Dpni`] owns it privately and exposes it only by shared
 /// reference (`docs/baseline/dpni.md` "Attribute mutability": every `dpni_cfg` field
 /// is create-time-immutable, LAW 1; dpni-typestate design D1).
@@ -491,7 +491,7 @@ pub enum LinkState {
     Down,
 }
 
-/// The two board-verified consumer option profiles (`dpni.qnt` `type OptionProfile`;
+/// The two board-verified consumer option profiles (`dpni.qnt` `type Profile`;
 /// `docs/baseline/dpni.md` production-profiles list; ADR-0005): both the option mask and
 /// the full create block are consumer-typed, never operator-supplied
 /// (dpni-typestate design D3).
@@ -599,7 +599,7 @@ pub struct RuntimeState {
     primary_mac: MacAddr,
 }
 
-/// A created DPNI — the model's `Created(CreateCfg)` state (`dpni_lifecycle.qnt` `type
+/// A created DPNI — the model's `Created(DpniCfg)` state (`dpni_lifecycle.qnt` `type
 /// DpniState`), the immutable create block [`DpniCfg`] carried beside its mutable
 /// [`RuntimeState`] (dpni-typestate design D1).
 ///
@@ -662,7 +662,7 @@ impl Dpni {
 /// `docs/baseline/dpni.md` "Dead options" / "Never settable").
 ///
 /// None has a field in [`DpniCfg`]: they are unrepresentable *by construct*, exactly as
-/// the model gives them no `CreateCfg` field. This enum exists only so a programmatic
+/// the model gives them no `DpniCfg` field. This enum exists only so a programmatic
 /// refusal *names* each one — the vocabulary-v2 parity precedent
 /// ([`crate::intent::refuse::Refusal`], ADR-0014): every item an operator might reach
 /// for is answered by a named refusal, so the dpni-typestate design-D11 rows stay
@@ -836,7 +836,7 @@ impl From<DeadOptionRefusal> for Error {
 
 // ---- the observation projection: dist_key_size excluded by construct (dpni-typestate design D4) ----
 
-/// The dpni observation surface — the Rust twin of the `dpni_lifecycle.qnt` `type Observation`,
+/// The dpni observation surface — the Rust twin of the `dpni_lifecycle.qnt` `type DpniObservation`,
 /// and what [`project`](Self::project) predicts the board reads back (board-verified
 /// V-DPNI-5/7/8/9, 2026-09-19; `docs/baseline/dpni.md`).
 ///

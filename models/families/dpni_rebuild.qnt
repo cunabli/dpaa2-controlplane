@@ -9,7 +9,7 @@
 module dpni_rebuild {
   import intent_types.* from "../intent/types"
   import dpni.* from "./dpni"
-  import dpni_lifecycle.Observation from "./dpni_lifecycle"
+  import dpni_lifecycle.DpniObservation from "./dpni_lifecycle"
   import dpni_lifecycle.observe from "./dpni_lifecycle"
   import dpni_lifecycle.DpniState from "./dpni_lifecycle"
   import dpni_lifecycle.Absent from "./dpni_lifecycle"
@@ -25,7 +25,7 @@ module dpni_rebuild {
 
   // The observation fields that diverge between the desired projection and the
   // board read-back, named to match the Rust ObservationDiff.field strings.
-  pure def divergingFields(want: Observation, got: Observation): Set[str] =
+  pure def divergingFields(want: DpniObservation, got: DpniObservation): Set[str] =
     (if (want.options != got.options) Set("options") else Set())
       .union(if (want.numQueues != got.numQueues) Set("num_queues") else Set())
       .union(if (want.numTcs != got.numTcs) Set("num_tcs") else Set())
@@ -37,7 +37,7 @@ module dpni_rebuild {
       .union(if (want.numCeetmCh != got.numCeetmCh) Set("num_ceetm_ch") else Set())
       .union(if (want.numOpr != got.numOpr) Set("num_opr") else Set())
 
-  pure def driftDisposition(desired: CreateCfg, got: Observation, createdThisRun: bool): Disposition =
+  pure def driftDisposition(desired: DpniCfg, got: DpniObservation, createdThisRun: bool): Disposition =
     val diverging = divergingFields(observe(desired), got)
     if (diverging.size() == 0) Converged
     else if (createdThisRun) RebuildRefusal(diverging)
@@ -48,7 +48,7 @@ module dpni_rebuild {
   type World = {
     dpni: DpniState,
     createdThisRun: bool,
-    observed: Observation,
+    observed: DpniObservation,
     disposition: Disposition,
   }
 
@@ -77,7 +77,7 @@ module dpni_rebuild {
 
   // A dpni already standing at the run's start (not run-created), carrying a board
   // read-back that may diverge from its projection.
-  action standingDpni(cfg: CreateCfg, obs: Observation): bool = all {
+  action standingDpni(cfg: DpniCfg, obs: DpniObservation): bool = all {
     world.dpni == Absent,
     world' = world
       .with("dpni", Created(cfg))
@@ -88,7 +88,7 @@ module dpni_rebuild {
 
   // The board read-back mispredicts (a projection defect): the observation drifts
   // from what observe predicts, with no cfg change.
-  action boardMispredicts(obs: Observation): bool = all {
+  action boardMispredicts(obs: DpniObservation): bool = all {
     world.dpni != Absent,
     world' = world.with("observed", obs),
   }
@@ -108,7 +108,7 @@ module dpni_rebuild {
     }
 
   // A kernel read-back diverging from the projection on one placeholder field.
-  pure val DRIFTED_KERNEL_OBS: Observation =
+  pure val DRIFTED_KERNEL_OBS: DpniObservation =
     observe(profileCfg(ProfileKernel))
       .with("numQueues", observe(profileCfg(ProfileKernel)).numQueues + 1)
 

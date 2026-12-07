@@ -44,10 +44,10 @@ module intent_derive {
   import companions as comp from "../core/companions" // comp::Regime, comp::companionDraw (ADR-0012)
   import dpsw.* from "../families/dpsw"          // dpswParams.draw (kernel census row)
   import dpseci.* from "../families/dpseci"      // dpseciParams.draw (kernel census row)
-  import dpseci_lifecycle as dsl from "../families/dpseci_lifecycle" // dsl::CreateCfg + create surface (names collide with dpni's under .*, so qualified — dpseci-typestate design D3/D4)
-  import dpni.* from "../families/dpni"          // CreateCfg, deriveProfile, profileCfg, profile masks (dpni-typestate design D3)
+  import dpseci_lifecycle as dsl from "../families/dpseci_lifecycle" // dsl::DpseciCfg + create surface (names collide with dpni's under .*, so qualified — dpseci-typestate design D3/D4)
+  import dpni.* from "../families/dpni"          // DpniCfg, deriveProfile, profileCfg, profile masks (dpni-typestate design D3)
   import dpdmux.* from "../families/dpdmux"      // dpdmuxParams.draw (kernel census row)
-  import dpdmux_lifecycle as dmx from "../families/dpdmux_lifecycle" // dmx::Method, dmx::SteeringOwner, dmx::CreateCfg (dpdmux-typestate design D2/D5)
+  import dpdmux_lifecycle as dmx from "../families/dpdmux_lifecycle" // dmx::Method, dmx::SteeringOwner, dmx::DpdmuxCfg (dpdmux-typestate design D2/D5)
   import intent_types.* from "./types"           // Intent, Tenant, Port, …, KERNEL
 
   // ---- the plan's shape (design D6; ADR-0004) ----
@@ -66,10 +66,10 @@ module intent_derive {
   // DPCON-I3) and dprtc (DPRTC-I5).
   type Attributes =
     | Unsized
-    | DpniAttrs({ cfg: CreateCfg })
-    | DpseciAttrs({ cfg: dsl::CreateCfg })
+    | DpniAttrs({ cfg: DpniCfg })
+    | DpseciAttrs({ cfg: dsl::DpseciCfg })
     | DpswAttrs({ numIfs: int, maxFdbs: int, maxFdbEntries: int, perFdbFlooding: bool, perFdbBroadcast: bool, ctrlIf: bool })
-    | DpdmuxAttrs({ cfg: dmx::CreateCfg })
+    | DpdmuxAttrs({ cfg: dmx::DpdmuxCfg })
     | DprcAttrs({ options: Set[Permission] })
 
   // A provenance node's address: (tenant, rule, construct). Tenant-level
@@ -641,7 +641,7 @@ module intent_derive {
   // and options carry HAS_CG only (ADR-0013: HAS_OPR/OPR_SHARED would bake in bits whose
   // cost is baseline unknown #6). Flows are refused outside 1..16 before derivation
   // (intent/refuse.qnt CryptoFlowsOverDevice), so the block is in-envelope by construction.
-  pure def dpseciCfg(flows: int): dsl::CreateCfg = {
+  pure def dpseciCfg(flows: int): dsl::DpseciCfg = {
     options: { flags: Set(dsl::HasCg), escapes: Set() },
     numQueues: flows,
     priorities: dsl::uniformPriorities(flows, 2),
@@ -657,7 +657,7 @@ module intent_derive {
   // UserspaceEvent never reaches here (compile refuses it, intent/refuse.qnt),
   // so the Unpriced arm is total-but-undefined — it falls back to the kernel
   // block, the same "undefined on refused intents" idiom as negative counts.
-  pure def dpniCfg(dp: Dataplane, numQueues: int): CreateCfg =
+  pure def dpniCfg(dp: Dataplane, numQueues: int): DpniCfg =
     match deriveProfile(dp, PhysicalPort) {
       | Derived(p) =>
           val withQ = profileCfg(p).with("numQueues", numQueues)
@@ -685,7 +685,7 @@ module intent_derive {
   // family's own block with the owner's method and num_ifs = consumer count.
   // default_if 0, the MC-default max_* sizes, and custom_key_size never sent
   // (DPDMUX-I6) all ride the family block unchanged, never restated here.
-  pure def dpdmuxCfg(dp: Dataplane, numIfs: int): dmx::CreateCfg =
+  pure def dpdmuxCfg(dp: Dataplane, numIfs: int): dmx::DpdmuxCfg =
     dmx::KERNEL_CFG.with("method", muxMethodOf(steeringOwnerOf(dp))).with("numIfs", numIfs)
 
   // One dpdmux per shared uplink the tenant steers, ordinal by shared-uplink

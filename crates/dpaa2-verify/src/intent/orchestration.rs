@@ -25,9 +25,9 @@ use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 
 use crate::board::adapter::Family;
 
-/// `CHILD_HOMED` (`pipeline.qnt`): the families whose create waits on the container dprc.
+/// `CHILD_PLACED` (`pipeline.qnt`): the families whose create waits on the container dprc.
 /// The one Rust copy, checked against the model text (bead dpaa2-controlplane-dla.3).
-pub const CHILD_HOMED: [Family; 5] = [
+pub const CHILD_PLACED: [Family; 5] = [
     Family::Dpni,
     Family::Dpbp,
     Family::Dpio,
@@ -126,7 +126,7 @@ pub enum UnknownConjunct {
     Refused(Family),
     /// `companionsReady` (`pipeline.qnt`): the dpni waits on its dpbp converging.
     Companion,
-    /// `containmentReady` (`pipeline.qnt`): a child-homed family waits on its dprc.
+    /// `containmentReady` (`pipeline.qnt`): a family the plan places in the child by default waits on its dprc.
     Containment,
     /// `poolFree > 0` (`pipeline.qnt` `budgetOkOn`, `PoolDraw`).
     PoolBudget,
@@ -314,7 +314,7 @@ fn create(fam: Family) -> Result<Vec<UnknownConjunct>, RefusalReason> {
     if fam == Family::Dpni {
         unknowns.push(UnknownConjunct::Companion);
     }
-    if CHILD_HOMED.contains(&fam) {
+    if CHILD_PLACED.contains(&fam) {
         unknowns.push(UnknownConjunct::Containment);
     }
     match draw {
@@ -455,9 +455,9 @@ mod tests {
 
     #[test]
     fn child_homed_is_the_model_set() {
-        let names: Vec<&str> = CHILD_HOMED.iter().map(|f| f.variant_name()).collect();
+        let names: Vec<&str> = CHILD_PLACED.iter().map(|f| f.variant_name()).collect();
         assert_eq!(
-            crate::itf::model_def("orchestration/pipeline.qnt", "CHILD_HOMED").unwrap(),
+            crate::itf::model_def("orchestration/pipeline.qnt", "CHILD_PLACED").unwrap(),
             format!("Set({})", names.join(", "))
         );
     }

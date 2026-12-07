@@ -38,7 +38,7 @@ use dpaa2_api::families::dpsw::{
 use crate::itf::{field, int64, num, set_items, tag};
 
 /// The frozen dpsw create block as reported fields (`dpsw_lifecycle.qnt` `dpsw_lifecycle` `type
-/// CreateCfg`): the twelve create fields verbatim, held raw so the replay can run
+/// DpswCreate`): the twelve create fields verbatim, held raw so the replay can run
 /// [`dpaa2_api::families::dpsw::DpswCfg::new`] over them itself (the adapter does not
 /// pre-validate). The six range fields ride as plain `u16`, the two dead/unobservable fields
 /// (`mem_size`, `max_meters_per_if`) as `u32`.
@@ -125,7 +125,7 @@ pub struct DpswWorld {
     pub last_attempt: Attempt,
 }
 
-/// A 16-bit range field (`dpsw_lifecycle.qnt` `CreateCfg` range fields): a frozen value beyond the
+/// A 16-bit range field (`dpsw_lifecycle.qnt` `DpswCreate` range fields): a frozen value beyond the
 /// create width is a loud model↔core divergence, never silently truncated.
 fn range_field(v: &Value, key: &str) -> Result<u16, String> {
     let n = num(v)?;
@@ -183,7 +183,7 @@ fn switch_phase(v: &Value) -> Result<SwitchPhase, String> {
     })
 }
 
-/// The reported create block (`dpsw_lifecycle.qnt` `type CreateCfg`) as a [`RawCfg`].
+/// The reported create block (`dpsw_lifecycle.qnt` `type DpswCreate`) as a [`RawCfg`].
 fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     let mut options = BTreeSet::new();
     for o in set_items(field(v, "options")?)? {

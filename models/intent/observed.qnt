@@ -124,7 +124,7 @@ module intent_observed {
 
   // Total verdict: a plan, or a non-empty refusal set (ADR-0013 §5 posture —
   // never an empty refusal, mirroring compile()'s Refused).
-  type Verdict = MatchOk(MatchPlan) | MatchRefused(Set[MatchRefusal])
+  type MatchVerdict = MatchOk(MatchPlan) | MatchRefused(Set[MatchRefusal])
 
   // ---- board lookups ----
 

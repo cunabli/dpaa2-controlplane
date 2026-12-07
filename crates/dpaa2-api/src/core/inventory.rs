@@ -28,7 +28,7 @@ pub enum EthInterface {
 }
 
 /// A dpmac's link type, as `dpmac info` reports it (DPMAC-I3; `types.qnt`
-/// `LinkType`).
+/// `DpmacLinkType`).
 ///
 /// Distinct from [`crate::core::model::LinkType`], the reconciler's two-valued Phy/Fixed
 /// abstraction (design E1): this is the four-valued *inventory attribute* the

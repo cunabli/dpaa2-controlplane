@@ -5,7 +5,7 @@
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpseci.rs`
 //! path mirrors that `models/families/dpseci_lifecycle.qnt` quint twin one-to-one (ADR-0018). The
 //! twin lives in module `dpseci_lifecycle`, not `module dpseci`: the thin params face
-//! `module dpseci` keeps the generic create-surface names (`CreateCfg`, `OptionMask`,
+//! `module dpseci` keeps the generic create-surface names (`OptionMask`,
 //! `RawEscape`) out of the corpus-wide `.*` import, so this Rust module mirrors
 //! `dpseci_lifecycle` (model header, `dpseci_lifecycle.qnt`).
 //!
@@ -244,11 +244,11 @@ impl From<Refusal> for Error {
 // ---- the immutable create block (dpseci-typestate design D1; DPSECI-I1) ----
 
 /// The validated dpseci create block — the options mask, the queue count and the
-/// per-queue priorities as one immutable record (`dpseci_lifecycle.qnt` `type CreateCfg`;
+/// per-queue priorities as one immutable record (`dpseci_lifecycle.qnt` `type DpseciCfg`;
 /// `docs/baseline/dpseci.md` "Option inventory" / "Attribute mutability").
 ///
 /// Every field is private and there is no setter, so a block cannot change after
-/// construction — the model's `Created(CreateCfg)` payload, immutable for the object's life
+/// construction — the model's `Created(DpseciCfg)` payload, immutable for the object's life
 /// (DPSECI-I1 by construction: no mutating verb exists on this surface). The only writer is
 /// [`new`](Self::new), which refuses a malformed block by name, so a `DpseciCfg` that exists
 /// has always passed restool's parse order.

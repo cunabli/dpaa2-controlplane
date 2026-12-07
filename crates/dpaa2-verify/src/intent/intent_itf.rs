@@ -549,7 +549,7 @@ fn option_mask(v: &Value) -> Result<OptionMask, String> {
     Ok(m)
 }
 
-/// The frozen `CreateCfg` (`dpni.qnt` `type CreateCfg`) as the Rust [`DpniCfg`]: every
+/// The frozen `DpniCfg` (`dpni.qnt` `type DpniCfg`) as the Rust [`DpniCfg`]: every
 /// range field is in-envelope on an accepted trace, so the refined constructors succeed.
 fn dpni_cfg(v: &Value) -> Result<DpniCfg, String> {
     // Each numeric field is a `#bigint` inside the restool envelope; narrow to the u16
@@ -576,7 +576,7 @@ fn dpni_cfg(v: &Value) -> Result<DpniCfg, String> {
     })
 }
 
-/// The frozen dpseci `CreateCfg` (`dpseci_lifecycle.qnt` `dpseci_lifecycle` `type CreateCfg`) as the
+/// The frozen dpseci `DpseciCfg` (`dpseci_lifecycle.qnt` `dpseci_lifecycle` `type DpseciCfg`) as the
 /// Rust [`DpseciCfg`]. The derived block is in-envelope on an accepted trace, so the
 /// classify-order constructor succeeds. The dpseci option vocabulary is distinct from
 /// dpni's, so its [`OptionMask`]/[`RawEscape`] are named fully qualified — the unqualified
@@ -606,7 +606,7 @@ fn dpseci_cfg(v: &Value) -> Result<DpseciCfg, String> {
         .map_err(|r| r.to_string())
 }
 
-/// The dpdmux `CreateCfg` (`dpdmux_lifecycle.qnt` `dpdmux_lifecycle` `type CreateCfg`) as the
+/// The dpdmux `DpdmuxCfg` (`dpdmux_lifecycle.qnt` `dpdmux_lifecycle` `type DpdmuxCfg`) as the
 /// Rust [`DpdmuxCfg`]; the model's `Method*` constructors map to [`Method`].
 fn dpdmux_cfg(v: &Value) -> Result<DpdmuxCfg, String> {
     let method = match tag(field(v, "method")?)? {

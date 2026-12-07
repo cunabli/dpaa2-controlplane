@@ -224,7 +224,7 @@ fn policy_of(v: &Value) -> Result<FailurePolicy, String> {
     Ok(match tag(v)? {
         "Rollback" => FailurePolicy::Rollback,
         "Abort" => FailurePolicy::Abort,
-        other => return Err(format!("unknown Policy tag `{other}`")),
+        other => return Err(format!("unknown FailurePolicy tag `{other}`")),
     })
 }
 
@@ -418,11 +418,11 @@ fn draw_of(s: &str) -> Result<DrawKind, String> {
         "FdbDraw" => DrawKind::FdbDraw,
         "PlainCreate" => DrawKind::PlainCreate,
         "NoCreate" => DrawKind::NoCreate,
-        other => return Err(format!("unknown ResKind `{other}`")),
+        other => return Err(format!("unknown DrawKind `{other}`")),
     })
 }
 
-/// One `TABLE` row's right-hand side (`Execute(<ResKind>)` or `Unimplemented("<trigger>")`).
+/// One `TABLE` row's right-hand side (`Execute(<DrawKind>)` or `Unimplemented("<trigger>")`).
 fn parse_disp(s: &str) -> Result<ModelDisp, String> {
     let s = s.trim_end_matches(',').trim();
     if let Some(inner) = s.strip_prefix("Execute(").and_then(|r| r.strip_suffix(')')) {

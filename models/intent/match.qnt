@@ -88,7 +88,7 @@
 //     the board (`tests/intent_edit_replay.rs`, task 6.7).
 module intent_match {
   import types.* from "../core/types"            // Family (Dpni, Dpsw, ...)
-  import intent_observed.* from "./observed"     // CompiledObject, Observed, ObservedBoard, MatchPlan, Verdict, apply, planClass, outsideCone, ...
+  import intent_observed.* from "./observed"     // CompiledObject, Observed, ObservedBoard, MatchPlan, MatchVerdict, apply, planClass, outsideCone, ...
 
   // ---- stage helpers ----
 
@@ -279,7 +279,7 @@ module intent_match {
   // Total: MatchOk(plan) or MatchRefused(non-empty set). Runs the stages; on an
   // ambiguous label collision or scope it refuses before binding the rest, so a
   // refusing converge computes no plan and (via converge) mutates nothing.
-  pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): Verdict =
+  pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): MatchVerdict =
     val drefs = duplicateRefusals(board, compiled)
     if (drefs != Set()) MatchRefused(drefs) else
     val exclusions = exclusionSet(compiled)
@@ -668,7 +668,7 @@ module intent_match {
   // A value use for every sum-type constructor in this module's imported unions
   // that is only value-constructed here (QNT404 guard; see intent/types.qnt
   // ETH_IFS and intent/refuse.qnt REFUSALS_USE).
-  pure val MATCH_USE: Set[Verdict] = Set(
+  pure val MATCH_USE: Set[MatchVerdict] = Set(
     MatchOk({ pairs: Set(), renamed: Set(), created: Set(), removed: Set() }),
     MatchRefused(Set(Ambiguous({ family: Dpni, container: "", label: "" }))))
   pure val CLASS_USE: Set[Class] = Set(Hitless, Boundary, Disruptive)

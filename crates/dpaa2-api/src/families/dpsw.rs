@@ -4,7 +4,7 @@
 //! Filed under `families/` as the per-family vocabulary tile whose `families/dpsw.rs`
 //! path mirrors that `models/families/dpsw_lifecycle.qnt` quint twin one-to-one (ADR-0018). The
 //! twin lives in module `dpsw_lifecycle`, not `module dpsw`: the thin params face keeps
-//! the generic create-surface names (`CreateCfg`, `Refusal`) out of the corpus-wide `.*`
+//! the generic create-surface name (`Refusal`) out of the corpus-wide `.*`
 //! import, so this Rust module mirrors `dpsw_lifecycle` (model header, `dpsw_lifecycle.qnt`).
 //!
 //! Authored model-first (quint-is-the-spec, ADR-0002 §3): the sums, payloads and refined
@@ -40,12 +40,12 @@ use std::fmt;
 
 use crate::core::error::Error;
 
-// ---- the refined range envelope (dpni `ranged_option!` idiom; `dpsw_lifecycle.qnt` `CreateCfg`) ----
+// ---- the refined range envelope (dpni `ranged_option!` idiom; `dpsw_lifecycle.qnt` `DpswCreate`) ----
 
 /// Mints one refined create-field range type — a `u16` newtype whose only constructor
 /// refuses anything outside the restool create envelope `LO..=HI`.
 ///
-/// This is the range envelope the model documents on the `dpsw_lifecycle.qnt` `CreateCfg` record
+/// This is the range envelope the model documents on the `dpsw_lifecycle.qnt` `DpswCreate` record
 /// fields (restool `--num-ifs`/`--max-fdbs`/…). One distinct type per field so a value
 /// for one field can never be passed for another at [`DpswCfg::new`] (the crate's
 /// newtype-per-slot idiom).
@@ -65,7 +65,7 @@ macro_rules! ranged {
             pub const HI: u16 = $hi;
 
             /// Builds the refined value, refusing anything outside the restool create
-            /// envelope `LO..=HI` (the `dpsw_lifecycle.qnt` `CreateCfg` field range — the range
+            /// envelope `LO..=HI` (the `dpsw_lifecycle.qnt` `DpswCreate` field range — the range
             /// envelope the model documents per field).
             ///
             /// # Errors
@@ -370,10 +370,10 @@ impl From<Refusal> for Error {
     }
 }
 
-// ---- the twelve-field create record (`dpsw_lifecycle.qnt` `type CreateCfg`) ----
+// ---- the twelve-field create record (`dpsw_lifecycle.qnt` `type DpswCreate`) ----
 
 /// The twelve-field dpsw create record a caller supplies to [`DpswCfg::new`] — the Rust twin
-/// of the `dpsw_lifecycle.qnt` `type CreateCfg` the model's `classify`/`createAt` take. The range
+/// of the `dpsw_lifecycle.qnt` `type DpswCreate` the model's `classify`/`createAt` take. The range
 /// envelope is already satisfied field-by-field by the refined newtypes; `new` adds the
 /// DPSW-I1/I2 classification and freezes the accepted record inside an immutable [`DpswCfg`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -953,7 +953,7 @@ mod tests {
         }
     }
 
-    // ---- the range envelope (the refined newtypes; `dpsw_lifecycle.qnt` `CreateCfg` field ranges) ----
+    // ---- the range envelope (the refined newtypes; `dpsw_lifecycle.qnt` `DpswCreate` field ranges) ----
 
     #[test]
     fn num_ifs_zero_is_out_of_envelope() {

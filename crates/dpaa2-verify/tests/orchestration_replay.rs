@@ -971,7 +971,10 @@ fn unknown_policy_tag_fails_decode() {
         s[0]["policy"]["tag"] = "Continue".into();
     });
     let err = parse_orchestration_trace(&json).expect_err("an unknown policy must fail");
-    assert!(err.contains("unknown Policy tag `Continue`"), "{err}");
+    assert!(
+        err.contains("unknown FailurePolicy tag `Continue`"),
+        "{err}"
+    );
 }
 
 #[test]

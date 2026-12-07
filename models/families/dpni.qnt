@@ -97,7 +97,7 @@ module dpni {
   // ranges, and the --container placement token. Every dpni_cfg field is
   // create-time-immutable (baseline "Attribute mutability", LAW 1), so this
   // block is the immutable type parameter of a DPNI (dpni-typestate design D1).
-  type CreateCfg = {
+  type DpniCfg = {
     options: OptionMask,
     numQueues: int,          // 1–32
     numTcs: int,             // 1–16
@@ -119,7 +119,7 @@ module dpni {
 
   // ---- the two board-verified profiles (dpni-typestate design D3; baseline production list) ----
 
-  type OptionProfile = ProfilePmd | ProfileKernel
+  type Profile = ProfilePmd | ProfileKernel
 
   // PMD-facing dpni: SINGLE_SENDER, CUSTOM_CG, HAS_KEY_MASKING, HAS_OPR,
   // OPR_PER_TC and the raw 0x80000000, 16 queues / 16 TCs.
@@ -134,7 +134,7 @@ module dpni {
 
   pure val PROFILE_MASKS: Set[OptionMask] = Set(PMD_PROFILE, KERNEL_PROFILE)
 
-  pure def profileMask(p: OptionProfile): OptionMask =
+  pure def profileMask(p: Profile): OptionMask =
     match p { | ProfilePmd => PMD_PROFILE | ProfileKernel => KERNEL_PROFILE }
 
   // The full create block each profile derives. Fields the production scripts
@@ -143,7 +143,7 @@ module dpni {
   // "Intent mapping", unknown-register #3), one CEETM channel; mac_filter,
   // dist_key_size and num_opr ride their MC defaults (0). kernel is 1q/1tc with
   // everything else at its default.
-  pure def profileCfg(p: OptionProfile): CreateCfg =
+  pure def profileCfg(p: Profile): DpniCfg =
     match p {
       | ProfilePmd => {
           options: PMD_PROFILE,
@@ -172,7 +172,7 @@ module dpni {
   // current profiles (a third profile is a documented amendment, dpni-typestate design D3).
   // UserspaceEvent is unpriced (ADR-0012) and refused upstream (intent/refuse.qnt),
   // so it derives no dpni profile.
-  type ProfileOutcome = Derived(OptionProfile) | Unpriced
+  type ProfileOutcome = Derived(Profile) | Unpriced
 
   pure def deriveProfile(dp: Dataplane, ic: InterfaceConstruct): ProfileOutcome =
     match dp {

@@ -272,7 +272,7 @@ module intent_types {
   // dpmac.md). Only the values the reference board reports are
   // enumerated; a new value enters with a board that has one.
   type EthInterface = XFI | CAUI | RGMII
-  type LinkType = LinkNone | LinkFixed | LinkPhy | LinkBackplane
+  type DpmacLinkType = LinkNone | LinkFixed | LinkPhy | LinkBackplane
 
   // Free to anchor a port; Reserved with the reason (the ADR-0003 §3
   // safety matrix: dpmac.3 total-deny, dpmac.17 management plane);
@@ -283,7 +283,7 @@ module intent_types {
     id: int,
     maxRate: int,        // Mbps, "maximum supported rate N Mbps" of `dpmac info`
     ethIf: EthInterface,
-    linkType: LinkType,
+    linkType: DpmacLinkType,
     avail: Availability,
   }
 
@@ -334,7 +334,7 @@ module intent_types {
   pure val ISOLATIONS: Set[Isolation] = Set(Public, Restricted("h"), Isolated)
   pure val SWITCHINGS: Set[Switching] = Set(Hardware, Software)
   pure val MEMBERS: Set[Member] = Set(MPort("p"), MTenant("c"), MFabric("f"))
-  pure val LINK_TYPES: Set[LinkType] = Set(LinkNone, LinkFixed, LinkPhy, LinkBackplane)
+  pure val LINK_TYPES: Set[DpmacLinkType] = Set(LinkNone, LinkFixed, LinkPhy, LinkBackplane)
   pure val AVAILABILITIES: Set[Availability] = Set(Free, Reserved("why"), Foreign("dpl"))
   pure val CEILINGS: Set[Ceiling] =
     Set(Counted(0), Observed({ n: 0, provenance: "anchor" }), Unknown)
