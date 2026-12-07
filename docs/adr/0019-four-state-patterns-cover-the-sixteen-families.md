@@ -306,6 +306,19 @@ tree (ADR-0018) may generalize along different axes, each by its own
 purpose: the model over board-wide interleavings, the Rust over
 per-family hazards.
 
+**The module is the namespace.** A Quint module scopes its names as a
+Rust module does. A type keeps its bare name in the module that defines
+it, and the same bare name may be defined in several modules. The
+corpus imports with star and named imports, because quint's verify path
+rejects module-qualified names in some module trees (quint issue 1800).
+Where two modules that meet under a star import define the same name,
+the importer takes one of them through an `as` alias and writes
+`alias::Name`. The revisit trigger is a quint release that verifies
+qualified names: `models/helpers/qualify.py` then rewrites star and
+named imports into module-qualified references from quint's parse
+output. A backend that needs uniform flat names derives them in its own
+embedding; the corpus does not flatten its names for one.
+
 ## HAL projection (forward-looking; revisit trigger: mc-portal-backend, roadmap #10)
 
 This section is directional until the ioctl portal consumes it; the
