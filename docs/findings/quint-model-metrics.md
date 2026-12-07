@@ -320,6 +320,10 @@ The columns are explained in "How to read the tables" above.
 | orchestration | 12.41 | 1.10 | 4.47 | 5.91 | 0.93 | 3,095 / 258 (8.3%) | 1,554 / 414 (26.6%) | 137 | 2 | 40/58 | 14/14 | 0:33.04 | 0.31 | 2.41 | 1.68 | ok (31288ms) |
 | intent_alphabet (`compileLaws`) | 62.15 | 2.18 | 14.23 | 43.00 | 2.74 | 15,418 / 2,589 (16.8%) | 5,105 / 2,024 (39.6%) | 415 | 14 | 128/204 | 138/153 | 9:25.51 | 1.31 | 16.80 | none | FAIL exit=1 error: Ran out of heap memory: Java heap space |
 
+The dpmac IR columns above no longer hold: one sample of
+`quint-metrics.py --only dpmac` reads 4.21 MB (modules 0.10, table 1.80,
+types 2.05, effects 0.25; variants present 66).
+
 Facts the table shows:
 
 - Every `model:verify` target ends in an Apalache `[ok]` verdict at depth 1.

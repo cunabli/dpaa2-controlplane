@@ -26,7 +26,6 @@
 //   nearMissRefusedByName, over the alphabet's reachable raws).
 // Apalache-marked subset: none.
 module intent_raw_alphabet {
-  import types.* from "../core/types"            // Family
   import intent_types.* from "./types"           // Dataplane, Isolation, Switching, ISOLATIONS, SWITCHINGS, KERNEL, …
   import intent_raw.* from "./intent_raw"        // RawIntent, parse, parseRefusals, the laws, the is*/has* predicates
 

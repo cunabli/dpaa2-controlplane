@@ -45,7 +45,6 @@
 // TLA+ escalation: none.
 module vdpci2 {
   import types.* from "../../core/types"
-  import connect.* from "../../core/connect"
   import params.* from "../../families/params"
 
   pure val REF_DPMACS: Set[int] = Set(3, 4, 5, 6, 7, 8, 9, 10, 17)
