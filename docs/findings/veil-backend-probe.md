@@ -265,58 +265,6 @@ board evidence, and no backend has yet demonstrated a payoff that prices that in
 
 ## 8. Upstream issue drafts (quint-co/quint)
 
-Filed from this doc per the quint-update precedent. Environment for all three:
-quint 0.35.0 (npm), `--backend=veil`, Veil pinned verse-lab/veil@5744772,
-Lean 4.35.0 via pre-existing elan, Linux aarch64-adjacent x86_64 host. Each
-repro sketch is minimal and UNVERIFIED — re-run it before filing.
-
-### Draft 1 (F2): Lean embedding resolves same-named types from different modules to one type
-
-**Title:** veil backend: type-correct spec rejected — same-named types from
-different modules collide in the Lean embedding
-
-Two modules each define a type named `T` — one a record, one a sum. Quint
-namespaces them and `typecheck` passes, but the Lean embedding resolves values
-of the record type to the sum type and elaboration fails with
-`Invalid field ... The environment does not contain Sum_....<field>` and
-`has type ContainerState but is expected to have type Sum_...` (verbatim in our
-log; see §F2). Ends with "Veil could not build a model checker for the spec".
-
-Repro sketch: module `a` with `type T = { x: int }` and a state variable of
-type `T`; module `b` with `type T = A | B`; a main module importing both and
-updating the record variable. `quint verify --backend=veil --max-steps=1`.
-
-Expected: module-qualified (or uniquely mangled) type names in the embedding.
-
-### Draft 2 (F3): embedding mints distinct nominal structures for equal record types and cannot unify them
-
-**Title:** veil backend: structural record types nominalized inconsistently —
-`Rec_cfgN` vs `Rec_cfg` application type mismatches
-
-On a larger spec (a pure compiler over records and sums), the embedding mints
-`Rec_cfg1`/`Rec_cfg2`/`Rec_cfg3` alongside `Rec_cfg` for structurally equal
-record literals and fails 89 elaborations with application type mismatches,
-e.g. `{ cfg := ... } has type Rec_cfg1 but is expected to have type Rec_cfg`
-(verbatim §F3); two distinct sum types are likewise conflated in one
-constructor application. Quint's own typechecker accepts the spec; the same
-spec's translation+elaboration completes in ~1 min at 2.4 GB, so this is a
-unification defect, not scale.
-
-Repro sketch: two functions in different modules each returning the same
-record shape `{ cfg: int }`, both results passed to one constructor
-`C({ cfg: int })`. Expected: hash-consed/structural nominalization so equal
-record types map to one Lean structure.
-
-### Draft 3 (F4): SMT/inductive path rejects whole-record state assignment
-
-**Title:** veil backend --inductive-invariant: "assigning a value of a
-different shape to s is not supported" for record-typed state variables
-
-A single state variable holding a record, updated whole
-(`s' = { ...record literal... }` or `s' = s.with("field", v)`) — the standard
-Quint idiom for machine state — is rejected by the inductive/SMT path before
-any solving (verbatim error above, §F4). Ask: support record-typed state
-variables in the SMT encoding (projecting fields to per-field SMT variables),
-or document the limitation and its intended workaround; today it excludes any
-spec in the one-state-record style from `--inductive-invariant` and
-`--symbolic`.
+The three drafts for F2, F3 and F4 live in
+`docs/upstream/quint-issue-drafts.md` (drafts 2 to 4), with the other quint
+issue drafts.
