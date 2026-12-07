@@ -201,7 +201,7 @@ cross-checking every row against `FamilyParams`).
 | Family | Pattern | Deciding `FamilyParams` signal | Facets / notes |
 |---|---|---|---|
 | dprc   | P1 phase machine | `createTriggersRescan: true`; lock/assign verb surface | reference implementation |
-| dpni   | P2 configured object | `creatable`, rich cfg (`CreateCfg` in `dpni.qnt`) | reference implementation; reset facet; ordering facet procedural in adapter |
+| dpni   | P2 configured object | `creatable`, rich cfg (`DpniCfg` in `dpni.qnt`) | reference implementation; reset facet; ordering facet procedural in adapter |
 | dpsw   | P1 phase machine | kernel bind/probe phase lifecycle (companions plugged before probe, probe defers on a missing dpbp, unbind before destroy); `creatable`, cfg gates driver bind (V-DPSW-1) | reset facet (DPSW-I4, breaking); edge facet (ports) |
 | dpdmux | P2 configured object | `creatable`, cfg + port shape | reset facet (DPDMUX-I3, breaking); edge facet (ADR-0009 uplink) |
 | dpseci | P2 configured object | `creatable`, sized cfg (queues, HAS_CG) | companion draw `dpmcp: 1` |

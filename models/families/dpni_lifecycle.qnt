@@ -41,7 +41,7 @@ module dpni_lifecycle {
 
   // No accepted create sits outside the verified restool envelope (baseline
   // "Option inventory" ranges; the tightest verified bounds, dpni-typestate design D2).
-  pure def inEnvelope(cfg: CreateCfg): bool = and {
+  pure def inEnvelope(cfg: DpniCfg): bool = and {
     inRange(cfg.numQueues, NUM_QUEUES_HI),
     inRange(cfg.numTcs, 16),
     inRange(cfg.macFilterEntries, 80),
@@ -59,7 +59,7 @@ module dpni_lifecycle {
   // asymmetry): dpni_attr omits dist_key_size, so it can never be read back and
   // is write-only (dpni-typestate design D4). The model observation mirrors that omission — it
   // carries no distKeySize field, so the reconciler cannot claim drift on it.
-  type Observation = {
+  type DpniObservation = {
     options: OptionMask,
     numQueues: int, numTcs: int,
     macFilterEntries: int, vlanFilterEntries: int,
@@ -92,7 +92,7 @@ module dpni_lifecycle {
   // HAS_OPR (else 0; under HAS_OPR an unset request fills the MC default 8, V-DPNI-5),
   // and the three ungated fields fill their MC default when unset (board probe
   // 2026-09-25) — modelling the fill keeps a bare block off the pool-objects design D12 loop.
-  pure def observe(cfg: CreateCfg): Observation = {
+  pure def observe(cfg: DpniCfg): DpniObservation = {
     options: clearMcBits(cfg.options),
     numQueues: cfg.numQueues, numTcs: cfg.numTcs,
     macFilterEntries: fillUnset(cfg.macFilterEntries, 16),
@@ -111,7 +111,7 @@ module dpni_lifecycle {
   // but writable by no restool option (baseline "Never settable"). num_rx_tcs is a
   // read-only echo of num_tcs on the board: 8 on the 16-TC PMD create (V-DPNI-5)
   // and 1 on the 1q/1tc kernel create (V-DPNI-6), 2026-09-19 — never settable, so
-  // it stays in this parity class. None has a field in CreateCfg: they are
+  // it stays in this parity class. None has a field in DpniCfg: they are
   // unrepresentable by construct. The enumeration exists so a refusal names each
   // one and the dpni-typestate design-D11 parity rows stay two-sided (dpni-typestate
   // design D2, the vocabulary-v2 parity precedent).
@@ -154,7 +154,7 @@ module dpni_lifecycle {
 
   // ---- state ----
 
-  type DpniState = Absent | Created(CreateCfg)
+  type DpniState = Absent | Created(DpniCfg)
 
   type World = {
     dpni: DpniState,
@@ -186,7 +186,7 @@ module dpni_lifecycle {
   // The bare create face (a caller handing a raw cfg): accepted only inside the
   // verified envelope, else refused RangeViolation with nothing created. The two
   // faces share this envelope guard so the refusal semantics never drift.
-  action createRawAt(cfg: CreateCfg): bool = all {
+  action createRawAt(cfg: DpniCfg): bool = all {
     world.dpni == Absent,
     if (inEnvelope(cfg))
       world' = world
@@ -215,7 +215,7 @@ module dpni_lifecycle {
 
   // ---- nondet wrappers ----
 
-  pure val CFG_DRAWS: Set[CreateCfg] = Set(
+  pure val CFG_DRAWS: Set[DpniCfg] = Set(
     profileCfg(ProfilePmd),
     profileCfg(ProfileKernel),
     profileCfg(ProfilePmd).with("numQueues", 33),  // out of envelope (>32)

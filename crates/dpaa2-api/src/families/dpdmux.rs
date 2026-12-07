@@ -70,7 +70,7 @@ pub fn operable(owner: SteeringOwner, method: Method) -> bool {
     operates(owner).contains(&method)
 }
 
-/// The dpdmux create block (`dpdmux_lifecycle.qnt` `CreateCfg`; baseline dpdmux.md "Option
+/// The dpdmux create block (`dpdmux_lifecycle.qnt` `DpdmuxCfg`; baseline dpdmux.md "Option
 /// inventory"). VEB (`BRIDGE_EN`) and manip NONE are pinned, and `mem_size` and
 /// `max_vlan_ids` ride MC defaults, so none has a field (design D5 (dpdmux-typestate)).
 /// `sends_custom_key_size` is presence on the wire: restool sends the option on

@@ -274,7 +274,7 @@ impl MatchPlan {
     }
 }
 
-/// A total verdict (`match.qnt` `Verdict`): a plan, or a non-empty refusal set
+/// A total verdict (`match.qnt` `MatchVerdict`): a plan, or a non-empty refusal set
 /// (ADR-0013 §5 posture — never an empty refusal).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum MatchVerdict {

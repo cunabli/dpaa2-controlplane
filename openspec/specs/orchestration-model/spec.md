@@ -91,7 +91,7 @@ across both the per-container census ledger and the MC-global pool
 ledger, a hardware-side drain judged against the global row of its
 family), ORCH-I4 (bounded convergence under eventual environment
 quiescence), ORCH-I5 (quiescence: no enabled pass without observable
-drift), and ORCH-I7 (containment order: a child-homed family is
+drift), and ORCH-I7 (containment order: a family the plan places in the child by default is
 converged-or-drifted only while its container dprc is converged);
 ORCH-I1–I3, ORCH-I5, and ORCH-I7 SHALL be Apalache-marked within ladder
 bounds. ORCH-I6 (confluence) SHALL be stated, with a bounded pairwise

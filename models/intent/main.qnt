@@ -908,7 +908,7 @@ module intent_main {
     sharedUplinkIntent([ns1, vpp], upPort.with("tenant", Named("ns1")), "ns1", ["ns1", "vpp"])
 
   pure def muxObjs(p: Plan): Set[PlannedObject] = p.objs.filter(o => o.key.family == Dpdmux)
-  pure def muxCfgOf(o: PlannedObject): dmx::CreateCfg =
+  pure def muxCfgOf(o: PlannedObject): dmx::DpdmuxCfg =
     match o.attributes { | DpdmuxAttrs(a) => a.cfg | _ => dmx::KERNEL_CFG.with("numIfs", -1) }
   pure def muxRules(p: Plan, u: str): Set[str] =
     p.provenance.keys().filter(k => k.construct == u).map(k => k.rule)

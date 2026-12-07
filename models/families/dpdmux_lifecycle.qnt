@@ -81,7 +81,7 @@ module dpdmux_lifecycle {
   // presence on the wire: restool sets the option on presence, not value,
   // and the V5 gate fires on presence (DPDMUX-I6). Every field but
   // defaultIf is create-time-immutable (DPDMUX-I4).
-  type CreateCfg = {
+  type DpdmuxCfg = {
     method: Method,            // --method (immutable)
     numIfs: int,               // --num-ifs, downlink count (immutable)
     defaultIf: int,            // --default-if 0..num_ifs (the sole runtime-mutable field)
@@ -94,7 +94,7 @@ module dpdmux_lifecycle {
   // companion in the root container even when -c targets a child
   // (ls-main:345 vs :361), the sole outlier among the ls recipes.
   type Scope = RootScope | ChildScope
-  type CreateRequest = { owner: SteeringOwner, scope: Scope, companion: Scope, cfg: CreateCfg }
+  type CreateRequest = { owner: SteeringOwner, scope: Scope, companion: Scope, cfg: DpdmuxCfg }
 
   // DPDMUX-I6 — the ls-addmux shape: custom_key_size always sent, companion
   // in the root container for a child-targeted demux.
@@ -206,7 +206,7 @@ module dpdmux_lifecycle {
     owner: SteeringOwner,
     scope: Scope,
     companion: Scope,
-    cfg: CreateCfg,
+    cfg: DpdmuxCfg,
     defaultIf: int,
     skipMask: Set[SkipFlag],
     rules: RuleState,
@@ -220,7 +220,7 @@ module dpdmux_lifecycle {
   // (≥ V4 and CUSTOM only), so neither enters the census.
   type ObservableSig = { method: Method, numIfs: int, maxDmatEntries: int, maxMcGroups: int }
 
-  pure def observableSigOf(cfg: CreateCfg): ObservableSig =
+  pure def observableSigOf(cfg: DpdmuxCfg): ObservableSig =
     { method: cfg.method, numIfs: cfg.numIfs,
       maxDmatEntries: cfg.maxDmatEntries, maxMcGroups: cfg.maxMcGroups }
 
@@ -234,7 +234,7 @@ module dpdmux_lifecycle {
   // refused or judged, not only the verdict (bead dpaa2-controlplane-t799.8.4).
   // CreateAttempt beside a refused create; DriftJudgment beside every drift
   // judgment, accepted or refused; NoAttempt beside every other outcome.
-  type Attempt = NoAttempt | CreateAttempt(CreateRequest) | DriftJudgment(CreateCfg)
+  type Attempt = NoAttempt | CreateAttempt(CreateRequest) | DriftJudgment(DpdmuxCfg)
 
   type World = {
     demux: DemuxState,
@@ -258,7 +258,7 @@ module dpdmux_lifecycle {
 
   // The cfg a read-back of this demux reports: the create block with the live
   // default_if.
-  pure def liveCfg(d: DemuxData): CreateCfg = d.cfg.with("defaultIf", d.defaultIf)
+  pure def liveCfg(d: DemuxData): DpdmuxCfg = d.cfg.with("defaultIf", d.defaultIf)
 
   // ---- DPDMUX-I4: drift verdict ----
 
@@ -267,7 +267,7 @@ module dpdmux_lifecycle {
   // Observed-vs-intent drift: any immutable field differing is immutable
   // drift (refused, never repaired in place — only destroy+create moves it);
   // a default_if difference alone is the owner's runtime attribute.
-  pure def classifyDrift(intent: CreateCfg, observed: CreateCfg): DriftVerdict =
+  pure def classifyDrift(intent: DpdmuxCfg, observed: DpdmuxCfg): DriftVerdict =
     if (observableSigOf(intent) != observableSigOf(observed)) ImmutableDriftSeen
     else if (intent.defaultIf != observed.defaultIf) DefaultIfMoved
     else NoDrift
@@ -331,7 +331,7 @@ module dpdmux_lifecycle {
   // outcome and judged intent — no repair exists;
   // a moved default_if is tolerated (the steering owner's attribute; our
   // tool issues no default_if setter, design non-goal).
-  action judgeDriftAt(intent: CreateCfg): bool =
+  action judgeDriftAt(intent: DpdmuxCfg): bool =
     all { world.demux != Absent, match world.demux {
       | Absent => world' = world
       | Demux(d) =>
@@ -396,7 +396,7 @@ module dpdmux_lifecycle {
   // Our kernel-evb derivation: method MAC (FDB-steered), 1 downlink (the
   // stub's endpointPorts = uplink + 1), MC-default table sizes, no
   // custom_key_size, companion colocated in a child container.
-  pure val KERNEL_CFG: CreateCfg = {
+  pure val KERNEL_CFG: DpdmuxCfg = {
     method: MethodMac,
     numIfs: dpdmuxParams.endpointPorts - 1,
     defaultIf: 0,
@@ -409,7 +409,7 @@ module dpdmux_lifecycle {
 
   // The two-consumer sharing shape (kernel + VPP dpni): the census's second
   // signature.
-  pure val SHARED2_CFG: CreateCfg = KERNEL_CFG.with("numIfs", 2)
+  pure val SHARED2_CFG: DpdmuxCfg = KERNEL_CFG.with("numIfs", 2)
 
   // The DPDK-flow face (typed, unwitnessed): CUSTOM, root container.
   pure val DPDK_REQ: CreateRequest =
@@ -738,7 +738,7 @@ module dpdmux_lifecycle {
     match seen { | Some(v) => v == want | None => true }
 
   // The per-object census judgment (DPDMUX-I7): method and numIfs always compare.
-  pure def observedConverged(intent: CreateCfg, observed: ObservedSig): bool = and {
+  pure def observedConverged(intent: DpdmuxCfg, observed: ObservedSig): bool = and {
     observed.method == intent.method,
     observed.numIfs == intent.numIfs,
     presentEq(observed.maxDmatEntries, intent.maxDmatEntries),

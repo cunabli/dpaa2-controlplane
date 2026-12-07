@@ -9,7 +9,7 @@
 //! transition between two states is not named in the ITF; the replayer infers it from
 //! the state delta, mirroring `dpni_scenario`'s action set.
 //!
-//! Decoding a `Created(CreateCfg)` state builds the full `DpniCfg` through the crate's
+//! Decoding a `Created(DpniCfg)` state builds the full `DpniCfg` through the crate's
 //! refined range constructors: a frozen accepted-create field outside the board-verified
 //! envelope has no Rust constructor, so it surfaces here as a parse error — a model↔core
 //! divergence made loud, never papered over (dpni-typestate design D2). The write-only
@@ -21,7 +21,7 @@
 //! one exception: the `DeadOptionRefusal` tag maps to `DpniRefusal::DeadOption`:
 //! - `DpniState` (`Absent`/`Created`), `Outcome`/`Refusal`, `DpniOpt`, `RawEscape`,
 //!   `Unrepresentable` ⇒ the [`dpaa2_api::families::dpni`] types of the same name;
-//! - the `CreateCfg` numeric fields ⇒ the refined range newtypes;
+//! - the `DpniCfg` numeric fields ⇒ the refined range newtypes;
 //! - `primaryMac` (a six-element `List[int]`) ⇒ `MacAddr`'s octets.
 //!
 //! `Attempt` ⇒ the enum of the same name: the input a refused create was judged on, so the
@@ -51,7 +51,7 @@ use crate::itf::{field, num, set_items, tag};
 pub enum DpniPhase {
     /// No dpni — the `Absent` state (a refused create leaves this).
     Absent,
-    /// A created dpni and its immutable create block (`Created(CreateCfg)`).
+    /// A created dpni and its immutable create block (`Created(DpniCfg)`).
     Created(DpniCfg),
 }
 
@@ -76,7 +76,7 @@ pub enum DpniOutcome {
     Refused(DpniRefusal),
 }
 
-/// A create block as recorded (`dpni.qnt` `type CreateCfg`): each range field a bare count
+/// A create block as recorded (`dpni.qnt` `type DpniCfg`): each range field a bare count
 /// the range constructors have not judged yet.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RawCfg {
@@ -228,7 +228,7 @@ fn count(cfg: &Value, key: &str) -> Result<u16, String> {
     u16::try_from(raw).map_err(|_| format!("{key} {raw} exceeds u16"))
 }
 
-/// The create block (`dpni.qnt` `type CreateCfg`) as a [`RawCfg`], not yet judged.
+/// The create block (`dpni.qnt` `type DpniCfg`) as a [`RawCfg`], not yet judged.
 fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     Ok(RawCfg {
         options: option_mask(field(v, "options")?)?,
@@ -248,7 +248,7 @@ fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     })
 }
 
-/// The create block (`dpni.qnt` `type CreateCfg`) as the full refined [`DpniCfg`].
+/// The create block (`dpni.qnt` `type DpniCfg`) as the full refined [`DpniCfg`].
 fn create_cfg(v: &Value) -> Result<DpniCfg, String> {
     raw_cfg(v)?.refine()
 }
@@ -346,7 +346,7 @@ fn attempt(v: &Value) -> Result<Attempt, String> {
     })
 }
 
-/// The six-octet primary MAC (`dpni_scenario` `type MacBytes = List[int]`).
+/// The six-octet primary MAC (`dpni_scenario` `type MacAddr = List[int]`).
 fn primary_mac(v: &Value) -> Result<MacAddr, String> {
     let items = v.as_array().ok_or("primaryMac is not a list")?;
     let octets: Vec<u8> = items

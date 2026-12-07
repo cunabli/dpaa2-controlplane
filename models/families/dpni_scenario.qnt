@@ -35,8 +35,8 @@ module dpni_scenario {
   // The primary MAC as six bytes — the Rust runtime slot MacAddr([u8;6])
   // (dpni-typestate design D1). All-zero is the unset MAC (MacAddr::ZERO), the
   // value create lands until a setter writes it.
-  type MacBytes = List[int]
-  pure val ZERO_MAC: MacBytes = [0, 0, 0, 0, 0, 0]
+  type MacAddr = List[int]
+  pure val ZERO_MAC: MacAddr = [0, 0, 0, 0, 0, 0]
 
   // What the last recorded outcome was judged on, so a trace says which input
   // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.7).
@@ -44,13 +44,13 @@ module dpni_scenario {
   type Attempt =
     | NoAttempt
     | CreateDerivedAttempt({ dataplane: Dataplane, interface: InterfaceConstruct })
-    | CreateRawAttempt(CreateCfg)
+    | CreateRawAttempt(DpniCfg)
     | CreateUnrepresentableAttempt(Unrepresentable)
 
   // The scenario world: dpni_lifecycle's create state plus the runtime MAC.
   type World = {
     dpni: DpniState,
-    primaryMac: MacBytes,
+    primaryMac: MacAddr,
     lastOutcome: Outcome,
     lastAttempt: Attempt,
   }
@@ -79,7 +79,7 @@ module dpni_scenario {
 
   // The bare create face (dpni_lifecycle.createRawAt, carrying the MAC): the shared
   // envelope guard, so refusal semantics never drift from dpni_lifecycle.
-  action createRawAt(cfg: CreateCfg): bool = all {
+  action createRawAt(cfg: DpniCfg): bool = all {
     world.dpni == Absent,
     if (inEnvelope(cfg))
       world' = world
@@ -102,7 +102,7 @@ module dpni_scenario {
 
   // The one runtime mutation in today's create contract (dpni-typestate design D1): the primary
   // MAC moves, the immutable create block is untouched.
-  action setPrimaryMacTo(mac: MacBytes): bool = all {
+  action setPrimaryMacTo(mac: MacAddr): bool = all {
     world.dpni != Absent,
     world' = world
       .with("primaryMac", mac)
@@ -111,7 +111,7 @@ module dpni_scenario {
   }
 
   // A non-zero primary MAC for the mutation walk (locally administered, last octet 7).
-  pure val SAMPLE_MAC: MacBytes = [2, 0, 0, 0, 0, 7]
+  pure val SAMPLE_MAC: MacAddr = [2, 0, 0, 0, 0, 7]
 
   // ---- directed twins (one per task-5.1 deliverable) ----
 
@@ -192,7 +192,7 @@ module dpni_scenario {
   // A PMD block augmented with the MC-cleared bits (SHARED_CONGESTION flag + raw
   // 0x4000 HAS_REPLICATION escape, MC_CLEARED_FLAGS): the create keeps them
   // verbatim, the read-back strips both (dpni-hardening bead B; V-DPNI-7/9 rev 2).
-  pure val PMD_WITH_MC_CLEARED: CreateCfg =
+  pure val PMD_WITH_MC_CLEARED: DpniCfg =
     profileCfg(ProfilePmd).with("options",
       { flags: PMD_PROFILE.flags.union(MC_CLEARED_FLAGS.flags),
         escapes: PMD_PROFILE.escapes.union(MC_CLEARED_FLAGS.escapes) })

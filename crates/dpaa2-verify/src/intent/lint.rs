@@ -1294,7 +1294,7 @@ Identity laws of `match.qnt`, linted by R15.
     /// call (`boardIds(…).exclude(…)`) the parser must not fold in, and the
     /// directed run one row names.
     const RUNGS_QNT: &str = "\
-  pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): Verdict =
+  pure def matchRelation(board: ObservedBoard, compiled: Set[CompiledObject]): MatchVerdict =
     val drefs = duplicateRefusals(board, compiled)
     val a1 = anchorRung(board, compiled, EMPTY_ACC)
     val removed = boardIds(board).exclude(a1.used)

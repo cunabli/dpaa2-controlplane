@@ -63,12 +63,12 @@ module orchestration {
 
   // The resource a family's create draws, keyed into the two budgets
   // (ADR-0023 design D8).
-  type ResKind = PoolDraw | FdbDraw | PlainCreate | NoCreate
+  type DrawKind = PoolDraw | FdbDraw | PlainCreate | NoCreate
 
   // A family-table row (ADR-0023 design D10): `Execute(k)` names the pass that
   // consumes the family and its draw; `Unimplemented(trigger)` is the typed
   // whole-intent refusal naming its retirement trigger (dpseci is first).
-  type Disposition = Execute(ResKind) | Unimplemented(str)
+  type Disposition = Execute(DrawKind) | Unimplemented(str)
 
   // The admission verdict — an enum, so "admitted and refused at once" is
   // type-unrepresentable (ADR-0023 design D5).
@@ -78,7 +78,7 @@ module orchestration {
   // default) unwinds the run journal; `Abort` stops and leaves the executed prefix
   // for the next loop to re-judge. `Continue` is the named deferred variant and is
   // deliberately NOT a model value.
-  type Policy = Rollback | Abort
+  type FailurePolicy = Rollback | Abort
 
   // Where the plan places a construct: in the root container or in the child dprc; the twin of
   // the engine's `Container` without the tenant name, as the model has one child.
@@ -119,7 +119,7 @@ module orchestration {
   // The default placement (ADR-0004 containment): these families start in the child
   // dprc, every other family in the root container. `init` seeds `parent` from it, and
   // `setParent` may move a missing `PLAN_PLACED` family.
-  pure val CHILD_HOMED: Set[Family] = Set(Dpni, Dpbp, Dpio, Dpcon, Dpmcp)
+  pure val CHILD_PLACED: Set[Family] = Set(Dpni, Dpbp, Dpio, Dpcon, Dpmcp)
 
   // The creatable families the plan may place at root or in the child (ADR-0020 decisions 1-3).
   // The container itself and the dpsw stay at root; a dpdmux may live in a tenant container.
@@ -145,7 +145,7 @@ module orchestration {
   // actuations (creates and the switch-port wire) in execution order — a faithful witness,
   // not just the budget-drawing subset. Reset at each loop boundary (`observe`); unwound by `doRollback`.
   var journal: List[JEntry]
-  var policy: Policy                  // the per-run mid-run failure policy (plan-rollback design D6)
+  var policy: FailurePolicy                  // the per-run mid-run failure policy (plan-rollback design D6)
   var residue: int                    // typed irreversible residue: root pool objects (ADR-0020 decisions 1-2; ADR-0003 §7)
   var parent: Family -> Container       // the plan's placement of each construct (ADR-0020 decisions 1-3)
   // Set by a rollback, cleared by the re-admission (`observe`/`admit`): forbids any
@@ -169,7 +169,7 @@ module orchestration {
     status: Family -> Status, pending: Family -> int,
     occ: Occupancy, censusOcc: Occupancy, portWired: bool,
     poolFree: int, globalPoolFree: int, fdbFree: int, verdict: Verdict, refused: Family -> bool,
-    journal: List[JEntry], policy: Policy, residue: int, reverted: bool,
+    journal: List[JEntry], policy: FailurePolicy, residue: int, reverted: bool,
     parent: Family -> Container, undoRefused: Set[Family],
   }
   val cur: State = {
@@ -182,7 +182,7 @@ module orchestration {
 
   // ---- family-table helpers (ADR-0023 design D10/D11) ----
 
-  pure def execKind(f: Family): Option[ResKind] =
+  pure def execKind(f: Family): Option[DrawKind] =
     match TABLE.get(f) { | Execute(k) => Some(k) | Unimplemented(_) => None }
 
   // A create pass exists (Execute, drawing) — dpmac's NoCreate row has none.
@@ -381,7 +381,7 @@ module orchestration {
     policy' = Rollback,
     residue' = 0,
     reverted' = false,
-    parent' = TABLE_FAMS.mapBy(f => if (CHILD_HOMED.contains(f)) Child else Root),
+    parent' = TABLE_FAMS.mapBy(f => if (CHILD_PLACED.contains(f)) Child else Root),
     undoRefused' = Set(),
     lastAttempt' = NoAttempt,
   }
@@ -582,7 +582,7 @@ module orchestration {
   // The caller chooses the per-run failure policy at planning time, i.e. at the loop
   // boundary before admission (plan-rollback design D6). Modeled as a free choice over the
   // two values; `Continue` is deferred and has no action.
-  action setPolicy(p: Policy): bool = all {
+  action setPolicy(p: FailurePolicy): bool = all {
     verdict == Unjudged,
     policy' = p,
     status' = status, pending' = pending, occ' = occ, censusOcc' = censusOcc,

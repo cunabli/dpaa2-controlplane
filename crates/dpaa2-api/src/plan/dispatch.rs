@@ -31,7 +31,7 @@
 use crate::core::family::Family;
 use crate::intent::compiled::Attributes;
 
-/// The resource a family's create draws (the model's `ResKind`): keyed into the two
+/// The resource a family's create draws (the model's `DrawKind`): keyed into the two
 /// budgets at admission (ADR-0023 design D8). Variant names mirror `pipeline.qnt` verbatim
 /// so the resource-aware-orchestration task 3.2 twin compares them directly.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

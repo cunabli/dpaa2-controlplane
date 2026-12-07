@@ -9,6 +9,18 @@ end (JavaScript string offsets).
   qualify.py rewrite FILE...   rewrite each file in place, re-parse, prove the IR unchanged
   qualify.py count FILE...     read-only: sites per kind, top files, unplaceable sites
   qualify.py selfcheck         rewrite tiny modules in a temp dir and check each site kind
+  qualify.py rename [--dry] module::Old=New...
+                               rename one definition and its sites in models/, then prove it
+
+Rename rule: the definition (a type, a pure val or def, or a sum constructor)
+and every site the table resolves to it, written bare or through an alias
+(`alias::Old`), plus named imports of it. A constructor also renames its match
+labels, taken from the matches whose labels fit its sum type and no other loaded
+one; a constructor whose tag is in a committed ITF trace is refused, as traces
+stay byte-identical. Proof: every .qnt naming Old re-parses, its IR equals the
+before-IR with the rename applied, each use site resolves as before, and each
+match's labels fit a loaded sum type. Quint's typecheck still has the last word
+on name clashes.
 
 Rewrite rule: a use site reached through a star import (`import X.* from "p"`)
 or a named import (`import X.name from "p"`) becomes `X::name`. In each module,
@@ -74,6 +86,24 @@ def kind_of(definition):
     return "operator/val"
 
 
+def place(source, span, node, name, start, end):
+    """The offset where the use site `node`, written `name`, sits in its span
+    [start, end), or a problem string when the text does not show it."""
+    method_style = node["kind"] == "app" and node["args"] and span(node["args"][0]["id"])[1]["index"] == start
+    if source[start:end] == name:  # a name, a constant type or a nullary reference
+        return start
+    if not method_style and source.startswith(name, start) and source[start + len(name)] in "([":  # f(..) or T[..]
+        return start
+    if method_style:  # receiver.name(...): the name follows the receiver's span
+        receiver_end = span(node["args"][0]["id"])[2]["index"] + 1
+        # Only whitespace and the dot sit between the receiver's span and the name.
+        dot = re.compile(r"\s*\.\s*").match(source, receiver_end)
+        if not (dot and source.startswith(name, dot.end())):
+            return "method-name-not-after-receiver"
+        return dot.end()
+    return "span-text-mismatch"
+
+
 def plan(path):
     """(edits, rows, problems, imports, before): edits are (start, end_exclusive, text)."""
     parsed, source_map = parse(path)
@@ -121,21 +151,9 @@ def plan(path):
         if node is None:
             problems.append(("no-ast-node", where, name))
             continue
-        method_style = node["kind"] == "app" and node["args"] and span(node["args"][0]["id"])[1]["index"] == start
-        if source[start:end] == name:  # a name, a constant type or a nullary reference
-            at = start
-        elif not method_style and source.startswith(name, start) and source[start + len(name)] in "([":  # f(..) or T[..]
-            at = start
-        elif method_style:  # receiver.name(...): the name follows the receiver's span
-            receiver_end = span(node["args"][0]["id"])[2]["index"] + 1
-            # Only whitespace and the dot sit between the receiver's span and the name.
-            dot = re.compile(r"\s*\.\s*").match(source, receiver_end)
-            if not (dot and source.startswith(name, dot.end())):
-                problems.append(("method-name-not-after-receiver", where, name))
-                continue
-            at = dot.end()
-        else:
-            problems.append(("span-text-mismatch", where, name))
+        at = place(source, span, node, name, start, end)
+        if isinstance(at, str):
+            problems.append((at, where, name))
             continue
         edits.append((at, at + len(name), f"{module_name}::{name}"))
         rows.append((kind_of(definition), module_name, name, int(key)))
@@ -287,6 +305,211 @@ def count(paths):
     return 1 if set(problems) - HARMLESS else 0
 
 
+def sum_labels(declaration):
+    body = declaration.get("type", {})
+    return {field["fieldName"] for field in body["fields"]["fields"]} if body.get("kind") == "sum" else set()
+
+
+def rename(root, spec, trace_roots, dry=False):
+    """Rename the definition `module::old=new` and every site quint resolves to it
+    in the .qnt files under root, then prove each touched file."""
+    module_name, _, names = spec.partition("::")
+    old, _, new = names.partition("=")
+    word = re.compile(rf"\b{re.escape(old)}\b")
+    paths = sorted(str(path.resolve()) for path in Path(root).rglob("*.qnt") if word.search(path.read_text()))
+    before = {path: parse(path) for path in paths}
+    # A definition is (file, start offset): ids differ from one parse to the next.
+    key_of = lambda source_map, node_id: (
+        source_map["sourceIndex"][str(source_map["map"][str(node_id)][0])], source_map["map"][str(node_id)][1]["index"])
+    target, sums = None, {}
+    for parsed, source_map in before.values():
+        for module in parsed["modules"]:
+            for declaration in module["declarations"]:
+                if sum_labels(declaration):
+                    sums[key_of(source_map, declaration["id"])] = (module["name"], sum_labels(declaration))
+                if module["name"] == module_name and declaration.get("name") == old and declaration["kind"] in ("typedef", "def"):
+                    target = (key_of(source_map, declaration["id"]), kind_of(declaration))
+    if target is None:
+        print(f"rename {spec}: no definition of {old} in module {module_name}")
+        return False
+    (defining_file, _), kind = target
+    owner = None
+    if kind == "constructor":
+        owner = next(key for key, (module, labels) in sums.items() if module == module_name and old in labels)
+        tag = re.compile(rf'"tag"\s*:\s*"{re.escape(old)}"')
+        traces = [str(path) for root_dir in trace_roots for path in Path(root_dir).rglob("*.itf.json") if tag.search(path.read_text())]
+        if traces:
+            print(f"rename {spec}: refused, the tag {old} is in committed traces: {traces}")
+            return False
+    edits, sites, problems = collections.defaultdict(list), collections.defaultdict(dict), []
+    for path, (parsed, source_map) in before.items():
+        source = Path(path).read_text()
+        this_file = own_file(source_map, path)
+        span = lambda node_id: source_map["map"][str(node_id)]
+        modules = [module for module in parsed["modules"] if span(module["id"])[0] == this_file]
+        index = nodes(modules, collections.defaultdict(list))
+
+        def add(node_id, at, written):
+            edits[path].append((at + len(written) - len(old), at + len(written), new))
+            sites[path][node_id] = written
+
+        for key, definition in parsed["table"].items():
+            if span(key)[0] != this_file or key_of(source_map, definition["id"]) != target[0]:
+                continue
+            _, start, end = span(key)
+            if [start, end] == span(definition["id"])[1:]:
+                # Constructors of a renamed sum type carry it as a generated annotation
+                # spanning the whole typedef; the definition edit renames it.
+                sites[path][int(key)] = old
+                continue
+            # The name as the site writes it: `old`, or `alias::old`.
+            written = lambda n: n.get("name") if str(n.get("name")).split("::")[-1] == old else n.get("opcode")
+            node = next((n for n in index[int(key)] if str(written(n)).split("::")[-1] == old), None)
+            at = "no-ast-node" if node is None else place(source, span, node, written(node), start["index"], end["index"] + 1)
+            if isinstance(at, str):
+                problems.append((at, f"{path}:{start['line'] + 1}", old))
+                continue
+            add(int(key), at, written(node))
+        for module in modules:
+            for declaration in module["declarations"]:
+                start = span(declaration["id"])[1]
+                if key_of(source_map, declaration["id"]) == target[0]:
+                    head = re.compile(rf"(?:(?:pure\s+)?(?:type|val|def)\s+)?{re.escape(old)}\b").match(source, start["index"])
+                    if head:
+                        add(declaration["id"], head.end() - len(old), old)
+                    else:
+                        problems.append(("definition-name-not-at-span", f"{path}:{start['line'] + 1}", old))
+                if (declaration["kind"] == "import" and declaration.get("defName") == old and declaration["protoName"] == module_name
+                        and str((Path(path).parent / f"{declaration['fromSource']}.qnt").resolve()) == defining_file):
+                    head = re.compile(rf"import\s+{re.escape(module_name)}\.{re.escape(old)}\b").match(source, start["index"])
+                    if head:
+                        add(declaration["id"], head.end() - len(old), old)
+                    else:
+                        problems.append(("import-shape", f"{path}:{start['line'] + 1}", old))
+        # Match labels have no table entry: a match is over the renamed type when
+        # its labels fit that sum type and no other sum type this parse loads.
+        visible = {key_of(source_map, declaration["id"]) for module in parsed["modules"] for declaration in module["declarations"]}
+        for node in [node for group in index.values() for node in group if node.get("opcode") == "matchVariant"]:
+            labels = node["args"][1::2]
+            values = {label["value"] for label in labels} - {"_"}
+            if kind != "constructor" or old not in values:
+                continue
+            owners = [key for key, (_, sum_type) in sums.items() if key in visible and values <= sum_type]
+            where = f"{path}:{span(node['id'])[1]['line'] + 1}"
+            if owner not in owners:
+                continue
+            if owners != [owner]:
+                problems.append(("match-type-ambiguous", where, old))
+                continue
+            label = next(label for label in labels if label["value"] == old)
+            at = span(label["id"])[1]["index"]
+            if not word.match(source, at):
+                problems.append(("match-label-not-at-span", where, old))
+                continue
+            add(label["id"], at, old)
+    count_sites = sum(len(found) for found in sites.values())
+    print(f"rename {spec}: {kind}, {count_sites} sites in {len(sites)} files")
+    for problem in problems:
+        print("  problem:", *problem)
+    if problems or dry:
+        for path, found in sites.items():
+            print(f"  {path}: {len(found)} sites")
+        return not problems
+    for path, file_edits in edits.items():
+        source = Path(path).read_text()
+        file_edits.sort()
+        assert all(first[1] <= second[0] for first, second in zip(file_edits, file_edits[1:])), "overlapping edits"
+        for start, end, text in reversed(file_edits):
+            source = source[:start] + text + source[end:]
+        Path(path).write_text(source)
+    # Offsets in an edited file move by the length change of the edits before them.
+    shift = lambda file, at: at + sum(len(text) - (end - start) for start, end, text in edits.get(file, []) if end <= at)
+    passed = True
+    # Every file that names `old` re-parses, touched or not: a use site left
+    # behind no longer resolves, or leaves its match fitting no sum type.
+    for path in before:
+        renamed = sites.get(path, {})
+        parsed_before, map_before = before[path]
+        try:
+            parsed_after, map_after = parse(path)
+        except SystemExit as failure:
+            print(f"{path}: {failure}")
+            passed = False
+            continue
+        this_file, file_after = own_file(map_before, path), own_file(map_after, path)
+        modules_before = [module for module in parsed_before["modules"] if map_before["map"][str(module["id"])][0] == this_file]
+        modules_after = [module for module in parsed_after["modules"] if map_after["map"][str(module["id"])][0] == file_after]
+        # Equal means (1) the file's IR after the edit, declarations in source
+        # order, equals the before-IR with the renamed definition, each renamed
+        # site and each renamed match label carrying the new name, up to a
+        # one-to-one renaming of ids; and (2) every use site, matched through that
+        # renaming, resolves to the same definition as before, by the new name
+        # when it is the renamed one.
+        expected = renamed_ir(modules_before, map_before, renamed, old, new, target[0], owner, path)
+        renaming = {}
+        ir_equal = same_shape(in_source_order(expected, map_before), in_source_order(modules_after, map_after), renaming)
+        ir_equal = ir_equal and len(set(renaming.values())) == len(renaming)
+        resolution_equal = False
+        if ir_equal:
+            moved = {}
+            for use, (where, at, name, def_kind) in resolutions(parsed_before, map_before, this_file, renaming.get).items():
+                if where != "this file":
+                    is_target, at = (where, at) == target[0], shift(where, at)
+                else:
+                    is_target = path == defining_file and key_of(map_after, at) == (path, shift(path, target[0][1]))
+                if is_target and name == old:
+                    name = new
+                elif kind == "constructor" and where == "this file" and name == f"__{old}Param":  # its generated parameter
+                    name = f"__{new}Param"
+                moved[use] = (where, at, name, def_kind)
+            resolution_equal = moved == resolutions(parsed_after, map_after, file_after, lambda node_id: node_id)
+        # (3) Each match's labels still fit a sum type the parse loads.
+        loaded = [sum_labels(declaration) for module in parsed_after["modules"] for declaration in module["declarations"]]
+        matches = [node for group in nodes(modules_after, collections.defaultdict(list)).values() for node in group
+                   if node.get("opcode") == "matchVariant"]
+        labels_fit = all(any({label["value"] for label in node["args"][1::2]} - {"_"} <= labels for labels in loaded if labels)
+                         for node in matches)
+        print(f"{path}: {len(renamed)} sites, ir_equal={ir_equal}, resolution_equal={resolution_equal}, labels_fit={labels_fit}")
+        passed = passed and ir_equal and resolution_equal and labels_fit
+    print(f"rename {spec}: {'PASS' if passed else 'FAIL'}")
+    return passed
+
+
+def renamed_ir(modules, source_map, sites, old, new, target_key, owner, path):
+    """The before-IR with the rename applied: each site's name, opcode, import
+    name or match label, the definition's name, and for a constructor its
+    generated body and its field in the sum type."""
+    modules = json.loads(json.dumps(modules))
+    key_of = lambda node_id: (path, source_map["map"][str(node_id)][1]["index"])
+    for node in [node for group in nodes(modules, collections.defaultdict(list)).values() for node in group]:
+        if node.get("kind") in ("typedef", "def") and node.get("name") == old and key_of(node["id"]) == target_key:
+            if kind_of(node) == "constructor":
+                rename_constructor_body(node["expr"], old, new)
+        written = sites.get(node["id"])
+        for field in ("name", "opcode", "defName", "value"):
+            if written and node.get(field) == written:
+                node[field] = written[: -len(old)] + new
+        if node.get("kind") == "typedef" and key_of(node["id"]) == owner:
+            for field in node["type"]["fields"]["fields"]:
+                if field["fieldName"] == old:
+                    field["fieldName"] = new
+    return modules
+
+
+def rename_constructor_body(tree, old, new):
+    """quint generates `variant("Old", __OldParam)` as a constructor's body."""
+    if isinstance(tree, dict):
+        if tree.get("kind") == "str" and tree.get("value") == old:
+            tree["value"] = new
+        if tree.get("name") == f"__{old}Param":
+            tree["name"] = f"__{new}Param"
+        for value in tree.values():
+            rename_constructor_body(value, old, new)
+    elif isinstance(tree, list):
+        for value in tree:
+            rename_constructor_body(value, old, new)
+
+
 LIBRARY = """module library {
   type Config = { amount: int, tag: str }
   type Verdict = Accepted | Refused(int)
@@ -346,8 +569,90 @@ CASES = {
 }
 
 
-def selfcheck():
+SHOP = """module shop {
+  type Config = { amount: int, tag: str }
+  type Verdict = Accepted | Refused(int)
+  pure val zero: int = 0
+  pure def judge(config: Config): Verdict = if (config.amount > zero) Accepted else Refused(config.amount)
+  pure def code(verdict: Verdict): int = match verdict { | Accepted => zero | Refused(amount) => amount }
+}
+"""
+BUYER = """module buyer {
+  import shop.* from "./shop"
+  pure val config: Config = { amount: zero, tag: "buyer" }
+  pure val verdicts: Set[Verdict] = Set(Accepted, Refused(2))
+  pure def score(verdict: Verdict): int = match verdict { | Refused(amount) => amount | _ => zero }
+}
+"""
+NAMED_BUYER = """module named_buyer {
+  import shop.Config from "./shop"
+  import shop.zero from "./shop"
+  pure val config: Config = { amount: zero, tag: "named" }
+}
+"""
+ALIASED_BUYER = """module aliased_buyer {
+  import shop as s from "./shop"
+  type Local = Refused | Kept
+  pure val config: s::Config = { amount: s::zero, tag: "aliased" }
+  pure def code(verdict: s::Verdict): int = match verdict { | Accepted => 0 | Refused(amount) => amount }
+  pure def local(choice: Local): int = match choice { | Refused => 1 | Kept => 2 }
+  pure val refused: s::Verdict = s::Refused(1)
+}
+"""
+TRACE = '{"vars":["v"],"states":[{"v":{"tag":"Accepted","value":{"#tup":[]}}}]}'
+# Each rename in order, whether it must pass, and the text each file must read as after them all.
+RENAMES = [("shop::Config=Settings", True), ("shop::zero=origin", True), ("shop::Refused=Rejected", True),
+           ("shop::Verdict=Outcome", True), ("shop::Accepted=Taken", False)]
+RENAMED = {
+    "shop.qnt": {
+        "type definition": "type Settings = {",
+        "val definition": "pure val origin: int = 0",
+        "constructor and sum type definitions": "type Outcome = Accepted | Rejected(int)",
+        "uses in the defining module": "judge(config: Settings): Outcome = if (config.amount > origin) Accepted else Rejected(config.amount)",
+        "match labels in the defining module": "| Accepted => origin | Rejected(amount) => amount }",
+    },
+    "buyer.qnt": {
+        "star-imported type and val": 'config: Settings = { amount: origin, tag: "buyer" }',
+        "constructor used as a value": "Set(Accepted, Rejected(2))",
+        "match label next to a default": "| Rejected(amount) => amount | _ => origin }",
+    },
+    "named_buyer.qnt": {
+        "named imports": 'import shop.Settings from "./shop"\n  import shop.origin from "./shop"',
+        "named uses": 'config: Settings = { amount: origin, tag: "named" }',
+    },
+    "aliased_buyer.qnt": {
+        "aliased type and val": 'config: s::Settings = { amount: s::origin, tag: "aliased" }',
+        "aliased constructor and sum type": "refused: s::Outcome = s::Rejected(1)",
+        "match labels over the aliased type": "| Accepted => 0 | Rejected(amount) => amount }",
+        "another type's constructor and labels stay": "type Local = Refused | Kept",
+        "another type's match labels stay": "| Refused => 1 | Kept => 2 }",
+    },
+}
+
+
+def selfcheck_rename():
     passed = True
+    with tempfile.TemporaryDirectory(prefix="qualify-rename-") as scratch:
+        for name, source in [("shop.qnt", SHOP), ("buyer.qnt", BUYER), ("named_buyer.qnt", NAMED_BUYER),
+                             ("aliased_buyer.qnt", ALIASED_BUYER), ("traces/run.itf.json", TRACE)]:
+            (Path(scratch) / name).parent.mkdir(exist_ok=True)
+            (Path(scratch) / name).write_text(source)
+        for spec, must_pass in RENAMES:
+            if rename(scratch, spec, [Path(scratch) / "traces"]) != must_pass:
+                print(f"selfcheck miss: rename {spec} should {'pass' if must_pass else 'be refused'}")
+                passed = False
+        for name, expected in RENAMED.items():
+            text = (Path(scratch) / name).read_text()
+            for kind, fragment in expected.items():
+                if fragment not in text:
+                    print(f"selfcheck miss: {name}: {kind}: want {fragment!r}")
+                    passed = False
+            print(text, end="")
+    return passed
+
+
+def selfcheck():
+    passed = selfcheck_rename()
     with tempfile.TemporaryDirectory(prefix="qualify-selfcheck-") as scratch:
         (Path(scratch) / "library.qnt").write_text(LIBRARY)
         for name, (source, expected) in CASES.items():
@@ -387,4 +692,8 @@ if __name__ == "__main__":
         sys.exit(count(files))
     if mode == "selfcheck":
         sys.exit(selfcheck())
+    if mode == "rename":
+        dry, specs = "--dry" in sys.argv[2:], [spec for spec in sys.argv[2:] if spec != "--dry"]
+        traces = [REPO / "models" / "traces", REPO / "models" / "board"]
+        sys.exit(0 if all([rename(REPO / "models", spec, traces, dry) for spec in specs]) else 1)
     sys.exit(__doc__)

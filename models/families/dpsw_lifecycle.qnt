@@ -79,7 +79,7 @@ module dpsw_lifecycle {
   // (DPSW-I10, dpsw-typestate task 1.2). mem_size and max_meters_per_if are the two
   // unobservable fields (baseline: mem_size untouched, max_meters_per_if
   // fetched and never printed) the census signature drops.
-  type CreateCfg = {
+  type DpswCreate = {
     numIfs: int,                   // --num-ifs 1..65535 (immutable port count)
     options: Set[DpswOpt],         // --options (the 7-flag vocabulary)
     maxVlans: int,                 // --max-vlans 0(MC default)..65535
@@ -98,7 +98,7 @@ module dpsw_lifecycle {
   //      "Kernel-side behavior"/"Intent mapping"; V-DPSW-4 rev 1 banked) ----
 
   // The control interface is enabled unless CTRL_IF_DIS is set.
-  pure def ctrlIfEnabled(cfg: CreateCfg): bool = not(cfg.options.contains(CtrlIfDis))
+  pure def ctrlIfEnabled(cfg: DpswCreate): bool = not(cfg.options.contains(CtrlIfDis))
 
   // DPSW-I1 — the kernel driver (fsl_dpaa2_switch) binds only a dpsw whose
   // control interface is enabled, whose flooding AND broadcast domains are
@@ -106,7 +106,7 @@ module dpsw_lifecycle {
   // num_ifs). All four fields are immutable, so this is a create-time
   // typestate predicate, not a tunable — the Apalache encoding
   // dpsw-typestate task 1.3 marks.
-  pure def kernelBindable(cfg: CreateCfg): bool = and {
+  pure def kernelBindable(cfg: DpswCreate): bool = and {
     ctrlIfEnabled(cfg),
     cfg.floodingCfg == FloodingPerFdb,
     cfg.broadcastCfg == BroadcastPerFdb,
@@ -118,7 +118,7 @@ module dpsw_lifecycle {
   // default"). The vendor recipe is NOT an oracle (same law as DPDMUX-I2):
   // its default contradicts the only in-corpus consumer, so it is a refused
   // shape for kernel-steered intent, never a created switch.
-  pure def isVendorRecipeShape(cfg: CreateCfg): bool = and {
+  pure def isVendorRecipeShape(cfg: DpswCreate): bool = and {
     cfg.floodingCfg == FloodingPerVlan,
     cfg.broadcastCfg == BroadcastPerObject,
   }
@@ -159,7 +159,7 @@ module dpsw_lifecycle {
   // (DPSW-I2), any other DPSW-I1 violation is the general unbindable refusal,
   // and only a kernel-bindable cfg is accepted. Create is the single writer,
   // so Accepted ⟹ kernelBindable holds by construction (BindableByConstruction).
-  pure def classify(cfg: CreateCfg): Outcome =
+  pure def classify(cfg: DpswCreate): Outcome =
     if (isVendorRecipeShape(cfg)) Refused(VendorRecipeShape)
     else if (not(kernelBindable(cfg))) Refused(UnbindableCfg)
     else Accepted
@@ -188,14 +188,14 @@ module dpsw_lifecycle {
 
   // A created switch: its immutable cfg, its phase, and whether MC-default
   // state (VLAN 1, FDB 0) still stands — dismantled by the bind-time reset.
-  type SwitchData = { cfg: CreateCfg, phase: SwitchPhase, mcDefaults: bool }
+  type SwitchData = { cfg: DpswCreate, phase: SwitchPhase, mcDefaults: bool }
 
   type DpswState = Absent | Switch(SwitchData)
 
   // What the last recorded outcome was judged on, so a trace says which cfg
   // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.6).
   // CreateAttempt beside a refused create; NoAttempt beside every other outcome.
-  type Attempt = NoAttempt | CreateAttempt(CreateCfg)
+  type Attempt = NoAttempt | CreateAttempt(DpswCreate)
 
   type World = {
     dpsw: DpswState,
@@ -222,7 +222,7 @@ module dpsw_lifecycle {
   // name with nothing created and the cfg recorded (DPSW-I1/I2). No repair
   // transition exists — the cfg is immutable, so drift is destroy-and-recreate
   // (baseline "Attribute mutability").
-  action createAt(cfg: CreateCfg): bool = all {
+  action createAt(cfg: DpswCreate): bool = all {
     world.dpsw == Absent,
     match classify(cfg) {
       | Accepted =>
@@ -305,7 +305,7 @@ module dpsw_lifecycle {
 
   // The one kernel-bindable shape (baseline "Intent mapping"/README_DPSW):
   // 2 ports, ctrl-if enabled, PER_FDB flooding+broadcast, max_fdbs = num_ifs.
-  pure val BINDABLE_CFG: CreateCfg = {
+  pure val BINDABLE_CFG: DpswCreate = {
     numIfs: 2,
     options: Set(),                // ctrl-if enabled (CTRL_IF_DIS absent)
     maxVlans: 16, maxFdbs: 2, maxFdbEntries: 1024,
@@ -318,23 +318,23 @@ module dpsw_lifecycle {
 
   // A 4-port sibling (distinct num_ifs, max_fdbs raised to stay bindable) —
   // the census's second signature.
-  pure val BINDABLE4_CFG: CreateCfg =
+  pure val BINDABLE4_CFG: DpswCreate =
     BINDABLE_CFG.with("numIfs", 4).with("maxFdbs", 4)
 
   // The ls-addsw default shape: PER_VLAN flooding + PER_OBJECT broadcast
   // (DPSW-I2).
-  pure val VENDOR_RECIPE_CFG: CreateCfg =
+  pure val VENDOR_RECIPE_CFG: DpswCreate =
     BINDABLE_CFG.with("floodingCfg", FloodingPerVlan).with("broadcastCfg", BroadcastPerObject)
 
   // ctrl-if disabled: DPSW-I1 violated on the control-interface clause.
-  pure val NO_CTRLIF_CFG: CreateCfg =
+  pure val NO_CTRLIF_CFG: DpswCreate =
     BINDABLE_CFG.with("options", Set(CtrlIfDis))
 
   // max_fdbs below num_ifs: DPSW-I1 violated on the per-port FDB clause.
-  pure val FEW_FDBS_CFG: CreateCfg =
+  pure val FEW_FDBS_CFG: DpswCreate =
     BINDABLE_CFG.with("numIfs", 4).with("maxFdbs", 2)
 
-  pure val CFG_DRAWS: Set[CreateCfg] =
+  pure val CFG_DRAWS: Set[DpswCreate] =
     Set(BINDABLE_CFG, BINDABLE4_CFG, VENDOR_RECIPE_CFG, NO_CTRLIF_CFG, FEW_FDBS_CFG)
 
   // ---- nondet wrappers ----
@@ -552,7 +552,7 @@ module dpsw_lifecycle {
     floodingCfg: FloodingCfg, broadcastCfg: BroadcastCfg,
   }
 
-  pure def observableSigOf(cfg: CreateCfg): ObservableSig = {
+  pure def observableSigOf(cfg: DpswCreate): ObservableSig = {
     numIfs: cfg.numIfs, options: cfg.options,
     maxVlans: cfg.maxVlans, maxFdbs: cfg.maxFdbs, maxFdbEntries: cfg.maxFdbEntries,
     fdbAgingTime: cfg.fdbAgingTime, maxFdbMcGroups: cfg.maxFdbMcGroups,
@@ -569,7 +569,7 @@ module dpsw_lifecycle {
   // Observable-subset drift: an unobservable face is no drift judged; an
   // observed signature equal to the desired projection is no drift; any other
   // is drift (the destroy+create disruption read off the two multisets).
-  pure def classifyObservableMismatch(desired: CreateCfg, face: ObservedFace): bool =
+  pure def classifyObservableMismatch(desired: DpswCreate, face: ObservedFace): bool =
     match face {
       | SigUnobservable => false
       | SigObserved(sig) => sig != observableSigOf(desired)

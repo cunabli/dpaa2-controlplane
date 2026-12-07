@@ -1,7 +1,7 @@
 // The dpseci create-option surface as a sum-typed state machine — the
 // isomorphic twin (ADR-0002 §3, quint-is-the-spec) of the Rust typestates
 // the dpseci-typestate change grows, on the dpni_lifecycle reference. This
-// module hosts the whole create surface — the option types, CreateCfg, the
+// module hosts the whole create surface — the option types, DpseciCfg, the
 // congestion birth capability — plus the stateful create/destroy machine,
 // the restool-layer refusal surface, and the named invariants (the types
 // sit here, not in `module dpseci`, so their generic names do not collide
@@ -65,7 +65,7 @@ module dpseci_lifecycle {
   // verb exists on the family surface (DPSECI-I1 by construction). restool
   // drives one --num-queues for both tx and rx, and --priorities is a vector
   // whose length must equal the queue count, each entry 1..8.
-  type CreateCfg = {
+  type DpseciCfg = {
     options: OptionMask,
     numQueues: int,          // 1..DPSECI_MAX_QUEUE_NUM (16)
     priorities: List[int],   // length == numQueues, each 1..8
@@ -76,7 +76,7 @@ module dpseci_lifecycle {
   // only when the object has HAS_CG; without it the kernel consumer runs with
   // no backpressure at all). The backstop is a pure function of the create
   // options and nothing else — no transition can mint or drop it.
-  pure def congestionBackstop(cfg: CreateCfg): bool =
+  pure def congestionBackstop(cfg: DpseciCfg): bool =
     cfg.options.flags.contains(HasCg)
 
   // ---- the restool-layer envelope (baseline "Option inventory"; V-DPSECI-1
@@ -109,7 +109,7 @@ module dpseci_lifecycle {
   // The restool parser's verdict on a cfg, refused before any MC command. The
   // queue envelope is checked first, then the count match, then the per-entry
   // range — the order restool's own parse follows.
-  pure def classify(cfg: CreateCfg): Outcome =
+  pure def classify(cfg: DpseciCfg): Outcome =
     if (not(inQueueRange(cfg.numQueues)))
       Refused(QueueCountOutOfRange)
     else if (cfg.priorities.length() != cfg.numQueues)
@@ -121,12 +121,12 @@ module dpseci_lifecycle {
 
   // ---- state ----
 
-  type DpseciState = Absent | Created(CreateCfg)
+  type DpseciState = Absent | Created(DpseciCfg)
 
   // What the last recorded outcome was judged on, so a trace says which cfg
   // was refused, not only the verdict (bead dpaa2-controlplane-t799.8.5).
   // CreateAttempt beside a refused create; NoAttempt beside every other outcome.
-  type Attempt = NoAttempt | CreateAttempt(CreateCfg)
+  type Attempt = NoAttempt | CreateAttempt(DpseciCfg)
 
   type World = {
     dpseci: DpseciState,
@@ -143,7 +143,7 @@ module dpseci_lifecycle {
   // The create face: accepted only when the restool parser accepts the cfg,
   // else refused by name with nothing created and the cfg recorded (baseline
   // V-DPSECI-1 rev 1).
-  action createAt(cfg: CreateCfg): bool = all {
+  action createAt(cfg: DpseciCfg): bool = all {
     world.dpseci == Absent,
     match classify(cfg) {
       | Accepted =>
@@ -180,7 +180,7 @@ module dpseci_lifecycle {
     range(0, count).foldl([], (acc, _) => acc.append(value))
 
   // The kernel-container dpseci: 16 queues, all priorities 1, HAS_CG only.
-  pure val KERNEL_CFG: CreateCfg = {
+  pure val KERNEL_CFG: DpseciCfg = {
     options: { flags: Set(HasCg), escapes: Set() },
     numQueues: 16,
     priorities: uniformPriorities(16, 1),
@@ -188,22 +188,22 @@ module dpseci_lifecycle {
 
   // The production VPP child dpseci: 8 queues, all priorities 2, all three
   // vendor-default option bits.
-  pure val PRODUCTION_CFG: CreateCfg = {
+  pure val PRODUCTION_CFG: DpseciCfg = {
     options: { flags: Set(HasCg, HasOpr, OprShared), escapes: Set() },
     numQueues: 8,
     priorities: uniformPriorities(8, 2),
   }
 
   // The production shape without HAS_CG: the DPSECI-I4 without-backstop pair.
-  pure val NO_CG_CFG: CreateCfg =
+  pure val NO_CG_CFG: DpseciCfg =
     PRODUCTION_CFG.with("options", { flags: Set(HasOpr, OprShared), escapes: Set() })
 
   // A cfg carrying an unknown firmware bit as a raw escape (0x100), to witness
   // provenance: the escape rides the mask attributed, never merged into flags.
-  pure val RAW_ESCAPE_CFG: CreateCfg =
+  pure val RAW_ESCAPE_CFG: DpseciCfg =
     PRODUCTION_CFG.with("options", { flags: Set(HasCg), escapes: Set(RawBits(256)) })
 
-  pure val CFG_DRAWS: Set[CreateCfg] = Set(
+  pure val CFG_DRAWS: Set[DpseciCfg] = Set(
     KERNEL_CFG,
     PRODUCTION_CFG,
     NO_CG_CFG,
@@ -387,7 +387,7 @@ module dpseci_lifecycle {
   // The projection that drops priorities (dpseci-typestate design D9: drift is judged over the
   // observable subset only; the adapter never invents an unobserved value,
   // ADR-0018). The Rust core mirrors this projection (ADR-0002 §3).
-  pure def observableSigOf(cfg: CreateCfg): ObservableSig =
+  pure def observableSigOf(cfg: DpseciCfg): ObservableSig =
     { numQueues: cfg.numQueues, options: cfg.options }
 
   // One object's read-back face, the Rust DpseciPortalReadout twin (ADR-0002
@@ -400,7 +400,7 @@ module dpseci_lifecycle {
   // Observable-subset drift: an unobservable face is no drift judged (ADR-0018); an observed
   // signature equal to the desired projection is no drift; any other is drift — the plan renders
   // it as the destroy+create disruption of dpseci-typestate design D5.
-  pure def classifyObservableMismatch(desired: CreateCfg, face: ObservedFace): bool =
+  pure def classifyObservableMismatch(desired: DpseciCfg, face: ObservedFace): bool =
     match face {
       | SigUnobservable => false
       | SigObserved(sig) => sig != observableSigOf(desired)

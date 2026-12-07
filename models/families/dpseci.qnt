@@ -6,7 +6,7 @@
 //
 // The dpseci_lifecycle module (dpseci_lifecycle.qnt) grows the stub into the ADR-0019 P2
 // configured-object shape, on the models/families/dpni.qnt reference idiom
-// (closed opt enum + raw escape + OptionMask + CreateCfg, then the
+// (closed opt enum + raw escape + OptionMask + DpniCfg, then the
 // restool refusal surface, create/destroy machine, and directed runs).
 // dpseci is simpler than dpni: no profile/derivation table lives in the
 // model (priorities and option derivation are a Rust-phase concern,
@@ -15,7 +15,7 @@
 // dpni — whose option surface lives in `module dpni` because
 // intent/derive.qnt imports it — dpseci's create-surface types sit in
 // `dpseci_lifecycle`: no external module consumes them, and the generic
-// names (CreateCfg, OptionMask, RawEscape, MC_VOCABULARY, HasOpr) would
+// names (OptionMask, RawEscape, MC_VOCABULARY, HasOpr) would
 // collide with dpni's in `params.qnt`, which imports every family with `.*`.
 // `module dpseci` therefore stays the thin params face the corpus imports.
 //

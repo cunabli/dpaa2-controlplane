@@ -31,7 +31,7 @@ use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask, RawEscape, Refusal};
 use crate::itf::{field, num, set_items, tag};
 
 /// The frozen dpseci create block as reported fields (`dpseci_lifecycle.qnt` `dpseci_lifecycle`
-/// `type CreateCfg`): the options mask, the single queue count driving both tx and rx, and the
+/// `type DpseciCfg`): the options mask, the single queue count driving both tx and rx, and the
 /// per-queue priorities. These are the inputs `DpseciCfg::new` judges; the replay runs that
 /// judgment itself (the adapter does not pre-validate).
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -49,7 +49,7 @@ pub struct RawCfg {
 pub enum DpseciPhase {
     /// No dpseci — the `Absent` state (`init`, a destroyed object, or a refused create).
     Absent,
-    /// A created dpseci and its reported create block (`Created(CreateCfg)`).
+    /// A created dpseci and its reported create block (`Created(DpseciCfg)`).
     Created(RawCfg),
 }
 
@@ -99,7 +99,7 @@ fn option_mask(v: &Value) -> Result<OptionMask, String> {
     Ok(mask)
 }
 
-/// The reported create block (`dpseci_lifecycle.qnt` `type CreateCfg`) as a [`RawCfg`]. A priority that
+/// The reported create block (`dpseci_lifecycle.qnt` `type DpseciCfg`) as a [`RawCfg`]. A priority that
 /// does not fit a byte fails the decode — a loud model↔core divergence.
 fn raw_cfg(v: &Value) -> Result<RawCfg, String> {
     let priorities = field(v, "priorities")?
