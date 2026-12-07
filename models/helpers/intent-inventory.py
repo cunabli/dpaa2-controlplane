@@ -21,6 +21,7 @@ census.
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
@@ -136,9 +137,13 @@ def main() -> None:
     ap.add_argument("--snapshot", type=Path,
                     default=REPO / "models/board/baselines/reference.json")
     ap.add_argument("--out", type=Path, default=REPO / "models/intent/inventory.qnt")
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; fail when a rerun differs from --out")
     args = ap.parse_args()
-    snapshot = json.loads(args.snapshot.read_text())
-    args.out.write_text(render(snapshot))
+    text = render(json.loads(args.snapshot.read_text()))
+    if args.check:
+        sys.exit(0 if args.out.read_text() == text else f"{args.out.relative_to(REPO)} differs from a rerun")
+    args.out.write_text(text)
     print(f"wrote {args.out.relative_to(REPO)}")
 
 
