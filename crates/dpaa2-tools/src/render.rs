@@ -586,6 +586,17 @@ pub fn render_admission_refusal(refusals: &[AdmissionRefusal]) -> String {
     out
 }
 
+/// Renders a gate refusal in the operator voice of the stage that refused: the compile
+/// refusals, the completeness guard's one line, or the admission refusals.
+#[must_use]
+pub fn render_gate_refusal(refusal: &crate::GateRefusal) -> String {
+    match refusal {
+        crate::GateRefusal::Compile(refusals) => render_refusals(refusals),
+        crate::GateRefusal::Incomplete(refusal) => format!("refused: {refusal}\n"),
+        crate::GateRefusal::Admission(refusals) => render_admission_refusal(refusals),
+    }
+}
+
 /// Renders the read-only `status --detail` link and obligation rows (cross-dprc-links task 5.5;
 /// provisioning-cli delta req 3): one row per dpni↔dpni link — endpoints and connection state from
 /// `dprc_get_connection` — and one per standing child-keyed obligation. Display-only: an

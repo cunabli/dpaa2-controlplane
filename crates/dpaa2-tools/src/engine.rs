@@ -3856,8 +3856,6 @@ mod tests {
                     required: req,
                 })
             );
-            let text = crate::render::render_pool_drift(&compiled.plan, &drift);
-            assert!(text.contains("reboot-required"), "{text}");
         }
 
         /// Root drawn-ness is unobservable, so a requirement below draw NEVER refuses at root — the below-draw refusal is child-scoped (ADR-0020 decision 3).
@@ -3878,9 +3876,19 @@ mod tests {
 
             let drift = plan_pools(&compiled.plan, &mc).unwrap();
             assert!(drift.shrink_refusal().is_none(), "root raises no refusal");
-            let text = crate::render::render_pool_drift(&compiled.plan, &drift);
-            assert!(!text.contains("REFUSED"), "{text}");
-            assert!(text.contains("reboot-required"), "{text}");
+            let dpbp = drift
+                .families
+                .iter()
+                .find(|f| f.family == PoolFamily::Dpbp)
+                .expect("dpbp drift");
+            assert_eq!(
+                dpbp.residue(),
+                PoolDisposition::RebootRequired(dpaa2_api::families::pool_lifecycle::PoolResidue {
+                    family: PoolFamily::Dpbp,
+                    observed: req + 1,
+                    required: req,
+                })
+            );
         }
 
         #[test]
@@ -3919,10 +3927,16 @@ mod tests {
                 mc.observe_pool(None, Family::Dpbp).unwrap(),
                 [] as [dpaa2_api::families::pool_lifecycle::ObservedPoolObject; 0]
             );
-            // The render names the pass and the families.
-            let text = crate::render::render_pool_drift(&compiled.plan, &drift);
-            assert!(text.contains("root pool convergence"), "{text}");
-            assert!(text.contains("dpio seats"), "{text}");
+            // The drift covers the trio families and the dpio seats.
+            assert_eq!(
+                drift.families.iter().map(|f| f.family).collect::<Vec<_>>(),
+                POOL_TRIO
+            );
+            assert_eq!(drift.dpio_observed, 0);
+            assert_eq!(
+                drift.dpio_required,
+                derived_seats(&compiled.plan, &Container::Root)
+            );
         }
 
         #[test]
@@ -3951,8 +3965,6 @@ mod tests {
                 "no create/destroy verb reached the board: {:?}",
                 mc.audit()
             );
-            let text = crate::render::render_admission_refusal(&refusals);
-            assert!(text.contains("refused: pool"), "{text}");
         }
 
         #[test]
@@ -5145,8 +5157,7 @@ mod tests {
                     headroom: 0,
                 }])
             );
-            let text = crate::render::render_admission(&admission);
-            assert!(text.contains("dpmcp draw=1 headroom=0 [refused]"), "{text}");
+            assert_eq!(admission.draw.pool.get(&Family::Dpmcp), Some(&1));
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
@@ -5422,11 +5433,6 @@ mod tests {
                 headroom: 1,
             };
             assert!(admission.verdict.as_ref().unwrap_err().contains(&refused));
-            let text = crate::render::render_admission(&admission);
-            assert!(
-                text.contains("  mc-global dpbp draw=4 headroom=1 [refused]"),
-                "{text}"
-            );
             assert!(mc.audit().is_empty(), "no verb reached the board");
         }
 
@@ -5437,12 +5443,12 @@ mod tests {
             let mc = fresh_board_with_bp_free(0);
             let (admission, _drift, _switches) = plan_admission(&c.plan, &mc).unwrap();
             assert!(!admission.draw.pool.contains_key(&Family::Dpbp));
-            let text = crate::render::render_admission(&admission);
-            assert!(
-                text.contains("  mc-global dpbp draw=3 headroom=0 [refused]"),
-                "{text}"
-            );
-            assert!(!text.contains("  dpbp draw="), "{text}");
+            let refused = AdmissionRefusal::GlobalPool {
+                family: Family::Dpbp,
+                draw: 3,
+                headroom: 0,
+            };
+            assert!(admission.verdict.as_ref().unwrap_err().contains(&refused));
         }
 
         // Scenario: a fresh board plans companion → create → uplink → downlinks → plug, dispatched in that order.

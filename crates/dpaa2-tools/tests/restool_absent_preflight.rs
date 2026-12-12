@@ -21,7 +21,7 @@ use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, ContainerOutcome, ConvergeConfig, PruneOutcome};
-use dpaa2_tools::render;
+use dpaa2_tools::{Gate, render};
 
 /// The suite under preflight.
 const SUITE: &str = include_str!("../../../models/board/V-HAL-1/V-HAL-1.sh");
@@ -59,10 +59,13 @@ const CPUS: u32 = 16;
 
 fn compile_on(mc: &FakeBackend, toml: &str) -> Compiled {
     let intent = dpaa2_config::parse_str(toml).expect("the operand parses");
-    dpaa2_tools::ensure_gate(mc, intent)
-        .expect("the fake reads")
-        .expect("compile and admission pass")
-        .1
+    match dpaa2_tools::ensure_gate(mc, intent).expect("the fake reads") {
+        Gate::Admitted(_intent, compiled) => compiled,
+        Gate::Refused(refusal) => panic!(
+            "compile and admission pass:\n{}",
+            render::render_gate_refusal(&refusal)
+        ),
+    }
 }
 
 fn disruptive(prune: bool) -> ConvergeConfig {

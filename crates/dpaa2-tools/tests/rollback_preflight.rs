@@ -46,6 +46,7 @@ use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::plan::rollback::{ActuationRecord, FailurePolicy, Residue};
 use dpaa2_api::plan::rollback_exec::{FailureDisposition, RollbackReport};
 use dpaa2_api::testkit::ref_inventory;
+use dpaa2_tools::Gate;
 use dpaa2_tools::engine::Admission;
 
 const CPUS: u32 = 16;
@@ -609,6 +610,17 @@ fn operand() -> Intent {
     dpaa2_config::parse_str(&toml).expect("parse the operand")
 }
 
+/// The compiled operand a gate admitted, else a panic naming `what` beside the rendered refusal.
+fn admitted(gate: Result<Gate, Error>, what: &str) -> dpaa2_api::intent::refuse::Compiled {
+    match gate.expect("the board reads") {
+        Gate::Admitted(_intent, compiled) => compiled,
+        Gate::Refused(refusal) => panic!(
+            "{what}:\n{}",
+            dpaa2_tools::render::render_gate_refusal(&refusal)
+        ),
+    }
+}
+
 /// Step-1 preflight through the CLI's own stages (compile on the live inventory, then
 /// admission): the rev-10 staged board admits and renders the rows the suite seds, with drain
 /// room on both ledgers (results/V-ROLLBACK-1-rev10 step-0-show-dprc1.txt, pool-baseline.txt).
@@ -618,9 +630,10 @@ fn the_rev10_step1_dry_run_admits_with_drain_room_on_both_ledgers() {
         include_str!("../../../models/board/V-ROLLBACK-1/record/step-0-show-dprc1.txt"),
         include_str!("../../../models/board/V-ROLLBACK-1/record/pool-baseline.txt"),
     );
-    let (_intent, compiled) = dpaa2_tools::compile_on_board(&mc, operand())
-        .expect("the board reads")
-        .unwrap_or_else(|refusal| panic!("step 1 compiles on the staged board:\n{refusal}"));
+    let compiled = admitted(
+        dpaa2_tools::compile_on_board(&mc, operand()),
+        "step 1 compiles on the staged board",
+    );
     let (admission, _drift, _switches) =
         dpaa2_tools::engine::plan_admission(&compiled.plan, &mc).expect("admission judges");
     let text = format!(
@@ -663,9 +676,11 @@ fn the_rev10_step4_rerun_refuses_at_admission_in_the_global_voice() {
         include_str!("../../../models/board/V-ROLLBACK-1/record/step-3-show-dprc1.txt"),
         include_str!("../../../models/board/V-ROLLBACK-1/record/pool-post.txt"),
     );
-    let refusal = dpaa2_tools::ensure_gate(&mc, operand())
-        .expect("the board reads")
-        .expect_err("step 4 refuses before any verb");
+    let Gate::Refused(refusal) = dpaa2_tools::ensure_gate(&mc, operand()).expect("the board reads")
+    else {
+        panic!("step 4 refuses before any verb");
+    };
+    let refusal = dpaa2_tools::render::render_gate_refusal(&refusal);
     assert!(!refusal.contains("compilation refused"), "{refusal}");
     assert!(
         refusal.lines().any(|l| l == STEP4_GLOBAL_REFUSAL),
@@ -716,9 +731,10 @@ fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
             },
         );
     }
-    let (_intent, recompiled) = dpaa2_tools::compile_on_board(&mc, operand())
-        .expect("the board reads")
-        .unwrap_or_else(|refusal| panic!("the converged intent compiles:\n{refusal}"));
+    let recompiled = admitted(
+        dpaa2_tools::compile_on_board(&mc, operand()),
+        "the converged intent compiles",
+    );
     let (admission, _drift, _switches) =
         dpaa2_tools::engine::plan_admission(&recompiled.plan, &mc).expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);

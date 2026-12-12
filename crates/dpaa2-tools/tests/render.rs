@@ -11,7 +11,12 @@ use dpaa2_api::core::inventory::{
 };
 use dpaa2_api::core::model::{DpmacId, DprcId, MacMode, ObjectRef};
 use dpaa2_api::families::dpdmux::Refusal;
+use dpaa2_api::families::dpio::derived_seats;
+use dpaa2_api::families::pool_lifecycle::{
+    ObservedPoolObject, PoolFamily, RawLabel, derived_requirement,
+};
 use dpaa2_api::intent::compiled::Attributes;
+use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::intent::refuse::{Compiled, compile};
 use dpaa2_api::intent::{
     Crypto, Dataplane, Extra, Fabric, Intent, Isolation, Member, Port, SharedUplink, Switching,
@@ -20,9 +25,11 @@ use dpaa2_api::intent::{
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, plan_shared_uplink};
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
+use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, DemuxVerdict, DemuxWork};
 use dpaa2_tools::render::{
-    render_demuxes, render_dry_run, render_links, render_refusals, render_switches,
+    render_admission, render_admission_refusal, render_demuxes, render_dry_run, render_links,
+    render_pool_drift, render_refusals, render_switches,
 };
 
 const RESERVED_17: &str = "ADR-0003 §3: management plane (dpni.0)";
@@ -552,4 +559,171 @@ fn refusal_reserved_anchor() {
     };
     let refusals = compile(&intent, &inventory()).expect_err("intent must be refused");
     insta::assert_snapshot!(render_refusals(&refusals));
+}
+
+// ---- the pool-drift and admission voices (moved from the engine unit tests, nested-cli task 1.2.1) ----
+
+/// The reserved kernel tenant terminating one 25G port on the reference inventory: the plan
+/// carries a real per-family root pool requirement.
+fn kernel_plan() -> Compiled {
+    let intent = Intent {
+        tenants: vec![kernel_tenant(16)],
+        ports: vec![port("lan0", 4, 25_000, "kernel")],
+        ..Intent::empty()
+    };
+    compile(&intent, &ref_inventory(16)).expect("kernel intent compiles")
+}
+
+/// The kernel steers `up0` over dpmac.7 for itself and the `vpp` poll-mode tenant on the
+/// reference inventory, so the demux lives in root.
+fn kernel_steered_plan() -> Compiled {
+    let vpp = Tenant {
+        max_cores: 8,
+        ..poll("vpp")
+    };
+    let intent = Intent {
+        tenants: vec![kernel_tenant(16), vpp],
+        ports: vec![Port {
+            tenant: TenantRef::Kernel,
+            mac_mode: MacMode::default(),
+            ..port("p7", 7, 10_000, "kernel")
+        }],
+        shared_uplinks: vec![SharedUplink {
+            name: "up0".into(),
+            steered_by: "kernel".into(),
+            uplink: "p7".into(),
+            consumers: vec!["kernel".into(), "vpp".into()],
+            renamed: None,
+        }],
+        ..Intent::empty()
+    };
+    compile(&intent, &ref_inventory(16)).expect("the shared-uplink intent compiles")
+}
+
+/// `n` plugged root objects of `family` wearing `label`, drawn or not.
+fn seed_root(mc: FakeBackend, family: Family, n: i64, label: &str, drawn: bool) -> FakeBackend {
+    (0..u32::try_from(n).unwrap()).fold(mc, |mc, ordinal| {
+        mc.with_pool_object(
+            DprcId::ROOT,
+            ObservedPoolObject {
+                object: ObjectRef::new(family, ordinal),
+                label: RawLabel::from(label),
+                plugged: true,
+                drawn,
+            },
+        )
+    })
+}
+
+/// A fresh reference board whose bp row reads `free`.
+fn board_with_bp_free(free: i64) -> FakeBackend {
+    let mut inventory = ref_inventory(16);
+    inventory
+        .ceilings
+        .insert(Family::Dpbp, Ceiling::Counted(free));
+    FakeBackend::new().with_inventory(inventory)
+}
+
+/// A root managed surplus renders as reboot-required residue (ADR-0020).
+#[test]
+fn a_root_managed_surplus_renders_reboot_required() {
+    let compiled = kernel_plan();
+    let required = derived_requirement(&compiled.plan, &Container::Root, PoolFamily::Dpbp);
+    let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+    let mc = seed_root(mc, Family::Dpbp, required + 2, "kernel", false);
+    let drift = engine::plan_pools(&compiled.plan, &mc).unwrap();
+    let text = render_pool_drift(&compiled.plan, &drift);
+    assert!(text.contains("reboot-required"), "{text}");
+}
+
+/// A drawn root surplus is residue, never a below-draw refusal (ADR-0020 decision 3).
+#[test]
+fn a_drawn_root_surplus_renders_residue_not_a_refusal() {
+    let compiled = kernel_plan();
+    let required = derived_requirement(&compiled.plan, &Container::Root, PoolFamily::Dpbp);
+    let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+    let mc = seed_root(mc, Family::Dpbp, required + 1, "kernel", true);
+    let drift = engine::plan_pools(&compiled.plan, &mc).unwrap();
+    let text = render_pool_drift(&compiled.plan, &drift);
+    assert!(!text.contains("REFUSED"), "{text}");
+    assert!(text.contains("reboot-required"), "{text}");
+}
+
+/// The read-only pool drift names the pass and the dpio seats.
+#[test]
+fn the_pool_drift_names_the_pass_and_the_seats() {
+    let compiled = kernel_plan();
+    let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+    let drift = engine::plan_pools(&compiled.plan, &mc).unwrap();
+    let text = render_pool_drift(&compiled.plan, &drift);
+    assert!(text.contains("root pool convergence"), "{text}");
+    assert!(text.contains("dpio seats"), "{text}");
+}
+
+/// An over-budget intent's admission refusal names the pool budget.
+#[test]
+fn an_over_budget_admission_refusal_names_the_pool() {
+    let compiled = kernel_plan();
+    let mc = FakeBackend::new().with_inventory(ref_inventory(16));
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, &mc).unwrap();
+    let refusals = admission
+        .verdict
+        .expect_err("the over-budget intent is refused");
+    let text = render_admission_refusal(&refusals);
+    assert!(text.contains("refused: pool"), "{text}");
+}
+
+/// A root one dpmcp short renders the demux companion's dpmcp row refused.
+#[test]
+fn a_pool_tight_root_renders_the_dpmcp_row_refused() {
+    let compiled = kernel_steered_plan();
+    let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+    for family in [PoolFamily::Dpmcp, PoolFamily::Dpbp, PoolFamily::Dpcon] {
+        let required = derived_requirement(&compiled.plan, &Container::Root, family);
+        let n = if family == PoolFamily::Dpmcp {
+            required - 1
+        } else {
+            required
+        };
+        // The label a root grow stamps: a planned root object of the family, else the kernel.
+        let label = compiled
+            .plan
+            .objects
+            .iter()
+            .find(|o| o.container() == &Container::Root && o.key().family == family.family())
+            .map_or("kernel", |o| o.label().as_str());
+        mc = seed_root(mc, family.family(), n, label, true);
+    }
+    let seats = derived_seats(&compiled.plan, &Container::Root);
+    mc = seed_root(mc, Family::Dpio, seats, "kernel", true);
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, &mc).unwrap();
+    let text = render_admission(&admission);
+    assert!(text.contains("dpmcp draw=1 headroom=0 [refused]"), "{text}");
+}
+
+/// An exhausted bp row renders its mc-global row refused with the summed draw.
+#[test]
+fn an_exhausted_bp_row_renders_the_summed_global_row_refused() {
+    let compiled = kernel_steered_plan();
+    let mc = board_with_bp_free(1);
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, &mc).unwrap();
+    let text = render_admission(&admission);
+    assert!(
+        text.contains("  mc-global dpbp draw=4 headroom=1 [refused]"),
+        "{text}"
+    );
+}
+
+/// A demux-only bp draw renders its global row refused and no census row.
+#[test]
+fn a_demux_only_bp_draw_renders_only_its_global_row() {
+    let compiled = kernel_steered_plan();
+    let mc = board_with_bp_free(0);
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, &mc).unwrap();
+    let text = render_admission(&admission);
+    assert!(
+        text.contains("  mc-global dpbp draw=3 headroom=0 [refused]"),
+        "{text}"
+    );
+    assert!(!text.contains("  dpbp draw="), "{text}");
 }

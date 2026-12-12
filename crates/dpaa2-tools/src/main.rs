@@ -28,7 +28,7 @@ use dpaa2_tools::engine::{
     self, ContainerOutcome, ConvergeConfig, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
-use dpaa2_tools::{StatusReport, link, render, status};
+use dpaa2_tools::{Gate, StatusReport, link, render, status};
 use dpaa2_trace::CaptureSource;
 
 /// Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
@@ -471,9 +471,9 @@ fn ensure<M: McControl, K: KernelControl>(
     // Admission is advisory: the firmware's dispatch-time budget stays the truth (ADR-0023 design D7).
     let intent = dpaa2_config::load(&cli.config)?;
     let (intent, compiled) = match dpaa2_tools::ensure_gate(mc, intent)? {
-        Ok(admitted) => admitted,
-        Err(refusal) => {
-            print!("{refusal}");
+        Gate::Admitted(intent, compiled) => (intent, compiled),
+        Gate::Refused(refusal) => {
+            print!("{}", render::render_gate_refusal(&refusal));
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -955,9 +955,9 @@ fn compile_intent<M: McControl>(
     path: &std::path::Path,
 ) -> Result<Option<(Intent, Compiled)>, Error> {
     match dpaa2_tools::compile_on_board(mc, dpaa2_config::load(path)?)? {
-        Ok(compiled) => Ok(Some(compiled)),
-        Err(refusal) => {
-            print!("{refusal}");
+        Gate::Admitted(intent, compiled) => Ok(Some((intent, compiled))),
+        Gate::Refused(refusal) => {
+            print!("{}", render::render_gate_refusal(&refusal));
             Ok(None)
         }
     }

@@ -11,11 +11,14 @@ pub mod link;
 pub mod render;
 pub mod status;
 
+use std::collections::BTreeSet;
+
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::types::TenantName;
-use dpaa2_api::intent::refuse::{Compiled, compile};
+use dpaa2_api::intent::refuse::{Compiled, Refusal, compile};
 use dpaa2_api::intent::{Intent, kernel_tenant};
+use dpaa2_api::plan::admission::AdmissionRefusal;
 
 pub use engine::{
     ContainerOutcome, ConvergeConfig, Outcome, PoolDrift, PoolFamilyDrift, PoolOutcome,
@@ -47,42 +50,60 @@ pub fn complete_kernel(intent: &mut Intent, cpus: u32) {
     }
 }
 
+/// The outcome of a pre-dispatch gate: the compiled intent it admits, or the typed refusal
+/// the frontend renders in the operator voice (nested-cli task 1.2.1).
+// A gate is built once per run, so the unboxed admitted pair costs nothing worth an indirection.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// The completed intent and its compilation, ready for the verbs.
+    Admitted(Intent, Compiled),
+    /// The stage that refused, with its typed reasons.
+    Refused(GateRefusal),
+}
+
+/// The stage a gate refused at, carrying that stage's typed refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateRefusal {
+    /// The intent does not compile against the live inventory.
+    Compile(BTreeSet<Refusal>),
+    /// A planned construct has no executor (ADR-0023 "no dead family").
+    Incomplete(engine::ReifyRefusal),
+    /// The pending draw exceeds a budget (ADR-0023 design D5).
+    Admission(Vec<AdmissionRefusal>),
+}
+
 /// The CLI's compile stage: completes the reserved kernel and compiles against the board's
 /// LIVE inventory, so an operand preflight shares the binary's stage order. A refusal comes
-/// back rendered in the operator voice ([`render::render_refusals`]).
+/// back as [`GateRefusal::Compile`].
 ///
 /// # Errors
 /// Propagates a backend read failure.
-pub fn compile_on_board<M: McControl>(
-    mc: &M,
-    mut intent: Intent,
-) -> Result<Result<(Intent, Compiled), String>, Error> {
+pub fn compile_on_board<M: McControl>(mc: &M, mut intent: Intent) -> Result<Gate, Error> {
     let inventory = mc.read_inventory()?;
     complete_kernel(&mut intent, inventory.cpus);
-    Ok(compile(&intent, &inventory)
-        .map(|compiled| (intent, compiled))
-        .map_err(|refusals| render::render_refusals(&refusals)))
+    Ok(match compile(&intent, &inventory) {
+        Ok(compiled) => Gate::Admitted(intent, compiled),
+        Err(refusals) => Gate::Refused(GateRefusal::Compile(refusals)),
+    })
 }
 
 /// `ensure`'s pre-dispatch gate in CLI order: compile on the board, the completeness guard,
-/// then admission (ADR-0023 design D5/D7). A refusal comes back rendered before any verb runs.
+/// then admission (ADR-0023 design D5/D7). A refusal comes back typed before any verb runs.
 ///
 /// # Errors
 /// Propagates a backend read failure.
-pub fn ensure_gate<M: McControl>(
-    mc: &M,
-    intent: Intent,
-) -> Result<Result<(Intent, Compiled), String>, Error> {
+pub fn ensure_gate<M: McControl>(mc: &M, intent: Intent) -> Result<Gate, Error> {
     let (intent, compiled) = match compile_on_board(mc, intent)? {
-        Ok(compiled) => compiled,
-        Err(text) => return Ok(Err(text)),
+        Gate::Admitted(intent, compiled) => (intent, compiled),
+        refused @ Gate::Refused(_) => return Ok(refused),
     };
     if let Err(refusal) = engine::reify_guard(&compiled.plan) {
-        return Ok(Err(format!("refused: {refusal}\n")));
+        return Ok(Gate::Refused(GateRefusal::Incomplete(refusal)));
     }
     let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, mc)?;
     if let Err(refusals) = admission.verdict {
-        return Ok(Err(render::render_admission_refusal(&refusals)));
+        return Ok(Gate::Refused(GateRefusal::Admission(refusals)));
     }
-    Ok(Ok((intent, compiled)))
+    Ok(Gate::Admitted(intent, compiled))
 }
