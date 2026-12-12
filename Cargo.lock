@@ -228,6 +228,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dpaa2-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "dpaa2-api",
+ "dpaa2-config",
+ "dpaa2-mc",
+ "dpaa2-tools",
+ "dpaa2-trace",
+ "insta",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "dpaa2-config"
 version = "0.1.0"
 dependencies = [
@@ -261,15 +276,12 @@ dependencies = [
 name = "dpaa2-tools"
 version = "0.1.0"
 dependencies = [
- "clap",
  "dpaa2-api",
  "dpaa2-config",
  "dpaa2-hal",
  "dpaa2-mc",
  "dpaa2-trace",
- "insta",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

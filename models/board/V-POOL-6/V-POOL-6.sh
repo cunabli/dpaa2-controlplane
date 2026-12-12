@@ -10,7 +10,7 @@
 # Root-scope pool convergence through the shipped dpaa2ctl (pool-objects task
 # 3.4 + 3.14 + 4.1, bead dpaa2-controlplane-960.10/.27; mbt-harness spec "Suite
 # generation renders the pool walks"). ensure runs the pool walk grow-first /
-# shrink-last (pool-objects design D10, crates/dpaa2-tools/src/main.rs): the grow
+# shrink-last (pool-objects design D10, crates/dpaa2-cli/src/main.rs): the grow
 # half runs BEFORE the port loop so a consumer has capacity to draw, and the
 # shrink half runs LAST, after the container and root-dpni teardown — consumers
 # before pools. A pool create/destroy/prune is Class::Disruptive: a default

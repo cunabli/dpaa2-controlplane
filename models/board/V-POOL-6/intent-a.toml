@@ -4,7 +4,7 @@
 # intent-b's by exactly the extras. One port terminates the kernel (its dpni
 # and pool companions compile into the root container, Tenant::container =>
 # Root, pool-objects design D5), materialising the reserved kernel through the
-# tools shell `complete_kernel` (crates/dpaa2-tools/src/main.rs) — the reserved
+# tools shell `complete_kernel` (crates/dpaa2-tools/src/lib.rs) — the reserved
 # `kernel` is never a `[tenant.kernel]` table (ADR-0013: declaring it is
 # refused). `dpaa2ctl ensure --allow disruptive` grows the root pool to these
 # counts (pool creates are Class::Disruptive; a hitless run refuses, changing

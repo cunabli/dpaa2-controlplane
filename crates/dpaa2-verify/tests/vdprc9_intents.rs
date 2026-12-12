@@ -4,7 +4,7 @@
 //! diffed against, so a drift in either operand fails here instead of on the
 //! board mid-sitting. No board is touched — the operands are parsed by the
 //! shipped `dpaa2-config` parser and compiled against a snapshot inventory,
-//! exactly the pipeline `compile_intent` drives (crates/dpaa2-tools/src/main.rs).
+//! exactly the pipeline `compile_intent` drives (crates/dpaa2-cli/src/main.rs).
 //!
 //! Acceptance (system-integration spec "End-to-end convergence diffs clean"):
 //! intent-a declares one consumer that derives exactly its child DPRC —

@@ -26,7 +26,7 @@ use dpaa2_api::testkit::ref_inventory;
 const CPUS: u32 = 16;
 
 /// Reads, completes and compiles the committed operand from the suite dir — the
-/// `compile_intent` pipeline (crates/dpaa2-tools/src/main.rs): parse, inject the reserved
+/// `compile_intent` pipeline (crates/dpaa2-cli/src/main.rs): parse, inject the reserved
 /// kernel when a port names it and none is declared (`dpaa2_tools::complete_kernel`), then compile. The
 /// scratch intent names no kernel port, so the injection is inert; it is kept here so the pin
 /// mirrors the shipped pipeline byte-for-byte.

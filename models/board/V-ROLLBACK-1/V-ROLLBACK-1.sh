@@ -90,7 +90,7 @@
 # ADR-0008 §7), forbidden.
 #
 # THE RUN ORDER THAT PUTS THE OVERCOMMIT UNDER KERNEL PROBING. `ensure` phases
-# are, in order (crates/dpaa2-tools/src/main.rs): grow root pool -> port loop
+# are, in order (crates/dpaa2-cli/src/main.rs): grow root pool -> port loop
 # (bind the kernel dpni) -> converge child containers -> populate child
 # (its dpni + dpbp companion) -> links -> switches -> prune. The grow pass
 # pre-creates the kernel interface's dpbp (the admitted draw D). The port loop
@@ -103,7 +103,7 @@
 # RESIDUE IS REACHABLE AND GRADED. The grow pass creates and plugs the kernel
 # interface's root-pool dpbp before the overcommit, and a plugged root pool
 # object is grow-only reboot-named residue (ADR-0020; the render snapshot
-# crates/dpaa2-tools/tests/snapshots/rollback_cli__overcommit_rollback_report_is_actionable.snap
+# crates/dpaa2-cli/tests/snapshots/rollback_cli__overcommit_rollback_report_is_actionable.snap
 # carries a `residue:` line for exactly this). So the rollback report's
 # `  residue: ` line is expected PRESENT here and is graded.
 #
@@ -117,8 +117,8 @@
 # own objects are unwound by the rollback policy itself; its grow-only residue is
 # left standing for the closing reboot, never torn down here.
 #
-# Operand derivation is pinned offline by the vrollback1_intents pin test
-# (crates/dpaa2-tools/tests/vrollback1_intents.rs); this script never validates
+# Operand derivation is pinned offline by the rollback_preflight pin test
+# (crates/dpaa2-cli/tests/rollback_preflight.rs); this script never validates
 # the operand against /sys itself.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"

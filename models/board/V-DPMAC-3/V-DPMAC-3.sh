@@ -31,7 +31,7 @@
 # crates/dpaa2-verify/tests/vdpmac3_intents.rs.
 #
 # Hooks observe; they never gate convergence (dpmac-typestate task 4.1
-# display-only rule; the engine proof is crates/dpaa2-tools/tests/port_detail.rs).
+# display-only rule; the engine proof is crates/dpaa2-cli/tests/port_detail.rs).
 #
 # Banked verdicts are CITED, never re-run: V-LINK-2 rev 3 (the kernel `up` bit is
 # effective with state_valid=0, with propagation lag; cable pull the only

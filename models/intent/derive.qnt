@@ -730,7 +730,7 @@ module intent_derive {
   // LINK trigger only. A port-only kernel reference (a Kernel-case port with no
   // kernel link and no declared kernel) is now accepted, not refused (D2 (ADR-0002) killed the
   // TenantAbsent{"kernel"} wrinkle), but its kernel is materialised by the tools
-  // shell's `complete_kernel` (crates/dpaa2-tools/src/main.rs), NOT here — the shell
+  // shell's `complete_kernel` (crates/dpaa2-tools/src/lib.rs), NOT here — the shell
   // owns the port-only completion so the pure derivation stays link-triggered and
   // input-faithful. The Rust twin `effective_tenants` (crates/dpaa2-api/src/derive.rs)
   // carries the same split.

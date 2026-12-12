@@ -25,7 +25,7 @@
 # intent-a.toml reason: a board-suite operand is an input to a dpaa2ctl sitting,
 # not a models/intent/scenarios pairing (no `.qnt`, no frozen trace); its
 # derivation and refusal are pinned offline by
-# crates/dpaa2-tools/tests/vadmit1_intents.rs.
+# crates/dpaa2-cli/tests/vadmit1_intents.rs.
 
 [intent]
 schema = 1

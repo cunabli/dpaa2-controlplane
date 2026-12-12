@@ -45,7 +45,7 @@ use dpaa2_api::testkit::ref_inventory;
 const CPUS: u32 = 16;
 
 /// Reads, completes and compiles the committed operand from the suite dir — the
-/// `compile_intent` pipeline (crates/dpaa2-tools/src/main.rs): parse, inject the
+/// `compile_intent` pipeline (crates/dpaa2-cli/src/main.rs): parse, inject the
 /// reserved kernel when a port names it and none is declared (`dpaa2_tools::complete_kernel`;
 /// declaring `[tenant.kernel]` is refused, ADR-0013), then compile.
 fn compile_operand(file: &str) -> dpaa2_api::intent::refuse::Compiled {

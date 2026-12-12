@@ -21,7 +21,7 @@ schema = 1
 # companions compile into the ROOT container (Tenant::container => Root,
 # pool-objects design D5). The `kernel` tenant is never a `[tenant.kernel]`
 # table (ADR-0013: declaring it is refused) — the tools shell injects it
-# (crates/dpaa2-tools/src/main.rs `complete_kernel`). dpmac.7 is the flagged
+# (crates/dpaa2-tools/src/lib.rs `complete_kernel`). dpmac.7 is the flagged
 # wired pair (ADR-0003 §4), permitted here under the suite's link-signaling
 # class; the kernel netdev witnesses real carrier on it.
 [port.kern0]

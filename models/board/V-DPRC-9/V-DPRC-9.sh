@@ -154,7 +154,7 @@ expect_zero 4 "second ensure plans zero actions"
 
 # step 5: status on the declared intent.
 # Container verdicts do NOT feed the status exit: the Status arm of
-# crates/dpaa2-tools/src/main.rs derives its exit solely from the port
+# crates/dpaa2-cli/src/main.rs derives its exit solely from the port
 # StatusReport, and this portless intent has zero ports, so a converged board
 # reports zero divergence and exits 0. expect_zero — but the container's
 # converged state is evidenced by step 3's read-back and step 4's zero-action

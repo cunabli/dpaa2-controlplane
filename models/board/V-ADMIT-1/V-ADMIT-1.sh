@@ -25,7 +25,7 @@
 # untouched — pre/post `dprc show dprc.1` and the MC-global pools are
 # byte-identical and the boot residents stay on their reference drivers. The
 # operand derivation and refusal are pinned offline by
-# crates/dpaa2-tools/tests/vadmit1_intents.rs.
+# crates/dpaa2-cli/tests/vadmit1_intents.rs.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 # A relative results dir is anchored to the operator's cwd before the cd below.
@@ -106,7 +106,7 @@ pool_capture pool-baseline.txt
 if residents_pre; then log "PASS step 0: residents baseline on their reference drivers"; else log "FAIL step 0: a boot resident is off its reference driver"; fi
 
 # step 1: dry-run renders the admission verdict beside the plan. The DryRun arm
-# always exits 0 (crates/dpaa2-tools/src/main.rs) — a dry-run dispatches nothing —
+# always exits 0 (crates/dpaa2-cli/src/main.rs) — a dry-run dispatches nothing —
 # so the refusal lives in the rendered table (render_admission), NOT in the
 # `refused: pool` voice (that is the `ensure` leg, step 2): the overall verdict is
 # [refused] and the dpcon budget row carries draw/headroom and the per-row
