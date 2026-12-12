@@ -38,7 +38,7 @@
 #   - REBOOT after step 8, then walk postboot.probes.json (see the closing lines).
 #   - Board validation is pending this sitting (tier-c-families task 7.2): the script was
 #     checked offline only (sh -n, shellcheck,
-#     crates/dpaa2-tools/tests/refusal_probes_preflight.rs).
+#     crates/dpaa2-verify/tests/refusal_probes_preflight.rs).
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac

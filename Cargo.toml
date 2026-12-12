@@ -18,6 +18,7 @@ dpaa2-config = { path = "crates/dpaa2-config" }
 dpaa2-hal = { path = "crates/dpaa2-hal" }
 dpaa2-mc = { path = "crates/dpaa2-mc" }
 dpaa2-trace = { path = "crates/dpaa2-trace" }
+dpaa2-tools = { path = "crates/dpaa2-tools" }
 libc = "0.2"
 thiserror = "2"
 proptest = "1"

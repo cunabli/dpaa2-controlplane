@@ -6,7 +6,7 @@
 # Lives in the suite dir, not models/intent/scenarios/, for the reason the V-DPSW-5 /
 # V-DPMAC-3 operands do: a board-suite operand is an input to a dpaa2ctl sitting, not a
 # models/intent/scenarios pairing (no `.qnt`, no frozen trace); its derivation is pinned
-# offline by crates/dpaa2-tools/tests/vdpdmux4_intents.rs, which holds it equal to the R1
+# offline by crates/dpaa2-verify/tests/vdpdmux4_intents.rs, which holds it equal to the R1
 # offline pre-check intent (`r1_intent()` in crates/dpaa2-tools/src/engine.rs).
 #
 # The kernel tenant is NOT declared: declaring the reserved kernel tenant is refused

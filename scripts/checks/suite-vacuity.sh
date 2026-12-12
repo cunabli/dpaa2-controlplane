@@ -10,5 +10,5 @@ set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-cargo test -p dpaa2-tools --test suite_vacuity \
+cargo test -p dpaa2-verify --test suite_vacuity \
   every_preflighted_suite_passes_the_vacuity_lint -- --exact --nocapture

@@ -27,7 +27,7 @@
 # zero, and `ensure --prune` destroys the surplus scratch dpseci and prunes its
 # child DPRC — the signature-multiset census of dpseci-typestate design D9,
 # closing clean (verdict V-DPSECI-3 rev 1, the e2e verdict). The operand's derived
-# cfg is pinned offline by crates/dpaa2-tools/tests/vdpseci3_intents.rs.
+# cfg is pinned offline by crates/dpaa2-verify/tests/vdpseci3_intents.rs.
 #
 # Read-only boot-object hooks ride the same script (dpseci-typestate design D6),
 # each answering a docs/baseline/dpseci.md unknown, each RECORDED, never gating:

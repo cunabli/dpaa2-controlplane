@@ -25,7 +25,7 @@
 # Reachability-level traffic only (the V-TRAF-0 pattern): a small counted broadcast
 # burst across the switch, the member dpni's statistics page as the frame oracle; no
 # rate targets, nothing touches the peer's config. The operand derivation is pinned
-# offline by crates/dpaa2-tools/tests/vdpsw5_intents.rs.
+# offline by crates/dpaa2-verify/tests/vdpsw5_intents.rs.
 # The traffic leg is deferred (change #15 trigger, bead dpaa2-controlplane-dbf.19); verdict structural 8/8.
 #
 # SAFETY LAWS (non-negotiable, ADR-0003 §4; dpsw-typestate design D9):

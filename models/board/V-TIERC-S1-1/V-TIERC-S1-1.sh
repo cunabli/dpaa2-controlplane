@@ -31,7 +31,7 @@
 #     families.
 #   - Board validation is pending this sitting (tier-c-families task 6.2): the script
 #     was checked offline only (sh -n, shellcheck,
-#     crates/dpaa2-tools/tests/lifecycle_families_preflight.rs).
+#     crates/dpaa2-verify/tests/lifecycle_families_preflight.rs).
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac

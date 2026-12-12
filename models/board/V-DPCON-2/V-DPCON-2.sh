@@ -12,7 +12,7 @@
 # the sitting is OPERATOR-LAUNCHED. Object-lifecycle-only: every object is created
 # and destroyed inside a scratch child (bus-invisible, DPRC-I6), nothing in the
 # root is ever touched, so it rides the V-CEIL-1 scratch-children slot.
-# V-DPCON-1 is taken by the offline intents pin (crates/dpaa2-tools/tests/
+# V-DPCON-1 is taken by the offline intents pin (crates/dpaa2-verify/tests/
 # vdpcon1_intents.rs), so this board row is -2.
 #
 # WHAT THIS WITNESSES (plan-rollback design D2 — "the dpcon channel pools

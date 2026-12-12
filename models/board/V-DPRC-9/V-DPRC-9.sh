@@ -16,7 +16,7 @@
 # reconciler's own path (DPRC-I9 under plans), and the post-suite census must
 # match the pre-suite baseline. Results are captured under the results
 # directory for offline diffing; the model side is the two operands' derivation
-# (crates/dpaa2-tools/tests/vdprc9_intents.rs).
+# (crates/dpaa2-verify/tests/vdprc9_intents.rs).
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 # A relative results dir is anchored to the operator's cwd before the cd below.

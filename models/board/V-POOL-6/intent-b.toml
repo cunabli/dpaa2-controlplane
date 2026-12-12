@@ -11,7 +11,7 @@
 # The port/dpni is identical to intent-a's, so the a->b delta is pure pool
 # trio: no port teardown, no dpni churn. dpio is unchanged (grow-only, equal
 # across the pair). Derivation pinned offline by
-# crates/dpaa2-tools/tests/vpool6_intents.rs.
+# crates/dpaa2-verify/tests/vpool6_intents.rs.
 
 [intent]
 schema = 1

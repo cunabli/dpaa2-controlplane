@@ -10,7 +10,7 @@
 # flat edge creates is the dpni the switched convergence re-homes onto the switch — the
 # baseline sharing topology (docs/baseline/dpsw.md "Lifecycle ordering": disconnect the
 # dpni from its dpmac first, interpose the dpsw, hand the dpni to the other regime). Pinned
-# offline beside intent-a.toml by crates/dpaa2-tools/tests/vdpsw5_intents.rs.
+# offline beside intent-a.toml by crates/dpaa2-verify/tests/vdpsw5_intents.rs.
 
 [intent]
 schema = 1

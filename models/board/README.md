@@ -190,7 +190,7 @@ something an offline run could have caught. Five rules hold for every suite:
    own grep strings. It is green before the commit-before-run record. Each suite
    grep is either consumed by a preflight or named live-only with its reason.
    The lint `every_preflighted_suite_passes_the_vacuity_lint`
-   (`crates/dpaa2-tools/tests/suite_vacuity.rs`) finds every preflighted suite
+   (`crates/dpaa2-verify/tests/suite_vacuity.rs`) finds every preflighted suite
    by convention: a test file that declares `PREFLIGHT_GREPS` and embeds a
    `models/board/*/*.sh` suite with `include_str!` carries that suite's
    preflight, and nothing is registered per suite. Against that file's

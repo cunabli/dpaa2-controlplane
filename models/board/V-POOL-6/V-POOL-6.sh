@@ -22,7 +22,7 @@
 # reclaimed, while the labeled foreign is pruned (born unplugged, ADR-0020 decision 4)
 # and the bare unlabeled foreign + the DPL-born boot pool stay untouched (one-label
 # law; pool-objects design D3). Results are captured for offline diff. The operands'
-# derivation is pinned offline by crates/dpaa2-tools/tests/vpool6_intents.rs.
+# derivation is pinned offline by crates/dpaa2-verify/tests/vpool6_intents.rs.
 #
 # Root is grow-only (ADR-0020): every plugged root object is fsl_mc_allocator-bound
 # with no safe drawn-ness signal, so a runtime shrink/reclaim of managed root capacity

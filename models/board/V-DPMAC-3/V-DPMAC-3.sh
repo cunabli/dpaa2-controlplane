@@ -28,7 +28,7 @@
 # leg is read-only across the container boundary (dpmac-typestate task 4.1: RemoteOwned is not
 # derivable from root-scoped observation), so its readings are RECORDED findings,
 # not PASS/FAIL. The operand's derived counts are pinned offline by
-# crates/dpaa2-tools/tests/vdpmac3_intents.rs.
+# crates/dpaa2-verify/tests/vdpmac3_intents.rs.
 #
 # Hooks observe; they never gate convergence (dpmac-typestate task 4.1
 # display-only rule; the engine proof is crates/dpaa2-tools/tests/port_detail.rs).

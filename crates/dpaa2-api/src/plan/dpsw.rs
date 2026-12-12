@@ -346,7 +346,7 @@ pub const SWITCH_CREATE_CLASS: Class = Class::Disruptive;
 /// companions are CO-RESIDENT — "own container" is the container the dpsw is created in
 /// (root, `dprc.1`, for the kernel regime), not a child dprc. The 1 dpmcp + 1 dpbp the probe
 /// draws (DPSW-I9) are therefore NOT scaffolded here: the intent compiler derives that draw
-/// into the root pool requirement (`crates/dpaa2-tools/tests/vdpsw5_intents.rs` pins it) and
+/// into the root pool requirement (`crates/dpaa2-verify/tests/vdpsw5_intents.rs` pins it) and
 /// the engine's `converge_pools` Grow pass runs before any create, so companion existence
 /// before the dpsw is owned by that pool derivation plus the pass ordering, not by this plan
 /// (dpsw-typestate task 6.4 / bead dpaa2-controlplane-dbf.22). The [`DpswCfg`] is built from

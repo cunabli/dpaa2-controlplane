@@ -30,6 +30,8 @@ serde_json.workspace = true
 # seam through the Recording layer (plan-rollback task 5.2).
 dpaa2-api = { workspace = true, features = ["testkit"] }
 dpaa2-config.workspace = true
+# The board-suite intent preflights complete the kernel as the CLI does (nested-cli task 1.2.1).
+dpaa2-tools.workspace = true
 proptest.workspace = true
 
 [lints]

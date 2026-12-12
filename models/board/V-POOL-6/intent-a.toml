@@ -22,7 +22,7 @@
 # intent-a.toml of V-DPRC-9 does: a board-suite operand is an input to a
 # dpaa2ctl sitting, not a models/intent/scenarios pairing (no `.qnt`, no
 # frozen trace); its derivation is pinned offline by
-# crates/dpaa2-tools/tests/vpool6_intents.rs.
+# crates/dpaa2-verify/tests/vpool6_intents.rs.
 
 [intent]
 schema = 1

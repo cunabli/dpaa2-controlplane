@@ -9,7 +9,7 @@
 # V-DPMAC-3/V-MVP-1's operands do: a board-suite operand is an input to a
 # dpaa2ctl sitting, not a models/intent/scenarios pairing (no `.qnt`, no frozen
 # trace); its derivation is pinned offline by
-# crates/dpaa2-tools/tests/vdpseci3_intents.rs.
+# crates/dpaa2-verify/tests/vdpseci3_intents.rs.
 
 [intent]
 schema = 1

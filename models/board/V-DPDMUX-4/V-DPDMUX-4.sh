@@ -16,7 +16,7 @@
 # typed teardown leaves no residue the recovery check can see. No traffic leg: the
 # reachability deferral and its named trigger are the dpsw-typestate ones (V-DPSW-5 row).
 # The operand is pinned offline to the R1 pre-check intent by
-# crates/dpaa2-tools/tests/vdpdmux4_intents.rs (dpdmux-typestate design D9 rule R1).
+# crates/dpaa2-verify/tests/vdpdmux4_intents.rs (dpdmux-typestate design D9 rule R1).
 #
 # SAFETY LAWS (non-negotiable, ADR-0003 §4):
 #   - The uplink is dpmac.7 ONLY — the flagged wired pair, flagged-use-only, so

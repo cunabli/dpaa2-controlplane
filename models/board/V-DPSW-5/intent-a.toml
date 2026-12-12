@@ -6,7 +6,7 @@
 # Lives in the suite dir, not models/intent/scenarios/, for the reason V-DPMAC-3 /
 # V-DPSECI-3 operands do: a board-suite operand is an input to a dpaa2ctl sitting, not a
 # models/intent/scenarios pairing (no `.qnt`, no frozen trace); its derivation is pinned
-# offline by crates/dpaa2-tools/tests/vdpsw5_intents.rs.
+# offline by crates/dpaa2-verify/tests/vdpsw5_intents.rs.
 #
 # Companions drawn exactly per DPSW-I3 (system-integration delta): the dpsw draws 1 dpmcp
 # + 1 dpbp from its own container, 0 dpcon, 0 dpio (the shared kernel dpio service). The
