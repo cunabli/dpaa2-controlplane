@@ -1,0 +1,42 @@
+---
+source: crates/dpaa2-cli/tests/help.rs
+expression: text
+---
+Print the plan reconcile would execute; change nothing
+
+Usage: dpaa2ctl dry-run [OPTIONS]
+
+Options:
+      --config <CONFIG>
+          Path to the desired-topology file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --prune
+          Tear down declared-absent ports and, behind `--allow disruptive`, undeclared containers — the tool's most destructive act
+
+      --container <CONTAINER>
+          The fsl-mc root container to operate on
+          
+          [default: dprc.1]
+
+      --on-failure <ON_FAILURE>
+          The mid-run failure policy to preview beside the plan; a dry-run actuates nothing, so this only names the disposition the run would execute under
+
+          Possible values:
+          - rollback: Unwind this run's recorded actuations in reverse order (the default)
+          - abort:    Stop the run and leave the executed prefix standing for the next run
+          
+          [default: rollback]
+
+      --southbound <SOUTHBOUND>
+          The southbound strategy: `ledger` (default) routes each family by the migration ledger; `restool` forces every family to restool and never opens the portal
+
+          Possible values:
+          - ledger:  Each family rides the backend the migration ledger defaults it to (the default)
+          - restool: Every family rides restool and the portal is never opened (the incident lever)
+          
+          [default: ledger]
+
+  -h, --help
+          Print help (see a summary with '-h')

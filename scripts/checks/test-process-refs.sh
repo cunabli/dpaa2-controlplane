@@ -11,11 +11,11 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { echo "SELFTEST FAIL: $1"; exit 1; }
 
-# lane expected-exit [label]: runs one enforcing lane into $tmp/out.
+# lane expected-exit [label] [file]: runs one enforcing lane into $tmp/out.
 check() {
   rc=0
   PROCESS_REFS_ENFORCE=${enforce-1} PROCESS_REFS_ALLOW=${allow:-$tmp/none.allow} \
-    sh "$checks/process-refs.sh" "$1" > "$tmp/out" 2>&1 || rc=$?
+    sh "$checks/process-refs.sh" "$1" ${4:+"$4"} > "$tmp/out" 2>&1 || rc=$?
   [ "$rc" = "$2" ] || { cat "$tmp/out"; fail "${3:-$1} exited $rc, want $2"; }
 }
 
@@ -32,6 +32,8 @@ git add -A
 
 check literals 0 "clean literals"
 check snapshots 0 "clean snapshots"
+printf 'clean help\n' > "$tmp/help.txt"
+check text 0 "clean text" "$tmp/help.txt"
 
 # Each class is caught by each lane.
 for fixture in 'decision-record:see ADR-0017' 'design-decision:per D7 rule' \
@@ -46,6 +48,9 @@ for fixture in 'decision-record:see ADR-0017' 'design-decision:per D7 rule' \
   git add -A
   check snapshots 1 "snapshots $class"
   grep -q "^$snapshot:4: $class: " "$tmp/out" || fail "snapshots missed $class"
+  printf 'clean help\n%s\n' "$text" > "$tmp/help.txt"
+  check text 1 "text $class" "$tmp/help.txt"
+  grep -q "^$tmp/help.txt:2: $class: " "$tmp/out" || fail "text missed $class"
   printf 'fn f() -> u8 { 0 }\n' > "$source_file"
   printf -- '---\nsource: x\n---\nclean output\n' > "$snapshot"
 done
@@ -74,6 +79,11 @@ printf 'crates/x/\tfixture reason\ncrates/gone/\tfixture reason\n' > "$tmp/stale
 allow=$tmp/stale.allow enforce=1
 check literals 1 "stale row"
 grep -q 'stale allowlist row: crates/gone/' "$tmp/out" || fail "stale row not named"
+
+# Text mode ignores the allowlist and the report-only switch.
+printf '%s/\tfixture reason\n' "$tmp" > "$tmp/text.allow"
+allow=$tmp/text.allow enforce=0
+check text 1 "text under allowlist and report-only" "$tmp/help.txt"
 
 # Report-only: a dirty tree exits 0 and still prints the hit.
 allow='' enforce=''

@@ -1,0 +1,30 @@
+---
+source: crates/dpaa2-cli/tests/help.rs
+expression: text
+---
+Act through the declared intent.
+
+Usage: dpaa2ctl intent [OPTIONS]
+
+Options:
+      --config <CONFIG>
+          Path to the desired-topology file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --container <CONTAINER>
+          The fsl-mc root container to operate on
+          
+          [default: dprc.1]
+
+      --southbound <SOUTHBOUND>
+          The southbound strategy: `ledger` (default) routes each family by the migration ledger; `restool` forces every family to restool and never opens the portal
+
+          Possible values:
+          - ledger:  Each family rides the backend the migration ledger defaults it to (the default)
+          - restool: Every family rides restool and the portal is never opened (the incident lever)
+          
+          [default: ledger]
+
+  -h, --help
+          Print help (see a summary with '-h')
