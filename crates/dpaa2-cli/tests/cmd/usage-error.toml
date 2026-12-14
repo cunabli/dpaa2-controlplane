@@ -1,0 +1,3 @@
+bin.name = "dpaa2ctl"
+args = ["no-such-command"]
+status.code = 2

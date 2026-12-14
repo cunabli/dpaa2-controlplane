@@ -1,11 +1,13 @@
 #!/bin/sh
 # process-refs.sh — what dpaa2ctl can emit carries no process references.
 #
-# Usage: process-refs.sh snapshots|literals
+# Usage: process-refs.sh snapshots|literals|text <file>
 #   snapshots: committed CLI snapshots (insta .snap past its header, trycmd
 #              cases) under crates/dpaa2-tools and crates/dpaa2-cli.
 #   literals:  text inside string literals of non-test source in every crate;
 #              comments, identifiers and #[cfg(test)] module blocks are skipped.
+#   text:      every line of one file (the help walk's render); it ignores the
+#              allowlist and always enforces.
 # Banned: decision record numbers, design-decision ids, task numbers, tracker
 # ids, openspec change names, board suite ids, register row ids (nested-cli
 # design D12). Prints `file:line: class: text` per hit and a count line.
@@ -23,11 +25,16 @@ enforce=${PROCESS_REFS_ENFORCE:-0}
 lane=${1:-}
 case "$lane" in
   snapshots|literals) ;;
-  *) echo "usage: process-refs.sh snapshots|literals" >&2; exit 2 ;;
+  text) [ -f "${2:-}" ] || lane= ;;
+  *) lane= ;;
 esac
+[ -n "$lane" ] || { echo "usage: process-refs.sh snapshots|literals|text <file>" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 allow=${PROCESS_REFS_ALLOW:-$here/process-refs.allow}
+if [ "$lane" = text ]; then
+  file=$(cd "$(dirname "$2")" && pwd)/$(basename "$2") allow=/dev/null enforce=1
+fi
 cd "$(git rev-parse --show-toplevel)"
 
 tmp=$(mktemp -d)
@@ -38,6 +45,7 @@ git ls-files -- 'crates/dpaa2-tools/*' 'crates/dpaa2-cli/*' |
 find crates -path 'crates/*/src/*' -name '*.rs' ! -path '*/tests/*' \
      ! -name '*_tests.rs' ! -name testkit.rs | sort > "$tmp/literals"
 cat "$tmp/snapshots" "$tmp/literals" > "$tmp/all"
+[ "$lane" = text ] && printf '%s\n' "$file" > "$tmp/text"
 
 # Change names come from the openspec tree; archive dirs carry a date prefix.
 for dir in openspec/changes/*/ openspec/changes/archive/*/; do
@@ -89,8 +97,8 @@ if [ -s "$tmp/$lane" ]; then
       }
     }
     FNR == 1 { str = 0; raw = ""; skip = 0; pend = 0; header = 0 }
-    lane == "snapshots" {
-      if (FNR == 1 && FILENAME ~ /\.snap$/ && $0 == "---") { header = 1; next }
+    lane != "literals" {
+      if (lane == "snapshots" && FNR == 1 && FILENAME ~ /\.snap$/ && $0 == "---") { header = 1; next }
       if (header) { if ($0 == "---") header = 0; next }
       text = $0
     }
