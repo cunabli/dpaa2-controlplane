@@ -27,7 +27,7 @@
 #     the teardown hands back to the root, ADR-0020 decision 2; ADR-0003 §7).
 #   - Board validation is pending (tier-c-families task 8.3): the script was checked
 #     offline only (sh -n, shellcheck,
-#     crates/dpaa2-cli/tests/restool_absent_preflight.rs).
+#     crates/dpaa2-cli/tests/flat/restool_absent_preflight.rs).
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac

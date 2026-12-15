@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/mc/wait_ready.rs
+expression: stdout
+---
+ready: yes
