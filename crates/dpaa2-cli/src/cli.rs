@@ -2,8 +2,9 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, ValueEnum};
+use clap::{ArgAction, Args, Parser, ValueEnum};
 
+use crate::report::Format;
 use crate::{flat, intent, mc, object, systemd};
 
 // Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
@@ -64,6 +65,32 @@ pub struct GlobalOptions {
                 ledger; `restool` forces every family to restool and never opens the portal"
     )]
     pub southbound: SouthboundArg,
+
+    /// The form command output is written in (nested-cli task 2.1; nested-cli design D3).
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = Format::Table,
+        global = true,
+        help = "The form command output is written in"
+    )]
+    pub format: Format,
+
+    /// More diagnostics on stderr with each repeat (nested-cli task 2.1; nested-cli design D9).
+    #[arg(
+        short,
+        long,
+        action = ArgAction::Count,
+        global = true,
+        conflicts_with = "quiet",
+        help = "Print more diagnostics on stderr: once for progress, twice for debugging \
+                detail, three times for wire-level detail"
+    )]
+    pub verbose: u8,
+
+    /// Errors only on stderr (nested-cli task 2.1; nested-cli design D9).
+    #[arg(short, long, global = true, help = "Print only errors on stderr")]
+    pub quiet: bool,
 }
 
 /// The `--southbound` strategy (mc-portal-backend design D6; provisioning-cli spec "Southbound

@@ -36,6 +36,7 @@ use crate::board::{BoardProvider, BoardVisitor};
 use crate::cli::SouthboundArg;
 use crate::context::Context;
 use crate::render;
+use crate::report::Format;
 
 /// The `--allow` gate value (ADR-0015 decision 12): the maximum disruption class an
 /// `ensure` run may actuate. A CLI-side mirror of [`Class`] so `dpaa2-api` stays free
@@ -190,6 +191,16 @@ pub(crate) fn run<P: BoardProvider>(
     command: &Command,
     context: &mut Context<'_, P>,
 ) -> Result<ExitCode, Error> {
+    // Refused until each flat command has a report; this goes at nested-cli task 5.9.
+    if context.format == Format::Json {
+        // A closed stderr is ignored; the exit still says it.
+        let _ = writeln!(
+            context.stderr,
+            "error: this command has no JSON form yet.\n\
+             The table form is the default; run it without `--format json`."
+        );
+        return Ok(ExitCode::from(2));
+    }
     let context = &*context;
     context.provider.seat(
         &context.container,

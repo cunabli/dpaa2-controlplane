@@ -38,6 +38,21 @@ Options:
           
           [default: ledger]
 
+      --format <FORMAT>
+          The form command output is written in
+
+          Possible values:
+          - table: Text tables for a person to read
+          - json:  One JSON document for a program to read
+          
+          [default: table]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
+
+  -q, --quiet
+          Print only errors on stderr
+
   -h, --help
           Print help (see a summary with '-h')
 

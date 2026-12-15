@@ -2,15 +2,55 @@
 //! (nested-cli task 1.4; nested-cli design D17).
 //!
 //! A command module exposes `Arguments` (its clap arguments) and
-//! `run(arguments: &Arguments, context: &mut Context<'_, P>) -> CommandResult`.
+//! `run(arguments: &Arguments, context: &mut Context<'_, P>) -> Result<O, Error>`, where `O` is
+//! an [`Outcome`]: the command's report, never printed by the command itself
+//! (nested-cli task 2.1; nested-cli design D3).
 //! A row is `Variant => module`, with optional `#[command(...)]` attributes in front.
 
 use std::process::ExitCode;
 
 use dpaa2_api::core::error::Error;
 
-/// What every command's run returns; typed reports replace it at nested-cli task 2.1.
+use crate::context::Context;
+use crate::report::{self, Report};
+
+/// What a parent's run returns: the exit of the command it dispatched to.
 pub(crate) type CommandResult = Result<ExitCode, Error>;
+
+/// What a command's run hands back; the dispatch concludes it, the one place that writes.
+pub(crate) trait Outcome {
+    /// Writes the report, if any, in the invocation's format and gives the exit.
+    fn conclude<P>(self, context: &mut Context<'_, P>) -> ExitCode;
+}
+
+/// A report on its own: the command succeeded.
+impl<R: Report> Outcome for R {
+    fn conclude<P>(self, context: &mut Context<'_, P>) -> ExitCode {
+        (Some(self), ExitCode::SUCCESS).conclude(context)
+    }
+}
+
+/// A report with its exit, for an answer that can be "no". No report means the board was
+/// refused before the command ran, and the provider already said why.
+impl<R: Report> Outcome for (Option<R>, ExitCode) {
+    fn conclude<P>(self, context: &mut Context<'_, P>) -> ExitCode {
+        let (report, code) = self;
+        let Some(report) = report else { return code };
+        // A closed stdout ends the command quietly.
+        match report::write(&report, context.format, context.stdout) {
+            Ok(()) => code,
+            Err(_) => ExitCode::FAILURE,
+        }
+    }
+}
+
+/// An exit alone: a parent, or a flat command that printed its own output; the flat commands'
+/// use goes at nested-cli task 5.9.
+impl Outcome for ExitCode {
+    fn conclude<P>(self, _context: &mut Context<'_, P>) -> ExitCode {
+        self
+    }
+}
 
 /// `commands!(parent: rows)` makes the enclosing module a parent: it declares each row's
 /// module, its `Arguments` carry one of the rows' commands, and its `run` dispatches to it.
@@ -51,7 +91,8 @@ macro_rules! commands {
                 context: &mut $crate::context::Context<'_, P>,
             ) -> $crate::commands::CommandResult {
                 match *self {
-                    $(Self::$variant(ref arguments) => $module::run(arguments, context),)*
+                    $(Self::$variant(ref arguments) => $module::run(arguments, context)
+                        .map(|outcome| $crate::commands::Outcome::conclude(outcome, context)),)*
                 }
             }
         }
@@ -69,7 +110,9 @@ mod tests {
 
     use crate::board::{BoardProvider, BoardVisitor};
     use crate::cli::{GlobalOptions, SouthboundArg};
+    use crate::commands::Outcome;
     use crate::context::Context;
+    use crate::report::Format;
 
     mod dummy {
         use std::process::ExitCode;
@@ -128,10 +171,54 @@ mod tests {
             config: "unused".into(),
             container: "dprc.1".into(),
             southbound: SouthboundArg::Ledger,
+            format: Format::Table,
+            verbose: 0,
+            quiet: false,
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut context = Context::new(options, NoBoard, &mut stdout, &mut stderr);
         let code = root.command.run(&mut context).unwrap();
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(7)));
+    }
+
+    crate::report::report! {
+        show Answer("answer") { yes: bool }
+    }
+
+    /// A writer whose reader has gone.
+    struct Closed;
+
+    impl std::io::Write for Closed {
+        fn write(&mut self, _buffer: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn conclude_writes_once_and_keeps_the_exit() {
+        let options = || GlobalOptions {
+            config: "unused".into(),
+            container: "dprc.1".into(),
+            southbound: SouthboundArg::Ledger,
+            format: Format::Table,
+            verbose: 0,
+            quiet: false,
+        };
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut context = Context::new(options(), NoBoard, &mut stdout, &mut stderr);
+        let code = (Some(Answer { yes: false }), ExitCode::from(1)).conclude(&mut context);
+        let refused = (None::<Answer>, ExitCode::from(3)).conclude(&mut context);
+        assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(1)));
+        assert_eq!(format!("{refused:?}"), format!("{:?}", ExitCode::from(3)));
+        assert_eq!(stdout, b"yes: no\n");
+
+        let (mut closed, mut stderr) = (Closed, Vec::new());
+        let mut context = Context::new(options(), NoBoard, &mut closed, &mut stderr);
+        let code = Answer { yes: true }.conclude(&mut context);
+        assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
     }
 }

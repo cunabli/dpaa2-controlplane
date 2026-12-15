@@ -282,6 +282,8 @@ dependencies = [
  "dpaa2-tools",
  "dpaa2-trace",
  "insta",
+ "serde",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "trycmd",

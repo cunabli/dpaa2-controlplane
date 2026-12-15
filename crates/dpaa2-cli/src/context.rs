@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::board::BoardProvider;
 use crate::cli::{GlobalOptions, SouthboundArg};
+use crate::report::Format;
 
 /// The invocation's settings, its board provider and its two output streams.
 pub struct Context<'a, P> {
@@ -14,6 +15,12 @@ pub struct Context<'a, P> {
     pub container: String,
     /// The southbound strategy.
     pub southbound: SouthboundArg,
+    /// The form command output is written in.
+    pub format: Format,
+    /// How many times `--verbose` was given.
+    pub verbose: u8,
+    /// Whether `--quiet` was given.
+    pub quiet: bool,
     /// Seats the backends when a command needs the board.
     pub provider: P,
     /// Where command output goes.
@@ -35,11 +42,17 @@ impl<'a, P: BoardProvider> Context<'a, P> {
             config,
             container,
             southbound,
+            format,
+            verbose,
+            quiet,
         } = options;
         Self {
             config,
             container,
             southbound,
+            format,
+            verbose,
+            quiet,
             provider,
             stdout,
             stderr,

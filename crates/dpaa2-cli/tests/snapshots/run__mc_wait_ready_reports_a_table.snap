@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/run.rs
+expression: stdout
+---
+ready: yes

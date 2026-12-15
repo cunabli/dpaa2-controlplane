@@ -8,7 +8,8 @@
 
 ## 2. Output foundation
 
-- [ ] 2.1 Add the typed report with its table and JSON renderers (`list`, `show` and tree shapes), `--format`, and the stream discipline: report on stdout, diagnostics on stderr under `-v`/`-q`; a report's fields are declared once through the report table macro that yields the type, its JSON keys and its table labels (design D3, D5, D9, D17)
+- [x] 2.1 Add the typed report with its table and JSON renderers (`list`, `show` and tree shapes), `--format`, and the stream discipline: report on stdout, diagnostics on stderr under `-v`/`-q`; a report's fields are declared once through the report table macro that yields the type, its JSON keys and its table labels (design D3, D5, D9, D17)
+- [ ] 2.1.1 Move the integration tests of `dpaa2-cli` into folders that mirror the source tree, one test program per parent or shared module (`tests/cli/`, `tests/mc/`, and `tests/flat/` for what came with the old frontend, which goes at the cutover); pure moves, snapshots renamed and not re-recorded, every path citing a moved file fixed, and a check that `tests/` holds no loose file (bead `dpaa2-controlplane-zkxr.43`)
 - [ ] 2.2 Add the color policy as a pure function with its truth-table test, `--color`, the palette, and the ASCII-only guarantee (design D10)
 - [ ] 2.3 Add the CUE result schema package under `api/` with accept and refusal fixtures, the floor lane that vets every committed JSON snapshot, and the test that fails on a command without a JSON snapshot (design D6)
 - [ ] 2.4 Add the error catalogue under `api/` with its exported, drift-checked JSON; the exhaustive mapping from library errors and refusals to codes, generated from one error-code table macro; the error report in both forms; the five exit codes; `--explain`; the committed code list and its removal test (design D7, D8)
