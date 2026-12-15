@@ -25,7 +25,7 @@
 # untouched — pre/post `dprc show dprc.1` and the MC-global pools are
 # byte-identical and the boot residents stay on their reference drivers. The
 # operand derivation and refusal are pinned offline by
-# crates/dpaa2-cli/tests/vadmit1_intents.rs.
+# crates/dpaa2-cli/tests/flat/vadmit1_intents.rs.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 # A relative results dir is anchored to the operator's cwd before the cd below.

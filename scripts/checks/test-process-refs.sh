@@ -20,11 +20,11 @@ check() {
 }
 
 source_file=crates/x/src/lib.rs
-snapshot=crates/dpaa2-cli/tests/snapshots/x.snap
+snapshot=crates/dpaa2-cli/tests/cli/snapshots/x.snap
 mkdir -p "$tmp/repo"
 cd "$tmp/repo"
 git init -q
-mkdir -p crates/x/src crates/dpaa2-cli/tests/snapshots openspec/changes/archive/2026-01-01-demo-change
+mkdir -p crates/x/src crates/dpaa2-cli/tests/cli/snapshots openspec/changes/archive/2026-01-01-demo-change
 printf '# no rows\n' > "$tmp/none.allow"
 printf 'fn f() -> u8 { 0 }\n' > "$source_file"
 printf -- '---\nsource: x\n---\nclean output\n' > "$snapshot"

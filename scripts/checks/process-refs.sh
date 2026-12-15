@@ -41,7 +41,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 git ls-files -- 'crates/dpaa2-tools/*' 'crates/dpaa2-cli/*' |
-  grep -E '\.(snap|trycmd)$|/tests/cmd/.*\.(toml|stdout|stderr)$' > "$tmp/snapshots" || true
+  grep -E '\.(snap|trycmd)$|/tests/cli/cases/.*\.(toml|stdout|stderr)$' > "$tmp/snapshots" || true
 find crates -path 'crates/*/src/*' -name '*.rs' ! -path '*/tests/*' \
      ! -name '*_tests.rs' ! -name testkit.rs | sort > "$tmp/literals"
 cat "$tmp/snapshots" "$tmp/literals" > "$tmp/all"

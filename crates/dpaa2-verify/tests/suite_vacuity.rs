@@ -1,11 +1,11 @@
 //! The board-wide sitting-vacuity lint (portal-evidence-hardening, bead
 //! dpaa2-controlplane-ova.3; models/board/README.md "Sitting vacuity"). It discovers every
 //! preflighted suite by convention, with no per-suite registration: a suite is any
-//! `models/board/*/*.sh`, and it carries a preflight when a `crates/*/tests/*.rs` file
-//! declares a module-level `const PREFLIGHT_GREPS` and embeds that suite through
-//! `include_str!`. Each discovered suite is judged against that file's own `PREFLIGHT_GREPS`
-//! and `LIVE_ONLY`, read back from the source text, and the set of suites read is pinned in
-//! [`REACH`], so a suite dropping out of reach is itself a refusal.
+//! `models/board/*/*.sh`, and it carries a preflight when a `crates/*/tests/*.rs` or
+//! `crates/*/tests/*/*.rs` file declares a module-level `const PREFLIGHT_GREPS` and embeds
+//! that suite through `include_str!`. Each discovered suite is judged against that file's
+//! own `PREFLIGHT_GREPS` and `LIVE_ONLY`, read back from the source text, and the set of
+//! suites read is pinned in [`REACH`], so a suite dropping out of reach is itself a refusal.
 
 mod vacuity;
 
@@ -254,7 +254,17 @@ fn lint(repo: &Path) -> (BTreeMap<String, PathBuf>, Vec<String>) {
     let suites = glob2(&repo.join("models/board"), ".sh", "");
     let mut reach = BTreeMap::new();
     let mut refusals = Vec::new();
-    for test in glob2(&repo.join("crates"), ".rs", "tests") {
+    let mut tests = glob2(&repo.join("crates"), ".rs", "tests");
+    for entry in std::fs::read_dir(repo.join("crates"))
+        .expect("read the crates")
+        .flatten()
+    {
+        let folder = entry.path().join("tests");
+        if folder.is_dir() {
+            tests.extend(glob2(&folder, ".rs", ""));
+        }
+    }
+    for test in tests {
         let src = std::fs::read_to_string(&test).expect("read a test file");
         if const_rhs(&src, "PREFLIGHT_GREPS").is_none() {
             continue;
