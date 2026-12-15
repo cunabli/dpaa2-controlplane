@@ -29,6 +29,9 @@ pub trait Report: serde::Serialize {
     /// The `kind` the JSON document carries.
     const KIND: &'static str;
 
+    /// The `schema_version` the JSON document carries, one number per kind.
+    const SCHEMA_VERSION: u32;
+
     /// Appends the table form to `out`, colored when `color` is on.
     fn table(&self, color: bool, out: &mut String);
 }
@@ -145,8 +148,9 @@ pub fn write<R: Report>(
 /// `report!` declares report types, each field once. Three item shapes, any number of them:
 ///
 /// - `record Name { field: Type, ... }` — a record: a list row or a nested value.
-/// - `show Name("kind") { field: Type, ... }` — a report written as `key: value` lines.
-/// - `list Name("kind") of Row;` — a report written as a table of `Row`, under `items` in JSON.
+/// - `show Name("kind", version) { field: Type, ... }` — a report written as `key: value` lines.
+/// - `list Name("kind", version) of Row;` — a report written as a table of `Row`, under `items`
+///   in JSON.
 ///
 /// Doc attributes on items and fields pass through.
 macro_rules! report {
@@ -155,11 +159,12 @@ macro_rules! report {
         $crate::report::report!(@record $(#[$attribute])* $name { $($fields)* });
         $crate::report::report!($($rest)*);
     };
-    ($(#[$attribute:meta])* show $name:ident($kind:literal) { $($fields:tt)* } $($rest:tt)*) => {
+    ($(#[$attribute:meta])* show $name:ident($kind:literal, $version:literal) { $($fields:tt)* } $($rest:tt)*) => {
         $crate::report::report!(@record $(#[$attribute])* $name { $($fields)* });
 
         impl $crate::report::Report for $name {
             const KIND: &'static str = $kind;
+            const SCHEMA_VERSION: u32 = $version;
 
             fn table(&self, color: bool, out: &mut String) {
                 $crate::report::table::show(self, 0, color, out);
@@ -168,7 +173,7 @@ macro_rules! report {
 
         $crate::report::report!($($rest)*);
     };
-    ($(#[$attribute:meta])* list $name:ident($kind:literal) of $row:ty; $($rest:tt)*) => {
+    ($(#[$attribute:meta])* list $name:ident($kind:literal, $version:literal) of $row:ty; $($rest:tt)*) => {
         $(#[$attribute])*
         #[derive(serde::Serialize, Debug)]
         pub struct $name {
@@ -178,6 +183,7 @@ macro_rules! report {
 
         impl $crate::report::Report for $name {
             const KIND: &'static str = $kind;
+            const SCHEMA_VERSION: u32 = $version;
 
             fn table(&self, color: bool, out: &mut String) {
                 $crate::report::table::list(&self.items, 0, color, out);
@@ -228,9 +234,9 @@ mod tests {
         /// One port.
         record Port { id: u32, up: bool }
         /// One object.
-        show Object("object") { identity: String, num_queues: Option<u32>, ports: Vec<Port> }
+        show Object("object", 1) { identity: String, num_queues: Option<u32>, ports: Vec<Port> }
         /// Every object.
-        list Objects("object_list") of Object;
+        list Objects("object_list", 1) of Object;
     }
 
     fn render(format: Format) -> (String, String) {
@@ -342,9 +348,9 @@ mod tests {
         /// One link.
         record Wire { identity: String, link: Link, peer: Option<Link> }
         /// Every link.
-        list Wires("wire_list") of Wire;
+        list Wires("wire_list", 1) of Wire;
         /// One link, shown.
-        show Shown("wire") { identity: String, link: Link, peer: Option<Link> }
+        show Shown("wire", 1) { identity: String, link: Link, peer: Option<Link> }
     }
 
     fn written<R: super::Report>(report: &R, color: bool) -> String {

@@ -24,7 +24,7 @@ pub(crate) struct Arguments {
 
 crate::report::report! {
     /// Whether the Management Complex answered before the timeout.
-    show Readiness("readiness") { ready: bool }
+    show Readiness("readiness", 1) { ready: bool }
 }
 
 /// Waits on the seated board; exit 1 when the MC did not answer in time.

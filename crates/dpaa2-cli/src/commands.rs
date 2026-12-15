@@ -190,7 +190,7 @@ mod tests {
     }
 
     crate::report::report! {
-        show Answer("answer") { yes: bool }
+        show Answer("answer", 1) { yes: bool }
     }
 
     /// A writer whose reader has gone.

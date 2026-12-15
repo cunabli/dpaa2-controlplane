@@ -22,6 +22,7 @@ run sh "$here/label-lookups.sh"
 run sh "$here/string-slots.sh"
 run sh "$here/gate-coverage.sh"
 run sh "$here/descriptor-ir.sh"
+run sh "$here/cli-contract.sh"
 run sh "$here/embedded-inputs.sh"
 run sh "$here/process-refs.sh" snapshots
 run sh "$here/process-refs.sh" literals
