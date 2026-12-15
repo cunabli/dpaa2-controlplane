@@ -5,6 +5,7 @@ mod common;
 
 mod ascii;
 mod cases;
+mod contract;
 mod help;
 mod layout;
 mod run;

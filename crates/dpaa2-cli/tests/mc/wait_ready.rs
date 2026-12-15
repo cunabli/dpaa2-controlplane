@@ -9,7 +9,7 @@ fn mc_wait_ready_reports_a_table() {
     let (code, stdout, stderr) = run_on(&["dpaa2ctl", "mc", "wait-ready"], FakeBoard);
     assert!(same_code(code, ExitCode::SUCCESS));
     assert_eq!(stderr, "");
-    insta::assert_snapshot!(stdout);
+    insta::assert_snapshot!("table", stdout);
 }
 
 #[test]
@@ -30,5 +30,5 @@ fn mc_wait_ready_reports_one_json_document() {
     assert_eq!(document["kind"], "readiness");
     assert_eq!(document["schema_version"], 1);
     assert_eq!(document["ready"], true);
-    insta::assert_snapshot!(stdout);
+    insta::assert_snapshot!("json", stdout);
 }

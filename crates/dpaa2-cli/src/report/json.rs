@@ -17,7 +17,7 @@ struct Envelope<'a, R> {
 pub(super) fn write<R: Report>(report: &R, out: &mut dyn Write) -> io::Result<()> {
     let envelope = Envelope {
         kind: R::KIND,
-        schema_version: 1,
+        schema_version: R::SCHEMA_VERSION,
         report,
     };
     serde_json::to_writer_pretty(&mut *out, &envelope)?;
@@ -32,9 +32,9 @@ mod tests {
         /// One port.
         record Port { id: u32, up: bool, speed: Option<u64> }
         /// One object.
-        show Object("object") { identity: String, mac: Option<String>, ports: Vec<Port> }
+        show Object("object", 1) { identity: String, mac: Option<String>, ports: Vec<Port> }
         /// Every port.
-        list Ports("port_list") of Port;
+        list Ports("port_list", 2) of Port;
     }
 
     fn render<R: crate::report::Report>(report: &R) -> String {
@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_carries_its_rows_under_items() {
+    fn a_list_carries_its_rows_under_items_and_its_own_version() {
         let ports = Ports {
             items: vec![Port {
                 id: 1,
@@ -88,7 +88,7 @@ mod tests {
             document,
             serde_json::json!({
                 "kind": "port_list",
-                "schema_version": 1,
+                "schema_version": 2,
                 "items": [{ "id": 1, "up": false, "speed": null }],
             })
         );
