@@ -32,9 +32,11 @@ use dpaa2_tools::engine::{
 use dpaa2_tools::{Gate, StatusReport, link, status};
 use dpaa2_trace::CaptureSource;
 
-use crate::board::{BoardProvider, BoardVisitor};
+use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
 use crate::cli::SouthboundArg;
 use crate::context::Context;
+use crate::error::exit::Exit;
+use crate::error::report::Failure;
 use crate::render;
 use crate::report::Format;
 
@@ -186,11 +188,14 @@ pub(crate) enum Command {
 /// The flat commands' row in the root table takes `Command` as its arguments.
 pub(crate) type Arguments = Command;
 
-/// Runs one flat command on the board the context's provider seats.
+/// Runs one flat command on the board the context's provider seats. It writes its own failures
+/// and keeps the exits it had before the five outcomes; this goes at nested-cli task 5.9.
+// The signature is the command contract; a flat command never returns a failure.
+#[allow(clippy::unnecessary_wraps)]
 pub(crate) fn run<P: BoardProvider>(
     command: &Command,
     context: &mut Context<'_, P>,
-) -> Result<ExitCode, Error> {
+) -> Result<Exit, Failure> {
     // Refused until each flat command has a report; this goes at nested-cli task 5.9.
     if context.format == Format::Json {
         // A closed stderr is ignored; the exit still says it.
@@ -199,14 +204,40 @@ pub(crate) fn run<P: BoardProvider>(
             "error: this command has no JSON form yet.\n\
              The table form is the default; run it without `--format json`."
         );
-        return Ok(ExitCode::from(2));
+        return Ok(Exit::Usage);
     }
-    let context = &*context;
-    context.provider.seat(
-        &context.container,
-        context.southbound,
-        Flat { command, context },
-    )
+    let seated = {
+        let context = &*context;
+        context.provider.seat(
+            &context.container,
+            context.southbound,
+            Flat { command, context },
+        )
+    };
+    let code = match seated {
+        Ok(code) => code,
+        Err(SeatFailure::NotSeated(why)) => {
+            // A closed stdout is ignored; the exit still says it.
+            let _ = writeln!(
+                context.stdout,
+                "refused: the ledger routes families to the portal, but {why}; nothing ran.\n\
+                 re-run with `--southbound restool` to bypass the portal."
+            );
+            ExitCode::FAILURE
+        }
+        Err(SeatFailure::Command(error)) => {
+            tracing::error!(target: "dpaa2_cli", error = %error, "fatal");
+            ExitCode::FAILURE
+        }
+    };
+    // The flat exits are 0, 1 and 2; their numbers are kept.
+    Ok(if code == ExitCode::SUCCESS {
+        Exit::Done
+    } else if code == ExitCode::from(2) {
+        Exit::Usage
+    } else {
+        Exit::No
+    })
 }
 
 /// The flat command waiting for its seated board.
@@ -1007,7 +1038,8 @@ mod tests {
     #[test]
     fn ensure_defaults_to_rollback_on_failure() {
         let cli = Cli::try_parse_from(["dpaa2ctl", "ensure"]).expect("ensure parses");
-        let crate::cli::Command::Flat(Command::Ensure { on_failure, .. }) = cli.command else {
+        let Some(crate::cli::Command::Flat(Command::Ensure { on_failure, .. })) = cli.command
+        else {
             panic!("expected the ensure subcommand");
         };
         assert!(matches!(on_failure, OnFailureArg::Rollback));
@@ -1017,7 +1049,8 @@ mod tests {
     #[test]
     fn dry_run_defaults_to_rollback_on_failure() {
         let cli = Cli::try_parse_from(["dpaa2ctl", "dry-run"]).expect("dry-run parses");
-        let crate::cli::Command::Flat(Command::DryRun { on_failure, .. }) = cli.command else {
+        let Some(crate::cli::Command::Flat(Command::DryRun { on_failure, .. })) = cli.command
+        else {
             panic!("expected the dry-run subcommand");
         };
         assert!(matches!(on_failure, OnFailureArg::Rollback));
@@ -1028,7 +1061,8 @@ mod tests {
     fn ensure_accepts_abort_on_failure() {
         let cli = Cli::try_parse_from(["dpaa2ctl", "ensure", "--on-failure=abort"])
             .expect("ensure --on-failure=abort parses");
-        let crate::cli::Command::Flat(Command::Ensure { on_failure, .. }) = cli.command else {
+        let Some(crate::cli::Command::Flat(Command::Ensure { on_failure, .. })) = cli.command
+        else {
             panic!("expected the ensure subcommand");
         };
         assert!(matches!(on_failure, OnFailureArg::Abort));
@@ -1039,7 +1073,8 @@ mod tests {
     fn dry_run_accepts_abort_on_failure() {
         let cli = Cli::try_parse_from(["dpaa2ctl", "dry-run", "--on-failure=abort"])
             .expect("dry-run --on-failure=abort parses");
-        let crate::cli::Command::Flat(Command::DryRun { on_failure, .. }) = cli.command else {
+        let Some(crate::cli::Command::Flat(Command::DryRun { on_failure, .. })) = cli.command
+        else {
             panic!("expected the dry-run subcommand");
         };
         assert!(matches!(on_failure, OnFailureArg::Abort));

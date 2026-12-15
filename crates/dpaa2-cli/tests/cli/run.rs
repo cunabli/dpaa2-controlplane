@@ -1,10 +1,9 @@
 //! The run function `dpaa2ctl` delegates to, driven on the fake board (nested-cli task 1.4).
 
-use std::process::ExitCode;
-
+use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::report::color::TerminalFacts;
 
-use crate::common::{FakeBoard, NoBoard, Shared, only_basic_styles, run_on, run_with, same_code};
+use crate::common::{FakeBoard, NoBoard, Shared, only_basic_styles, run_on, run_with};
 
 #[test]
 fn help_goes_to_stdout_without_a_board() {
@@ -16,7 +15,7 @@ fn help_goes_to_stdout_without_a_board() {
         &mut stdout,
         stderr.clone(),
     );
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     assert_ne!(stdout, b"");
     assert_eq!(stderr.text(), "");
 }
@@ -31,7 +30,7 @@ fn a_usage_error_goes_to_stderr_without_a_board() {
         &mut stdout,
         stderr.clone(),
     );
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(code, Exit::Usage);
     assert_eq!(stdout, b"");
     assert_ne!(stderr.text(), "");
 }
@@ -47,7 +46,7 @@ fn a_parent_without_a_command_prints_its_help_without_a_board() {
             &mut stdout,
             stderr.clone(),
         );
-        assert!(same_code(code, ExitCode::from(2)), "{parent}");
+        assert_eq!(code, Exit::Usage, "{parent}");
         let help = stderr.text();
         assert!(
             help.contains(&format!("Usage: dpaa2ctl {parent} ")),
@@ -74,8 +73,8 @@ fn a_global_option_after_a_parent_still_ends_in_its_help() {
         &mut stdout,
         with_option.clone(),
     );
-    assert!(same_code(bare, ExitCode::from(2)));
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(bare, Exit::Usage);
+    assert_eq!(code, Exit::Usage);
     assert_eq!(with_option.text(), stderr.text());
 }
 
@@ -85,7 +84,7 @@ fn acceptance_wire_level_diagnostics_leave_stdout_one_json_document() {
         &["dpaa2ctl", "-vvv", "--format", "json", "mc", "wait-ready"],
         FakeBoard,
     );
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     let document: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(document["kind"], "readiness");
     assert_ne!(stderr, "");
@@ -97,14 +96,14 @@ fn acceptance_wire_level_diagnostics_leave_stdout_one_json_document() {
 #[test]
 fn default_verbosity_leaves_stderr_empty() {
     let (code, _, stderr) = run_on(&["dpaa2ctl", "mc", "wait-ready"], FakeBoard);
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     assert_eq!(stderr, "");
 }
 
 #[test]
 fn quiet_and_verbose_together_are_a_usage_error_without_a_board() {
     let (code, stdout, stderr) = run_on(&["dpaa2ctl", "-q", "-v", "mc", "wait-ready"], NoBoard);
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(code, Exit::Usage);
     assert_eq!(stdout, "");
     assert_ne!(stderr, "");
 }
@@ -135,14 +134,14 @@ fn forced_color_into_a_pipe_emits_only_basic_styles() {
         &["dpaa2ctl", "--color", "always", "mc", "wait-ready"],
         FakeBoard,
     );
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     assert_eq!(stdout, "ready: yes\n");
     let (code, help, _) = run_on(&["dpaa2ctl", "--color", "always", "--help"], NoBoard);
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     assert!(help.contains("\x1b[1m"), "{help:?}");
     assert!(only_basic_styles(&help), "{help:?}");
     let (code, _, error) = run_on(&["dpaa2ctl", "--color=always", "no-such-command"], NoBoard);
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(code, Exit::Usage);
     assert!(error.contains('\x1b'), "{error:?}");
     assert!(only_basic_styles(&error), "{error:?}");
 }
@@ -161,7 +160,7 @@ fn json_is_never_colored() {
         ],
         FakeBoard,
     );
-    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(code, Exit::Done);
     assert!(!stdout.contains('\x1b'), "{stdout:?}");
 }
 
@@ -194,14 +193,14 @@ fn a_usage_error_decides_color_from_stderr() {
         ..color_terminal(&[])
     };
     let (code, _, error) = run_with(&["dpaa2ctl", "no-such-command"], &redirected, NoBoard);
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(code, Exit::Usage);
     assert!(!error.contains('\x1b'), "{error:?}");
     let on_terminal = TerminalFacts {
         stdout_is_terminal: false,
         ..color_terminal(&[])
     };
     let (code, _, error) = run_with(&["dpaa2ctl", "no-such-command"], &on_terminal, NoBoard);
-    assert!(same_code(code, ExitCode::from(2)));
+    assert_eq!(code, Exit::Usage);
     assert!(error.contains('\x1b'), "{error:?}");
     assert!(only_basic_styles(&error), "{error:?}");
 }

@@ -1,0 +1,11 @@
+E0001: unclassified
+The tool met a failure it has no code for.
+
+The library under the tool reported a failure that this build of the
+tool does not classify. The library's set of failures is open: it may
+gain kinds of failure after a build of the tool was made, and a kind
+this build does not know has no code of its own.
+
+The message printed with this code is the library's own and says
+what went wrong. Whether the board changed depends on that failure;
+this code adds nothing to it.

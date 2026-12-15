@@ -1,0 +1,232 @@
+// E04xx (E0400-E0499): the board and firmware.
+package error
+
+E0400: {
+	name:    "firmware-refused"
+	summary: "The board's Management Complex refused a command with a status."
+	explanation: """
+		The firmware of the board's Management Complex answered a command
+		with a status other than success. The raw status travels with this
+		code, written as 0x and two hex digits.
+
+		The status is the firmware's reason: for example 0x4 means no
+		privilege, 0x6 a configuration error and 0x8 no resources.
+
+		The firmware did not carry out the command.
+		"""
+}
+
+E0401: {
+	name:    "refused-before-firmware"
+	summary: "The backend refused the operation by its own check, before the firmware saw it."
+	explanation: """
+		The backend that carries commands to the Management Complex refused
+		an operation by one of its own checks, so no command was sent.
+
+		The backend checks some operations before it sends them. It refuses
+		to destroy, move or change the plugged state of an object that a
+		kernel driver is bound to. It refuses to act on an object that no
+		container on the board lists. It refuses to move a plugged object,
+		because the firmware moves only unplugged objects between
+		containers. It refuses a plugged-state change that does not say
+		which state. It refuses to update the MAC address of a network
+		interface created without MAC filtering. When the restool backend
+		fails without a firmware status, its failure also has this code.
+		When the operation was on a container, the refusal is reported as
+		that container's cause.
+
+		No command reached the firmware, so the operation did not happen
+		and the object is as it was. The message carries the backend's own
+		sentence, which says which check refused.
+		"""
+}
+
+E0402: {
+	name:    "portal-busy"
+	summary: "The Management Complex portal stayed busy for the whole retry window."
+	explanation: """
+		The command portal of the Management Complex answered busy on every
+		attempt within the tool's bounded retry window.
+
+		The kernel lets one program at a time open the command portal of
+		the root container, so the restool backend cannot open it while
+		another program holds it. On the direct portal path, the kernel or
+		the firmware answers busy while the portal is occupied. A busy
+		answer means nothing ran on the firmware, so the tool resends the
+		same command until the window ends.
+
+		Nothing ran on the firmware for this command. The message names the
+		number of attempts and the last busy reply.
+		"""
+}
+
+E0403: {
+	name:    "portal-refusal-ambiguous"
+	summary: "The portal refused, but no status came back to say whether the firmware or the kernel refused."
+	explanation: """
+		The command portal returned an error number and copied no firmware
+		status back.
+
+		In this case the kernel turns the firmware's answer into an error
+		number and returns nothing else, so whether the firmware or the
+		kernel refused cannot be told. Where exactly one firmware status
+		matches the error number, the message names it as inferred, not
+		read.
+
+		The command did not take effect.
+		"""
+}
+
+E0404: {
+	name:    "container-permission-missing"
+	summary: "A container lacks the permission an operation needs."
+	explanation: """
+		A container operation needs an option bit of the container that is
+		not set: spawn, allocation or topology-changes.
+
+		The firmware enables creating child containers, allocating objects
+		and changing connections only for a container created with the
+		matching bit; without it, it refuses with 0x6, 0x8 or 0x4. This is a
+		missing permission, not a lack of resources.
+
+		The operation did not happen. The message names the container and
+		the missing permission.
+		"""
+}
+
+E0405: {
+	name:    "container-pool-exhausted"
+	summary: "A container was allowed to allocate, but its resource pool ran out."
+	explanation: """
+		The firmware refused a container operation with no resources while
+		the container's allocation permission was set.
+
+		Because the container may allocate, the no-resources status is a
+		real shortage of its resource pool, not a missing permission.
+
+		The operation did not happen. The message names the container.
+		"""
+}
+
+E0406: {
+	name:    "container-locked"
+	summary: "A container is locked, so creating, destroying and assigning objects in it are refused."
+	explanation: """
+		The firmware refused a structural operation in a container whose part
+		of the hierarchy is locked.
+
+		A lock set on a container removes create, destroy, assign, unassign
+		and lock from it and everything below it, while reads keep working.
+
+		The operation did not happen and the container is unchanged. The
+		message names the container.
+		"""
+}
+
+E0407: {
+	name:    "plugged-object-move"
+	summary: "An object cannot move between containers while it is plugged."
+	explanation: """
+		A move of an object to another container was asked for while the
+		object is plugged.
+
+		The firmware moves an object between containers only while it is
+		unplugged. The backend applies the same rule before it sends a move.
+
+		The tool does not plan the move; the object stays in its container.
+		The message names the container concerned.
+		"""
+}
+
+E0408: {
+	name:    "container-not-assignable"
+	summary: "A container is not in a state that accepts new objects."
+	explanation: """
+		A create or an assign targets a container that is not unplugged and
+		assignable: it is plugged, emptied or destroyed, for example.
+
+		Objects can be created in or assigned to a container only in that
+		state, so the step cannot be expressed.
+
+		The tool does not plan the step and sends no command. The message
+		names the container.
+		"""
+}
+
+E0409: {
+	name:    "container-resident-plugged"
+	summary: "A container could not be destroyed because an object in it is still plugged."
+	explanation: """
+		The firmware answered a container destroy as busy because an object
+		inside the container is still plugged.
+
+		The firmware does not destroy a container while one of its objects is
+		still plugged.
+
+		The container survives with its objects. The message names the
+		container.
+		"""
+}
+
+E0410: {
+	name:    "link-end-held"
+	summary: "A link end is connected to another peer than the plan names."
+	explanation: """
+		One end of a link is already connected on the board to a different
+		object than the intent wires it to.
+
+		The firmware connects two ends only while both are unconnected, so a
+		new connection needs a disconnect first. The tool refuses rather
+		than rewire a live connection silently.
+
+		Nothing was changed in this pass for the links. The message names
+		the end, the peer it faces now and the planned peer.
+		"""
+}
+
+E0411: {
+	name:    "demux-uplink-held"
+	summary: "The demux uplink is connected to another dpmac than the planned one."
+	explanation: """
+		The existing demux of a shared uplink faces a different dpmac than
+		the one the intent names.
+
+		A demux uplink cannot be disconnected, so the only way to move it is
+		to destroy the demux and create it again, and the tool does not do
+		that by itself.
+
+		Nothing was sent for that shared uplink. The message names the dpmac
+		the uplink faces now.
+		"""
+}
+
+E0412: {
+	name:    "demux-settings-drifted"
+	summary: "An existing demux has settings that differ from intent and cannot change in place."
+	explanation: """
+		The demux on the board differs from the intent in its method, its
+		interface count or its table sizes.
+
+		Those settings are fixed when a demux is created and cannot change in
+		place; only destroying and recreating it would bring them back, and
+		the tool refuses drift rather than repair it that way.
+
+		Nothing was sent for that shared uplink.
+		"""
+}
+
+E0413: {
+	name:    "kernel-container-vfio-bound"
+	summary: "A container meant for the kernel is bound to the userspace driver."
+	explanation: """
+		A container whose objects the kernel should drive is bound to the
+		VFIO driver for userspace instead.
+
+		While VFIO holds the container, the kernel does not see its network
+		interfaces. The tool never moves a kernel container away from VFIO by
+		itself.
+
+		The tool changed nothing for the container, and its interfaces stay
+		hidden from the kernel. The message names the container.
+		"""
+}

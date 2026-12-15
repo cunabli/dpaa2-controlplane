@@ -13,10 +13,26 @@ program that reads dpaa2ctl output can rely on what it defines.
   - one file per command parent (`mc.cue`, ...), holding the kinds that
     parent's commands print. A parent gets its file with its first
     document.
-- `_fixtures/` — `accept_*.json` documents must vet green against
-  `#Document`; each `refuse_*.json` must fail, and its `<name>.expect`
-  sidecar holds a substring the vet output must contain (a field path and
-  the reason, not an error count).
+  - `root.cue` — the kinds that belong to no command parent, such as what
+    `--explain` prints.
+- `error/` — package `error`: the error-code catalogue (see "Error codes").
+- `gen/` — what is exported from the CUE sources, never edited by hand:
+  `error.json`, the catalogue's export.
+- `_fixtures/` — hand-written vet fixtures, one folder per package:
+  - `output/` — vetted against `#Document`.
+  - `error/` — vetted against the catalogue's `#Entry`.
+
+  Each fixture is one `.cue` file in package `fixtures`, the form of
+  `data/_fixtures/`: it imports the package under test and binds its value
+  to the definition, as in `document: output.#Document & {...}` or
+  `entry: catalogue.#Entry & {...}`. In each folder, `accept_*.cue` must vet
+  green; each `refuse_*.cue` must fail, and its `// expect:` header line
+  holds a substring the vet output must contain (a field path and the
+  reason, not an error count).
+
+  A refusal fixture stands for one kind of constraint, not for one document
+  kind. A new document kind needs no accept fixture: its committed JSON
+  snapshot is already vetted by the same check. So the folders grow slowly.
 
 ## Rules
 
@@ -44,8 +60,61 @@ program that reads dpaa2ctl output can rely on what it defines.
 3. Define the kind in `output/<parent>.cue` with `kind` and
    `schema_version` as literals, and add it to `#Document` in
    `output/document.cue`.
-4. For a new constraint class, add a `refuse_*.json` fixture with its
-   `.expect` sidecar and bump the refuse count in
-   `scripts/checks/cli-contract.sh`.
+4. For a new kind of constraint, add a `refuse_*.cue` fixture with its
+   `// expect:` header under `_fixtures/output/` and bump the refuse count
+   in `scripts/checks/cli-contract.sh`.
 5. Run `sh scripts/checks/cli-contract.sh`: it vets the module, every JSON
    snapshot, and the fixtures. `cue` (0.17.1) is expected on PATH.
+
+## Error codes
+
+Every failure dpaa2ctl reports carries a code, `E` and four digits, and a
+name, lower-case words joined by dashes. `dpaa2ctl --explain <CODE>` prints
+the entry of a code.
+
+- `error/entry.cue` — `#Entry`, and the rule that entries are keyed by
+  code. An entry holds the code, the name, a one-line summary of what
+  happened and an explanation: why it is flagged and its impact (see
+  "Adding a code").
+- `error/<class>.cue` — the entries, one file per class (see the table
+  below), all in package `error`: `tool.cue`, `intent.cue`, `capacity.cue`,
+  `consent.cue`, `board.cue`, `run.cue`.
+- `gen/error.json` — the export of the whole package; the binary embeds it.
+  It is committed, and the check fails when it differs from a fresh export.
+- `error/published.txt` — every shipped code, one `CODE name` line each,
+  sorted by code.
+
+A code is permanent. Once its line is in `published.txt`, the code is never
+reused, renumbered or renamed, and the line is never changed or removed. A
+test fails when a published code leaves the catalogue or changes its name.
+A summary or an explanation may be reworded.
+
+The hundreds name the class. Inside a class, codes run in order without gaps; a new code takes the next number.
+
+| Codes | Class | File |
+|---|---|---|
+| `E00xx` | the tool and the host | `tool.cue` |
+| `E01xx` | the intent file and intent refusals | `intent.cue` |
+| `E02xx` | capacity and admission | `capacity.cue` |
+| `E03xx` | consent | `consent.cue` |
+| `E04xx` | the board and firmware | `board.cue` |
+| `E05xx` | mid-run failure and rollback | `run.cue` |
+
+### Adding a code
+
+1. Take the next number in its class and add the entry to that
+   class's file under `error/`. One code names one distinct reason.
+
+   The explanation says why the tool flags this, not what to do about it,
+   as `rustc --explain` does. In two or three short paragraphs it states
+   what the tool found; why that is refused or fails, meaning the
+   hardware, firmware, kernel or model limit behind it; and the impact,
+   meaning what would have happened had the tool gone on, or what state
+   the run and the board are left in. It prescribes no solution. Every
+   causal claim holds in the code that raises the failure; where the cause
+   is not known, the entry says only what is known.
+2. Append its `CODE name` line to `error/published.txt`.
+3. Export: `cue export ./error --out json --force --outfile gen/error.json`
+   from `api/`, and commit the JSON with the source.
+4. Run `sh scripts/checks/cli-contract.sh` and the `error` tests of the
+   `dpaa2-cli` crate.

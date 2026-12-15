@@ -1,6 +1,7 @@
 A simple control plane to configure the DPAA2 dataplane of NXP's LX2160.
 
 Usage: dpaa2ctl [OPTIONS] <COMMAND>
+       dpaa2ctl [OPTIONS] --explain <CODE>
 
 Commands:
   scan        Observe and print the current MC/kernel state
@@ -58,6 +59,9 @@ Options:
 
   -q, --quiet
           Print only errors on stderr
+
+      --explain <CODE>
+          Print what an error code, such as E0001, means and exit; it takes no command and needs no board
 
   -h, --help
           Print help (see a summary with '-h')

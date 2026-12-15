@@ -1,0 +1,84 @@
+// E05xx (E0500-E0599): mid-run failure and rollback.
+package error
+
+E0500: {
+	name:    "mid-run-overcommit"
+	summary: "The board ran out of a resource during the run, after the budget check had passed."
+	explanation: """
+		While the run was acting, the firmware refused a command for lack of
+		resources, although the budget check before the run had passed.
+
+		The budget check reads the board before the run acts. The firmware's
+		status does not say which budget ran out, nor what took it. When the
+		command portal carried the command, the no-resources status is
+		inferred from the error number rather than read.
+
+		The run then applied its failure policy. After a rollback, applying
+		again is refused until headroom returns.
+		"""
+}
+
+E0501: {
+	name:    "run-rolled-back"
+	summary: "A command failed while the run was acting, and the run undid what it had done."
+	explanation: """
+		A command failed part way through the run, and the run's failure
+		policy was to roll back, which is the default.
+
+		The run records each change as it makes it, and a rollback undoes
+		them in reverse order. Some changes cannot be undone without a
+		reboot; an undo that fails is reported and not retried.
+
+		The board is left with every change undone except those listed as
+		not reversed and as needing a reboot; the next run judges the board
+		afresh. The message carries the failure that started the rollback.
+		"""
+}
+
+E0502: {
+	name:    "run-aborted"
+	summary: "A command failed while the run was acting, and the run stopped where it stood."
+	explanation: """
+		A command failed part way through the run, and the run's failure
+		policy was to stop.
+
+		Under that policy no undo is attempted.
+
+		Every change made before the failure stays on the board for the next
+		run to judge. The message carries the failure and lists the changes
+		left standing.
+		"""
+}
+
+E0503: {
+	name:    "deadline-exceeded"
+	summary: "The run did not converge before its deadline."
+	explanation: """
+		The run's time budget ran out while some ports were still not as the
+		intent asks.
+
+		A run repeats observe, plan and act until the board matches the
+		intent, and stops when its deadline passes.
+
+		Changes made in the passes before the deadline stay on the board.
+		The message names the dpmacs whose ports had not converged.
+		"""
+}
+
+E0504: {
+	name:    "same-run-rebuild-refused"
+	summary: "A network interface created in this run read back different from plan, and the tool refused to rebuild it."
+	explanation: """
+		A port's network interface that this run created read back with
+		settings other than those planned.
+
+		Destroying and creating it again within the same run would churn live
+		hardware, and repeated churn of a just-created port interface can
+		crash the kernel's link handling. Repeating the rebuild would also
+		keep the run looping.
+
+		The tool stops the run there and changes nothing more for that port.
+		The message names the port, the interface and each setting that
+		differs, with the planned and the observed value.
+		"""
+}

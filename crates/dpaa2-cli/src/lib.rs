@@ -4,6 +4,7 @@ pub mod board;
 pub mod cli;
 mod commands;
 pub mod context;
+pub mod error;
 mod flat;
 mod intent;
 mod mc;
@@ -14,7 +15,6 @@ mod systemd;
 
 use std::ffi::OsString;
 use std::io::Write;
-use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use clap::builder::StyledStr;
@@ -26,6 +26,7 @@ use tracing_subscriber::filter::LevelFilter;
 use crate::board::BoardProvider;
 use crate::cli::Cli;
 use crate::context::Context;
+use crate::error::exit::Exit;
 use crate::report::Format;
 use crate::report::color::{self, ColorChoice, TerminalFacts};
 
@@ -34,13 +35,14 @@ use crate::report::color::{self, ColorChoice, TerminalFacts};
 /// Help, version and usage errors go to the two streams and never ask for a board.
 /// Diagnostics go to `stderr` for this invocation only (nested-cli task 2.1; nested-cli design D9).
 /// The `terminal` facts decide color with `--color` (nested-cli task 2.2; nested-cli design D10).
+/// A command's failure is written here, and only here (nested-cli task 2.4; nested-cli design D7).
 pub fn run<I, T, P>(
     arguments: I,
     terminal: &TerminalFacts,
     provider: P,
     stdout: &mut dyn Write,
     mut stderr: impl Write + Send + 'static,
-) -> ExitCode
+) -> Exit
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
@@ -49,25 +51,50 @@ where
     let arguments: Vec<OsString> = arguments.into_iter().map(Into::into).collect();
     let cli = match Cli::try_parse_from(&arguments) {
         Ok(cli) => cli,
-        Err(error) => {
-            let text = parent_help(&error).unwrap_or_else(|| error.render());
-            let (stream, is_terminal): (&mut dyn Write, bool) = if error.use_stderr() {
-                (&mut stderr, terminal.stderr_is_terminal)
-            } else {
-                (stdout, terminal.stdout_is_terminal)
+        Err(error) => return usage_error(&error, &arguments, terminal, stdout, &mut stderr),
+    };
+    let Cli {
+        mut global,
+        command,
+    } = cli;
+    // `--explain` stands alone and never asks for a board (nested-cli task 2.4; nested-cli design D7).
+    let command = match (global.explain.take(), command) {
+        (None, Some(command)) => command,
+        (Some(entry), None) => {
+            let colored = color::colored(
+                global.color,
+                global.format,
+                terminal.stdout_is_terminal,
+                terminal,
+            );
+            // A closed stdout ends quietly, as a command's report does.
+            return match report::write(entry, global.format, colored, stdout) {
+                Ok(()) => Exit::Done,
+                Err(_) => Exit::No,
             };
-            let choice = color_argument(&arguments);
-            let colored = color::colored(choice, Format::Table, is_terminal, terminal);
-            // A closed stream is ignored, as clap's own exit does.
-            let _ = if colored {
-                write!(stream, "{}", text.ansi())
-            } else {
-                write!(stream, "{text}")
-            };
-            return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1));
+        }
+        (Some(_), Some(_)) => {
+            let error = Cli::command().error(
+                ErrorKind::ArgumentConflict,
+                "--explain takes no command; give it alone",
+            );
+            return usage_error(&error, &arguments, terminal, stdout, &mut stderr);
+        }
+        (None, None) => {
+            let error = Cli::command().error(
+                ErrorKind::MissingSubcommand,
+                "a command is required, unless --explain is given",
+            );
+            return usage_error(&error, &arguments, terminal, stdout, &mut stderr);
         }
     };
-    let Cli { global, command } = cli;
+    // A failure is written to stderr in table form, so stderr decides its color.
+    let error_color = color::colored(
+        global.color,
+        Format::Table,
+        terminal.stderr_is_terminal,
+        terminal,
+    );
     let shared = SharedWriter(Arc::new(Mutex::new(Box::new(stderr))));
     let mut context_stderr = shared.clone();
     let mut context = Context::new(global, terminal, provider, stdout, &mut context_stderr);
@@ -82,11 +109,38 @@ where
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
     match command.run(&mut context) {
-        Ok(code) => code,
-        Err(e) => {
-            tracing::error!(error = %e, "fatal");
-            ExitCode::FAILURE
-        }
+        Ok(exit) => exit,
+        Err(failure) => failure.write(context.format, error_color, context.stdout, context.stderr),
+    }
+}
+
+/// Writes a help page or usage `error` to the stream clap names, colored by the `--color` in
+/// raw `arguments`, and gives clap's exit: done for help and version, else a usage error.
+fn usage_error<'a>(
+    error: &clap::Error,
+    arguments: &[OsString],
+    terminal: &TerminalFacts,
+    stdout: &'a mut dyn Write,
+    stderr: &'a mut dyn Write,
+) -> Exit {
+    let text = parent_help(error).unwrap_or_else(|| error.render());
+    let (stream, is_terminal) = if error.use_stderr() {
+        (stderr, terminal.stderr_is_terminal)
+    } else {
+        (stdout, terminal.stdout_is_terminal)
+    };
+    let choice = color_argument(arguments);
+    let colored = color::colored(choice, Format::Table, is_terminal, terminal);
+    // A closed stream is ignored, as clap's own exit does.
+    let _ = if colored {
+        write!(stream, "{}", text.ansi())
+    } else {
+        write!(stream, "{text}")
+    };
+    if error.exit_code() == 0 {
+        Exit::Done
+    } else {
+        Exit::Usage
     }
 }
 

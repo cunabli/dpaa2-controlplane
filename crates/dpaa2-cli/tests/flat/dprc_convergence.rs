@@ -744,8 +744,13 @@ fn population_refuses_bound_child_drift_without_consent() {
     )
     .unwrap()
     {
-        PopulationOutcome::DriftRefused { label, residue } => {
+        PopulationOutcome::DriftRefused {
+            label,
+            cause,
+            residue,
+        } => {
             assert_eq!(label.as_str(), "router");
+            assert_eq!(cause, engine::DriftCause::RebindDeclined);
             assert!(residue.to_string().contains("router"));
         }
         other => panic!("expected a declined-consent drift refusal, got {other:?}"),

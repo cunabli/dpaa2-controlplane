@@ -9,6 +9,28 @@ use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, Sysf
 use dpaa2_trace::CaptureSource;
 
 use crate::cli::SouthboundArg;
+use crate::error::report::Failure;
+
+/// Why a seat gave no exit: the board was never seated, or the command failed on it.
+#[derive(Debug)]
+pub enum SeatFailure {
+    /// The portal could not be opened, for the reason given; nothing ran.
+    NotSeated(String),
+    /// The command failed on the seated board.
+    Command(Error),
+}
+
+/// An unseated board is a backend failure before anything ran (nested-cli task 2.4).
+impl From<SeatFailure> for Failure {
+    fn from(failure: SeatFailure) -> Self {
+        match failure {
+            SeatFailure::NotSeated(why) => {
+                Error::Backend(format!("the MC portal could not be opened: {why}")).into()
+            }
+            SeatFailure::Command(error) => error.into(),
+        }
+    }
+}
 
 /// A command that runs once the backends are seated. The seated types differ per provider,
 /// so the provider calls back with them rather than returning them.
@@ -29,13 +51,13 @@ pub trait BoardProvider {
     /// Seats the backends and hands them to `visitor`.
     ///
     /// # Errors
-    /// Propagates the visitor's error.
+    /// Says the board could not be seated, or propagates the visitor's error.
     fn seat<V: BoardVisitor>(
         &self,
         container: &str,
         southbound: SouthboundArg,
         visitor: V,
-    ) -> Result<ExitCode, Error>;
+    ) -> Result<ExitCode, SeatFailure>;
 }
 
 /// The board this machine carries, reached through restool, sysfs and the MC portal.
@@ -51,26 +73,18 @@ impl BoardProvider for SystemBoard {
         container: &str,
         southbound: SouthboundArg,
         visitor: V,
-    ) -> Result<ExitCode, Error> {
+    ) -> Result<ExitCode, SeatFailure> {
         let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), container.to_owned());
         let kernel = SysfsKernel::new(container);
         let forced = southbound == SouthboundArg::Restool;
         let portal_needed = !forced && LEDGER_PROJECTION.iter().any(|(_, b)| *b == Backend::Portal);
         if !portal_needed {
-            return visitor.visit(restool, kernel);
+            return visitor.visit(restool, kernel).map_err(SeatFailure::Command);
         }
-        match PortalMc::open(container) {
-            Ok(portal) => {
-                let root = portal.root();
-                visitor.visit(DispatchMc::new(restool, portal, root, false), kernel)
-            }
-            Err(why) => {
-                println!(
-                    "refused: the ledger routes families to the portal, but {why}; nothing ran.\n\
-                     re-run with `--southbound restool` to bypass the portal."
-                );
-                Ok(ExitCode::FAILURE)
-            }
-        }
+        let portal = PortalMc::open(container).map_err(SeatFailure::NotSeated)?;
+        let root = portal.root();
+        visitor
+            .visit(DispatchMc::new(restool, portal, root, false), kernel)
+            .map_err(SeatFailure::Command)
     }
 }
