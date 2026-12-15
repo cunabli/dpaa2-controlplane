@@ -101,12 +101,12 @@ renaming `dpaa2-tools`, and breaking up the engine module.
 
 - **Crates**: new `crates/dpaa2-cli` (binary `dpaa2ctl`, depends on
   `dpaa2-tools`, `dpaa2-api`, `dpaa2-config`, `dpaa2-mc`, `dpaa2-hal`,
-  `dpaa2-trace`, `clap`, `serde`, `serde_json`, `anstream`; dev: `insta`,
+  `dpaa2-trace`, `clap`, `serde`, `serde_json`, `anstyle`; dev: `insta`,
   `trycmd`). `crates/dpaa2-tools` drops `main.rs`, `render.rs`, the `clap`
   dependency and the render tests. Library crates receive text-only
   rewording of operator-visible strings.
 - **New dependency**: `trycmd`, development-only (granted, ruling R23).
-  `anstream` is already in the lockfile through `clap`.
+  `anstyle` is already in the lockfile through `clap`.
 - **Data**: new top-level `api/` holding the CUE result schema and the
   error catalogue.
 - **Packaging**: `packaging/systemd/dpaa2-provision.service`,

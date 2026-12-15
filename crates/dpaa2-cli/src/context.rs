@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::board::BoardProvider;
 use crate::cli::{GlobalOptions, SouthboundArg};
 use crate::report::Format;
+use crate::report::color::{self, TerminalFacts};
 
 /// The invocation's settings, its board provider and its two output streams.
 pub struct Context<'a, P> {
@@ -17,6 +18,8 @@ pub struct Context<'a, P> {
     pub southbound: SouthboundArg,
     /// The form command output is written in.
     pub format: Format,
+    /// Whether command output is colored.
+    pub color: bool,
     /// How many times `--verbose` was given.
     pub verbose: u8,
     /// Whether `--quiet` was given.
@@ -30,9 +33,11 @@ pub struct Context<'a, P> {
 }
 
 impl<'a, P: BoardProvider> Context<'a, P> {
-    /// Unpacks the global options beside the provider and the streams; does no I/O.
+    /// Unpacks the global options beside the provider and the streams, and decides color from
+    /// the options and the `terminal` facts; does no I/O.
     pub fn new(
         options: GlobalOptions,
+        terminal: &TerminalFacts,
         provider: P,
         stdout: &'a mut dyn Write,
         stderr: &'a mut dyn Write,
@@ -43,6 +48,7 @@ impl<'a, P: BoardProvider> Context<'a, P> {
             container,
             southbound,
             format,
+            color,
             verbose,
             quiet,
         } = options;
@@ -51,6 +57,7 @@ impl<'a, P: BoardProvider> Context<'a, P> {
             container,
             southbound,
             format,
+            color: color::colored(color, format, terminal.stdout_is_terminal, terminal),
             verbose,
             quiet,
             provider,

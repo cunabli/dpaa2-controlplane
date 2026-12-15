@@ -19,20 +19,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use clap::builder::StyledStr;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{CommandFactory, Parser};
+use clap::{CommandFactory, Parser, ValueEnum};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
 use crate::board::BoardProvider;
 use crate::cli::Cli;
 use crate::context::Context;
+use crate::report::Format;
+use crate::report::color::{self, ColorChoice, TerminalFacts};
 
 /// Runs one `dpaa2ctl` invocation: parses `arguments`, then runs the command on the board
 /// `provider` seats, if the command needs one (nested-cli task 1.4; nested-cli design D2).
 /// Help, version and usage errors go to the two streams and never ask for a board.
 /// Diagnostics go to `stderr` for this invocation only (nested-cli task 2.1; nested-cli design D9).
+/// The `terminal` facts decide color with `--color` (nested-cli task 2.2; nested-cli design D10).
 pub fn run<I, T, P>(
     arguments: I,
+    terminal: &TerminalFacts,
     provider: P,
     stdout: &mut dyn Write,
     mut stderr: impl Write + Send + 'static,
@@ -42,15 +46,23 @@ where
     T: Into<OsString> + Clone,
     P: BoardProvider,
 {
-    let cli = match Cli::try_parse_from(arguments) {
+    let arguments: Vec<OsString> = arguments.into_iter().map(Into::into).collect();
+    let cli = match Cli::try_parse_from(&arguments) {
         Ok(cli) => cli,
         Err(error) => {
             let text = parent_help(&error).unwrap_or_else(|| error.render());
-            // A closed stream is ignored, as clap's own exit does.
-            let _ = if error.use_stderr() {
-                write!(stderr, "{text}")
+            let (stream, is_terminal): (&mut dyn Write, bool) = if error.use_stderr() {
+                (&mut stderr, terminal.stderr_is_terminal)
             } else {
-                write!(stdout, "{text}")
+                (stdout, terminal.stdout_is_terminal)
+            };
+            let choice = color_argument(&arguments);
+            let colored = color::colored(choice, Format::Table, is_terminal, terminal);
+            // A closed stream is ignored, as clap's own exit does.
+            let _ = if colored {
+                write!(stream, "{}", text.ansi())
+            } else {
+                write!(stream, "{text}")
             };
             return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1));
         }
@@ -58,7 +70,7 @@ where
     let Cli { global, command } = cli;
     let shared = SharedWriter(Arc::new(Mutex::new(Box::new(stderr))));
     let mut context_stderr = shared.clone();
-    let mut context = Context::new(global, provider, stdout, &mut context_stderr);
+    let mut context = Context::new(global, terminal, provider, stdout, &mut context_stderr);
     // `RUST_LOG`, when set, overrides the flags.
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         EnvFilter::default().add_directive(level(context.verbose, context.quiet).into())
@@ -76,6 +88,23 @@ where
             ExitCode::FAILURE
         }
     }
+}
+
+/// The `--color` choice in raw `arguments`, for help and usage errors, which clap renders before
+/// the options are parsed; the last one given wins, as in parsing.
+fn color_argument(arguments: &[OsString]) -> ColorChoice {
+    let mut choice = ColorChoice::Auto;
+    for (index, argument) in arguments.iter().enumerate() {
+        let value = match argument.to_str() {
+            Some("--color") => arguments.get(index + 1).and_then(|next| next.to_str()),
+            Some(argument) => argument.strip_prefix("--color="),
+            None => None,
+        };
+        if let Some(given) = value.and_then(|value| ColorChoice::from_str(value, false).ok()) {
+            choice = given;
+        }
+    }
+    choice
 }
 
 /// The diagnostics level of `--verbose` given `verbose` times, or of `--quiet`.
@@ -137,7 +166,34 @@ pub fn command() -> clap::Command {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use tracing_subscriber::filter::LevelFilter;
+
+    use crate::report::color::ColorChoice;
+
+    #[test]
+    fn the_color_argument_is_found_before_parsing() {
+        let choice = |arguments: &[&str]| {
+            let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();
+            super::color_argument(&arguments)
+        };
+        assert_eq!(choice(&["dpaa2ctl", "--help"]), ColorChoice::Auto);
+        assert_eq!(
+            choice(&["dpaa2ctl", "--color", "always", "--help"]),
+            ColorChoice::Always
+        );
+        assert_eq!(
+            choice(&["dpaa2ctl", "mc", "--color=never"]),
+            ColorChoice::Never
+        );
+        assert_eq!(
+            choice(&["dpaa2ctl", "--color=always", "--color", "never"]),
+            ColorChoice::Never
+        );
+        assert_eq!(choice(&["dpaa2ctl", "--color", "pink"]), ColorChoice::Auto);
+        assert_eq!(choice(&["dpaa2ctl", "--color"]), ColorChoice::Auto);
+    }
 
     #[test]
     fn the_flags_map_to_a_level() {

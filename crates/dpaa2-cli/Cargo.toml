@@ -22,6 +22,7 @@ dpaa2-mc.workspace = true
 dpaa2-trace.workspace = true
 dpaa2-tools.workspace = true
 clap.workspace = true
+anstyle.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

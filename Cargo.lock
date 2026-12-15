@@ -275,6 +275,7 @@ dependencies = [
 name = "dpaa2-cli"
 version = "0.1.0"
 dependencies = [
+ "anstyle",
  "clap",
  "dpaa2-api",
  "dpaa2-config",

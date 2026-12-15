@@ -207,7 +207,7 @@ a terminal, and four environment facts (`NO_COLOR`, `CLICOLOR_FORCE`,
 `TERM`, `COLORTERM`). In `auto`, color needs a terminal that positively
 declares it: `COLORTERM` set, or a `TERM` that names a color terminal. A
 plain `vt220`, `vt102` or `dumb` gets none. JSON is never colored. Only the
-eight basic colors and bold are emitted, through `anstream`; no cursor
+eight basic colors and bold are emitted, as `anstyle` styles; no cursor
 movement, line rewriting, progress display or hyperlink. The function is
 tested as a table.
 

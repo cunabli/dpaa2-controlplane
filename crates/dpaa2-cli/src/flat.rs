@@ -102,7 +102,7 @@ pub(crate) enum Command {
         #[arg(
             long,
             help = "Tear down declared-absent ports and, behind `--allow disruptive`, undeclared \
-                    containers — the tool's most destructive act"
+                    containers, the tool's most destructive act"
         )]
         prune: bool,
         // Maximum disruption class the run may actuate (ADR-0015 decision 12); a
@@ -154,7 +154,7 @@ pub(crate) enum Command {
         #[arg(
             long,
             help = "Also print a read-only per-port detail block: arbitration, the MAC relation, \
-                    the link carrier, and the vocabulary counters. Display-only — no value \
+                    the link carrier, and the vocabulary counters. Display-only - no value \
                     shown gates convergence or changes the exit code"
         )]
         detail: bool,
@@ -167,7 +167,7 @@ pub(crate) enum Command {
         #[arg(
             long,
             help = "Tear down declared-absent ports and, behind `--allow disruptive`, undeclared \
-                    containers — the tool's most destructive act"
+                    containers, the tool's most destructive act"
         )]
         prune: bool,
         // The mid-run failure policy to preview beside the plan (plan-rollback design D6); a

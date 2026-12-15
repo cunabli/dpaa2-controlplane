@@ -2,12 +2,20 @@
 
 use std::process::ExitCode;
 
-use crate::common::{FakeBoard, NoBoard, Shared, run_on, same_code};
+use dpaa2_cli::report::color::TerminalFacts;
+
+use crate::common::{FakeBoard, NoBoard, Shared, only_basic_styles, run_on, run_with, same_code};
 
 #[test]
 fn help_goes_to_stdout_without_a_board() {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
-    let code = dpaa2_cli::run(["dpaa2ctl", "--help"], NoBoard, &mut stdout, stderr.clone());
+    let code = dpaa2_cli::run(
+        ["dpaa2ctl", "--help"],
+        &TerminalFacts::default(),
+        NoBoard,
+        &mut stdout,
+        stderr.clone(),
+    );
     assert!(same_code(code, ExitCode::SUCCESS));
     assert_ne!(stdout, b"");
     assert_eq!(stderr.text(), "");
@@ -18,6 +26,7 @@ fn a_usage_error_goes_to_stderr_without_a_board() {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
     let code = dpaa2_cli::run(
         ["dpaa2ctl", "no-such-command"],
+        &TerminalFacts::default(),
         NoBoard,
         &mut stdout,
         stderr.clone(),
@@ -31,7 +40,13 @@ fn a_usage_error_goes_to_stderr_without_a_board() {
 fn a_parent_without_a_command_prints_its_help_without_a_board() {
     for parent in ["intent", "object", "mc", "systemd"] {
         let (mut stdout, stderr) = (Vec::new(), Shared::default());
-        let code = dpaa2_cli::run(["dpaa2ctl", parent], NoBoard, &mut stdout, stderr.clone());
+        let code = dpaa2_cli::run(
+            ["dpaa2ctl", parent],
+            &TerminalFacts::default(),
+            NoBoard,
+            &mut stdout,
+            stderr.clone(),
+        );
         assert!(same_code(code, ExitCode::from(2)), "{parent}");
         let help = stderr.text();
         assert!(
@@ -44,10 +59,17 @@ fn a_parent_without_a_command_prints_its_help_without_a_board() {
 #[test]
 fn a_global_option_after_a_parent_still_ends_in_its_help() {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
-    let bare = dpaa2_cli::run(["dpaa2ctl", "intent"], NoBoard, &mut stdout, stderr.clone());
+    let bare = dpaa2_cli::run(
+        ["dpaa2ctl", "intent"],
+        &TerminalFacts::default(),
+        NoBoard,
+        &mut stdout,
+        stderr.clone(),
+    );
     let (mut stdout, with_option) = (Vec::new(), Shared::default());
     let code = dpaa2_cli::run(
         ["dpaa2ctl", "intent", "--container", "dprc.1"],
+        &TerminalFacts::default(),
         NoBoard,
         &mut stdout,
         with_option.clone(),
@@ -85,4 +107,101 @@ fn quiet_and_verbose_together_are_a_usage_error_without_a_board() {
     assert!(same_code(code, ExitCode::from(2)));
     assert_eq!(stdout, "");
     assert_ne!(stderr, "");
+}
+
+/// A color terminal's facts on both streams, with `variables` set on top.
+fn color_terminal(variables: &[(&str, &str)]) -> TerminalFacts {
+    let mut facts = TerminalFacts {
+        stdout_is_terminal: true,
+        stderr_is_terminal: true,
+        term: Some("xterm-256color".to_owned()),
+        ..TerminalFacts::default()
+    };
+    for (key, value) in variables {
+        let value = Some((*value).to_owned());
+        match *key {
+            "NO_COLOR" => facts.no_color = value,
+            "TERM" => facts.term = value,
+            _ => unreachable!("{key}"),
+        }
+    }
+    facts
+}
+
+#[test]
+fn forced_color_into_a_pipe_emits_only_basic_styles() {
+    // The readiness report holds only a plain value and a plain key, so it has nothing to color.
+    let (code, stdout, _) = run_on(
+        &["dpaa2ctl", "--color", "always", "mc", "wait-ready"],
+        FakeBoard,
+    );
+    assert!(same_code(code, ExitCode::SUCCESS));
+    assert_eq!(stdout, "ready: yes\n");
+    let (code, help, _) = run_on(&["dpaa2ctl", "--color", "always", "--help"], NoBoard);
+    assert!(same_code(code, ExitCode::SUCCESS));
+    assert!(help.contains("\x1b[1m"), "{help:?}");
+    assert!(only_basic_styles(&help), "{help:?}");
+    let (code, _, error) = run_on(&["dpaa2ctl", "--color=always", "no-such-command"], NoBoard);
+    assert!(same_code(code, ExitCode::from(2)));
+    assert!(error.contains('\x1b'), "{error:?}");
+    assert!(only_basic_styles(&error), "{error:?}");
+}
+
+#[test]
+fn json_is_never_colored() {
+    let (code, stdout, _) = run_on(
+        &[
+            "dpaa2ctl",
+            "--color",
+            "always",
+            "--format",
+            "json",
+            "mc",
+            "wait-ready",
+        ],
+        FakeBoard,
+    );
+    assert!(same_code(code, ExitCode::SUCCESS));
+    assert!(!stdout.contains('\x1b'), "{stdout:?}");
+}
+
+#[test]
+fn a_plain_serial_terminal_gets_no_escape() {
+    let (_, help, _) = run_with(
+        &["dpaa2ctl", "--help"],
+        &color_terminal(&[("TERM", "vt220")]),
+        NoBoard,
+    );
+    assert!(!help.contains('\x1b'), "{help:?}");
+}
+
+#[test]
+fn no_color_wins_over_a_color_terminal() {
+    let (_, help, _) = run_with(&["dpaa2ctl", "--help"], &color_terminal(&[]), NoBoard);
+    assert!(help.contains('\x1b'), "{help:?}");
+    let (_, help, _) = run_with(
+        &["dpaa2ctl", "--help"],
+        &color_terminal(&[("NO_COLOR", "1")]),
+        NoBoard,
+    );
+    assert!(!help.contains('\x1b'), "{help:?}");
+}
+
+#[test]
+fn a_usage_error_decides_color_from_stderr() {
+    let redirected = TerminalFacts {
+        stderr_is_terminal: false,
+        ..color_terminal(&[])
+    };
+    let (code, _, error) = run_with(&["dpaa2ctl", "no-such-command"], &redirected, NoBoard);
+    assert!(same_code(code, ExitCode::from(2)));
+    assert!(!error.contains('\x1b'), "{error:?}");
+    let on_terminal = TerminalFacts {
+        stdout_is_terminal: false,
+        ..color_terminal(&[])
+    };
+    let (code, _, error) = run_with(&["dpaa2ctl", "no-such-command"], &on_terminal, NoBoard);
+    assert!(same_code(code, ExitCode::from(2)));
+    assert!(error.contains('\x1b'), "{error:?}");
+    assert!(only_basic_styles(&error), "{error:?}");
 }

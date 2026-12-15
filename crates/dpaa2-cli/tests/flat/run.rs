@@ -2,12 +2,20 @@
 
 use std::process::ExitCode;
 
+use dpaa2_cli::report::color::TerminalFacts;
+
 use crate::common::{FakeBoard, NoBoard, Shared, run_on, same_code};
 
 #[test]
 fn scan_runs_on_the_fake_board() {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
-    let code = dpaa2_cli::run(["dpaa2ctl", "scan"], FakeBoard, &mut stdout, stderr.clone());
+    let code = dpaa2_cli::run(
+        ["dpaa2ctl", "scan"],
+        &TerminalFacts::default(),
+        FakeBoard,
+        &mut stdout,
+        stderr.clone(),
+    );
     assert!(same_code(code, ExitCode::SUCCESS));
 }
 

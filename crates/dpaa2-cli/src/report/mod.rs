@@ -4,10 +4,13 @@
 //! Reports are declared with `report!`, which names each field once, so its JSON key, its
 //! `show` key and its `list` header are the same words (nested-cli design D6).
 
+pub mod color;
 mod json;
 pub mod table;
 
 use std::io::{self, Write};
+
+use self::color::Tone;
 
 /// The form a report is written in.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,8 +29,8 @@ pub trait Report: serde::Serialize {
     /// The `kind` the JSON document carries.
     const KIND: &'static str;
 
-    /// Appends the table form to `out`.
-    fn table(&self, out: &mut String);
+    /// Appends the table form to `out`, colored when `color` is on.
+    fn table(&self, color: bool, out: &mut String);
 }
 
 /// A record: named fields in a fixed order.
@@ -44,9 +47,14 @@ pub trait Value {
     /// The text of the value in a list row.
     fn cell(&self) -> String;
 
+    /// The color of the value, declared once by its type; plain unless the type says otherwise.
+    fn tone(&self) -> Tone {
+        Tone::Plain
+    }
+
     /// Appends the `key: value` lines of the value at `depth`.
-    fn show(&self, key: &str, depth: usize, out: &mut String) {
-        table::line(out, depth, key, &self.cell());
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
+        table::line(out, depth, key, &self.cell(), self.tone(), color);
     }
 }
 
@@ -88,10 +96,14 @@ impl<T: Value> Value for Option<T> {
             .map_or_else(|| "unknown".to_owned(), Value::cell)
     }
 
-    fn show(&self, key: &str, depth: usize, out: &mut String) {
+    fn tone(&self) -> Tone {
+        self.as_ref().map_or(Tone::Plain, Value::tone)
+    }
+
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
         match self {
-            Some(value) => value.show(key, depth, out),
-            None => table::line(out, depth, key, "unknown"),
+            Some(value) => value.show(key, depth, color, out),
+            None => table::line(out, depth, key, "unknown", Tone::Plain, color),
         }
     }
 }
@@ -102,28 +114,29 @@ impl<R: Record> Value for Vec<R> {
         self.len().to_string()
     }
 
-    fn show(&self, key: &str, depth: usize, out: &mut String) {
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
         table::heading(out, depth, key);
-        table::list(self, depth + 1, out);
+        table::list(self, depth + 1, color, out);
     }
 }
 
-/// Writes `report` in `format` to `out`.
+/// Writes `report` in `format` to `out`; the table form is colored when `color` is on, JSON
+/// never is.
 ///
 /// # Errors
 ///
 /// Returns the error of `out`, or of the JSON encoder.
-pub fn write<R: Report>(report: &R, format: Format, out: &mut dyn Write) -> io::Result<()> {
+pub fn write<R: Report>(
+    report: &R,
+    format: Format,
+    color: bool,
+    out: &mut dyn Write,
+) -> io::Result<()> {
     match format {
         Format::Json => json::write(report, out),
         Format::Table => {
             let mut text = String::new();
-            report.table(&mut text);
-            // Board text may hold any byte; the table form stays printable ASCII.
-            let text = text.replace(
-                |c: char| c != '\n' && !(c == ' ' || c.is_ascii_graphic()),
-                "?",
-            );
+            report.table(color, &mut text);
             out.write_all(text.as_bytes())
         }
     }
@@ -148,8 +161,8 @@ macro_rules! report {
         impl $crate::report::Report for $name {
             const KIND: &'static str = $kind;
 
-            fn table(&self, out: &mut String) {
-                $crate::report::table::show(self, 0, out);
+            fn table(&self, color: bool, out: &mut String) {
+                $crate::report::table::show(self, 0, color, out);
             }
         }
 
@@ -166,8 +179,8 @@ macro_rules! report {
         impl $crate::report::Report for $name {
             const KIND: &'static str = $kind;
 
-            fn table(&self, out: &mut String) {
-                $crate::report::table::list(&self.items, 0, out);
+            fn table(&self, color: bool, out: &mut String) {
+                $crate::report::table::list(&self.items, 0, color, out);
             }
         }
 
@@ -196,9 +209,9 @@ macro_rules! report {
                 $crate::report::table::cells(self).join(", ")
             }
 
-            fn show(&self, key: &str, depth: usize, out: &mut String) {
+            fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
                 $crate::report::table::heading(out, depth, key);
-                $crate::report::table::show(self, depth + 1, out);
+                $crate::report::table::show(self, depth + 1, color, out);
             }
         }
     };
@@ -208,7 +221,8 @@ pub(crate) use report;
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, write};
+    use super::color::{Tone, only_basic_styles, strip};
+    use super::{Format, Value, write};
 
     crate::report::report! {
         /// One port.
@@ -226,13 +240,14 @@ mod tests {
             ports: vec![Port { id: 0, up: true }],
         };
         let mut show = Vec::new();
-        write(&object, format, &mut show).unwrap();
+        write(&object, format, false, &mut show).unwrap();
         let mut list = Vec::new();
         write(
             &Objects {
                 items: vec![object],
             },
             format,
+            false,
             &mut list,
         )
         .unwrap();
@@ -284,7 +299,7 @@ mod tests {
             ports: vec![],
         };
         let mut out = Vec::new();
-        write(&object, Format::Table, &mut out).unwrap();
+        write(&object, Format::Table, false, &mut out).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
             "identity: caf??tab\nnum_queues: unknown\nports:\n  ID  UP\n"
@@ -297,5 +312,88 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    /// A state whose type declares its tone.
+    #[derive(serde::Serialize, Debug)]
+    pub enum Link {
+        Up,
+        Down,
+    }
+
+    impl Value for Link {
+        fn cell(&self) -> String {
+            match self {
+                Self::Up => "up",
+                Self::Down => "down",
+            }
+            .to_owned()
+        }
+
+        fn tone(&self) -> Tone {
+            match self {
+                Self::Up => Tone::Good,
+                Self::Down => Tone::Bad,
+            }
+        }
+    }
+
+    crate::report::report! {
+        /// One link.
+        record Wire { identity: String, link: Link, peer: Option<Link> }
+        /// Every link.
+        list Wires("wire_list") of Wire;
+        /// One link, shown.
+        show Shown("wire") { identity: String, link: Link, peer: Option<Link> }
+    }
+
+    fn written<R: super::Report>(report: &R, color: bool) -> String {
+        let mut out = Vec::new();
+        write(report, Format::Table, color, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn color_bolds_the_header_and_tones_cells_without_moving_columns() {
+        let wires = Wires {
+            items: vec![
+                Wire {
+                    identity: "dpni.1".to_owned(),
+                    link: Link::Up,
+                    peer: None,
+                },
+                Wire {
+                    identity: "dpni.12".to_owned(),
+                    link: Link::Down,
+                    peer: Some(Link::Up),
+                },
+            ],
+        };
+        let plain = written(&wires, false);
+        let colored = written(&wires, true);
+        assert!(!plain.contains('\x1b'), "{plain:?}");
+        assert!(colored.starts_with("\x1b[1mIDENTITY\x1b[0m"), "{colored:?}");
+        assert!(colored.contains("\x1b[32mup\x1b[0m"), "{colored:?}");
+        assert!(colored.contains("\x1b[31mdown\x1b[0m"), "{colored:?}");
+        assert!(colored.contains("  unknown\n"), "{colored:?}");
+        assert!(only_basic_styles(&colored), "{colored:?}");
+        assert_eq!(strip(&colored), plain);
+    }
+
+    #[test]
+    fn color_tones_a_shown_value_and_leaves_its_key_plain() {
+        let shown = Shown {
+            identity: "dpni.1".to_owned(),
+            link: Link::Down,
+            peer: Some(Link::Up),
+        };
+        let plain = written(&shown, false);
+        let colored = written(&shown, true);
+        assert_eq!(plain, "identity: dpni.1\nlink: down\npeer: up\n");
+        assert_eq!(
+            colored,
+            "identity: dpni.1\nlink: \x1b[31mdown\x1b[0m\npeer: \x1b[32mup\x1b[0m\n"
+        );
+        assert!(only_basic_styles(&colored), "{colored:?}");
     }
 }

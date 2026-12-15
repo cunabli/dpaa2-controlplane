@@ -1,0 +1,66 @@
+A simple control plane to configure the DPAA2 dataplane of NXP's LX2160.
+
+Usage: dpaa2ctl [OPTIONS] <COMMAND>
+
+Commands:
+  scan        Observe and print the current MC/kernel state
+  ensure      Reconcile the system toward the desired topology
+  wait-ready  Block until the MC firmware answers an MC command, or timeout
+  status      Print each managed port's lifecycle and the delta from desired
+  dry-run     Print the plan reconcile would execute; change nothing
+  intent      Act through the declared intent.
+  object      Act on one Management Complex object directly.
+  mc          Read board-wide facts.
+  systemd     Integrate with the host through systemd, built on the intent commands.
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+      --config <CONFIG>
+          Path to the desired-topology file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --container <CONTAINER>
+          The fsl-mc root container to operate on
+          
+          [default: dprc.1]
+
+      --southbound <SOUTHBOUND>
+          The southbound strategy: `ledger` (default) routes each family by the migration ledger; `restool` forces every family to restool and never opens the portal
+
+          Possible values:
+          - ledger:  Each family rides the backend the migration ledger defaults it to (the default)
+          - restool: Every family rides restool and the portal is never opened (the incident lever)
+          
+          [default: ledger]
+
+      --format <FORMAT>
+          The form command output is written in
+
+          Possible values:
+          - table: Text tables for a person to read
+          - json:  One JSON document for a program to read
+          
+          [default: table]
+
+      --color <COLOR>
+          When to color the output: `auto` (default) colors only a terminal that declares color support
+
+          Possible values:
+          - auto:   Color only on a terminal that declares color support
+          - always: Always color, even into a pipe or a file
+          - never:  Never color
+          
+          [default: auto]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
+
+  -q, --quiet
+          Print only errors on stderr
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
