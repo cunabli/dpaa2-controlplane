@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use super::Record;
+use super::color::{BOLD, Tone, paint};
 
 const INDENT: &str = "  ";
 
@@ -22,8 +23,17 @@ pub fn cells<R: Record>(record: &R) -> Vec<String> {
     record.values().iter().map(|value| value.cell()).collect()
 }
 
-/// Appends a `key: value` line at `depth`.
-pub fn line(out: &mut String, depth: usize, key: &str, value: &str) {
+/// Board text may hold any byte; the table form stays printable ASCII.
+fn printable(text: &str) -> String {
+    text.replace(
+        |c: char| c != '\n' && !(c == ' ' || c.is_ascii_graphic()),
+        "?",
+    )
+}
+
+/// Appends a `key: value` line at `depth`, the value in its `tone` when `color` is on.
+pub fn line(out: &mut String, depth: usize, key: &str, value: &str, tone: Tone, color: bool) {
+    let value = paint(&printable(value), tone.style(), color);
     let _ = writeln!(out, "{}{key}: {value}", INDENT.repeat(depth));
 }
 
@@ -33,26 +43,38 @@ pub fn heading(out: &mut String, depth: usize, key: &str) {
 }
 
 /// Appends the `key: value` lines of `record`'s fields at `depth`.
-pub fn show<R: Record>(record: &R, depth: usize, out: &mut String) {
+pub fn show<R: Record>(record: &R, depth: usize, color: bool, out: &mut String) {
     for (key, value) in R::FIELDS.iter().zip(record.values()) {
-        value.show(key, depth, out);
+        value.show(key, depth, color, out);
     }
 }
 
-/// Appends a table of `rows` at `depth`: an upper-case header, then one row per record.
-pub fn list<R: Record>(rows: &[R], depth: usize, out: &mut String) {
-    let header: Vec<String> = R::FIELDS.iter().map(|field| field.to_uppercase()).collect();
-    let body: Vec<Vec<String>> = rows.iter().map(cells).collect();
-    let mut widths: Vec<usize> = header.iter().map(String::len).collect();
-    for row in &body {
-        for (width, cell) in widths.iter_mut().zip(row) {
+/// Appends a table of `rows` at `depth`: an upper-case header, then one row per record. When
+/// `color` is on, the header is bold and each cell takes its value's tone; the padding is
+/// measured on the uncolored text, so the columns align the same either way.
+pub fn list<R: Record>(rows: &[R], depth: usize, color: bool, out: &mut String) {
+    let header = R::FIELDS
+        .iter()
+        .map(|field| (field.to_uppercase(), BOLD))
+        .collect();
+    let body = rows.iter().map(|row| {
+        row.values()
+            .iter()
+            .map(|value| (printable(&value.cell()), value.tone().style()))
+            .collect()
+    });
+    let table: Vec<Vec<_>> = std::iter::once(header).chain(body).collect();
+    let mut widths = vec![0; R::FIELDS.len()];
+    for row in &table {
+        for (width, (cell, _)) in widths.iter_mut().zip(row) {
             *width = (*width).max(cell.len());
         }
     }
-    for row in std::iter::once(&header).chain(&body) {
+    for row in &table {
         let mut text = INDENT.repeat(depth);
-        for (cell, width) in row.iter().zip(&widths) {
-            let _ = write!(text, "{cell:width$}  ");
+        for ((cell, style), width) in row.iter().zip(&widths) {
+            let padding = width - cell.len();
+            let _ = write!(text, "{}{:padding$}  ", paint(cell, *style, color), "");
         }
         out.push_str(text.trim_end());
         out.push('\n');
@@ -61,7 +83,7 @@ pub fn list<R: Record>(rows: &[R], depth: usize, out: &mut String) {
 
 /// Appends `root` and everything it contains, drawn with `|-- ` and `` `-- ``.
 pub fn tree<N: Node>(root: &N, out: &mut String) {
-    out.push_str(&root.label());
+    out.push_str(&printable(&root.label()));
     out.push('\n');
     branches(root, "", out);
 }
@@ -75,7 +97,7 @@ fn branches<N: Node>(node: &N, prefix: &str, out: &mut String) {
         } else {
             ("|-- ", "|   ")
         };
-        let _ = writeln!(out, "{prefix}{branch}{}", child.label());
+        let _ = writeln!(out, "{prefix}{branch}{}", printable(&child.label()));
         branches(child, &format!("{prefix}{continuation}"), out);
     }
 }
@@ -119,7 +141,7 @@ mod tests {
             object("dpni.12", None, vec![]),
         ];
         let mut out = String::new();
-        list(&rows, 0, &mut out);
+        list(&rows, 0, false, &mut out);
         assert_eq!(
             out,
             "IDENTITY  NUM_QUEUES  ENABLED  ENDPOINT     INTERFACES\n\
@@ -142,7 +164,7 @@ mod tests {
             ],
         );
         let mut out = String::new();
-        show(&shown, 0, &mut out);
+        show(&shown, 0, false, &mut out);
         assert_eq!(
             out,
             "identity: dpni.1\n\

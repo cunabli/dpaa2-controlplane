@@ -23,7 +23,7 @@ Options:
           [default: dprc.1]
 
       --prune
-          Tear down declared-absent ports and, behind `--allow disruptive`, undeclared containers — the tool's most destructive act
+          Tear down declared-absent ports and, behind `--allow disruptive`, undeclared containers, the tool's most destructive act
 
       --allow <ALLOW>
           Maximum disruption class the run may actuate; a plan whose headline exceeds it is refused, changing nothing. Disruptive is never implied
@@ -56,13 +56,20 @@ Options:
       --no-link
           Skip generating and reloading `systemd.link` files
 
+      --color <COLOR>
+          When to color the output: `auto` (default) colors only a terminal that declares color support
+
+          Possible values:
+          - auto:   Color only on a terminal that declares color support
+          - always: Always color, even into a pipe or a file
+          - never:  Never color
+          
+          [default: auto]
+
       --link-dir <LINK_DIR>
           Directory to write generated `.link` files into
           
           [default: /run/systemd/network]
-
-  -v, --verbose...
-          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
 
       --on-failure <ON_FAILURE>
           What a mid-run verb failure does: `rollback` (default) unwinds this run's recorded actuations in reverse order; `abort` leaves the executed prefix standing for the next run
@@ -72,6 +79,9 @@ Options:
           - abort:    Stop the run and leave the executed prefix standing for the next run
           
           [default: rollback]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
 
   -q, --quiet
           Print only errors on stderr

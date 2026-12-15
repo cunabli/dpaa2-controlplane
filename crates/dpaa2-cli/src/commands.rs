@@ -37,7 +37,7 @@ impl<R: Report> Outcome for (Option<R>, ExitCode) {
         let (report, code) = self;
         let Some(report) = report else { return code };
         // A closed stdout ends the command quietly.
-        match report::write(&report, context.format, context.stdout) {
+        match report::write(&report, context.format, context.color, context.stdout) {
             Ok(()) => code,
             Err(_) => ExitCode::FAILURE,
         }
@@ -113,6 +113,7 @@ mod tests {
     use crate::commands::Outcome;
     use crate::context::Context;
     use crate::report::Format;
+    use crate::report::color::{ColorChoice, TerminalFacts};
 
     mod dummy {
         use std::process::ExitCode;
@@ -172,11 +173,18 @@ mod tests {
             container: "dprc.1".into(),
             southbound: SouthboundArg::Ledger,
             format: Format::Table,
+            color: ColorChoice::Auto,
             verbose: 0,
             quiet: false,
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let mut context = Context::new(options, NoBoard, &mut stdout, &mut stderr);
+        let mut context = Context::new(
+            options,
+            &TerminalFacts::default(),
+            NoBoard,
+            &mut stdout,
+            &mut stderr,
+        );
         let code = root.command.run(&mut context).unwrap();
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(7)));
     }
@@ -205,11 +213,18 @@ mod tests {
             container: "dprc.1".into(),
             southbound: SouthboundArg::Ledger,
             format: Format::Table,
+            color: ColorChoice::Auto,
             verbose: 0,
             quiet: false,
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let mut context = Context::new(options(), NoBoard, &mut stdout, &mut stderr);
+        let mut context = Context::new(
+            options(),
+            &TerminalFacts::default(),
+            NoBoard,
+            &mut stdout,
+            &mut stderr,
+        );
         let code = (Some(Answer { yes: false }), ExitCode::from(1)).conclude(&mut context);
         let refused = (None::<Answer>, ExitCode::from(3)).conclude(&mut context);
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::from(1)));
@@ -217,7 +232,13 @@ mod tests {
         assert_eq!(stdout, b"yes: no\n");
 
         let (mut closed, mut stderr) = (Closed, Vec::new());
-        let mut context = Context::new(options(), NoBoard, &mut closed, &mut stderr);
+        let mut context = Context::new(
+            options(),
+            &TerminalFacts::default(),
+            NoBoard,
+            &mut closed,
+            &mut stderr,
+        );
         let code = Answer { yes: true }.conclude(&mut context);
         assert_eq!(format!("{code:?}"), format!("{:?}", ExitCode::FAILURE));
     }

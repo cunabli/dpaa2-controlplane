@@ -2,14 +2,17 @@
 
 use std::path::PathBuf;
 
+use anstyle::{AnsiColor, Style};
+use clap::builder::Styles;
 use clap::{ArgAction, Args, Parser, ValueEnum};
 
 use crate::report::Format;
+use crate::report::color::ColorChoice;
 use crate::{flat, intent, mc, object, systemd};
 
 // Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
 #[derive(Parser, Debug)]
-#[command(name = "dpaa2ctl", version, about)]
+#[command(name = "dpaa2ctl", version, about, styles = STYLES)]
 pub(crate) struct Cli {
     #[command(flatten)]
     pub(crate) global: GlobalOptions,
@@ -17,6 +20,16 @@ pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Command,
 }
+
+/// Help and usage-error styles: bold and the basic green, yellow and red only
+/// (nested-cli task 2.2; nested-cli design D10).
+const STYLES: Styles = Styles::plain()
+    .header(Style::new().bold())
+    .usage(Style::new().bold())
+    .literal(Style::new().bold())
+    .error(AnsiColor::Red.on_default().bold())
+    .valid(AnsiColor::Green.on_default())
+    .invalid(AnsiColor::Yellow.on_default());
 
 crate::commands::commands! {
     // The flat commands; this row goes at nested-cli task 5.9.
@@ -75,6 +88,17 @@ pub struct GlobalOptions {
         help = "The form command output is written in"
     )]
     pub format: Format,
+
+    /// When command output is colored (nested-cli task 2.2; nested-cli design D10).
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = ColorChoice::Auto,
+        global = true,
+        help = "When to color the output: `auto` (default) colors only a terminal that declares \
+                color support"
+    )]
+    pub color: ColorChoice,
 
     /// More diagnostics on stderr with each repeat (nested-cli task 2.1; nested-cli design D9).
     #[arg(

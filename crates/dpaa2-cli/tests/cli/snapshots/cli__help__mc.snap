@@ -39,6 +39,16 @@ Options:
           
           [default: table]
 
+      --color <COLOR>
+          When to color the output: `auto` (default) colors only a terminal that declares color support
+
+          Possible values:
+          - auto:   Color only on a terminal that declares color support
+          - always: Always color, even into a pipe or a file
+          - never:  Never color
+          
+          [default: auto]
+
   -v, --verbose...
           Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
 

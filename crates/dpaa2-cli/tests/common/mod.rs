@@ -10,6 +10,7 @@ use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor};
 use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_cli::report::color::TerminalFacts;
 
 /// Hands out the library's fake board.
 pub struct FakeBoard;
@@ -64,8 +65,31 @@ pub fn same_code(code: ExitCode, expected: ExitCode) -> bool {
     format!("{code:?}") == format!("{expected:?}")
 }
 
+/// Runs into a stdout that is not a terminal, with no color variable set.
 pub fn run_on(arguments: &[&str], provider: impl BoardProvider) -> (ExitCode, String, String) {
+    run_with(arguments, &TerminalFacts::default(), provider)
+}
+
+pub fn run_with(
+    arguments: &[&str],
+    terminal: &TerminalFacts,
+    provider: impl BoardProvider,
+) -> (ExitCode, String, String) {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
-    let code = dpaa2_cli::run(arguments, provider, &mut stdout, stderr.clone());
+    let code = dpaa2_cli::run(arguments, terminal, provider, &mut stdout, stderr.clone());
     (code, String::from_utf8(stdout).unwrap(), stderr.text())
+}
+
+/// Whether every escape sequence in `text` sets only bold, green, yellow or red, or resets.
+pub fn only_basic_styles(text: &str) -> bool {
+    text.split('\x1b').skip(1).all(|sequence| {
+        sequence
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once('m'))
+            .is_some_and(|(parameters, _)| {
+                parameters
+                    .split(';')
+                    .all(|p| ["", "0", "1", "31", "32", "33"].contains(&p))
+            })
+    })
 }

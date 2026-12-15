@@ -3,6 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod ascii;
 mod cases;
 mod help;
 mod layout;
