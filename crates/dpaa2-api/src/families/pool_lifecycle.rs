@@ -562,7 +562,7 @@ pub fn derived_requirement(plan: &CompiledPlan, container: &Container, family: P
 ///
 /// Namespaced like the `plan::dprc` prune refusals (no `lib.rs` re-export — a P3 refusal
 /// is a family concern, not a corpus-wide one). It folds into the crate error idiom via
-/// [`From`] ⇒ [`Error::Config`], the [`DeadOptionRefusal`] idiom.
+/// [`From`] ⇒ [`Error::ShrinkBelowDraw`], the [`DeadOptionRefusal`] idiom.
 ///
 /// [`DeadOptionRefusal`]: crate::families::dpni::DeadOptionRefusal
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -596,7 +596,7 @@ impl From<ShrinkBelowDraw> for Error {
     ///
     /// [`DeadOptionRefusal`]: crate::families::dpni::DeadOptionRefusal
     fn from(refusal: ShrinkBelowDraw) -> Self {
-        Error::Config(refusal.to_string())
+        Error::ShrinkBelowDraw(refusal)
     }
 }
 
@@ -1406,7 +1406,7 @@ mod tests {
     }
 
     // shrinkBelowDrawRefusedTest: a requirement below the drawn count refuses by name and
-    // count, emits no deltas, renders, and folds to Error::Config.
+    // count, emits no deltas, renders, and folds to Error::ShrinkBelowDraw.
     #[test]
     fn drift_disposition_refuses_below_draw() {
         let c = PoolCensus::new(2, 0, 2, 0, 0, 0); // drawn 2
@@ -1433,7 +1433,7 @@ mod tests {
             "{rendered}"
         );
         let e: Error = err.into();
-        assert!(matches!(e, Error::Config(_)));
+        assert!(matches!(e, Error::ShrinkBelowDraw(typed) if typed == err));
     }
 
     // prunePreservesDplBornTest: a foreign-free member is pruned, the DPL-born is not (it is

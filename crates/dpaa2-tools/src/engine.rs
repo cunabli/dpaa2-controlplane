@@ -284,10 +284,10 @@ pub fn converge_containers<M: McControl>(
                 Err(e) => {
                     return Err(
                         match attribute_refusal(&e, c.container.options, Verb::SpawnChild) {
-                            Some(attribution) => Error::Backend(format!(
-                                "the child DPRC for `{}` was denied: {attribution}",
-                                c.container.label
-                            )),
+                            Some(attribution) => Error::ContainerDenied {
+                                label: c.container.label.clone(),
+                                attribution,
+                            },
                             None => e,
                         },
                     );
@@ -882,7 +882,7 @@ fn dpni_facing_uplink<M: McControl>(mc: &M, dpmac: DpmacId) -> Result<Option<Dpn
 /// connect-each-port → plug-last moves. The connects go through the interface-indexed
 /// `connect_switch_port` (ADR-0022); the plug is `dprc_assign(..., Some(true))` on the dpsw object
 /// (DPSW-I9's recipe tail). A member port beyond the created `num_ifs` is the plan's
-/// [`SwitchPlan::PortOverflow`] refusal, surfaced as [`Error::Config`] before any mutation
+/// [`SwitchPlan::PortOverflow`] refusal, surfaced as [`Error::SwitchPortOverflow`] before any mutation
 /// (DPSW-I10).
 fn dispatch_switch_create<M: McControl>(
     plan: &CompiledPlan,
@@ -900,7 +900,7 @@ fn dispatch_switch_create<M: McControl>(
     }
     let steps = match plan_switched_domain(obj.label().clone(), obj.attributes(), &ports)? {
         SwitchPlan::Create(steps) => steps,
-        SwitchPlan::PortOverflow(overflow) => return Err(Error::Config(overflow.to_string())),
+        SwitchPlan::PortOverflow(overflow) => return Err(Error::SwitchPortOverflow(overflow)),
     };
 
     // Interposition (dpsw-typestate design D10): the planned uplink dpmac and the member ifx name
@@ -4548,11 +4548,14 @@ mod tests {
             let err = converge_switches(&c.plan, &mc, &mc, disruptive())
                 .expect_err("a beyond-num_ifs edge must refuse typed");
             match &err {
-                Error::Config(msg) => assert!(
-                    msg.contains("DPSW-I10") && msg.contains("num_ifs"),
-                    "the overflow carries the DPSW-I10 bound: {msg}"
+                Error::SwitchPortOverflow(overflow) => assert_eq!(
+                    overflow.offending,
+                    [5].into_iter().collect(),
+                    "the overflow names the beyond-num_ifs port: {overflow:?}"
                 ),
-                other => panic!("port overflow must surface as Error::Config, got {other:?}"),
+                other => {
+                    panic!("port overflow must surface as Error::SwitchPortOverflow, got {other:?}")
+                }
             }
             let audit = mc.audit();
             for verb in [

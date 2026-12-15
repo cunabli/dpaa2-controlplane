@@ -378,7 +378,7 @@ pub const fn seat_disposition(regime: SeatRegime, observed: i64, required: i64) 
 ///
 /// Namespaced like the [`pool_lifecycle::ShrinkBelowDraw`](crate::families::pool_lifecycle::ShrinkBelowDraw)
 /// refusal (a seat refusal is a family concern, not a corpus-wide one). It folds into the
-/// crate error idiom via [`From`] ⇒ [`Error::Config`], the [`DeadOptionRefusal`] idiom.
+/// crate error idiom via [`From`] ⇒ [`Error::SeatCeilingExceeded`], the [`DeadOptionRefusal`] idiom.
 ///
 /// [`DeadOptionRefusal`]: crate::families::dpni::DeadOptionRefusal
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,7 +410,7 @@ impl From<SeatCeilingExceeded> for Error {
     ///
     /// [`DeadOptionRefusal`]: crate::families::dpni::DeadOptionRefusal
     fn from(refusal: SeatCeilingExceeded) -> Self {
-        Error::Config(refusal.to_string())
+        Error::SeatCeilingExceeded(refusal)
     }
 }
 
@@ -603,12 +603,12 @@ mod tests {
                 ceiling: 2,
             }
         );
-        // Display renders regime and counts; it folds to Error::Config.
+        // Display renders regime and counts; it folds to Error::SeatCeilingExceeded.
         let rendered = refusal.to_string();
         assert!(rendered.contains("KernelSeat"), "{rendered}");
         assert!(rendered.contains('2'), "{rendered}");
         let e: Error = refusal.into();
-        assert!(matches!(e, Error::Config(_)));
+        assert!(matches!(e, Error::SeatCeilingExceeded(typed) if typed == refusal));
     }
 
     #[test]

@@ -168,10 +168,16 @@ All text is printable ASCII in every mode.
   by class: tool and host, intent file and compile refusals, capacity and
   admission, consent, board and firmware, rollback.
 - The mapping from library errors and refusals to codes lives in
-  `dpaa2-cli` as exhaustive matches without a wildcard arm, so a new
-  library variant fails to compile until it has a code. A test loads the
-  catalogue and fails on a removed or renumbered entry against a committed
-  list.
+  `dpaa2-cli` as one table matched by type. The library's error and
+  refusal types stay open to new variants, so each match carries one
+  catch-all arm that gives an unknown variant the `unclassified` code: a
+  CLI that falls behind the library still reports, with the library's
+  message. A variant the table names that no longer exists fails the
+  build; a test compares the variants the table covers with the library's
+  published variant lists and fails on one without a code. A refusal
+  reaches the CLI as its type, never as text inside a general error. A
+  test loads the catalogue and fails on a removed or renumbered entry
+  against a committed list.
 - Text form on stderr:
   `error[E0107]: capacity-exceeded: <message>` followed by indented
   `object:` and `hint:` lines where they apply.

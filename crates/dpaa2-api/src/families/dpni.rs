@@ -807,7 +807,7 @@ impl Unrepresentable {
 /// [`Error::Config`] (dpni-typestate task 2.1, [`NumQueues::new`] et al.), and
 /// `UnpricedDataplane` belongs to profile derivation (dpni-typestate task 3.1). This
 /// wrapper carries the [`Unrepresentable`] so rendering derives the human string from
-/// the variant, and it folds into the crate's error idiom via [`From`] ⇒ [`Error::Config`].
+/// the variant, and it folds into the crate's error idiom via [`From`] ⇒ [`Error::DeadOption`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
 pub struct DeadOptionRefusal(pub Unrepresentable);
@@ -830,7 +830,7 @@ impl From<DeadOptionRefusal> for Error {
     /// A dead-option refusal is a configuration boundary error — the crate's error idiom
     /// (the sibling of the range constructors' [`Error::Config`]).
     fn from(refusal: DeadOptionRefusal) -> Self {
-        Error::Config(refusal.to_string())
+        Error::DeadOption(refusal)
     }
 }
 
@@ -1301,8 +1301,8 @@ mod tests {
             assert!(rendered.contains(u.name()), "{rendered}");
 
             match Error::from(refusal) {
-                Error::Config(msg) => assert!(msg.contains(u.name()), "{msg}"),
-                other => panic!("expected Error::Config, got {other:?}"),
+                Error::DeadOption(typed) => assert_eq!(typed, refusal),
+                other => panic!("expected Error::DeadOption, got {other:?}"),
             }
         }
 

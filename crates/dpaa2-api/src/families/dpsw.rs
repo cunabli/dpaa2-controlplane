@@ -312,7 +312,7 @@ pub const fn mc_defaults_after_reset(before: bool) -> bool {
 /// "Kernel-side behavior", V-DPSW-4 banked). The Rust twin of the model's
 /// `Outcome = Accepted | Refused(Refusal)` is `Result<DpswCfg, Refusal>`: the accepted
 /// branch is the constructed block, the refused branch is this sum. Folds into the crate
-/// error idiom via [`From`] ⇒ [`Error::Config`].
+/// error idiom via [`From`] ⇒ [`Error::DpswRefusal`].
 ///
 /// The per-field range envelope is a distinct boundary refusal carried by the refined
 /// newtypes ([`NumIfs`]/[`MaxFdbs`]/…) as [`Error::Config`], not a member of this sum —
@@ -366,7 +366,7 @@ impl From<Refusal> for Error {
     /// A create-time bindability refusal is a configuration boundary error — the crate's
     /// error idiom (the sibling of the range-envelope [`Error::Config`]).
     fn from(refusal: Refusal) -> Self {
-        Error::Config(refusal.to_string())
+        Error::DpswRefusal(refusal)
     }
 }
 
@@ -948,8 +948,8 @@ mod tests {
         assert!(Refusal::VendorRecipeShape.to_string().contains("PER_VLAN"));
         assert!(Refusal::UnbindableCfg.to_string().contains("max_fdbs"));
         match Error::from(Refusal::UnbindableCfg) {
-            Error::Config(msg) => assert!(msg.contains("kernel-unbindable"), "{msg}"),
-            other => panic!("expected Error::Config, got {other:?}"),
+            Error::DpswRefusal(typed) => assert_eq!(typed, Refusal::UnbindableCfg),
+            other => panic!("expected Error::DpswRefusal, got {other:?}"),
         }
     }
 
