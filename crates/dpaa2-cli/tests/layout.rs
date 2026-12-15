@@ -116,9 +116,9 @@ fn commands_do_not_reach_into_each_other() {
 fn the_module_walk_names_a_command_without_a_module() {
     let tree = clap::Command::new("dpaa2ctl")
         .subcommand(clap::Command::new("scan"))
-        .subcommand(clap::Command::new("mc").subcommand(clap::Command::new("wait-ready")));
+        .subcommand(clap::Command::new("mc").subcommand(clap::Command::new("no-such-command")));
     let missing = missing_modules(&tree, &[], &source());
-    assert_eq!(missing, ["mc wait-ready"]);
+    assert_eq!(missing, ["mc no-such-command"]);
 }
 
 #[test]

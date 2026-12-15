@@ -44,6 +44,15 @@ Options:
           
           [default: ledger]
 
+      --format <FORMAT>
+          The form command output is written in
+
+          Possible values:
+          - table: Text tables for a person to read
+          - json:  One JSON document for a program to read
+          
+          [default: table]
+
       --no-link
           Skip generating and reloading `systemd.link` files
 
@@ -51,6 +60,9 @@ Options:
           Directory to write generated `.link` files into
           
           [default: /run/systemd/network]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
 
       --on-failure <ON_FAILURE>
           What a mid-run verb failure does: `rollback` (default) unwinds this run's recorded actuations in reverse order; `abort` leaves the executed prefix standing for the next run
@@ -60,6 +72,9 @@ Options:
           - abort:    Stop the run and leave the executed prefix standing for the next run
           
           [default: rollback]
+
+  -q, --quiet
+          Print only errors on stderr
 
   -h, --help
           Print help (see a summary with '-h')

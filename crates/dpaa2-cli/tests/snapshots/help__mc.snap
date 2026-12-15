@@ -4,7 +4,11 @@ expression: text
 ---
 Read board-wide facts.
 
-Usage: dpaa2ctl mc [OPTIONS]
+Usage: dpaa2ctl mc [OPTIONS] <COMMAND>
+
+Commands:
+  wait-ready  Wait until the Management Complex answers.
+  help        Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>
@@ -25,6 +29,21 @@ Options:
           - restool: Every family rides restool and the portal is never opened (the incident lever)
           
           [default: ledger]
+
+      --format <FORMAT>
+          The form command output is written in
+
+          Possible values:
+          - table: Text tables for a person to read
+          - json:  One JSON document for a program to read
+          
+          [default: table]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
+
+  -q, --quiet
+          Print only errors on stderr
 
   -h, --help
           Print help (see a summary with '-h')

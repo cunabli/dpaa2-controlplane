@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/run.rs
+expression: stdout
+---
+{
+  "kind": "readiness",
+  "schema_version": 1,
+  "ready": true
+}
