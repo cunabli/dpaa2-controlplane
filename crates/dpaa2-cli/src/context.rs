@@ -51,6 +51,8 @@ impl<'a, P: BoardProvider> Context<'a, P> {
             color,
             verbose,
             quiet,
+            // `run` answers `--explain` before any command (nested-cli task 2.4).
+            explain: _,
         } = options;
         Self {
             config,

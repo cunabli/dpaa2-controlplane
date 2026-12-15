@@ -1,5 +1,6 @@
 error: unrecognized subcommand 'no-such-command'
 
 Usage: dpaa2ctl [OPTIONS] <COMMAND>
+       dpaa2ctl [OPTIONS] --explain <CODE>
 
 For more information, try '--help'.

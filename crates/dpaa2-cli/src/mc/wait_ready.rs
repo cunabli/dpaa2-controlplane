@@ -11,6 +11,8 @@ use dpaa2_trace::CaptureSource;
 
 use crate::board::{BoardProvider, BoardVisitor};
 use crate::context::Context;
+use crate::error::exit::Exit;
+use crate::error::report::Failure;
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
@@ -27,13 +29,14 @@ crate::report::report! {
     show Readiness("readiness", 1) { ready: bool }
 }
 
-/// Waits on the seated board; exit 1 when the MC did not answer in time.
+/// Waits on the seated board; the answer is no when the MC did not answer in time.
 pub(crate) fn run<P: BoardProvider>(
     arguments: &Arguments,
     context: &mut Context<'_, P>,
-) -> Result<(Option<Readiness>, ExitCode), Error> {
-    let mut ready = None;
-    let code = context.provider.seat(
+) -> Result<(Readiness, Exit), Failure> {
+    let mut ready = false;
+    // The answer is left in `ready`; the seat's own exit says the same.
+    let _ = context.provider.seat(
         &context.container,
         context.southbound,
         Wait {
@@ -41,13 +44,14 @@ pub(crate) fn run<P: BoardProvider>(
             ready: &mut ready,
         },
     )?;
-    Ok((ready.map(|ready| Readiness { ready }), code))
+    let exit = if ready { Exit::Done } else { Exit::No };
+    Ok((Readiness { ready }, exit))
 }
 
 /// The wait, run once the board is seated; it leaves its answer in `ready`.
 struct Wait<'a> {
     timeout: u64,
-    ready: &'a mut Option<bool>,
+    ready: &'a mut bool,
 }
 
 impl BoardVisitor for Wait<'_> {
@@ -61,7 +65,7 @@ impl BoardVisitor for Wait<'_> {
             Duration::from_secs(self.timeout),
             Duration::from_millis(500),
         )?;
-        *self.ready = Some(ready);
+        *self.ready = ready;
         Ok(if ready {
             ExitCode::SUCCESS
         } else {

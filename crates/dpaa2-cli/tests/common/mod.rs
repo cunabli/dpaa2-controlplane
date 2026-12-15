@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
-use dpaa2_cli::board::{BoardProvider, BoardVisitor};
+use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::report::color::TerminalFacts;
 
 /// Hands out the library's fake board.
@@ -21,8 +22,10 @@ impl BoardProvider for FakeBoard {
         _container: &str,
         _southbound: SouthboundArg,
         visitor: V,
-    ) -> Result<ExitCode, Error> {
-        visitor.visit(FakeBackend::new(), FakeBackend::new())
+    ) -> Result<ExitCode, SeatFailure> {
+        visitor
+            .visit(FakeBackend::new(), FakeBackend::new())
+            .map_err(SeatFailure::Command)
     }
 }
 
@@ -35,8 +38,36 @@ impl BoardProvider for NoBoard {
         _container: &str,
         _southbound: SouthboundArg,
         _visitor: V,
-    ) -> Result<ExitCode, Error> {
+    ) -> Result<ExitCode, SeatFailure> {
         panic!("the board was asked for");
+    }
+}
+
+/// Seats the fake board, but the command fails on it with the error made by its function.
+pub struct FailingBoard(pub fn() -> Error);
+
+impl BoardProvider for FailingBoard {
+    fn seat<V: BoardVisitor>(
+        &self,
+        _container: &str,
+        _southbound: SouthboundArg,
+        _visitor: V,
+    ) -> Result<ExitCode, SeatFailure> {
+        Err(SeatFailure::Command((self.0)()))
+    }
+}
+
+/// A board whose portal does not open, for the reason given.
+pub struct UnseatedBoard(pub &'static str);
+
+impl BoardProvider for UnseatedBoard {
+    fn seat<V: BoardVisitor>(
+        &self,
+        _container: &str,
+        _southbound: SouthboundArg,
+        _visitor: V,
+    ) -> Result<ExitCode, SeatFailure> {
+        Err(SeatFailure::NotSeated(self.0.to_owned()))
     }
 }
 
@@ -60,13 +91,8 @@ impl Write for Shared {
     }
 }
 
-// The typed exit codes come with nested-cli task 2.4; until then the Debug form is compared.
-pub fn same_code(code: ExitCode, expected: ExitCode) -> bool {
-    format!("{code:?}") == format!("{expected:?}")
-}
-
 /// Runs into a stdout that is not a terminal, with no color variable set.
-pub fn run_on(arguments: &[&str], provider: impl BoardProvider) -> (ExitCode, String, String) {
+pub fn run_on(arguments: &[&str], provider: impl BoardProvider) -> (Exit, String, String) {
     run_with(arguments, &TerminalFacts::default(), provider)
 }
 
@@ -74,7 +100,7 @@ pub fn run_with(
     arguments: &[&str],
     terminal: &TerminalFacts,
     provider: impl BoardProvider,
-) -> (ExitCode, String, String) {
+) -> (Exit, String, String) {
     let (mut stdout, stderr) = (Vec::new(), Shared::default());
     let code = dpaa2_cli::run(arguments, terminal, provider, &mut stdout, stderr.clone());
     (code, String::from_utf8(stdout).unwrap(), stderr.text())

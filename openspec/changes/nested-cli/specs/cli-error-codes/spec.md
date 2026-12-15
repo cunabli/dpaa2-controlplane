@@ -5,8 +5,10 @@ Every failure the binary reports SHALL carry a code of the form `E` plus
 four digits and a kebab-case name, both defined in one published
 catalogue under `api/`. A code SHALL never be reused or renumbered. A
 catalogue entry SHALL hold the code, the name, a one-line summary and a
-longer explanation with usual causes and remedies, and SHALL refer to no
-internal artifact. Every error and refusal the library can return SHALL
+longer explanation of why the failure is flagged and what its impact is,
+prescribing no solution, and SHALL refer to no internal artifact. One code
+SHALL stand for one distinct reason; inside a class codes SHALL run in
+order without gaps. Every error and refusal the library can return SHALL
 map to a code; a library error without a code SHALL fail the build or a
 test.
 
@@ -20,17 +22,19 @@ test.
 
 ### Requirement: A failure renders in both forms
 In the table form a failure SHALL be written to stderr as
-`error[<code>]: <name>: <message>`, followed by indented `object:` and
-`hint:` lines where they apply, and stdout SHALL stay empty. In the JSON
-form a failure SHALL be one document on stdout of kind `error` carrying
-`code`, `name`, `message`, `object` and `firmware_status`, the last being
-the raw firmware status when the firmware refused and `null` otherwise. A
+`error[<code>]: <name>: <message>`, one block per reason, followed by an
+indented `object:` line where it applies, and stdout SHALL stay empty. In
+the JSON form a failure SHALL be one document on stdout of kind `error`
+carrying an `errors` list with one entry per reason, also for a single
+reason; each entry SHALL carry `code`, `name`, `message`, `object` and
+`firmware_status`, the last being the raw firmware status when the
+firmware refused and `null` otherwise. A
 failure while acting SHALL also list what the run undid and what remains.
 
 #### Scenario: A script reads a refusal without parsing prose
 - **WHEN** a command is refused under `--format json`
-- **THEN** stdout is one document of kind `error` whose `code` identifies
-  the refusal
+- **THEN** stdout is one document of kind `error` whose `errors` entries
+  each carry the `code` of one reason
 
 #### Scenario: A firmware refusal keeps the raw status
 - **WHEN** the firmware refuses a command

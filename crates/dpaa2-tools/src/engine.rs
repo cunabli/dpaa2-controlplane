@@ -2040,6 +2040,8 @@ pub enum PopulationOutcome {
     DriftRefused {
         /// The bound child whose plan still carries pending residents.
         label: ConstructName,
+        /// Which of the two drifts was found (nested-cli task 2.4; nested-cli design D7).
+        cause: DriftCause,
         /// The typed standing residue — rendered via its Display (the honest-residue idiom).
         residue: ChildDeferredVisibility,
     },
@@ -2053,6 +2055,18 @@ pub enum PopulationOutcome {
         /// The typed below-draw refusal, naming the family and the two counts.
         refusal: ShrinkBelowDraw,
     },
+}
+
+/// Why a bound child stands as a [`PopulationOutcome::DriftRefused`]; the two causes carry
+/// different public codes (nested-cli task 2.4; nested-cli design D7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriftCause {
+    /// A VFIO-consumer child gained residents after its handoff and the rebind consent was
+    /// declined (ADR-0017 decision 3).
+    RebindDeclined,
+    /// A kernel-driven child was found bound to the userspace driver `vfio-fsl-mc`, which hides
+    /// its dpni from the kernel scan (ADR-0013).
+    KernelChildBoundToVfio,
 }
 
 /// The outcome of the root-reconcile link pass (cross-dprc-links task 5.2 Half B) — the
@@ -2187,6 +2201,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         tracing::error!(label = %cp.label, "a kernel-driven child is bound to vfio-fsl-mc; its dpni is hidden from the kernel scan (ADR-0013)");
         return Ok(PopulationOutcome::DriftRefused {
             label: cp.label.clone(),
+            cause: DriftCause::KernelChildBoundToVfio,
             residue: ChildDeferredVisibility::new(cp.label.clone(), cp.child),
         });
     }
@@ -2204,6 +2219,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
             tracing::error!(label = %cp.label, "post-bind residents drift in a bound child; rebind consent declined (ADR-0017)");
             return Ok(PopulationOutcome::DriftRefused {
                 label: cp.label.clone(),
+                cause: DriftCause::RebindDeclined,
                 residue,
             });
         }
@@ -3661,8 +3677,13 @@ mod tests {
             let (compiled, mc) = bound_empty_child();
             match converge_population(&compiled.plan, &mc, &mc, ConvergeConfig::default()).unwrap()
             {
-                PopulationOutcome::DriftRefused { label, residue } => {
+                PopulationOutcome::DriftRefused {
+                    label,
+                    cause,
+                    residue,
+                } => {
                     assert_eq!(label.as_str(), "router");
+                    assert_eq!(cause, DriftCause::RebindDeclined);
                     assert!(residue.to_string().contains("kernel-invisible"));
                 }
                 other => panic!("expected a declined-consent drift refusal, got {other:?}"),

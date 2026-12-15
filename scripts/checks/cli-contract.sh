@@ -7,9 +7,14 @@
 #   2. Every committed insta snapshot of the CLI tree whose body is a JSON
 #      document vets -c against #Document in the output package. Zero such
 #      snapshots fails. The lane reads snapshots; it never runs the binary.
-#   3. Fixture sweep: api/_fixtures/accept_*.json vet green; every refuse_*.json
-#      fails with its .expect sidecar substring in the vet output; the refuse
-#      set holds exactly the known count.
+#   3. Export + drift (nested-cli task 2.4; nested-cli design D7): the error
+#      catalogue re-exports to api/gen/error.json; a difference from the
+#      tracked file fails, and so does any untracked file under api/.
+#   4. Fixture sweeps, one folder per package (api/_fixtures/output/,
+#      api/_fixtures/error/): each fixture is one .cue file that binds its value
+#      to the package's definition. accept_*.cue vet green; every refuse_*.cue
+#      fails with its `// expect:` header substring in the vet output; the
+#      refuse set holds exactly the known count.
 # cue is expected on PATH (however it got there); no cue is a FAIL, not a skip.
 set -eu
 
@@ -49,28 +54,47 @@ for f in "$root"/crates/dpaa2-cli/tests/*/snapshots/*.snap; do
 done
 [ "$found" -gt 0 ] || fail "no JSON snapshot under crates/dpaa2-cli/tests/*/snapshots"
 
-set -- _fixtures/accept_*.json
-[ -f "$1" ] || fail "no accept fixture under api/_fixtures"
-for f in "$@"; do
-  cue vet -c -d '#Document' ./output "$f" || fail "accept fixture refused: api/$f"
-done
-# A count, not a name list: it catches a lost or an unswept fixture with one
-# number to bump when a fixture lands.
-set -- _fixtures/refuse_*.json
-[ $# -eq 5 ] && [ -f "$1" ] || fail "expected 5 refuse fixtures under api/_fixtures, found: $*"
-for f in "$@"; do
-  want=$(cat "${f%.json}.expect" 2>/dev/null) || fail "refuse fixture has no .expect sidecar: api/$f"
-  [ -n "$want" ] || fail "refuse fixture has an empty .expect sidecar: api/$f"
-  if out=$(cue vet -c -d '#Document' ./output "$f" 2>&1); then
-    fail "refuse fixture vets clean: api/$f"
-  fi
-  case $out in
-    *"$want"*) ;;
-    *)
-      echo "$out"
-      fail "refuse fixture refused without its expect substring: api/$f"
-      ;;
-  esac
-done
+cue export ./error --out json --force --outfile gen/error.json ||
+  fail "cue export ./error"
+git diff --exit-code -- gen/error.json ||
+  fail "api/gen/error.json differs from a fresh export of the catalogue"
+untracked=$(git ls-files --others --exclude-standard --full-name -- .)
+if [ -n "$untracked" ]; then
+  echo "$untracked" | sed 's/^/untracked: /'
+  fail "untracked files under api/"
+fi
+
+# sweep DIR COUNT: _fixtures/DIR/accept_*.cue vet green; exactly COUNT
+# _fixtures/DIR/refuse_*.cue fail with their `// expect:` header substring.
+sweep() {
+  dir=_fixtures/$1 count=$2
+  set -- "$dir"/accept_*.cue
+  [ -f "$1" ] || fail "no accept fixture under api/$dir"
+  for f in "$@"; do
+    cue vet -c "$f" || fail "accept fixture refused: api/$f"
+  done
+  # A count, not a name list: it catches a lost or an unswept fixture with one
+  # number to bump when a fixture lands.
+  set -- "$dir"/refuse_*.cue
+  [ $# -eq "$count" ] && [ -f "$1" ] ||
+    fail "expected $count refuse fixtures under api/$dir, found: $*"
+  for f in "$@"; do
+    want=$(sed -n 's|^// expect: ||p' "$f")
+    [ -n "$want" ] || fail "refuse fixture has no // expect: header: api/$f"
+    if out=$(cue vet -c "$f" 2>&1); then
+      fail "refuse fixture vets clean: api/$f"
+    fi
+    case $out in
+      *"$want"*) ;;
+      *)
+        echo "$out"
+        fail "refuse fixture refused without its expect substring: api/$f"
+        ;;
+    esac
+  done
+}
+
+sweep output 6
+sweep error 5
 
 echo "PASS: cli-contract ($found JSON snapshots)"

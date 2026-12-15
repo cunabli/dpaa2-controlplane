@@ -24,7 +24,7 @@ pub fn cells<R: Record>(record: &R) -> Vec<String> {
 }
 
 /// Board text may hold any byte; the table form stays printable ASCII.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.replace(
         |c: char| c != '\n' && !(c == ' ' || c.is_ascii_graphic()),
         "?",

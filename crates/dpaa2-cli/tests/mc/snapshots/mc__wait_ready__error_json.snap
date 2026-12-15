@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/mc/wait_ready.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0400",
+      "name": "firmware-refused",
+      "detail": "MC command refused with status 0x04",
+      "object": null,
+      "firmware_status": 4
+    }
+  ]
+}

@@ -86,5 +86,8 @@ Options:
   -q, --quiet
           Print only errors on stderr
 
+      --explain <CODE>
+          Print what an error code, such as E0001, means and exit; it takes no command and needs no board
+
   -h, --help
           Print help (see a summary with '-h')

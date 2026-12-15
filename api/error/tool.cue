@@ -1,0 +1,75 @@
+// E00xx (E0001-E0099): the tool and the host.
+package error
+
+E0001: {
+	name:    "unclassified"
+	summary: "The tool met a failure it has no code for."
+	explanation: """
+		The library under the tool reported a failure that this build of the
+		tool does not classify. The library's set of failures is open: it may
+		gain kinds of failure after a build of the tool was made, and a kind
+		this build does not know has no code of its own.
+
+		The message printed with this code is the library's own and says
+		what went wrong. Whether the board changed depends on that failure;
+		this code adds nothing to it.
+		"""
+}
+
+E0002: {
+	name:    "host-io"
+	summary: "A read or a write on the host failed."
+	explanation: """
+		The operating system refused or could not finish a read or a write
+		the tool asked for, on a file, a device node or a directory under
+		/sys or /dev.
+
+		The tool reaches the board and its kernel drivers through these
+		files, so without them it cannot observe or act. The message carries
+		the system's own reason, such as "permission denied" or "no such file
+		or directory", and the path. The operation that needed the file did
+		not happen.
+		"""
+}
+
+E0003: {
+	name:    "backend-failure"
+	summary: "A command to the board's Management Complex failed."
+	explanation: """
+		The backend that carries commands to the board's Management Complex
+		reported a failure and described it only as text: no firmware status
+		and no typed refusal came with it.
+
+		Because the failure carries no status, the tool cannot classify it
+		further. The message holds the backend's own text, which names the
+		command or object involved. The command that failed did not
+		complete.
+		"""
+}
+
+E0004: {
+	name:    "backend-output-unreadable"
+	summary: "The backend's answer could not be read."
+	explanation: """
+		The backend answered, but its answer did not have the form the tool
+		expects, so the tool cannot tell what it said.
+
+		The tool assumes nothing from an answer it cannot read, so the
+		operation that needed the answer stops there. The message quotes
+		what could not be read.
+		"""
+}
+
+E0005: {
+	name:    "operation-not-carried"
+	summary: "The selected backend cannot perform this operation."
+	explanation: """
+		The tool reaches the board's Management Complex through a backend
+		chosen for each run. The backend in use does not carry the operation
+		this command needs.
+
+		The tool does not send an operation its backend cannot carry, so
+		nothing was sent and nothing changed for it. The message names the
+		operation.
+		"""
+}

@@ -24,4 +24,5 @@ fn main() -> ExitCode {
         &mut std::io::stdout(),
         std::io::stderr(),
     )
+    .into()
 }

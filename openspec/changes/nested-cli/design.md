@@ -163,10 +163,15 @@ All text is printable ASCII in every mode.
 - The catalogue is authored as CUE under `api/` and exported to a
   git-tracked JSON file that the binary embeds; the floor's drift check
   covers the export. Each entry holds the number, the name, a one-line
-  summary and a long explanation.
+  summary and a long explanation of why the failure is flagged and what
+  its impact is; it prescribes no solution. One code is one distinct
+  reason, whichever backend was in use; an entry names a backend only
+  where that backend is the cause.
 - Numbers are allocated once and never reused or renumbered. Hundreds group
-  by class: tool and host, intent file and compile refusals, capacity and
-  admission, consent, board and firmware, rollback.
+  by class: tool and host, intent file and intent refusals, capacity and
+  admission, consent, board and firmware, mid-run failure and rollback.
+  Inside a class codes run in order without gaps; a new code takes the
+  next number.
 - The mapping from library errors and refusals to codes lives in
   `dpaa2-cli` as one table matched by type. The library's error and
   refusal types stay open to new variants, so each match carries one
@@ -179,11 +184,13 @@ All text is printable ASCII in every mode.
   test loads the catalogue and fails on a removed or renumbered entry
   against a committed list.
 - Text form on stderr:
-  `error[E0107]: capacity-exceeded: <message>` followed by indented
-  `object:` and `hint:` lines where they apply.
-- JSON form on stdout: `kind: "error"`, `code`, `name`, `message`,
-  `object`, `firmware_status` (the raw firmware status, or `null`), and for
-  a failed run the list of what was undone and what remains.
+  `error[E0201]: board-budget-exceeded: <message>`, one block per reason,
+  followed by an indented `object:` line where it applies.
+- JSON form on stdout: `kind: "error"` with an `errors` list, one entry per
+  reason and also for a single one; an entry holds `code`, `name`,
+  `message`, `object` and `firmware_status` (the raw firmware status, or
+  `null`). For a failed run the document also lists what was undone and
+  what remains.
 - `--explain <CODE>` prints the catalogue entry and exits 0; an unknown
   code is a usage error.
 

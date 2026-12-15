@@ -3,8 +3,9 @@
 .DS_Store
 node_modules
 output
-# The CLI output schema is tracked; only build output folders are ignored.
+# The CLI output schema and its fixtures are tracked; only build output folders are ignored.
 !/api/output/
+!/api/_fixtures/output/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

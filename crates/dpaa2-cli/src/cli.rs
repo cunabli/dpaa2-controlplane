@@ -6,19 +6,28 @@ use anstyle::{AnsiColor, Style};
 use clap::builder::Styles;
 use clap::{ArgAction, Args, Parser, ValueEnum};
 
+use crate::error::catalogue::{self, Entry};
 use crate::report::Format;
 use crate::report::color::ColorChoice;
 use crate::{flat, intent, mc, object, systemd};
 
 // Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
 #[derive(Parser, Debug)]
-#[command(name = "dpaa2ctl", version, about, styles = STYLES)]
+// A command is optional only for `--explain`, which `run` checks (nested-cli task 2.4).
+#[command(
+    name = "dpaa2ctl",
+    version,
+    about,
+    styles = STYLES,
+    arg_required_else_help = true,
+    override_usage = "dpaa2ctl [OPTIONS] <COMMAND>\n       dpaa2ctl [OPTIONS] --explain <CODE>"
+)]
 pub(crate) struct Cli {
     #[command(flatten)]
     pub(crate) global: GlobalOptions,
 
     #[command(subcommand)]
-    pub(crate) command: Command,
+    pub(crate) command: Option<Command>,
 }
 
 /// Help and usage-error styles: bold and the basic green, yellow and red only
@@ -115,6 +124,18 @@ pub struct GlobalOptions {
     /// Errors only on stderr (nested-cli task 2.1; nested-cli design D9).
     #[arg(short, long, global = true, help = "Print only errors on stderr")]
     pub quiet: bool,
+
+    /// The catalogue entry to print instead of running a command (nested-cli task 2.4; nested-cli design D7).
+    #[arg(
+        long,
+        value_name = "CODE",
+        global = true,
+        value_parser = |code: &str| catalogue::lookup(code)
+            .ok_or_else(|| format!("the error catalogue has no code {code}")),
+        help = "Print what an error code, such as E0001, means and exit; it takes no command and \
+                needs no board"
+    )]
+    pub explain: Option<&'static Entry>,
 }
 
 /// The `--southbound` strategy (mc-portal-backend design D6; provisioning-cli spec "Southbound

@@ -1,0 +1,12 @@
+---
+source: crates/dpaa2-cli/tests/cli/explain.rs
+expression: stdout
+---
+{
+  "kind": "error_code",
+  "schema_version": 1,
+  "code": "E0001",
+  "name": "unclassified",
+  "summary": "The tool met a failure it has no code for.",
+  "explanation": "The library under the tool reported a failure that this build of the\ntool does not classify. The library's set of failures is open: it may\ngain kinds of failure after a build of the tool was made, and a kind\nthis build does not know has no code of its own.\n\nThe message printed with this code is the library's own and says\nwhat went wrong. Whether the board changed depends on that failure;\nthis code adds nothing to it."
+}

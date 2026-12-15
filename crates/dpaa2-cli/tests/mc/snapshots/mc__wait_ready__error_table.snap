@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/mc/wait_ready.rs
+expression: stderr
+---
+error[E0400]: firmware-refused: MC command refused with status 0x04
