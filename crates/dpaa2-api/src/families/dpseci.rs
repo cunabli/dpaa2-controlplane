@@ -177,7 +177,7 @@ impl OptionMask {
 /// `docs/baseline/dpseci.md` "Option inventory", V-DPSECI-1 rev 1 — exit 234 at restool's
 /// own parser). The Rust twin of the model's `Outcome = Accepted | Refused(Refusal)` is
 /// `Result<DpseciCfg, Refusal>`: the accepted branch is the constructed block, the refused
-/// branch is this sum. Folds into the crate error idiom via [`From`] ⇒ [`Error::Config`].
+/// branch is this sum. Folds into the crate error idiom via [`From`] ⇒ [`Error::DpseciRefusal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[must_use]
 pub enum Refusal {
@@ -237,7 +237,7 @@ impl From<Refusal> for Error {
     /// A restool-parser refusal is a configuration boundary error — the crate's error idiom
     /// (the sibling of dpni's range-constructor [`Error::Config`]).
     fn from(refusal: Refusal) -> Self {
-        Error::Config(refusal.to_string())
+        Error::DpseciRefusal(refusal)
     }
 }
 
@@ -481,8 +481,8 @@ mod tests {
         assert!(Refusal::PriorityOutOfRange.to_string().contains("1..=8"));
 
         match Error::from(Refusal::QueueCountOutOfRange) {
-            Error::Config(msg) => assert!(msg.contains("num-queues"), "{msg}"),
-            other => panic!("expected Error::Config, got {other:?}"),
+            Error::DpseciRefusal(typed) => assert_eq!(typed, Refusal::QueueCountOutOfRange),
+            other => panic!("expected Error::DpseciRefusal, got {other:?}"),
         }
     }
 

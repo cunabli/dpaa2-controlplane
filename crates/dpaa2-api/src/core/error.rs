@@ -2,6 +2,11 @@
 
 use thiserror::Error;
 
+use crate::core::types::ConstructName;
+use crate::families::{dpio, dpni, dpseci, dpsw, pool_lifecycle};
+use crate::plan::dprc::Attribution;
+use crate::plan::dpsw::PortOverflow;
+
 /// Errors surfaced by the southbound and northbound ports.
 ///
 /// The pure reconciler itself performs no I/O and does not fail; this type is for
@@ -86,4 +91,185 @@ pub enum Error {
     /// An I/O error occurred.
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+
+    /// A dpsw create shape the kernel cannot bind, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    DpswRefusal(dpsw::Refusal),
+
+    /// A dpseci create block restool's parser refuses, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    DpseciRefusal(dpseci::Refusal),
+
+    /// A dpni create option the MC cannot represent, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    DeadOption(dpni::DeadOptionRefusal),
+
+    /// A dpio create past its regime's seat ceiling, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    SeatCeilingExceeded(dpio::SeatCeilingExceeded),
+
+    /// A pool requirement below its drawn count, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    ShrinkBelowDraw(pool_lifecycle::ShrinkBelowDraw),
+
+    /// A switch member port beyond the created `num_ifs`, kept typed (nested-cli task 2.3.1; ADR-0014).
+    #[error("invalid configuration: {0}")]
+    SwitchPortOverflow(PortOverflow),
+
+    /// A child DPRC spawn the MC denied, with its attributed cause (nested-cli task 2.3.1; ADR-0014).
+    #[error("backend failure: the child DPRC for `{label}` was denied: {attribution}")]
+    ContainerDenied {
+        /// The denied container's label.
+        label: ConstructName,
+        /// Why the MC denied it.
+        attribution: Attribution,
+    },
+}
+
+/// The `Error` variant names, in declaration order, so a caller can map every
+/// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
+/// exhaustive `match` in [`Error::name`].
+pub const ERROR_VARIANTS: [&str; 16] = [
+    "Backend",
+    "Parse",
+    "Config",
+    "McStatus",
+    "RestoolGuard",
+    "PortalBusy",
+    "PortalAmbiguous",
+    "NotCarried",
+    "Io",
+    "DpswRefusal",
+    "DpseciRefusal",
+    "DeadOption",
+    "SeatCeilingExceeded",
+    "ShrinkBelowDraw",
+    "SwitchPortOverflow",
+    "ContainerDenied",
+];
+
+impl Error {
+    /// This variant's name, the same token [`ERROR_VARIANTS`] lists. The exhaustive
+    /// `match` ties that list to the enum (ADR-0014); `#[non_exhaustive]` does not
+    /// bite here, inside the defining crate.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Backend(_) => "Backend",
+            Self::Parse(_) => "Parse",
+            Self::Config(_) => "Config",
+            Self::McStatus { .. } => "McStatus",
+            Self::RestoolGuard { .. } => "RestoolGuard",
+            Self::PortalBusy { .. } => "PortalBusy",
+            Self::PortalAmbiguous { .. } => "PortalAmbiguous",
+            Self::NotCarried { .. } => "NotCarried",
+            Self::Io(_) => "Io",
+            Self::DpswRefusal(_) => "DpswRefusal",
+            Self::DpseciRefusal(_) => "DpseciRefusal",
+            Self::DeadOption(_) => "DeadOption",
+            Self::SeatCeilingExceeded(_) => "SeatCeilingExceeded",
+            Self::ShrinkBelowDraw(_) => "ShrinkBelowDraw",
+            Self::SwitchPortOverflow(_) => "SwitchPortOverflow",
+            Self::ContainerDenied { .. } => "ContainerDenied",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::dprc::OptionBit;
+
+    /// The list and the enum name a variant the same way, and the list is
+    /// duplicate-free — the runtime half of the tie the exhaustive
+    /// [`Error::name`] match makes at compile time (ADR-0014).
+    #[test]
+    fn error_variants_match_the_enum() {
+        let sample = Error::Config("c".into());
+        assert!(ERROR_VARIANTS.contains(&sample.name()));
+
+        let mut seen = ERROR_VARIANTS.to_vec();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), ERROR_VARIANTS.len(), "duplicate variant name");
+    }
+
+    // Each typed refusal renders the text the old `Config`/`Backend` string carried (nested-cli task 2.3.1).
+
+    #[test]
+    fn dpsw_refusal_text_is_unchanged() {
+        assert_eq!(
+            Error::from(dpsw::Refusal::UnbindableCfg).to_string(),
+            "invalid configuration: the switch is kernel-unbindable: the control interface must be enabled, flooding and broadcast must be PER_FDB, and max_fdbs must cover num_ifs (DPSW-I1)"
+        );
+    }
+
+    #[test]
+    fn dpseci_refusal_text_is_unchanged() {
+        assert_eq!(
+            Error::from(dpseci::Refusal::QueueCountOutOfRange).to_string(),
+            "invalid configuration: num-queues outside the restool envelope 1..=16 (DPSECI_MAX_QUEUE_NUM)"
+        );
+    }
+
+    #[test]
+    fn dead_option_text_is_unchanged() {
+        let refusal = dpni::DeadOptionRefusal(dpni::Unrepresentable::MaxSenders);
+        assert_eq!(
+            Error::from(refusal).to_string(),
+            "invalid configuration: MaxSenders is unrepresentable: a v9-era create knob absent from the MC v10 create contract; legacy tooling accepts it and leaks a dpni (baseline \"Dead options\" / \"Silent-failure notes\")"
+        );
+    }
+
+    #[test]
+    fn seat_ceiling_text_is_unchanged() {
+        let refusal = dpio::SeatCeilingExceeded {
+            regime: dpio::SeatRegime::KernelSeat,
+            count: 8,
+            ceiling: 8,
+        };
+        assert_eq!(
+            Error::from(refusal).to_string(),
+            "invalid configuration: KernelSeat seats are at the ceiling 8 (count 8): the extra dpio is refused -ERANGE"
+        );
+    }
+
+    #[test]
+    fn shrink_below_draw_text_is_unchanged() {
+        let refusal = pool_lifecycle::ShrinkBelowDraw {
+            family: pool_lifecycle::PoolFamily::Dpbp,
+            requirement: 1,
+            drawn: 2,
+        };
+        assert_eq!(
+            Error::from(refusal).to_string(),
+            "invalid configuration: Dpbp requirement 1 is below the drawn count 2: a free-only shrink cannot reach a live consumer"
+        );
+    }
+
+    #[test]
+    fn switch_port_overflow_text_is_unchanged() {
+        let overflow = PortOverflow {
+            num_ifs: 4,
+            offending: [5].into_iter().collect(),
+        };
+        assert_eq!(
+            Error::SwitchPortOverflow(overflow).to_string(),
+            "invalid configuration: switch ports {5} are beyond the created num_ifs 4: raise num_ifs or drop the members (DPSW-I10)"
+        );
+    }
+
+    #[test]
+    fn container_denied_text_is_unchanged() {
+        let error = Error::ContainerDenied {
+            label: "router".into(),
+            attribution: Attribution::PermissionGap {
+                bit: OptionBit::Alloc,
+            },
+        };
+        assert_eq!(
+            error.to_string(),
+            "backend failure: the child DPRC for `router` was denied: permission gap: the allocation option is withheld"
+        );
+    }
 }
