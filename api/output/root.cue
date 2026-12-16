@@ -27,3 +27,26 @@ import "cunabli.dev/dpaa2/api/error"
 	// The raw firmware status, when the firmware refused.
 	firmware_status: int & >=0 & <=255 | null
 }
+
+// The commands exchanged with the Management Complex during one invocation, as
+// --trace writes them to a file. It is a file, never printed, so #Document
+// does not hold it.
+#Trace: {
+	kind:           "trace"
+	schema_version: 1
+	attempts: [...#TraceAttempt]
+}
+
+// One command sent, in the order it crossed the wire, and how it ended.
+#TraceAttempt: {
+	seq:        int & >=0
+	family:     string
+	verb:       string
+	provenance: "observed_live" | "observed_fake" | "decoded_corpus" | "synthetic"
+	command:    #Frame
+	// The response frame, or the positive errno of a send that drew no answer.
+	outcome: {answered: #Frame} | {refused: {errno: int & >0}}
+}
+
+// One 64-byte frame as 128 lowercase hex digits.
+#Frame: =~"^[0-9a-f]{128}$"

@@ -127,9 +127,10 @@ exportable derives from the witness stream.
 
 **Exporter residence.** Emission goes through an exporter trait defined
 in the leaf. An exporter that needs an external dependency lives inside
-`dpaa2-trace` behind a cargo feature; none exists yet, so no feature
-flag exists yet either. An exporter that needs a sibling workspace crate
-lives in that sibling — the Quint lift lives in `dpaa2-verify`.
+`dpaa2-trace` behind a cargo feature: the JSON trace-file exporter sits
+there behind the `json` feature. An exporter that needs a sibling
+workspace crate lives in that sibling — the Quint lift lives in
+`dpaa2-verify`.
 
 **The seam is a pull drain.** A backend that captures implements
 `CaptureSource`; the recording layer drains it after each successful
@@ -137,6 +138,12 @@ mutating verb and embeds the drained captures in that verb's journal
 row. The capture scope is the whole session the actuation opened —
 open, every verb, close — never one frame pair. A backend that carries
 no frames drains empty.
+
+**An attached exporter sees the whole run.** A capture log feeds an
+attached exporter each attempt as it is stamped, before any drain or
+discard, so an emission covers every frame of the run while the drain
+keeps scoping journal rows. Whoever composes the backends attaches it;
+`dpaa2-hal` stays hook-free and the backend owns the tee.
 
 **Causality is program order.** Dispatch has a single writer, so the
 order captures are appended is the order they crossed the wire. Each

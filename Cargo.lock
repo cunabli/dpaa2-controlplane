@@ -335,6 +335,9 @@ dependencies = [
 [[package]]
 name = "dpaa2-trace"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "dpaa2-verify"

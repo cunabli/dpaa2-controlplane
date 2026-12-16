@@ -3,10 +3,17 @@
 //! An exporter needing a sibling workspace crate lives in that sibling; one
 //! needing an external dependency lives here behind a cargo feature.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use crate::core::capture::Attempt;
 
-/// A consumer-facing projection of witnesses, fed one drained batch at a time
-/// in wire order.
+/// One exporter shared by its owner and the capture log it is attached to; dispatch is
+/// single-threaded, so the share is too.
+pub type SharedExporter = Rc<RefCell<dyn Exporter>>;
+
+/// A consumer-facing projection of witnesses, fed in wire order: a drained batch
+/// at a time, or one attempt at a time as an attached capture log stamps it.
 pub trait Exporter {
     /// Project one batch of attempts, refused ones included.
     fn export(&mut self, attempts: &[Attempt]);

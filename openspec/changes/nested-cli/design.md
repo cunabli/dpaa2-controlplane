@@ -231,10 +231,20 @@ word or symbol.
 
 ### D11. `--trace <FILE>`
 
-When given, the provider wraps the seated backends in the library's
-existing recorder, and the run function writes the recorded Trace to the
-file when the command ends, on success and on failure alike. The CLI adds
-no witness; it projects what the recorder holds.
+When given, the file is created before the board is asked for; a file
+that cannot be created refuses the command before it acts. The provider
+attaches a JSON exporter to the capture log of the backend it builds
+(ADR-0027), so the exporter sees every frame as it is stamped, the
+sessions a later session discards included. One seat point, which every
+command passes through, writes the document to the file when the command
+ends, on success and on failure alike. The CLI adds no witness and wraps
+no backend. The file holds what the portal carries; a family that rides
+restool leaves no frame in it.
+
+[Supersedes the first form of this decision, which wrapped the backends
+in the recorder: the recorder journals only successful mutating verbs,
+and the backend clears its log between sessions, so neither sees a whole
+invocation (rulings on bead `dpaa2-controlplane-zkxr.9`).]
 
 ### D12. The process-reference ban
 

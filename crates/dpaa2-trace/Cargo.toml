@@ -8,7 +8,13 @@ repository.workspace = true
 rust-version.workspace = true
 
 # Zero dependencies by construction: the leaf below dpaa2-api (ADR-0027).
+# Only an opt-in exporter feature adds one.
 [dependencies]
+serde_json = { workspace = true, optional = true }
+
+[features]
+# The JSON exporter of the Trace document.
+json = ["dep:serde_json"]
 
 [lints]
 workspace = true

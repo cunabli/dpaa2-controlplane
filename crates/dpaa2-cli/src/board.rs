@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
-use dpaa2_trace::CaptureSource;
+use dpaa2_trace::{CaptureSource, SharedExporter};
 
 use crate::cli::SouthboundArg;
 use crate::error::report::Failure;
@@ -48,7 +48,8 @@ pub trait BoardVisitor {
 
 /// Seats the backends for a root container and a southbound choice, on demand.
 pub trait BoardProvider {
-    /// Seats the backends and hands them to `visitor`.
+    /// Seats the backends and hands them to `visitor`; an `exporter` given is attached where
+    /// the backends record their exchanges.
     ///
     /// # Errors
     /// Says the board could not be seated, or propagates the visitor's error.
@@ -56,6 +57,7 @@ pub trait BoardProvider {
         &self,
         container: &str,
         southbound: SouthboundArg,
+        exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure>;
 }
@@ -72,6 +74,7 @@ impl BoardProvider for SystemBoard {
         &self,
         container: &str,
         southbound: SouthboundArg,
+        exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), container.to_owned());
@@ -81,7 +84,11 @@ impl BoardProvider for SystemBoard {
         if !portal_needed {
             return visitor.visit(restool, kernel).map_err(SeatFailure::Command);
         }
-        let portal = PortalMc::open(container).map_err(SeatFailure::NotSeated)?;
+        let mut portal = PortalMc::open(container).map_err(SeatFailure::NotSeated)?;
+        // Only the portal carries frames; restool alone leaves the exporter empty.
+        if let Some(exporter) = exporter {
+            portal = portal.with_exporter(exporter);
+        }
         let root = portal.root();
         visitor
             .visit(DispatchMc::new(restool, portal, root, false), kernel)

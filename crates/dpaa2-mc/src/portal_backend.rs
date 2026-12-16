@@ -54,7 +54,7 @@ use dpaa2_hal::{
     DpswCreate, DpswFlooding, Endpoint, Frame, FslMcSysfs, Handle, Label, McPortal, McStatus,
     ObjectType, ResourceType, ResponseFrame, TransportRefusal, Verb,
 };
-use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource, Provenance};
+use dpaa2_trace::{Attempt, Capture, CaptureLog, CaptureSource, Provenance, SharedExporter};
 
 use crate::parse::dpmac_link_type;
 use crate::portal::{
@@ -606,6 +606,14 @@ impl<C: Carrier> PortalMc<C> {
     #[must_use]
     pub fn with_queues(mut self, queues: u8) -> Self {
         self.queues = queues;
+        self
+    }
+
+    /// Attaches `exporter` to the capture log, so it sees every attempt of the run, the
+    /// sessions a later session discards included (ADR-0027).
+    #[must_use]
+    pub fn with_exporter(self, exporter: SharedExporter) -> Self {
+        self.carrier.borrow_mut().inner.log.attach(exporter);
         self
     }
 
@@ -2771,6 +2779,43 @@ mod tests {
         assert_eq!(seqs, [("open", 2), ("create", 3), ("close", 4)]);
         assert_eq!(backend.carrier().carries, 2 + 3);
         assert_eq!(backend.drain_attempts(), []);
+    }
+
+    /// Every attempt an attached exporter is fed.
+    #[derive(Default)]
+    struct Seen(Vec<Attempt>);
+
+    impl dpaa2_trace::Exporter for Seen {
+        fn export(&mut self, attempts: &[Attempt]) {
+            self.0.extend_from_slice(attempts);
+        }
+    }
+
+    // A session discards the frames of the one before from the drain, never from an
+    // attached exporter (ADR-0027).
+    #[test]
+    fn an_attached_exporter_keeps_the_sessions_the_drain_discards() {
+        let seen = std::rc::Rc::new(RefCell::new(Seen::default()));
+        let backend = PortalMc::new(
+            FakeMc::new([]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
+        )
+        .with_queues(1)
+        .with_exporter(seen.clone());
+        let create = Primitive::Create {
+            family: Family::Dpni,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
+        };
+        backend.actuate(&create);
+        backend.actuate(&create);
+        let seqs = |attempts: &[Attempt]| -> Vec<u64> { attempts.iter().map(|a| a.seq).collect() };
+        assert_eq!(seqs(&seen.borrow().0), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(seqs(&backend.drain_attempts()), [3, 4, 5]);
     }
 
     // Spec "A refused send journals its frame and errno": the allowlist refusal draws

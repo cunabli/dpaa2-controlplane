@@ -14,7 +14,7 @@
 - [x] 2.3 Add the CUE result schema package under `api/` with accept and refusal fixtures, the floor lane that vets every committed JSON snapshot, and the test that fails on a command without a JSON snapshot (design D6)
 - [x] 2.3.1 Let every library refusal reach the frontend as its type: the general error type publishes its variant list the way the intent refusal type does, and the refusals that are turned into text inside a general error (switch, crypto, interface option, seat ceiling, pool shrink, port overflow, container denial) are carried as typed variants with unchanged messages; additions only, no decision changed (bead `dpaa2-controlplane-zkxr.44`)
 - [x] 2.4 Add the error catalogue under `api/` with its exported, drift-checked JSON; the exhaustive mapping from library errors and refusals to codes, generated from one error-code table macro; the error report in both forms; the five exit codes; `--explain`; the committed code list and its removal test (design D7, D8)
-- [ ] 2.5 Add `--trace <FILE>` by wrapping the seated backends in the existing recorder and writing the Trace on success and on failure (design D11)
+- [x] 2.5 Add `--trace <FILE>`: a JSON exporter in `dpaa2-trace` behind a cargo feature, attached to the backend's capture log when the board is seated, written to the file on success and on failure (design D11)
 
 ## 3. The intent parent
 

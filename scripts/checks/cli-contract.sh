@@ -5,8 +5,10 @@
 #   1. cue vet -c ./... over the api module. Concrete mode is required: plain vet
 #      lets a missing required field pass as merely incomplete.
 #   2. Every committed insta snapshot of the CLI tree whose body is a JSON
-#      document vets -c against #Document in the output package. Zero such
-#      snapshots fails. The lane reads snapshots; it never runs the binary.
+#      document vets -c against #Document in the output package; a snapshot
+#      named *__trace.snap holds a --trace file and vets against #Trace
+#      (nested-cli task 2.5). Zero such snapshots fails. The lane reads
+#      snapshots; it never runs the binary.
 #   3. Export + drift (nested-cli task 2.4; nested-cli design D7): the error
 #      catalogue re-exports to api/gen/error.json; a difference from the
 #      tracked file fails, and so does any untracked file under api/.
@@ -47,7 +49,9 @@ for f in "$root"/crates/dpaa2-cli/tests/*/snapshots/*.snap; do
   [ "$(head -c 1 "$tmp/body.json")" = "{" ] || continue
   found=$((found + 1))
   name=${f#"$root"/}
-  if ! out=$(cue vet -c -d '#Document' ./output "$tmp/body.json" 2>&1); then
+  definition='#Document'
+  case $f in *__trace.snap) definition='#Trace' ;; esac
+  if ! out=$(cue vet -c -d "$definition" ./output "$tmp/body.json" 2>&1); then
     echo "$out"
     fail "JSON snapshot refused by the schema: $name"
   fi
@@ -94,7 +98,7 @@ sweep() {
   done
 }
 
-sweep output 6
+sweep output 7
 sweep error 5
 
 echo "PASS: cli-contract ($found JSON snapshots)"

@@ -10,3 +10,4 @@ mod explain;
 mod help;
 mod layout;
 mod run;
+mod trace;

@@ -36,14 +36,10 @@ pub(crate) fn run<P: BoardProvider>(
 ) -> Result<(Readiness, Exit), Failure> {
     let mut ready = false;
     // The answer is left in `ready`; the seat's own exit says the same.
-    let _ = context.provider.seat(
-        &context.container,
-        context.southbound,
-        Wait {
-            timeout: arguments.timeout,
-            ready: &mut ready,
-        },
-    )?;
+    let _ = context.seat(Wait {
+        timeout: arguments.timeout,
+        ready: &mut ready,
+    })?;
     let exit = if ready { Exit::Done } else { Exit::No };
     Ok((Readiness { ready }, exit))
 }

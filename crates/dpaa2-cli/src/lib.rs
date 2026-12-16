@@ -12,6 +12,7 @@ mod object;
 pub mod render;
 pub mod report;
 mod systemd;
+mod trace;
 
 use std::ffi::OsString;
 use std::io::Write;

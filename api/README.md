@@ -14,12 +14,14 @@ program that reads dpaa2ctl output can rely on what it defines.
     parent's commands print. A parent gets its file with its first
     document.
   - `root.cue` — the kinds that belong to no command parent, such as what
-    `--explain` prints.
+    `--explain` prints, and `#Trace`, the file `--trace <FILE>` writes. A
+    trace is a file, not printed output, so `#Document` does not hold it; the
+    check vets a snapshot named `*__trace.snap` against `#Trace`.
 - `error/` — package `error`: the error-code catalogue (see "Error codes").
 - `gen/` — what is exported from the CUE sources, never edited by hand:
   `error.json`, the catalogue's export.
 - `_fixtures/` — hand-written vet fixtures, one folder per package:
-  - `output/` — vetted against `#Document`.
+  - `output/` — vetted against `#Document`, or `#Trace` for a trace file.
   - `error/` — vetted against the catalogue's `#Entry`.
 
   Each fixture is one `.cue` file in package `fixtures`, the form of
