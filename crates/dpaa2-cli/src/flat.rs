@@ -208,11 +208,7 @@ pub(crate) fn run<P: BoardProvider>(
     }
     let seated = {
         let context = &*context;
-        context.provider.seat(
-            &context.container,
-            context.southbound,
-            Flat { command, context },
-        )
+        context.seat(Flat { command, context })
     };
     let code = match seated {
         Ok(code) => code,

@@ -1,6 +1,8 @@
 //! The capture vocabulary: one attempt and its outcome, the answered-pair view,
 //! the run's log, and the drain seam (ADR-0027; mc-portal-backend design D18).
 
+use crate::core::export::SharedExporter;
+
 /// The origin class of a witness, named where the witness forms and never
 /// inferred downstream (ADR-0027; trace-consolidation design D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,11 +102,23 @@ impl From<Capture> for Attempt {
 /// An append-only capture log with a run-scoped sequence counter. A single
 /// writer appends, so append order is wire order (ADR-0027). Every attempt
 /// carries the log's provenance.
-#[derive(Debug)]
 pub struct CaptureLog {
     attempts: Vec<Attempt>,
     next_seq: u64,
     provenance: Provenance,
+    exporter: Option<SharedExporter>,
+}
+
+impl std::fmt::Debug for CaptureLog {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CaptureLog")
+            .field("attempts", &self.attempts)
+            .field("next_seq", &self.next_seq)
+            .field("provenance", &self.provenance)
+            .field("exporter", &self.exporter.is_some())
+            .finish()
+    }
 }
 
 impl CaptureLog {
@@ -115,7 +129,14 @@ impl CaptureLog {
             attempts: Vec::new(),
             next_seq: 0,
             provenance,
+            exporter: None,
         }
+    }
+
+    /// Attaches `exporter`, which then sees every attempt as it is stamped, before any drain
+    /// or discard (ADR-0027). It replaces an exporter attached before.
+    pub fn attach(&mut self, exporter: SharedExporter) {
+        self.exporter = Some(exporter);
     }
 
     /// Append one answered pair, stamping the next seq.
@@ -147,14 +168,18 @@ impl CaptureLog {
         family: &'static str,
         verb: &'static str,
     ) {
-        self.attempts.push(Attempt {
+        let attempt = Attempt {
             seq: self.next_seq,
             command,
             outcome,
             family,
             verb,
             provenance: self.provenance,
-        });
+        };
+        if let Some(exporter) = &self.exporter {
+            exporter.borrow_mut().export(&[attempt]);
+        }
+        self.attempts.push(attempt);
         self.next_seq += 1;
     }
 
@@ -194,7 +219,38 @@ pub trait CaptureSource {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptureLog, Outcome, Provenance};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::{Attempt, CaptureLog, Outcome, Provenance};
+    use crate::core::export::Exporter;
+
+    #[derive(Default)]
+    struct Seen(Vec<Attempt>);
+
+    impl Exporter for Seen {
+        fn export(&mut self, attempts: &[Attempt]) {
+            self.0.extend_from_slice(attempts);
+        }
+    }
+
+    #[test]
+    fn an_attached_exporter_sees_every_attempt_in_wire_order_even_discarded_ones() {
+        let seen = Rc::new(RefCell::new(Seen::default()));
+        let mut log = CaptureLog::new(Provenance::Synthetic);
+        log.attach(seen.clone());
+        log.append([1; 64], [2; 64], "dprc", "open");
+        log.refuse([3; 64], 16, "dprc", "close");
+        // A session start discards what came before; the exporter already has it.
+        log.drain();
+        log.append([4; 64], [5; 64], "dprc", "open");
+        let seen = &seen.borrow().0;
+        let seqs: Vec<u64> = seen.iter().map(|attempt| attempt.seq).collect();
+        assert_eq!(seqs, [0, 1, 2]);
+        assert_eq!(seen[0].outcome, Outcome::Answered([2; 64]));
+        assert_eq!(seen[1].outcome, Outcome::Refused { errno: 16 });
+        assert_eq!(log.drain_attempts(), [seen[2]]);
+    }
 
     fn seqs(log: &mut CaptureLog) -> Vec<u64> {
         log.drain().iter().map(|capture| capture.seq).collect()

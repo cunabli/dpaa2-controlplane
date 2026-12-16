@@ -107,6 +107,8 @@ mod tests {
 
     use clap::Parser;
 
+    use dpaa2_trace::SharedExporter;
+
     use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
     use crate::cli::{GlobalOptions, SouthboundArg};
     use crate::commands::Outcome;
@@ -158,6 +160,7 @@ mod tests {
             &self,
             _container: &str,
             _southbound: SouthboundArg,
+            _exporter: Option<SharedExporter>,
             _visitor: V,
         ) -> Result<ExitCode, SeatFailure> {
             panic!("the board was asked for");
@@ -176,6 +179,7 @@ mod tests {
             verbose: 0,
             quiet: false,
             explain: None,
+            trace: None,
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut context = Context::new(
@@ -217,6 +221,7 @@ mod tests {
             verbose: 0,
             quiet: false,
             explain: None,
+            trace: None,
         };
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let mut context = Context::new(

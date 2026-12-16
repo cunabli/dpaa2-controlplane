@@ -12,5 +12,11 @@
 
 pub mod core;
 
+/// Exporters that need an external dependency, each behind its cargo feature (ADR-0027).
+#[cfg(feature = "json")]
+pub mod export {
+    pub mod json;
+}
+
 pub use crate::core::capture::{Attempt, Capture, CaptureLog, CaptureSource, Outcome, Provenance};
-pub use crate::core::export::Exporter;
+pub use crate::core::export::{Exporter, SharedExporter};

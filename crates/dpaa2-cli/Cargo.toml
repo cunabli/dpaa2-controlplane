@@ -19,7 +19,7 @@ path = "src/main.rs"
 dpaa2-api.workspace = true
 dpaa2-config.workspace = true
 dpaa2-mc.workspace = true
-dpaa2-trace.workspace = true
+dpaa2-trace = { workspace = true, features = ["json"] }
 dpaa2-tools.workspace = true
 clap.workspace = true
 anstyle.workspace = true

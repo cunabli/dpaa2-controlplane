@@ -136,6 +136,16 @@ pub struct GlobalOptions {
                 needs no board"
     )]
     pub explain: Option<&'static Entry>,
+
+    /// The file the invocation's exchanges with the board go to (nested-cli task 2.5; nested-cli design D11).
+    #[arg(
+        long,
+        value_name = "FILE",
+        global = true,
+        help = "Write the commands exchanged with the Management Complex during this invocation \
+                to FILE"
+    )]
+    pub trace: Option<PathBuf>,
 }
 
 /// The `--southbound` strategy (mc-portal-backend design D6; provisioning-cli spec "Southbound

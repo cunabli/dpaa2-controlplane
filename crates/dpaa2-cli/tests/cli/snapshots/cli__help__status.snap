@@ -57,5 +57,8 @@ Options:
       --explain <CODE>
           Print what an error code, such as E0001, means and exit; it takes no command and needs no board
 
+      --trace <FILE>
+          Write the commands exchanged with the Management Complex during this invocation to FILE
+
   -h, --help
           Print help (see a summary with '-h')

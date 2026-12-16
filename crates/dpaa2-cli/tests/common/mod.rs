@@ -12,6 +12,7 @@ use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::SouthboundArg;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::report::color::TerminalFacts;
+use dpaa2_trace::SharedExporter;
 
 /// Hands out the library's fake board.
 pub struct FakeBoard;
@@ -21,6 +22,7 @@ impl BoardProvider for FakeBoard {
         &self,
         _container: &str,
         _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         visitor
@@ -37,6 +39,7 @@ impl BoardProvider for NoBoard {
         &self,
         _container: &str,
         _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         panic!("the board was asked for");
@@ -51,6 +54,7 @@ impl BoardProvider for FailingBoard {
         &self,
         _container: &str,
         _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         Err(SeatFailure::Command((self.0)()))
@@ -65,6 +69,7 @@ impl BoardProvider for UnseatedBoard {
         &self,
         _container: &str,
         _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         Err(SeatFailure::NotSeated(self.0.to_owned()))
