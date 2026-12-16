@@ -18,7 +18,8 @@
 
 ## 3. The intent parent
 
-- [ ] 3.1 Add `intent check`: parse and validate the intent file with no board, refusals as coded reports
+- [x] 3.1 Add `intent check`: load and validate the intent file through the config loader with no board, its refusal as a coded report
+- [ ] 3.1.1 Let `intent check` report the compile refusals that need no board: one public function in `dpaa2-api` runs the rule groups that read only the intent, a test holds it to `compile`, and `check` reports each refusal with its code (bead `dpaa2-controlplane-zkxr.45`)
 - [ ] 3.2 Add `intent plan` over the existing dry-run path as a typed report: transitions with classes and headline, admission rows, switch and shared-uplink previews, the failure policy, derivations in plain words with no rule identifier or evidence anchor (design D12)
 - [ ] 3.3 Add `intent apply` over the existing ensure path with `--allow`, `--on-failure`, `--deadline` and `--prune` in one shared option struct; no link files; the report shows each port's kernel interface name (design D13)
 - [ ] 3.4 Add `intent status`: board against intent only, obligation rows, the kernel interface name as an observation, exit 0 or 1

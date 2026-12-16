@@ -1,0 +1,2 @@
+bin.name = "dpaa2ctl"
+args = ["intent", "check", "--intent", "tests/intent/fixtures/one-port.toml"]

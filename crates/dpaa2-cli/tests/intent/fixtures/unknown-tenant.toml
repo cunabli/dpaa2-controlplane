@@ -1,0 +1,8 @@
+# One port whose tenant is declared nowhere.
+[intent]
+schema = 1
+
+[port.eth0]
+dpmac = "dpmac.4"
+rate = 25000
+tenant = "router"

@@ -1,0 +1,10 @@
+---
+source: crates/dpaa2-cli/tests/intent/check.rs
+expression: stdout
+---
+{
+  "kind": "intent_validity",
+  "schema_version": 1,
+  "file": "tests/intent/fixtures/one-port.toml",
+  "valid": true
+}
