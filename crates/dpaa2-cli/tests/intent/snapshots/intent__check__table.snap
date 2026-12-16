@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/check.rs
+expression: stdout
+---
+file: tests/intent/fixtures/one-port.toml
+valid: yes

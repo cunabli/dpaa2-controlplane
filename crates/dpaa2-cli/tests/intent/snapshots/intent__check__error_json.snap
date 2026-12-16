@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/intent/check.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0100",
+      "name": "invalid-intent",
+      "detail": "invalid configuration: port `eth0` names tenant `router`, which is not declared",
+      "object": null,
+      "firmware_status": null
+    }
+  ]
+}

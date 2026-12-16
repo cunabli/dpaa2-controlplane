@@ -1,0 +1,8 @@
+# One port the kernel terminates.
+[intent]
+schema = 1
+
+[port.kern0]
+dpmac = "dpmac.4"
+rate = 25000
+tenant = "kernel"

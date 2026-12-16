@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/intent/check.rs
+expression: stderr
+---
+error[E0100]: invalid-intent: invalid configuration: port `eth0` names tenant `router`, which is not declared

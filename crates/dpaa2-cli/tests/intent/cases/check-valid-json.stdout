@@ -1,0 +1,6 @@
+{
+  "kind": "intent_validity",
+  "schema_version": 1,
+  "file": "tests/intent/fixtures/one-port.toml",
+  "valid": true
+}
