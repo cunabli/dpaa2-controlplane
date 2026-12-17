@@ -1,0 +1,55 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
+expression: stdout
+---
+plan: 9 changes, worst disruptive
+backend: ledger
+on_failure: rollback
+changes: 9
+  CLASS       ACTION   OBJECT          COUNT  PEER          IN      FROM
+  disruptive  create   dpmcp/kernel       17  -             dprc.1  tenant/kernel
+  disruptive  create   dpbp/kernel         1  -             dprc.1  tenant/kernel
+  disruptive  create   dpcon/kernel       16  -             dprc.1  tenant/kernel
+  disruptive  create   dpio/kernel        16  -             dprc.1  tenant/kernel
+  disruptive  create   dpbp/neta           2  -             dprc.2  tenant/neta
+  disruptive  create   dpmcp/neta          1  -             dprc.2  tenant/neta
+  disruptive  create   dpcon/neta          1  -             dprc.2  tenant/neta
+  disruptive  create   dpio/neta           2  -             dprc.2  tenant/neta
+  disruptive  connect  kernel:dpni/l0      1  neta:dpni/l0  dprc.1  link/l0
+refused: none
+admission: admitted
+  SCOPE   FAMILY  NEEDED     FREE  VERDICT
+  dprc.1  dpbp         1       16  fits
+  board   dpbp         3       63  fits
+  dprc.1  dpio        16  unknown  not-judged
+  dprc.1  dpcon       16       64  fits
+  dprc.1  dpmcp       17       64  fits
+ceilings: 3
+  FAMILY  NEEDED  CEILING
+  dprc         1  unknown
+  dpio        18  unknown
+  dpcon       17  unknown
+containers: 1
+  CONTAINER  TENANT  ACTION  CLASS  BOUND  DRIVER
+  dprc.2     neta    -       -      no     -
+prune: none
+objects: 60
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS                          RATE_MBPS
+    dprtc   kernel      1  -                               -
+    dpio    kernel     16  cpus=16                         -
+    dpmcp   kernel     17  cpus=16,dpnis=1,ports=0         -
+    dpbp    kernel      1  dpnis=1,ports=0                 -
+    dpcon   kernel     16  dpni-queues=16,dpnis=1,ports=0  -
+    dpni    l0          1  -                               -
+  neta in dprc.2
+    FAMILY  LABEL  COUNT  INPUTS                  RATE_MBPS
+    dprc    neta       1  -                       -
+    dpio    neta       2  threads=1 (unmeasured)  -
+    dpmcp   neta       1  -                       -
+    dpbp    neta       2  -                       -
+    dpcon   neta       1  dpni-queues=1,dpnis=1   -
+    dpni    l0         1  -                       -
+not_previewed: 1
+  FAMILY  COUNT
+  dprtc       1

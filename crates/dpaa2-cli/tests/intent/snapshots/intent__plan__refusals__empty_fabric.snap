@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0116]: empty-hardware-fabric: fabric 'lan': a hardware fabric needs at least one member interface.
+  object: fabric 'lan'

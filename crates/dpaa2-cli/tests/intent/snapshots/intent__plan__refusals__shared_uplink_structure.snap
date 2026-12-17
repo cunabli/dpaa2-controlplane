@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0100]: invalid-intent: invalid configuration: shared uplink `up0` sets `steered_by` to `ghost`, which is neither a declared tenant nor `kernel`; accepted values: kernel, vpp

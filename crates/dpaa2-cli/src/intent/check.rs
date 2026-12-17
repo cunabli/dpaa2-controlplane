@@ -16,13 +16,14 @@ crate::report::report! {
     show IntentValidity("intent_validity", 1) { file: String, valid: bool }
 }
 
-/// Loads the file and nothing else; a refusal is the loader's error.
+/// Loads the file and nothing else; a refusal is the loader's error, and a file that cannot
+/// be read is named as its object.
 pub(crate) fn run<P: BoardProvider>(
     arguments: &Arguments,
     _context: &mut Context<'_, P>,
 ) -> Result<IntentValidity, Failure> {
     let file = &arguments.file.intent;
-    dpaa2_config::load(file)?;
+    arguments.file.load()?;
     Ok(IntentValidity {
         file: file.display().to_string(),
         valid: true,

@@ -1,0 +1,42 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
+expression: "table(drifted_demux, &file, &[])"
+---
+plan: 0 changes
+backend: ledger
+on_failure: rollback
+changes: none
+refused: 1
+  OBJECT      CODE   REASON
+  dpdmux.157  E0412  demux-settings-drifted
+admission: admitted
+ceilings: 3
+  FAMILY  NEEDED  CEILING
+  dprc         1  unknown
+  dpio         3  unknown
+  dpcon        2  unknown
+containers: 1
+  CONTAINER  TENANT  ACTION  CLASS  BOUND  DRIVER
+  dprc.2     vpp     -       -      no     -
+prune: none
+objects: 17
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS                                 RATE_MBPS
+    dprtc   kernel      1  -                                      -
+    dpio    kernel      1  cpus=1                                 -
+    dpmcp   kernel      3  cpus=1,dpdmux-dpmcp=1,dpnis=1,ports=0  -
+    dpbp    kernel      1  dpnis=1,ports=0                        -
+    dpcon   kernel      1  dpni-queues=1,dpnis=1,ports=0          -
+    dpni    up0         1  -                                      -
+    dpdmux  up0         1  dpdmux-num-ifs=2                       -
+  vpp in dprc.2
+    FAMILY  LABEL  COUNT  INPUTS                  RATE_MBPS
+    dprc    vpp        1  -                       -
+    dpio    vpp        2  threads=1 (unmeasured)  -
+    dpmcp   vpp        1  -                       -
+    dpbp    vpp        2  -                       -
+    dpcon   vpp        1  dpni-queues=1,dpnis=1   -
+    dpni    up0        1  -                       -
+not_previewed: 1
+  FAMILY  COUNT
+  dprtc       1

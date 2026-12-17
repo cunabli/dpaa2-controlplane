@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0115]: software-fabric-mac-table: fabric 'br': mac_table_size is set, but a software fabric has no hardware MAC table to size.
+  object: fabric 'br'

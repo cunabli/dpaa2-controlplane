@@ -1,4 +1,6 @@
 //! The table form: list, show and tree text (nested-cli task 2.1; nested-cli design D5).
+//!
+//! Every line starts with `indent = *( 2SP )`, two spaces per level of depth.
 
 use std::fmt::Write;
 
@@ -32,14 +34,37 @@ pub(crate) fn printable(text: &str) -> String {
 }
 
 /// Appends a `key: value` line at `depth`, the value in its `tone` when `color` is on.
+///
+/// `line = indent key ": " value LF`
 pub fn line(out: &mut String, depth: usize, key: &str, value: &str, tone: Tone, color: bool) {
     let value = paint(&printable(value), tone.style(), color);
     let _ = writeln!(out, "{}{key}: {value}", INDENT.repeat(depth));
 }
 
 /// Appends a `key:` line at `depth`, for a value drawn under it.
+///
+/// `heading = indent key ":" LF`
 pub fn heading(out: &mut String, depth: usize, key: &str) {
     let _ = writeln!(out, "{}{key}:", INDENT.repeat(depth));
+}
+
+/// Appends the head of a section of `count` things at `depth`, for the rows drawn under it.
+///
+/// `section = indent key ": " ( 1*DIGIT / "none" ) LF`
+pub fn section(out: &mut String, depth: usize, key: &str, count: usize) {
+    let count = if count == 0 {
+        "none".to_owned()
+    } else {
+        count.to_string()
+    };
+    let _ = writeln!(out, "{}{key}: {count}", INDENT.repeat(depth));
+}
+
+/// Appends a line of `text` alone at `depth`.
+///
+/// `text = indent 1*( SP / VCHAR ) LF`
+pub fn text(out: &mut String, depth: usize, text: &str) {
+    let _ = writeln!(out, "{}{}", INDENT.repeat(depth), printable(text));
 }
 
 /// Appends the `key: value` lines of `record`'s fields at `depth`.
@@ -51,30 +76,63 @@ pub fn show<R: Record>(record: &R, depth: usize, color: bool, out: &mut String) 
 
 /// Appends a table of `rows` at `depth`: an upper-case header, then one row per record. When
 /// `color` is on, the header is bold and each cell takes its value's tone; the padding is
-/// measured on the uncolored text, so the columns align the same either way.
+/// measured on the uncolored text, so the columns align the same either way. A number is
+/// flush right, and so is the header over a column of numbers. A column of JSON-only values,
+/// as the first row says, is left out.
+///
+/// `header = indent column *( 2*SP column ) LF`, each column its field name in upper case;
+/// `row = indent cell *( 2*SP cell ) LF`, each cell padded to its column's width.
 pub fn list<R: Record>(rows: &[R], depth: usize, color: bool, out: &mut String) {
+    let shown: Vec<bool> = rows.first().map_or_else(
+        || vec![true; R::FIELDS.len()],
+        |row| {
+            row.values()
+                .iter()
+                .map(|value| !value.json_only())
+                .collect()
+        },
+    );
+    let body: Vec<Vec<_>> = rows
+        .iter()
+        .map(|row| {
+            row.values()
+                .iter()
+                .zip(&shown)
+                .filter(|(_, shown)| **shown)
+                .map(|(value, _)| {
+                    let style = value.tone().style();
+                    (printable(&value.cell()), style, value.numeric())
+                })
+                .collect()
+        })
+        .collect();
     let header = R::FIELDS
         .iter()
-        .map(|field| (field.to_uppercase(), BOLD))
+        .zip(&shown)
+        .filter(|(_, shown)| **shown)
+        .enumerate()
+        .map(|(column, (field, _))| {
+            let numeric = body.first().is_some_and(|row| row[column].2);
+            (field.to_uppercase(), BOLD, numeric)
+        })
         .collect();
-    let body = rows.iter().map(|row| {
-        row.values()
-            .iter()
-            .map(|value| (printable(&value.cell()), value.tone().style()))
-            .collect()
-    });
     let table: Vec<Vec<_>> = std::iter::once(header).chain(body).collect();
-    let mut widths = vec![0; R::FIELDS.len()];
+    let mut widths = vec![0; table[0].len()];
     for row in &table {
-        for (width, (cell, _)) in widths.iter_mut().zip(row) {
+        for (width, (cell, _, _)) in widths.iter_mut().zip(row) {
             *width = (*width).max(cell.len());
         }
     }
     for row in &table {
         let mut text = INDENT.repeat(depth);
-        for ((cell, style), width) in row.iter().zip(&widths) {
-            let padding = width - cell.len();
-            let _ = write!(text, "{}{:padding$}  ", paint(cell, *style, color), "");
+        for ((cell, style, numeric), width) in row.iter().zip(&widths) {
+            let padding = " ".repeat(width - cell.len());
+            let cell = paint(cell, *style, color);
+            if *numeric {
+                let _ = write!(text, "{padding}{cell}  ");
+            } else {
+                let _ = write!(text, "{cell}{padding}  ");
+            }
         }
         out.push_str(text.trim_end());
         out.push('\n');
@@ -173,10 +231,10 @@ mod tests {
              endpoint:\n\
             \x20 peer: dpmac.3\n\
             \x20 linked: no\n\
-             interfaces:\n\
+             interfaces: 2\n\
             \x20 ID  STATE\n\
-            \x20 0   up\n\
-            \x20 1   unknown\n"
+            \x20  0  up\n\
+            \x20  1  unknown\n"
         );
     }
 

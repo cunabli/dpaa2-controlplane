@@ -4,6 +4,7 @@
 //! Reports are declared with `report!`, which names each field once, so its JSON key, its
 //! `show` key and its `list` header are the same words (nested-cli design D6).
 
+pub mod cell;
 pub mod color;
 mod json;
 pub mod table;
@@ -55,6 +56,17 @@ pub trait Value {
         Tone::Plain
     }
 
+    /// Whether the value is a number, written flush right in a list column; a value that can
+    /// be a word instead is not.
+    fn numeric(&self) -> bool {
+        false
+    }
+
+    /// Whether the value is written in JSON only: a list leaves out its column.
+    fn json_only(&self) -> bool {
+        false
+    }
+
     /// Appends the `key: value` lines of the value at `depth`.
     fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
         table::line(out, depth, key, &self.cell(), self.tone(), color);
@@ -62,29 +74,21 @@ pub trait Value {
 }
 
 macro_rules! display_values {
-    ($($kind:ty),*) => {
+    ($numeric:literal: $($kind:ty),*) => {
         $(impl Value for $kind {
             fn cell(&self) -> String {
                 self.to_string()
+            }
+
+            fn numeric(&self) -> bool {
+                $numeric
             }
         })*
     };
 }
 
-display_values!(
-    u8,
-    u16,
-    u32,
-    u64,
-    usize,
-    i8,
-    i16,
-    i32,
-    i64,
-    isize,
-    String,
-    &'static str
-);
+display_values!(true: u8, u16, u32, u64, usize, i8, i16, i32, i64, isize);
+display_values!(false: String, &'static str);
 
 impl Value for bool {
     fn cell(&self) -> String {
@@ -111,15 +115,65 @@ impl<T: Value> Value for Option<T> {
     }
 }
 
-/// A list of records is a count in a row and a sub-table under its key.
+/// A list of records is a count in a row, and a section with a sub-table under its key.
 impl<R: Record> Value for Vec<R> {
     fn cell(&self) -> String {
         self.len().to_string()
     }
 
     fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
-        table::heading(out, depth, key);
-        table::list(self, depth + 1, color, out);
+        table::section(out, depth, key, self.len());
+        if !self.is_empty() {
+            table::list(self, depth + 1, color, out);
+        }
+    }
+}
+
+/// A section the table form writes only when it has rows; JSON always lists it.
+///
+/// `optional-section = [ section ]`
+#[derive(serde::Serialize, Debug)]
+#[serde(transparent)]
+pub struct IfAny<R>(pub Vec<R>);
+
+impl<R: Record> Value for IfAny<R> {
+    fn cell(&self) -> String {
+        self.0.cell()
+    }
+
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
+        if !self.0.is_empty() {
+            self.0.show(key, depth, color, out);
+        }
+    }
+}
+
+/// A field written in JSON only: the table form leaves it out.
+#[derive(serde::Serialize, Debug)]
+#[serde(transparent)]
+pub struct JsonOnly<T>(pub T);
+
+impl<T> Value for JsonOnly<T> {
+    fn cell(&self) -> String {
+        String::new()
+    }
+
+    fn json_only(&self) -> bool {
+        true
+    }
+
+    fn show(&self, _key: &str, _depth: usize, _color: bool, _out: &mut String) {}
+}
+
+/// The name of a field as `report!` declares it: a raw identifier such as `r#in` is `in`.
+#[must_use]
+pub const fn field_name(declared: &'static str) -> &'static str {
+    match declared.as_bytes() {
+        [b'r', b'#', rest @ ..] => match std::str::from_utf8(rest) {
+            Ok(name) => name,
+            Err(_) => declared,
+        },
+        _ => declared,
     }
 }
 
@@ -152,7 +206,8 @@ pub fn write<R: Report>(
 /// - `list Name("kind", version) of Row;` — a report written as a table of `Row`, under `items`
 ///   in JSON.
 ///
-/// Doc attributes on items and fields pass through.
+/// Doc attributes on items and fields pass through. A field named by a keyword is declared raw,
+/// as `r#in`, and keeps its plain name, `in`, in all three forms.
 macro_rules! report {
     () => {};
     ($(#[$attribute:meta])* record $name:ident { $($fields:tt)* } $($rest:tt)*) => {
@@ -202,7 +257,8 @@ macro_rules! report {
         }
 
         impl $crate::report::Record for $name {
-            const FIELDS: &'static [&'static str] = &[$(stringify!($field)),*];
+            const FIELDS: &'static [&'static str] =
+                &[$($crate::report::field_name(stringify!($field))),*];
 
             fn values(&self) -> Vec<&dyn $crate::report::Value> {
                 vec![$(&self.$field),*]
@@ -297,6 +353,83 @@ mod tests {
         assert_eq!(headers, json_keys);
     }
 
+    crate::report::report! {
+        /// One placement.
+        record Placement { r#in: String }
+        /// Every placement.
+        list Placements("placement_list", 1) of Placement;
+    }
+
+    #[test]
+    fn a_keyword_field_keeps_its_plain_name() {
+        let placements = Placements {
+            items: vec![Placement {
+                r#in: "dprc.1".to_owned(),
+            }],
+        };
+        let mut table = Vec::new();
+        write(&placements, Format::Table, false, &mut table).unwrap();
+        assert_eq!(String::from_utf8(table).unwrap(), "IN\ndprc.1\n");
+        let mut json = Vec::new();
+        write(&placements, Format::Json, false, &mut json).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(document["items"][0]["in"], "dprc.1");
+    }
+
+    crate::report::report! {
+        /// One placement with a note for programs.
+        record Noted { r#in: String, note: super::JsonOnly<u32> }
+        /// Every noted placement.
+        list Noteds("noted_list", 1) of Noted;
+    }
+
+    #[test]
+    fn a_json_only_field_has_no_column() {
+        let noteds = Noteds {
+            items: vec![Noted {
+                r#in: "dprc.1".to_owned(),
+                note: super::JsonOnly(7),
+            }],
+        };
+        let mut table = Vec::new();
+        write(&noteds, Format::Table, false, &mut table).unwrap();
+        assert_eq!(String::from_utf8(table).unwrap(), "IN\ndprc.1\n");
+        let mut json = Vec::new();
+        write(&noteds, Format::Json, false, &mut json).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(document["items"][0]["note"], 7);
+    }
+
+    crate::report::report! {
+        /// Placements listed only when there are some.
+        show Sparse("sparse", 1) { placements: super::IfAny<Placement> }
+    }
+
+    #[test]
+    fn an_empty_optional_section_is_not_written() {
+        let mut table = Vec::new();
+        let none = Sparse {
+            placements: super::IfAny(vec![]),
+        };
+        write(&none, Format::Table, false, &mut table).unwrap();
+        assert_eq!(String::from_utf8(table).unwrap(), "");
+        let mut json = Vec::new();
+        write(&none, Format::Json, false, &mut json).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(document["placements"], serde_json::json!([]));
+        let some = Sparse {
+            placements: super::IfAny(vec![Placement {
+                r#in: "dprc.1".to_owned(),
+            }]),
+        };
+        let mut table = Vec::new();
+        write(&some, Format::Table, false, &mut table).unwrap();
+        assert_eq!(
+            String::from_utf8(table).unwrap(),
+            "placements: 1\n  IN\n  dprc.1\n"
+        );
+    }
+
     #[test]
     fn table_output_is_printable_ascii() {
         let object = Object {
@@ -308,7 +441,7 @@ mod tests {
         write(&object, Format::Table, false, &mut out).unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "identity: caf??tab\nnum_queues: unknown\nports:\n  ID  UP\n"
+            "identity: caf??tab\nnum_queues: unknown\nports: none\n"
         );
         let (show, list) = render(Format::Table);
         for text in [show, list] {

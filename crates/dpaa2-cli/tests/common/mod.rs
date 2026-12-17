@@ -31,6 +31,24 @@ impl BoardProvider for FakeBoard {
     }
 }
 
+/// Hands out the fake board its function builds; the kernel side is a second board built by the
+/// same function, so both sides read the same facts.
+pub struct BoardOf(pub fn() -> FakeBackend);
+
+impl BoardProvider for BoardOf {
+    fn seat<V: BoardVisitor>(
+        &self,
+        _container: &str,
+        _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
+        visitor: V,
+    ) -> Result<ExitCode, SeatFailure> {
+        visitor
+            .visit((self.0)(), (self.0)())
+            .map_err(SeatFailure::Command)
+    }
+}
+
 /// Fails the test if a command asks for a board.
 pub struct NoBoard;
 

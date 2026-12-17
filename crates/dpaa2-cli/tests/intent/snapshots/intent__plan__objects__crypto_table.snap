@@ -1,0 +1,45 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/objects.rs
+expression: "table(reference, &file, &[])"
+---
+plan: 0 changes
+backend: ledger
+on_failure: rollback
+changes: none
+refused: none
+admission: admitted
+  SCOPE  FAMILY  NEEDED  FREE  VERDICT
+  board  dpbp         2    63  fits
+ceilings: 4
+  FAMILY  NEEDED  CEILING
+  dprc         1  unknown
+  dpio        16  unknown
+  dpcon       16  unknown
+  dpseci       1  unknown
+containers: 1
+  CONTAINER    TENANT  ACTION  CLASS       BOUND  DRIVER
+  dprc/router  router  create  disruptive  -      -
+prune: none
+objects: 40
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS  RATE_MBPS
+    dprtc   kernel      1  -       -
+  router in dprc/router
+    FAMILY  LABEL   COUNT  INPUTS                  RATE_MBPS
+    dprc    router      1  -                       -
+    dpio    router     16  threads=8 (unmeasured)  -
+    dpmcp   router      1  -                       -
+    dpbp    router      2  -                       -
+    dpcon   router     16  dpni-queues=8,dpnis=2   -
+    dpni    wan0        1  -                       10000
+    dpni    wan1        1  -                       25000
+    dpseci  router      1  -                       -
+not_previewed: 39
+  FAMILY  COUNT
+  dpni        2
+  dpbp        2
+  dpio       16
+  dpcon      16
+  dpmcp       1
+  dpseci      1
+  dprtc       1

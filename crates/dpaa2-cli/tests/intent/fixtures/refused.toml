@@ -1,0 +1,13 @@
+# A port declared faster than its dpmac runs, and a port on a dpmac the board lacks.
+[intent]
+schema = 1
+
+[port.lan0]
+dpmac = "dpmac.7"
+rate = 25000
+tenant = "kernel"
+
+[port.lan1]
+dpmac = "dpmac.2"
+rate = 10000
+tenant = "kernel"
