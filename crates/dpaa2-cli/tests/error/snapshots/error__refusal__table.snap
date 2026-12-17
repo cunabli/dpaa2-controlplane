@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/error/refusal.rs
+expression: stderr
+---
+error[E0101]: tenant-not-declared: crypto block of tenant 'red' names tenant 'ghost', which is not declared.
+  object: crypto block of tenant 'red'
+error[E0108]: port-claimed-twice: dpmac.7 is claimed more than once, by wan0, wan1.
+  object: dpmac.7
+error[E0113]: mac-table-too-large: fabric 'core': mac_table_size 8192 x 16 interfaces = 131072, above the switch's limit of 65535.
+  object: fabric 'core'
+error[E0131]: kernel-tenant-declared: a tenant named 'kernel' is declared; that name is reserved.

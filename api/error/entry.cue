@@ -8,6 +8,9 @@ package error
 	name: =~"^[a-z]+(-[a-z]+)*$"
 	// One line of printable ASCII.
 	summary: =~"^[ -~]+$"
+	// The detail a report carries, one line of printable ASCII; a {field} slot is filled
+	// from the failure's own values.
+	detail?: =~"^[ -~]+$"
 	// Printable ASCII; paragraphs are separated by a blank line.
 	explanation: =~"^[ -~\n]+$"
 }
