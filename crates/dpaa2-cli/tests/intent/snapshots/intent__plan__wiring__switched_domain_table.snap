@@ -1,0 +1,38 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
+expression: stdout
+---
+plan: 4 changes, worst disruptive
+backend: ledger
+on_failure: rollback
+changes: 4
+  CLASS       ACTION  OBJECT        COUNT  PEER  IN      FROM
+  disruptive  create  dpmcp/kernel      2  -     dprc.1  tenant/kernel
+  disruptive  create  dpbp/kernel       1  -     dprc.1  tenant/kernel
+  disruptive  create  dpio/kernel       1  -     dprc.1  tenant/kernel
+  disruptive  create  dpsw/lan          1  -     dprc.1  fabric/lan
+refused: none
+admission: admitted
+  SCOPE   FAMILY  NEEDED     FREE  VERDICT
+  dprc.1  dpbp         1       16  fits
+  board   dpbp         1       63  fits
+  dprc.1  dpio         1  unknown  not-judged
+  dprc.1  dpmcp        2       64  fits
+  board   dpsw         1  unknown  not-judged
+ceilings: 2
+  FAMILY  NEEDED  CEILING
+  dpio         1  unknown
+  dpsw         1  unknown
+containers: none
+prune: none
+objects: 6
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS                  RATE_MBPS
+    dprtc   kernel      1  -                       -
+    dpio    kernel      1  cpus=1                  -
+    dpmcp   kernel      2  cpus=1,dpnis=0,ports=0  -
+    dpbp    kernel      1  dpnis=0,ports=0         -
+    dpsw    lan         1  dpsw=2                  -
+not_previewed: 1
+  FAMILY  COUNT
+  dprtc       1

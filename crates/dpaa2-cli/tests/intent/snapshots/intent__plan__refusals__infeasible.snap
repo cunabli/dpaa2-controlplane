@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0124]: object-ceiling-exceeded: dpbp: the intent needs 4 objects, above the board's ceiling of 0.
+  object: dpbp

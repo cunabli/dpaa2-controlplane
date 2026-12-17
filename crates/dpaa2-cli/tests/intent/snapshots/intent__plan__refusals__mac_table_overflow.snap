@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0113]: mac-table-too-large: fabric 'lan': mac_table_size 40000 x 2 interfaces = 80000, above the switch's limit of 65535.
+  object: fabric 'lan'

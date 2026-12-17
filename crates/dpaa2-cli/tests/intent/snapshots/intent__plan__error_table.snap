@@ -1,0 +1,8 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan.rs
+expression: stderr
+---
+error[E0105]: port-mac-not-found: port 'lan1': dpmac.2 is not on this board.
+  object: port 'lan1'
+error[E0109]: port-rate-too-high: port 'lan0': rate 25000 Mbps is above the 10000 Mbps its dpmac supports.
+  object: port 'lan0'

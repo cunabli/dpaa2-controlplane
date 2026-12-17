@@ -1,0 +1,26 @@
+# A userspace-poll router on two 10G ports with a dpio extra, beside a port the
+# kernel terminates.
+[intent]
+schema = 1
+
+[tenant.router]
+dataplane = "userspace-poll"
+max_cores = 16
+
+[port.wan0]
+dpmac = "dpmac.7"
+rate = 10000
+tenant = "router"
+
+[port.wan1]
+dpmac = "dpmac.9"
+rate = 10000
+tenant = "router"
+
+[port.lan0]
+dpmac = "dpmac.4"
+rate = 25000
+tenant = "kernel"
+
+[extra.router]
+dpio = 3

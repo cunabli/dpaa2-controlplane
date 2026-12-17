@@ -8,6 +8,7 @@ Usage: dpaa2ctl intent [OPTIONS] <COMMAND>
 
 Commands:
   check  Check the intent file alone, without a board.
+  plan   Show what applying the intent would change; change nothing.
   help   Print this message or the help of the given subcommand(s)
 
 Options:

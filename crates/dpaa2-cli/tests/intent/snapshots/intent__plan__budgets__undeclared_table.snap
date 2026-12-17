@@ -1,0 +1,63 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/budgets.rs
+expression: stdout
+---
+plan: 7 changes, worst disruptive
+backend: ledger
+on_failure: rollback
+changes: 7
+  CLASS       ACTION   OBJECT        COUNT  PEER     IN      FROM
+  disruptive  create   dpni/lan0         1  -        dprc.1  port/lan0
+  disruptive  connect  dpni/lan0         1  dpmac.4  dprc.1  port/lan0
+  hitless     bind     dpni/lan0         1  -        dprc.1  port/lan0
+  disruptive  create   dpmcp/kernel     18  -        dprc.1  tenant/kernel
+  disruptive  create   dpbp/kernel       2  -        dprc.1  tenant/kernel
+  disruptive  create   dpcon/kernel     32  -        dprc.1  tenant/kernel
+  disruptive  create   dpio/kernel      16  -        dprc.1  tenant/kernel
+refused: none
+admission: admitted
+  SCOPE   FAMILY  NEEDED     FREE  VERDICT
+  dprc.1  dpbp         2       16  fits
+  board   dpbp         4       63  fits
+  dprc.1  dpio        16  unknown  not-judged
+  dprc.1  dpcon       32       64  fits
+  dprc.1  dpmcp       18       64  fits
+ceilings: 3
+  FAMILY  NEEDED  CEILING
+  dprc         1  unknown
+  dpio        29  unknown
+  dpcon       42  unknown
+containers: 1
+  CONTAINER    TENANT  ACTION  CLASS       BOUND  DRIVER
+  dprc/router  router  create  disruptive  -      -
+prune: 3
+  CONTAINER  KIND               DISPOSITION
+  dprc.2     candidate          kept
+  dprc.3     partial-candidate  kept
+  dprc.4     report-only        untouched
+objects: 99
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS                          RATE_MBPS
+    dprtc   kernel      1  -                               -
+    dpio    kernel     16  cpus=16                         -
+    dpmcp   kernel     18  cpus=16,dpnis=1,ports=1         -
+    dpbp    kernel      2  dpnis=1,ports=1                 -
+    dpcon   kernel     32  dpni-queues=16,dpnis=1,ports=1  -
+    dpni    lan0        1  -                               25000
+  router in dprc/router
+    FAMILY  LABEL   COUNT  INPUTS                          RATE_MBPS
+    dprc    router      1  -                               -
+    dpio    router     13  threads=5 (unmeasured),extra=3  -
+    dpmcp   router      1  -                               -
+    dpbp    router      2  -                               -
+    dpcon   router     10  dpni-queues=5,dpnis=2           -
+    dpni    wan0        1  -                               10000
+    dpni    wan1        1  -                               10000
+not_previewed: 29
+  FAMILY  COUNT
+  dpni        2
+  dpbp        2
+  dpio       13
+  dpcon      10
+  dpmcp       1
+  dprtc       1

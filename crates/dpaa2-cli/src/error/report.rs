@@ -37,6 +37,15 @@ impl Reason {
             firmware_status: None,
         }
     }
+
+    /// The same reason, about `object`.
+    #[must_use]
+    pub fn about(self, object: impl Display) -> Self {
+        Self {
+            object: Some(object.to_string()),
+            ..self
+        }
+    }
 }
 
 /// A library error is one reason, in the library's own words.
@@ -82,6 +91,14 @@ impl ErrorReport {
     pub fn new(reasons: impl IntoIterator<Item = Reason>) -> Option<Self> {
         let errors: Vec<Reason> = reasons.into_iter().collect();
         (!errors.is_empty()).then_some(Self { errors })
+    }
+}
+
+impl From<Reason> for ErrorReport {
+    fn from(reason: Reason) -> Self {
+        Self {
+            errors: vec![reason],
+        }
     }
 }
 

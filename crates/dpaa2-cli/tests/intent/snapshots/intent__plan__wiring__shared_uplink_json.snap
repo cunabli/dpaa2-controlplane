@@ -1,0 +1,771 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
+expression: stdout
+---
+{
+  "kind": "plan",
+  "schema_version": 1,
+  "headline": {
+    "changes": 5,
+    "worst": "disruptive"
+  },
+  "backend": "ledger",
+  "on_failure": "rollback",
+  "changes": [
+    {
+      "class": "disruptive",
+      "action": "create",
+      "object": {
+        "tenant": "kernel",
+        "family": "dpdmux",
+        "label": "up0",
+        "interface": null,
+        "id": null
+      },
+      "count": 1,
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "shared_uplink",
+        "construct": "up0"
+      }
+    },
+    {
+      "class": "disruptive",
+      "action": "connect",
+      "object": {
+        "tenant": "kernel",
+        "family": "dpdmux",
+        "label": "up0",
+        "interface": 0,
+        "id": null
+      },
+      "count": 1,
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.7"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "shared_uplink",
+        "construct": "up0"
+      }
+    },
+    {
+      "class": "disruptive",
+      "action": "connect",
+      "object": {
+        "tenant": "kernel",
+        "family": "dpdmux",
+        "label": "up0",
+        "interface": 1,
+        "id": null
+      },
+      "count": 1,
+      "peer": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "shared_uplink",
+        "construct": "up0"
+      }
+    },
+    {
+      "class": "disruptive",
+      "action": "connect",
+      "object": {
+        "tenant": "kernel",
+        "family": "dpdmux",
+        "label": "up0",
+        "interface": 2,
+        "id": null
+      },
+      "count": 1,
+      "peer": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.150"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "shared_uplink",
+        "construct": "up0"
+      }
+    },
+    {
+      "class": "disruptive",
+      "action": "plug",
+      "object": {
+        "tenant": "kernel",
+        "family": "dpdmux",
+        "label": "up0",
+        "interface": null,
+        "id": null
+      },
+      "count": 1,
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "shared_uplink",
+        "construct": "up0"
+      }
+    }
+  ],
+  "refused": [],
+  "admission": {
+    "verdict": "admitted",
+    "budgets": [
+      {
+        "scope": {
+          "board": true,
+          "container": null
+        },
+        "family": "dpbp",
+        "needed": 1,
+        "free": 63,
+        "verdict": "fits"
+      }
+    ]
+  },
+  "ceilings": [
+    {
+      "family": "dprc",
+      "needed": 1,
+      "ceiling": null
+    },
+    {
+      "family": "dpio",
+      "needed": 3,
+      "ceiling": null
+    },
+    {
+      "family": "dpcon",
+      "needed": 2,
+      "ceiling": null
+    }
+  ],
+  "containers": [
+    {
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "tenant": "vpp",
+      "action": null,
+      "class": null,
+      "bound": false,
+      "driver": null,
+      "divergences": []
+    }
+  ],
+  "prune": [],
+  "assertions": [],
+  "objects": [
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dprtc",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpdmux-dpmcp",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 0,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpdmux-dpmcp",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 0,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpdmux-dpmcp",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 0,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpbp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 0,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 0,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpni",
+      "label": "up0",
+      "settings": {
+        "num_queues": 1,
+        "options": [
+          "HasKeyMasking"
+        ]
+      },
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpdmux",
+      "label": "up0",
+      "settings": {
+        "method": "MAC",
+        "num_ifs": 2,
+        "default_if": 0,
+        "max_dmat_entries": 64,
+        "max_mc_groups": 32
+      },
+      "inputs": [
+        {
+          "key": "dpdmux-num-ifs",
+          "value": 2,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dprc",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpio",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "threads",
+          "value": 1,
+          "measured": false
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpio",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "threads",
+          "value": 1,
+          "measured": false
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpmcp",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpbp",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpbp",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpcon",
+      "label": "vpp",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "vpp",
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpni",
+      "label": "up0",
+      "settings": {
+        "num_queues": 1,
+        "options": [
+          "SingleSender",
+          "CustomCg",
+          "HasKeyMasking",
+          "HasOpr",
+          "OprPerTc",
+          "PfdrInPeb"
+        ]
+      },
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    }
+  ],
+  "not_previewed": [
+    {
+      "family": "dprtc",
+      "count": 1
+    }
+  ],
+  "unchanged": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ],
+  "census": [
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "required": 3,
+      "managed": 3,
+      "population": 67,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpbp",
+      "required": 1,
+      "managed": 1,
+      "population": 17,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "required": 1,
+      "managed": 1,
+      "population": 65,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "required": 1,
+      "managed": 1,
+      "population": 1,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpbp",
+      "required": 2,
+      "managed": 2,
+      "population": 2,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpmcp",
+      "required": 1,
+      "managed": 1,
+      "population": 1,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpcon",
+      "required": 1,
+      "managed": 1,
+      "population": 1,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.2",
+        "label": "vpp"
+      },
+      "family": "dpio",
+      "required": 2,
+      "managed": 2,
+      "population": 2,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    }
+  ],
+  "warnings": [
+    {
+      "warning": "unknown_ceiling",
+      "family": "dprc",
+      "needed": 1
+    },
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpio",
+      "needed": 3
+    },
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpcon",
+      "needed": 2
+    }
+  ],
+  "drift": []
+}

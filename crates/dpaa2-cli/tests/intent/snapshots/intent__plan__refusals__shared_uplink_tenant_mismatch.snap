@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0138]: uplink-port-wrong-tenant: shared uplink 'up0': uplink port 'p7' belongs to tenant 'kernel', not to the steering tenant 'vpp'.
+  object: shared uplink 'up0'
