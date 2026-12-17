@@ -77,7 +77,11 @@ the entry of a code.
 - `error/entry.cue` — `#Entry`, and the rule that entries are keyed by
   code. An entry holds the code, the name, a one-line summary of what
   happened and an explanation: why it is flagged and its impact (see
-  "Adding a code").
+  "Adding a code"). An entry may also hold a `detail`: one line of
+  printable ASCII that an error report carries in place of the summary.
+  A slot `{field}` in it names a field of the failure, and the CLI fills it
+  with that field's value, as in `port '{port}': {dpmac} is not on this
+  board.` `--explain` does not print the detail.
 - `error/<class>.cue` — the entries, one file per class (see the table
   below), all in package `error`: `tool.cue`, `intent.cue`, `capacity.cue`,
   `consent.cue`, `board.cue`, `run.cue`.

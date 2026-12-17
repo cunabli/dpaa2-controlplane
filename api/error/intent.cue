@@ -24,6 +24,7 @@ E0100: {
 E0101: {
 	name:    "tenant-not-declared"
 	summary: "A construct names a tenant the intent does not declare."
+	detail:  "{referrer} names tenant '{tenant}', which is not declared."
 	explanation: """
 		A port, a link end, a fabric's forwarder, a crypto block, an extra or
 		a restricted tenant's pool names a tenant that has no table of its
@@ -41,6 +42,7 @@ E0101: {
 E0102: {
 	name:    "fabric-member-not-declared"
 	summary: "A fabric member names a port, tenant or fabric that is not declared."
+	detail:  "fabric '{fabric}': member {member} is not declared."
 	explanation: """
 		One member of a fabric resolves to no port, tenant or fabric the
 		intent declares.
@@ -56,6 +58,7 @@ E0102: {
 E0103: {
 	name:    "fabric-contains-itself"
 	summary: "A fabric lists itself, or its own forwarder, as a member."
+	detail:  "fabric '{fabric}': member {member} is the fabric itself or its own forwarder."
 	explanation: """
 		A fabric lists its own name as a member; or a software fabric lists
 		the tenant that forwards it, or another software fabric forwarded by
@@ -72,6 +75,7 @@ E0103: {
 E0104: {
 	name:    "construct-shared-in-container"
 	summary: "Two or more tenants in one container hold interfaces of the same construct."
+	detail:  "'{construct}': tenants {tenants} share one container and would each hold an interface for it."
 	explanation: """
 		Two or more tenants that share one container would each hold a
 		network interface for the same construct.
@@ -88,6 +92,7 @@ E0104: {
 E0105: {
 	name:    "port-mac-not-found"
 	summary: "A port names a dpmac that the board does not have."
+	detail:  "port '{port}': {dpmac} is not on this board."
 	explanation: """
 		The dpmac a port names is not among the physical MAC objects the
 		board reports.
@@ -104,6 +109,7 @@ E0105: {
 E0106: {
 	name:    "port-mac-reserved"
 	summary: "A port names a dpmac that is reserved for the management plane."
+	detail:  "port '{port}': {dpmac} is reserved for the management plane."
 	explanation: """
 		The dpmac a port names is reserved for the board's management plane:
 		it anchors the board's own management interface.
@@ -119,6 +125,7 @@ E0106: {
 E0107: {
 	name:    "port-mac-owned-elsewhere"
 	summary: "A port names a dpmac that an object outside the intent already owns."
+	detail:  "port '{port}': {dpmac} is already owned by '{owner}', which this intent does not declare."
 	explanation: """
 		The dpmac a port names is already held by an object that the board's
 		boot-time layout created, not by anything this intent declares.
@@ -135,6 +142,7 @@ E0107: {
 E0108: {
 	name:    "port-claimed-twice"
 	summary: "Two ports use one dpmac, or one port is claimed by two fabrics or shared uplinks."
+	detail:  "{dpmac} is claimed more than once, by {constructs}."
 	explanation: """
 		Two ports name the same dpmac, or one port is a member of two fabrics
 		or shared uplinks, or of one of each.
@@ -151,6 +159,7 @@ E0108: {
 E0109: {
 	name:    "port-rate-too-high"
 	summary: "A port asks for a rate above what its dpmac supports."
+	detail:  "port '{port}': rate {rate} Mbps is above the {max_rate} Mbps its dpmac supports."
 	explanation: """
 		The rate declared for a port is higher than the maximum rate the
 		board reports for its dpmac.
@@ -167,12 +176,15 @@ E0109: {
 E0110: {
 	name:    "hardware-fabric-not-kernel"
 	summary: "A hardware fabric is forwarded by a tenant other than the kernel."
+	detail:  "fabric '{fabric}': a hardware fabric is forwarded by the kernel only, not by '{forwarded_by}'."
 	explanation: """
 		A hardware fabric names a forwarder other than the kernel.
 
 		A hardware fabric is built on the board's switch object, and only the
-		kernel's switch driver drives that object. No other tenant can
-		forward through it.
+		kernel's switch driver can claim that object. A userspace stack has
+		no way to bind one, so it joins a hardware fabric only as a member
+		interface. The hardware itself moves the frames between the members;
+		the kernel drives the switch.
 
 		The intent is refused as a whole before anything is changed on the
 		board; every broken rule of the intent is reported in the same pass.
@@ -182,6 +194,7 @@ E0110: {
 E0111: {
 	name:    "fabric-port-wrong-tenant"
 	summary: "A fabric member port belongs to a tenant other than the fabric's forwarder."
+	detail:  "fabric '{fabric}': member port '{port}' belongs to tenant '{tenant}', not to the fabric's forwarder."
 	explanation: """
 		A port that is a member of a fabric belongs to a tenant other than
 		the one that forwards the fabric.
@@ -198,6 +211,7 @@ E0111: {
 E0112: {
 	name:    "nested-hardware-fabric"
 	summary: "A hardware fabric lists another hardware fabric as a member."
+	detail:  "fabric '{fabric}': member '{member}' is another hardware fabric; a hardware fabric cannot contain one."
 	explanation: """
 		A hardware fabric lists another hardware fabric as a member, which
 		would connect one hardware switch to another.
@@ -213,6 +227,7 @@ E0112: {
 E0113: {
 	name:    "mac-table-too-large"
 	summary: "A hardware fabric's MAC table size times its interface count exceeds the switch's limit."
+	detail:  "fabric '{fabric}': mac_table_size {mac_table_size} x {num_ifs} interfaces = {total}, above the switch's limit of {bound}."
 	explanation: """
 		A hardware fabric's mac_table_size multiplied by its interface count
 		is larger than 65535.
@@ -229,6 +244,7 @@ E0113: {
 E0114: {
 	name:    "fabric-too-many-members"
 	summary: "A hardware fabric has more interfaces than the switch can give forwarding tables."
+	detail:  "fabric '{fabric}': {num_ifs} interfaces, above the {bound} a switch can give forwarding tables."
 	explanation: """
 		A hardware fabric derives more than 255 switch interfaces.
 
@@ -245,6 +261,7 @@ E0114: {
 E0115: {
 	name:    "software-fabric-mac-table"
 	summary: "A software fabric declares mac_table_size, which only a hardware fabric uses."
+	detail:  "fabric '{fabric}': mac_table_size is set, but a software fabric has no hardware MAC table to size."
 	explanation: """
 		A software fabric declares mac_table_size.
 
@@ -260,6 +277,7 @@ E0115: {
 E0116: {
 	name:    "empty-hardware-fabric"
 	summary: "A hardware fabric has no member interfaces."
+	detail:  "fabric '{fabric}': a hardware fabric needs at least one member interface."
 	explanation: """
 		A hardware fabric derives no switch interface.
 
@@ -274,6 +292,7 @@ E0116: {
 E0117: {
 	name:    "unknown-rate-class"
 	summary: "A userspace-poll tenant uses a port rate the tool has no sizing for."
+	detail:  "tenant '{tenant}': its ports run at {rates} Mbps, and the tool has no sizing for at least one of these rates."
 	explanation: """
 		A userspace-poll tenant terminates a port whose rate is not in the
 		tool's table of known rates.
@@ -290,6 +309,7 @@ E0117: {
 E0118: {
 	name:    "core-budget-exceeded"
 	summary: "A tenant needs more worker threads than its max_cores allows."
+	detail:  "tenant '{tenant}': its ports need {t} worker threads, above its max_cores of {max_cores}."
 	explanation: """
 		The worker thread count the tool derives for a userspace-poll tenant
 		is above the tenant's declared max_cores.
@@ -305,6 +325,7 @@ E0118: {
 E0119: {
 	name:    "too-many-queues"
 	summary: "A tenant's derived queue count per interface is above what an interface can carry."
+	detail:  "tenant '{tenant}': {num_queues} queues per interface, above the {hi} an interface can carry."
 	explanation: """
 		A tenant's derived queue count per network interface is above 32.
 		The count is one queue per worker thread for a userspace-poll tenant,
@@ -322,6 +343,7 @@ E0119: {
 E0120: {
 	name:    "extra-family-not-allowed"
 	summary: "An extra asks for an object family that extras cannot add."
+	detail:  "tenant '{tenant}': an extra cannot add {family}; only dpio, dpbp, dpmcp and dpcon."
 	explanation: """
 		An entry of the extra table names a family other than dpio, dpbp,
 		dpmcp or dpcon.
@@ -337,6 +359,7 @@ E0120: {
 E0121: {
 	name:    "extra-count-not-positive"
 	summary: "An extra asks for a count below one."
+	detail:  "tenant '{tenant}': extra {family} has count {count}; it must be at least 1."
 	explanation: """
 		An entry of the extra table has a count below one.
 
@@ -351,6 +374,7 @@ E0121: {
 E0122: {
 	name:    "crypto-flows-not-positive"
 	summary: "A crypto block asks for fewer than one flow."
+	detail:  "tenant '{tenant}': crypto block {ordinal} has flows {flows}; it must be at least 1."
 	explanation: """
 		A crypto block declares flows below one.
 
@@ -366,6 +390,7 @@ E0122: {
 E0123: {
 	name:    "crypto-flows-over-device"
 	summary: "A crypto block asks for more flows than one accelerator can carry."
+	detail:  "tenant '{tenant}': crypto block {ordinal} asks for {flows} flows, above the {max_flows} one accelerator carries."
 	explanation: """
 		A crypto block declares more than 16 flows.
 
@@ -381,6 +406,7 @@ E0123: {
 E0124: {
 	name:    "object-ceiling-exceeded"
 	summary: "The intent needs more objects of a family than the board can hold."
+	detail:  "{family}: the intent needs {needed} objects, above the board's ceiling of {available}."
 	explanation: """
 		Counting every object the intent derives, one family needs more than
 		the measured ceiling for that family on this board.
@@ -396,6 +422,7 @@ E0124: {
 E0125: {
 	name:    "dataplane-not-sized"
 	summary: "A tenant declares a dataplane the tool cannot size yet."
+	detail:  "tenant '{tenant}': dataplane {dataplane} cannot be sized yet."
 	explanation: """
 		A tenant declares a dataplane the tool has no sizing rule for. Today
 		this is userspace-event.
@@ -412,6 +439,7 @@ E0125: {
 E0126: {
 	name:    "pool-holder-not-public"
 	summary: "A restricted tenant's pool names a tenant that is not public."
+	detail:  "tenant '{tenant}': its pool names '{holder}', which is not a public tenant."
 	explanation: """
 		A restricted tenant's pool names a tenant that is not public.
 
@@ -427,6 +455,7 @@ E0126: {
 E0127: {
 	name:    "pool-holder-chained"
 	summary: "A restricted tenant's pool holder is itself restricted."
+	detail:  "tenant '{tenant}': its pool names '{holder}', which itself draws from a pool."
 	explanation: """
 		A restricted tenant's pool names a tenant that is itself restricted.
 
@@ -441,6 +470,7 @@ E0127: {
 E0128: {
 	name:    "pool-dataplane-mismatch"
 	summary: "A restricted tenant's dataplane differs from its pool holder's."
+	detail:  "tenant '{tenant}': its dataplane {drawer} differs from its pool holder's {holder}."
 	explanation: """
 		A restricted tenant's dataplane differs from the dataplane of its
 		pool holder. A tenant that draws from the kernel counts as drawing
@@ -457,6 +487,7 @@ E0128: {
 E0129: {
 	name:    "link-self-loop"
 	summary: "A link joins a tenant to itself."
+	detail:  "link '{link}': both ends are the same tenant."
 	explanation: """
 		Both ends of a link resolve to the same tenant; two ends that both
 		mean the kernel count as the same tenant.
@@ -472,6 +503,7 @@ E0129: {
 E0130: {
 	name:    "rename-name-in-use"
 	summary: "A rename's former name is still declared by another construct."
+	detail:  "'{construct}': renamed from '{from}', a name another construct still uses."
 	explanation: """
 		A construct says it was renamed from a name that another construct of
 		the intent still uses, and that other construct is not renamed away.
@@ -488,6 +520,7 @@ E0130: {
 E0131: {
 	name:    "kernel-tenant-declared"
 	summary: "The intent declares a tenant named kernel."
+	detail:  "a tenant named 'kernel' is declared; that name is reserved."
 	explanation: """
 		The intent declares a tenant named kernel with settings of its own.
 
@@ -503,6 +536,7 @@ E0131: {
 E0132: {
 	name:    "steering-tenant-not-declared"
 	summary: "A shared uplink's steered_by names a tenant that is not declared."
+	detail:  "shared uplink '{shared_uplink}': steered_by names tenant '{tenant}', which is not declared."
 	explanation: """
 		The tenant a shared uplink names in steered_by is not declared. The
 		kernel is no exception here.
@@ -519,6 +553,7 @@ E0132: {
 E0133: {
 	name:    "uplink-port-not-declared"
 	summary: "A shared uplink's uplink names a port that is not declared."
+	detail:  "shared uplink '{shared_uplink}': uplink names port '{port}', which is not declared."
 	explanation: """
 		The port a shared uplink names in uplink is not declared.
 
@@ -533,6 +568,7 @@ E0133: {
 E0134: {
 	name:    "consumer-not-declared"
 	summary: "A shared uplink lists a consumer that is not a declared tenant."
+	detail:  "shared uplink '{shared_uplink}': consumer '{tenant}' is not a declared tenant."
 	explanation: """
 		One of the consumers a shared uplink lists is not a declared tenant.
 
@@ -547,6 +583,7 @@ E0134: {
 E0135: {
 	name:    "shared-uplink-no-consumers"
 	summary: "A shared uplink lists no consumers."
+	detail:  "shared uplink '{shared_uplink}': it lists no consumers; a demux needs at least one."
 	explanation: """
 		A shared uplink lists no consumers.
 
@@ -562,6 +599,7 @@ E0135: {
 E0136: {
 	name:    "consumer-listed-twice"
 	summary: "A shared uplink lists the same consumer more than once."
+	detail:  "shared uplink '{shared_uplink}': consumer '{tenant}' is listed more than once."
 	explanation: """
 		A shared uplink lists the same consumer more than once.
 
@@ -576,6 +614,7 @@ E0136: {
 E0137: {
 	name:    "too-many-consumers"
 	summary: "A shared uplink lists more consumers than a demux can have interfaces."
+	detail:  "shared uplink '{shared_uplink}': {num_ifs} consumers, above the {bound} a demux can have."
 	explanation: """
 		A shared uplink lists more than 65535 consumers.
 
@@ -591,6 +630,7 @@ E0137: {
 E0138: {
 	name:    "uplink-port-wrong-tenant"
 	summary: "A shared uplink's port belongs to a tenant other than the one that steers it."
+	detail:  "shared uplink '{shared_uplink}': uplink port '{port}' belongs to tenant '{tenant}', not to the steering tenant '{steered_by}'."
 	explanation: """
 		The uplink port of a shared uplink belongs to a tenant other than the
 		one named in steered_by.

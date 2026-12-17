@@ -4,4 +4,5 @@
 pub mod catalogue;
 pub mod exit;
 pub mod mapping;
+pub mod refusal;
 pub mod report;

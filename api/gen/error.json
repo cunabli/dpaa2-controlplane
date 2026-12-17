@@ -39,228 +39,266 @@
         "code": "E0101",
         "name": "tenant-not-declared",
         "summary": "A construct names a tenant the intent does not declare.",
+        "detail": "{referrer} names tenant '{tenant}', which is not declared.",
         "explanation": "A port, a link end, a fabric's forwarder, a crypto block, an extra or\na restricted tenant's pool names a tenant that has no table of its\nown in the intent.\n\nEvery object the tool derives belongs to a tenant, and the tenant\ndecides its container and its sizing. A construct whose tenant is not\ndeclared cannot be placed or sized.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0102": {
         "code": "E0102",
         "name": "fabric-member-not-declared",
         "summary": "A fabric member names a port, tenant or fabric that is not declared.",
+        "detail": "fabric '{fabric}': member {member} is not declared.",
         "explanation": "One member of a fabric resolves to no port, tenant or fabric the\nintent declares.\n\nA fabric is built over its members; a member that names nothing\ncannot be wired into it.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0103": {
         "code": "E0103",
         "name": "fabric-contains-itself",
         "summary": "A fabric lists itself, or its own forwarder, as a member.",
+        "detail": "fabric '{fabric}': member {member} is the fabric itself or its own forwarder.",
         "explanation": "A fabric lists its own name as a member; or a software fabric lists\nthe tenant that forwards it, or another software fabric forwarded by\nthe same tenant.\n\nEach of these makes the fabric a member of itself, which describes no\nwiring.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0104": {
         "code": "E0104",
         "name": "construct-shared-in-container",
         "summary": "Two or more tenants in one container hold interfaces of the same construct.",
+        "detail": "'{construct}': tenants {tenants} share one container and would each hold an interface for it.",
         "explanation": "Two or more tenants that share one container would each hold a\nnetwork interface for the same construct.\n\nOn the board, those interfaces carry only the construct's name, and\nthey sit in the same container, so nothing would tell which tenant\nowns which one.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0105": {
         "code": "E0105",
         "name": "port-mac-not-found",
         "summary": "A port names a dpmac that the board does not have.",
+        "detail": "port '{port}': {dpmac} is not on this board.",
         "explanation": "The dpmac a port names is not among the physical MAC objects the\nboard reports.\n\nEach port is anchored on a dpmac: its network interface is connected\nto that MAC. A port whose dpmac does not exist has nothing to attach\nto.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0106": {
         "code": "E0106",
         "name": "port-mac-reserved",
         "summary": "A port names a dpmac that is reserved for the management plane.",
+        "detail": "port '{port}': {dpmac} is reserved for the management plane.",
         "explanation": "The dpmac a port names is reserved for the board's management plane:\nit anchors the board's own management interface.\n\nThe tool never anchors a port on a reserved dpmac. The message carries\nthe reason recorded for the reservation.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0107": {
         "code": "E0107",
         "name": "port-mac-owned-elsewhere",
         "summary": "A port names a dpmac that an object outside the intent already owns.",
+        "detail": "port '{port}': {dpmac} is already owned by '{owner}', which this intent does not declare.",
         "explanation": "The dpmac a port names is already held by an object that the board's\nboot-time layout created, not by anything this intent declares.\n\nThe tool judges ownership by name: an object that carries none of the\nintent's names is not the tool's to take over. The message names the\ncurrent owner.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0108": {
         "code": "E0108",
         "name": "port-claimed-twice",
         "summary": "Two ports use one dpmac, or one port is claimed by two fabrics or shared uplinks.",
+        "detail": "{dpmac} is claimed more than once, by {constructs}.",
         "explanation": "Two ports name the same dpmac, or one port is a member of two fabrics\nor shared uplinks, or of one of each.\n\nA dpmac connects to exactly one object on the board, and a fabric or\na shared uplink takes the port's dpmac as one of its own interfaces.\nTwo claimants would need the same connection twice.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0109": {
         "code": "E0109",
         "name": "port-rate-too-high",
         "summary": "A port asks for a rate above what its dpmac supports.",
+        "detail": "port '{port}': rate {rate} Mbps is above the {max_rate} Mbps its dpmac supports.",
         "explanation": "The rate declared for a port is higher than the maximum rate the\nboard reports for its dpmac.\n\nThe physical MAC cannot run faster than its maximum, so the port\ncould not deliver the rate it declares. The message gives both rates\nin Mbps.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0110": {
         "code": "E0110",
         "name": "hardware-fabric-not-kernel",
         "summary": "A hardware fabric is forwarded by a tenant other than the kernel.",
-        "explanation": "A hardware fabric names a forwarder other than the kernel.\n\nA hardware fabric is built on the board's switch object, and only the\nkernel's switch driver drives that object. No other tenant can\nforward through it.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
+        "detail": "fabric '{fabric}': a hardware fabric is forwarded by the kernel only, not by '{forwarded_by}'.",
+        "explanation": "A hardware fabric names a forwarder other than the kernel.\n\nA hardware fabric is built on the board's switch object, and only the\nkernel's switch driver can claim that object. A userspace stack has\nno way to bind one, so it joins a hardware fabric only as a member\ninterface. The hardware itself moves the frames between the members;\nthe kernel drives the switch.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0111": {
         "code": "E0111",
         "name": "fabric-port-wrong-tenant",
         "summary": "A fabric member port belongs to a tenant other than the fabric's forwarder.",
+        "detail": "fabric '{fabric}': member port '{port}' belongs to tenant '{tenant}', not to the fabric's forwarder.",
         "explanation": "A port that is a member of a fabric belongs to a tenant other than\nthe one that forwards the fabric.\n\nThe intent format requires a fabric's member ports to belong to its\nforwarder. The message names the fabric, the port and the port's\ntenant.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0112": {
         "code": "E0112",
         "name": "nested-hardware-fabric",
         "summary": "A hardware fabric lists another hardware fabric as a member.",
+        "detail": "fabric '{fabric}': member '{member}' is another hardware fabric; a hardware fabric cannot contain one.",
         "explanation": "A hardware fabric lists another hardware fabric as a member, which\nwould connect one hardware switch to another.\n\nA switch-to-switch connection has not been verified on the board, so\nthe tool does not build one.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0113": {
         "code": "E0113",
         "name": "mac-table-too-large",
         "summary": "A hardware fabric's MAC table size times its interface count exceeds the switch's limit.",
+        "detail": "fabric '{fabric}': mac_table_size {mac_table_size} x {num_ifs} interfaces = {total}, above the switch's limit of {bound}.",
         "explanation": "A hardware fabric's mac_table_size multiplied by its interface count\nis larger than 65535.\n\nThe switch's total MAC table size is that product, and the firmware\nholds it in a 16-bit field, so it can be at most 65535. A larger\ntotal cannot be expressed, and the switch cannot be created.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0114": {
         "code": "E0114",
         "name": "fabric-too-many-members",
         "summary": "A hardware fabric has more interfaces than the switch can give forwarding tables.",
+        "detail": "fabric '{fabric}': {num_ifs} interfaces, above the {bound} a switch can give forwarding tables.",
         "explanation": "A hardware fabric derives more than 255 switch interfaces.\n\nThe switch takes one forwarding table per interface, and the firmware\nholds the number of forwarding tables in one byte, so it can be at\nmost 255. Had the tool gone on, the switch create would have failed\nin the middle of the run.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0115": {
         "code": "E0115",
         "name": "software-fabric-mac-table",
         "summary": "A software fabric declares mac_table_size, which only a hardware fabric uses.",
+        "detail": "fabric '{fabric}': mac_table_size is set, but a software fabric has no hardware MAC table to size.",
         "explanation": "A software fabric declares mac_table_size.\n\nmac_table_size sizes the MAC table of the board's hardware switch. A\nsoftware fabric is forwarded by its tenant, which keeps its own\ntable, so the key would size nothing.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0116": {
         "code": "E0116",
         "name": "empty-hardware-fabric",
         "summary": "A hardware fabric has no member interfaces.",
+        "detail": "fabric '{fabric}': a hardware fabric needs at least one member interface.",
         "explanation": "A hardware fabric derives no switch interface.\n\nThe Management Complex creates a switch only with 1 to 65535\ninterfaces, so a switch with none cannot be created.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0117": {
         "code": "E0117",
         "name": "unknown-rate-class",
         "summary": "A userspace-poll tenant uses a port rate the tool has no sizing for.",
+        "detail": "tenant '{tenant}': its ports run at {rates} Mbps, and the tool has no sizing for at least one of these rates.",
         "explanation": "A userspace-poll tenant terminates a port whose rate is not in the\ntool's table of known rates.\n\nThe tool derives a userspace-poll tenant's worker thread count from\nthe rates of its ports, using measured figures for each known rate.\nFor a rate it has no figure for, it cannot size the tenant.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0118": {
         "code": "E0118",
         "name": "core-budget-exceeded",
         "summary": "A tenant needs more worker threads than its max_cores allows.",
+        "detail": "tenant '{tenant}': its ports need {t} worker threads, above its max_cores of {max_cores}.",
         "explanation": "The worker thread count the tool derives for a userspace-poll tenant\nis above the tenant's declared max_cores.\n\nThe thread count follows from the ports the tenant terminates, and\nthe tool never shares out fewer threads than those ports need.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0119": {
         "code": "E0119",
         "name": "too-many-queues",
         "summary": "A tenant's derived queue count per interface is above what an interface can carry.",
+        "detail": "tenant '{tenant}': {num_queues} queues per interface, above the {hi} an interface can carry.",
         "explanation": "A tenant's derived queue count per network interface is above 32.\nThe count is one queue per worker thread for a userspace-poll tenant,\nand one per CPU for a kernel-netlink tenant.\n\nA network interface carries at most 32 queues, and a larger count\ncannot be expressed in its create command. The tool refuses rather\nthan fall back to a firmware default the tenant did not ask for.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0120": {
         "code": "E0120",
         "name": "extra-family-not-allowed",
         "summary": "An extra asks for an object family that extras cannot add.",
+        "detail": "tenant '{tenant}': an extra cannot add {family}; only dpio, dpbp, dpmcp and dpcon.",
         "explanation": "An entry of the extra table names a family other than dpio, dpbp,\ndpmcp or dpcon.\n\nThe extra table may raise only those four companion families; the\nintent format accepts no other.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0121": {
         "code": "E0121",
         "name": "extra-count-not-positive",
         "summary": "An extra asks for a count below one.",
+        "detail": "tenant '{tenant}': extra {family} has count {count}; it must be at least 1.",
         "explanation": "An entry of the extra table has a count below one.\n\nAn extra only adds objects on top of what the tool derives; it never\nlowers a count. A count of zero or less adds nothing.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0122": {
         "code": "E0122",
         "name": "crypto-flows-not-positive",
         "summary": "A crypto block asks for fewer than one flow.",
+        "detail": "tenant '{tenant}': crypto block {ordinal} has flows {flows}; it must be at least 1.",
         "explanation": "A crypto block declares flows below one.\n\nA crypto block sizes its own accelerator by its flows; with no flow\nthere is no accelerator to size. The message gives the block's\nposition among the crypto blocks, counted from one.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0123": {
         "code": "E0123",
         "name": "crypto-flows-over-device",
         "summary": "A crypto block asks for more flows than one accelerator can carry.",
+        "detail": "tenant '{tenant}': crypto block {ordinal} asks for {flows} flows, above the {max_flows} one accelerator carries.",
         "explanation": "A crypto block declares more than 16 flows.\n\nOne crypto block becomes one accelerator object, and one accelerator\ncarries at most 16 queue pairs. The tool refuses the block rather\nthan quietly give it fewer.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0124": {
         "code": "E0124",
         "name": "object-ceiling-exceeded",
         "summary": "The intent needs more objects of a family than the board can hold.",
+        "detail": "{family}: the intent needs {needed} objects, above the board's ceiling of {available}.",
         "explanation": "Counting every object the intent derives, one family needs more than\nthe measured ceiling for that family on this board.\n\nThe ceiling is a fixed figure measured on the board, not a free count\nthat changes as objects come and go, so no run could build that many.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0125": {
         "code": "E0125",
         "name": "dataplane-not-sized",
         "summary": "A tenant declares a dataplane the tool cannot size yet.",
+        "detail": "tenant '{tenant}': dataplane {dataplane} cannot be sized yet.",
         "explanation": "A tenant declares a dataplane the tool has no sizing rule for. Today\nthis is userspace-event.\n\nThe tool derives a tenant's objects from its dataplane, and sizes\nonly kernel-netlink and userspace-poll. It refuses a tenant it cannot\nsize rather than invent counts.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0126": {
         "code": "E0126",
         "name": "pool-holder-not-public",
         "summary": "A restricted tenant's pool names a tenant that is not public.",
+        "detail": "tenant '{tenant}': its pool names '{holder}', which is not a public tenant.",
         "explanation": "A restricted tenant's pool names a tenant that is not public.\n\nA restricted tenant lives inside the container of the tenant its pool\nnames, and only a public tenant accepts other tenants into its\ncontainer.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0127": {
         "code": "E0127",
         "name": "pool-holder-chained",
         "summary": "A restricted tenant's pool holder is itself restricted.",
+        "detail": "tenant '{tenant}': its pool names '{holder}', which itself draws from a pool.",
         "explanation": "A restricted tenant's pool names a tenant that is itself restricted.\n\nThe intent format does not allow pools to chain: a restricted tenant\nmust draw from a holder that has no pool of its own.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0128": {
         "code": "E0128",
         "name": "pool-dataplane-mismatch",
         "summary": "A restricted tenant's dataplane differs from its pool holder's.",
+        "detail": "tenant '{tenant}': its dataplane {drawer} differs from its pool holder's {holder}.",
         "explanation": "A restricted tenant's dataplane differs from the dataplane of its\npool holder. A tenant that draws from the kernel counts as drawing\nfrom a kernel-netlink holder.\n\nThe intent format requires a restricted tenant and its holder to\nshare one dataplane.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0129": {
         "code": "E0129",
         "name": "link-self-loop",
         "summary": "A link joins a tenant to itself.",
+        "detail": "link '{link}': both ends are the same tenant.",
         "explanation": "Both ends of a link resolve to the same tenant; two ends that both\nmean the kernel count as the same tenant.\n\nA link is a wire between the interfaces of two distinct tenants. With\none tenant at both ends there is nothing to wire.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0130": {
         "code": "E0130",
         "name": "rename-name-in-use",
         "summary": "A rename's former name is still declared by another construct.",
+        "detail": "'{construct}': renamed from '{from}', a name another construct still uses.",
         "explanation": "A construct says it was renamed from a name that another construct of\nthe intent still uses, and that other construct is not renamed away.\n\nA rename tells the tool that what the board holds under the former\nname now belongs to the renamed construct. With the former name still\ndeclared, two constructs would claim the same name.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0131": {
         "code": "E0131",
         "name": "kernel-tenant-declared",
         "summary": "The intent declares a tenant named kernel.",
+        "detail": "a tenant named 'kernel' is declared; that name is reserved.",
         "explanation": "The intent declares a tenant named kernel with settings of its own.\n\nThe name kernel is reserved for the tool's own kernel tenant, which\nevery intent has without declaring it. A second tenant of that name\nwould be a different tenant under the reserved name.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0132": {
         "code": "E0132",
         "name": "steering-tenant-not-declared",
         "summary": "A shared uplink's steered_by names a tenant that is not declared.",
+        "detail": "shared uplink '{shared_uplink}': steered_by names tenant '{tenant}', which is not declared.",
         "explanation": "The tenant a shared uplink names in steered_by is not declared. The\nkernel is no exception here.\n\nThe steering tenant's dataplane decides how the demux steers traffic,\nand an undeclared tenant, the kernel included, derives no demux to\nwire.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0133": {
         "code": "E0133",
         "name": "uplink-port-not-declared",
         "summary": "A shared uplink's uplink names a port that is not declared.",
+        "detail": "shared uplink '{shared_uplink}': uplink names port '{port}', which is not declared.",
         "explanation": "The port a shared uplink names in uplink is not declared.\n\nA shared uplink shares the dpmac of a declared port; without the port\nthere is no dpmac to share.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0134": {
         "code": "E0134",
         "name": "consumer-not-declared",
         "summary": "A shared uplink lists a consumer that is not a declared tenant.",
+        "detail": "shared uplink '{shared_uplink}': consumer '{tenant}' is not a declared tenant.",
         "explanation": "One of the consumers a shared uplink lists is not a declared tenant.\n\nEach consumer gets one downlink of the demux, wired to that tenant's\ninterface; an undeclared tenant has no interface to wire.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0135": {
         "code": "E0135",
         "name": "shared-uplink-no-consumers",
         "summary": "A shared uplink lists no consumers.",
+        "detail": "shared uplink '{shared_uplink}': it lists no consumers; a demux needs at least one.",
         "explanation": "A shared uplink lists no consumers.\n\nEach consumer gets one downlink interface of the demux, and the\nManagement Complex creates a demux only with 1 to 65535 interfaces.\nWith no consumer the demux cannot be created.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0136": {
         "code": "E0136",
         "name": "consumer-listed-twice",
         "summary": "A shared uplink lists the same consumer more than once.",
+        "detail": "shared uplink '{shared_uplink}': consumer '{tenant}' is listed more than once.",
         "explanation": "A shared uplink lists the same consumer more than once.\n\nEach consumer gets exactly one downlink. A repeated consumer would\nwire two downlinks to one network interface.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0137": {
         "code": "E0137",
         "name": "too-many-consumers",
         "summary": "A shared uplink lists more consumers than a demux can have interfaces.",
+        "detail": "shared uplink '{shared_uplink}': {num_ifs} consumers, above the {bound} a demux can have.",
         "explanation": "A shared uplink lists more than 65535 consumers.\n\nThe demux's interface count is held in a 16-bit field, so it can be\nat most 65535. Had the tool gone on, the demux create would have\nfailed in the middle of the run.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0138": {
         "code": "E0138",
         "name": "uplink-port-wrong-tenant",
         "summary": "A shared uplink's port belongs to a tenant other than the one that steers it.",
+        "detail": "shared uplink '{shared_uplink}': uplink port '{port}' belongs to tenant '{tenant}', not to the steering tenant '{steered_by}'.",
         "explanation": "The uplink port of a shared uplink belongs to a tenant other than the\none named in steered_by.\n\nThe intent format requires the uplink port to belong to its steering\ntenant, as it requires a fabric's member ports to belong to the\nfabric's forwarder.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0139": {

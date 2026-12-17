@@ -18,6 +18,9 @@ pub struct Entry {
     pub title: String,
     /// What happened, in one line.
     pub summary: String,
+    /// The detail a report carries, with `{field}` slots; `--explain` does not print it.
+    #[serde(default, skip_serializing)]
+    pub detail: Option<String>,
     /// Why it is flagged and its impact; it prescribes no solution.
     pub explanation: String,
 }

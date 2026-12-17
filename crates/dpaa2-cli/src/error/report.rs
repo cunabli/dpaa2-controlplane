@@ -1,13 +1,16 @@
 //! A failure as a report: one coded reason or several, and the exit it means
 //! (nested-cli task 2.4; nested-cli design D7).
 
+use std::collections::BTreeSet;
 use std::fmt::{Display, Write as _};
 use std::io::Write;
 
 use dpaa2_api::core::error::Error;
+use dpaa2_api::intent::refuse::Refusal;
 
 use super::exit::Exit;
 use super::mapping::{Code, Coded};
+use super::refusal;
 use crate::report::color::{self, Tone};
 use crate::report::table::{self, printable};
 use crate::report::{self, Format, Report};
@@ -50,6 +53,21 @@ impl From<&Error> for Reason {
             _ => {}
         }
         reason
+    }
+}
+
+/// An intent refusal is one reason, in its catalogue detail; a variant this build does not
+/// know reports its code's summary.
+impl From<&Refusal> for Reason {
+    fn from(refusal: &Refusal) -> Self {
+        let code = refusal.code();
+        match refusal::filled(refusal) {
+            Some((detail, object)) => Self {
+                object,
+                ..Self::new(code, detail)
+            },
+            None => Self::new(code, &code.entry().summary),
+        }
     }
 }
 
@@ -114,6 +132,13 @@ impl Failure {
         }
     }
 
+    /// The failure of an intent refused before acting: one reason per refusal, in set order,
+    /// or none when the set is empty.
+    #[must_use]
+    pub fn from_refusals(refusals: &BTreeSet<Refusal>) -> Option<Self> {
+        ErrorReport::new(refusals.iter().map(Reason::from)).map(Self::refused)
+    }
+
     /// A failure while the command acted on the board.
     #[must_use]
     pub fn while_acting(report: ErrorReport) -> Self {
@@ -125,7 +150,7 @@ impl Failure {
 
     /// Writes the report, in JSON on `stdout` or as a table on `stderr` colored when `color` is
     /// on, and gives the failure's exit.
-    pub(crate) fn write<'a>(
+    pub fn write<'a>(
         self,
         format: Format,
         color: bool,
