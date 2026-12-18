@@ -4,7 +4,11 @@ expression: text
 ---
 Integrate with the host through systemd, built on the intent commands.
 
-Usage: dpaa2ctl systemd [OPTIONS]
+Usage: dpaa2ctl systemd [OPTIONS] <COMMAND>
+
+Commands:
+  service  The provisioning service: converge the board, then name its interfaces.
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

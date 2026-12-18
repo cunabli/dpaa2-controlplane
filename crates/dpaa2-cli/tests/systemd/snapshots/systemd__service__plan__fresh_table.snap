@@ -1,0 +1,45 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/plan.rs
+expression: stdout
+---
+plan: disruptive
+backend: auto
+on_failure: rollback
+changes: 7
+  CLASS       ACTION   OBJECT        COUNT  PEER     IN      FROM
+  disruptive  create   dpni/lan0         1  -        dprc.1  port/lan0
+  disruptive  connect  dpni/lan0         1  dpmac.4  dprc.1  port/lan0
+  hitless     bind     dpni/lan0         1  -        dprc.1  port/lan0
+  disruptive  create   dpmcp/kernel     18  -        dprc.1  tenant/kernel
+  disruptive  create   dpbp/kernel       2  -        dprc.1  tenant/kernel
+  disruptive  create   dpcon/kernel     32  -        dprc.1  tenant/kernel
+  disruptive  create   dpio/kernel      16  -        dprc.1  tenant/kernel
+refused: none
+admission: admitted
+  SCOPE   FAMILY  NEEDED     FREE  VERDICT
+  dprc.1  dpbp         2       16  fits
+  board   dpbp         2       63  fits
+  dprc.1  dpio        16  unknown  not-judged
+  dprc.1  dpcon       32       64  fits
+  dprc.1  dpmcp       18       64  fits
+ceilings: 2
+  FAMILY  NEEDED  CEILING
+  dpio        16  unknown
+  dpcon       32  unknown
+containers: none
+prune: none
+objects: 70
+  kernel in dprc.1
+    FAMILY  LABEL   COUNT  INPUTS                          RATE_MBPS
+    dprtc   kernel      1  -                               -
+    dpio    kernel     16  cpus=16                         -
+    dpmcp   kernel     18  cpus=16,dpnis=1,ports=1         -
+    dpbp    kernel      2  dpnis=1,ports=1                 -
+    dpcon   kernel     32  dpni-queues=16,dpnis=1,ports=1  -
+    dpni    lan0        1  -                               25000
+not_previewed: 1
+  FAMILY  COUNT
+  dprtc       1
+host: 1
+  PORT  FILE                                                           MAC                INTERFACE  RENAME_TO
+  lan0  ../../target/tmp/dpaa2ctl-links-plan-fresh/10-dpaa2-lan0.link  02:00:00:00:00:04  new        -

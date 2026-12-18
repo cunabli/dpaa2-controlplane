@@ -14,6 +14,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{
     DesiredPort, DesiredTopology, LinkType, MacAddr, ObservedTopology, Presence,
 };
+use dpaa2_api::core::types::ConstructName;
 
 /// The default volatile directory `systemd-udevd` reads link config from.
 pub const RUNTIME_NETWORK_DIR: &str = "/run/systemd/network";
@@ -52,19 +53,93 @@ fn match_mac(
     declared.or(dpni_mac).or(dpmac_mac).filter(|m| !m.is_zero())
 }
 
-/// Generates `.link` files for every present PHY port into `dir`, returning the
-/// paths written. Fixed-link ports are skipped (no rename stage).
-///
-/// # Errors
-/// Returns [`Error::Io`] if the directory cannot be created or a file written.
-pub fn generate(
+/// A `.link` file the host step would write for one declared port, and the rename it
+/// would trigger (nested-cli task 4.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedLink {
+    /// The declared port name, which the `.link` file sets as the interface name.
+    pub port: ConstructName,
+    /// Where the `.link` file goes.
+    pub path: PathBuf,
+    /// The MAC the file matches on; `None` while no MAC is known yet.
+    pub mac: Option<MacAddr>,
+    /// The current kernel interface name, when it differs from the declared one.
+    pub stale_netdev: Option<String>,
+}
+
+/// The udev actions the host step drives, so tests can run it without the host's udev.
+pub trait Udev {
+    /// Reloads udev link configuration.
+    ///
+    /// # Errors
+    /// Returns [`Error::Backend`] if udev cannot be reached.
+    fn reload(&self) -> Result<(), Error>;
+
+    /// Asks udev to rename `interface` to `target` through the matching `.link` file.
+    ///
+    /// # Errors
+    /// Returns [`Error::Backend`] if udev cannot be reached.
+    fn trigger(&self, interface: &str, target: &str) -> Result<(), Error>;
+}
+
+/// The host's udev, driven through `udevadm`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemUdev;
+
+impl Udev for SystemUdev {
+    /// Reloads udev link configuration so freshly-written `.link` files are honoured
+    /// before the netdev-add event fires (system-integration spec). Best-effort.
+    fn reload(&self) -> Result<(), Error> {
+        let status = Command::new("udevadm")
+            .args(["control", "--reload"])
+            .status()
+            .map_err(|e| Error::Backend(format!("failed to spawn udevadm: {e}")))?;
+        if !status.success() {
+            return Err(Error::Backend(format!(
+                "udevadm control --reload: {status}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Re-emits an `add` uevent for `interface` so udevd re-runs `net_setup_link` and
+    /// applies the matching `.link` `Name=`, renaming it to `target`. Best-effort and
+    /// idempotent.
+    fn trigger(&self, interface: &str, target: &str) -> Result<(), Error> {
+        let dev = format!("/sys/class/net/{interface}");
+        tracing::info!(from = %interface, to = %target, "applying stable name via udev");
+        let status = Command::new("udevadm")
+            .args(["trigger", "--action=add", "--settle", &dev])
+            .status()
+            .map_err(|e| Error::Backend(format!("failed to spawn udevadm: {e}")))?;
+        if !status.success() {
+            tracing::warn!(from = %interface, to = %target, %status, "udevadm trigger did not succeed");
+        }
+        Ok(())
+    }
+}
+
+/// The `.link` entries for every present PHY port, in declaration order, without
+/// touching the filesystem. Fixed-link ports are skipped (no rename stage).
+#[must_use]
+pub fn planned(
     desired: &DesiredTopology,
     observed: &ObservedTopology,
     dir: &Path,
-) -> Result<Vec<PathBuf>, Error> {
-    std::fs::create_dir_all(dir)?;
-    let mut written = Vec::new();
+) -> Vec<PlannedLink> {
+    planned_ports(desired, observed, dir)
+        .into_iter()
+        .map(|(_, link)| link)
+        .collect()
+}
 
+/// [`planned`], each entry paired with the port it came from.
+fn planned_ports<'a>(
+    desired: &'a DesiredTopology,
+    observed: &ObservedTopology,
+    dir: &Path,
+) -> Vec<(&'a DesiredPort, PlannedLink)> {
+    let mut links = Vec::new();
     for port in desired.ports() {
         if port.presence != Presence::Present {
             continue;
@@ -76,24 +151,62 @@ pub fn generate(
             continue;
         }
         let dpni = observed.dpni_connected_to(port.dpmac);
-        let Some(mac) = match_mac(
-            port.mac,
-            dpni.and_then(|d| d.mac),
-            dpmac.and_then(|m| m.mac),
-        ) else {
+        let current = dpni.and_then(|d| d.netdev.as_deref());
+        links.push((
+            port,
+            PlannedLink {
+                port: port.name.clone(),
+                path: link_path(dir, port.name.as_str()),
+                mac: match_mac(
+                    port.mac,
+                    dpni.and_then(|d| d.mac),
+                    dpmac.and_then(|m| m.mac),
+                ),
+                stale_netdev: current
+                    .filter(|current| *current != port.name.as_str())
+                    .map(str::to_owned),
+            },
+        ));
+    }
+    links
+}
+
+/// Writes the entries that carry a MAC into `dir` and returns them; warns and skips
+/// the rest.
+fn write_links(
+    dir: &Path,
+    links: &[(&DesiredPort, PlannedLink)],
+) -> Result<Vec<PlannedLink>, Error> {
+    std::fs::create_dir_all(dir)?;
+    let mut written = Vec::new();
+    for (port, link) in links {
+        let Some(mac) = link.mac else {
             tracing::warn!(port = %port.dpmac, "no known MAC; cannot generate .link");
             continue;
         };
-        let path = link_path(dir, port.name.as_str());
-        std::fs::write(&path, render_link(mac, port.name.as_str()))?;
-        tracing::info!(path = %path.display(), %mac, name = %port.name, "wrote link file");
-        written.push(path);
+        std::fs::write(&link.path, render_link(mac, link.port.as_str()))?;
+        tracing::info!(path = %link.path.display(), %mac, name = %link.port, "wrote link file");
+        written.push(link.clone());
     }
-
     Ok(written)
 }
 
-/// Writes the `.link` files and makes stable names take effect *this boot*.
+/// Generates `.link` files for every present PHY port into `dir`, returning the
+/// paths written. Fixed-link ports are skipped (no rename stage).
+///
+/// # Errors
+/// Returns [`Error::Io`] if the directory cannot be created or a file written.
+pub fn generate(
+    desired: &DesiredTopology,
+    observed: &ObservedTopology,
+    dir: &Path,
+) -> Result<Vec<PathBuf>, Error> {
+    let written = write_links(dir, &planned_ports(desired, observed, dir))?;
+    Ok(written.into_iter().map(|link| link.path).collect())
+}
+
+/// Writes the `.link` files and makes stable names take effect *this boot*,
+/// returning the entries written.
 ///
 /// Generation must run **after** convergence: the matchable MAC lives on the DPNI,
 /// which does not exist until provisioning has created and plugged it. By then the
@@ -104,72 +217,23 @@ pub fn generate(
 ///
 /// # Errors
 /// Returns [`Error::Io`] if a file cannot be written, or [`Error::Backend`] if
-/// `udevadm` cannot be spawned.
+/// `udev` cannot be reached.
 pub fn apply(
+    udev: &impl Udev,
     desired: &DesiredTopology,
     observed: &ObservedTopology,
     dir: &Path,
-) -> Result<Vec<PathBuf>, Error> {
-    let written = generate(desired, observed, dir)?;
+) -> Result<Vec<PlannedLink>, Error> {
+    let links = planned_ports(desired, observed, dir);
+    let written = write_links(dir, &links)?;
     if written.is_empty() {
         return Ok(written);
     }
-    reload_udev()?;
-    for port in desired.ports() {
-        if let Some(current) = rename_target(port, observed) {
-            trigger_rename(current, port.name.as_str())?;
+    udev.reload()?;
+    for (_, link) in &links {
+        if let Some(from) = &link.stale_netdev {
+            udev.trigger(from, link.port.as_str())?;
         }
     }
     Ok(written)
-}
-
-/// The current kernel netdev name of a present PHY port that is still misnamed, if
-/// any. Returns `None` when the port is absent/fixed-link, has no netdev yet, or is
-/// already named correctly.
-#[must_use]
-fn rename_target<'a>(port: &DesiredPort, observed: &'a ObservedTopology) -> Option<&'a str> {
-    if port.presence != Presence::Present {
-        return None;
-    }
-    if observed.dpmac(port.dpmac).map(|m| m.link_type) == Some(LinkType::Fixed) {
-        return None;
-    }
-    let current = observed.dpni_connected_to(port.dpmac)?.netdev.as_deref()?;
-    (current != port.name.as_str()).then_some(current)
-}
-
-/// Re-emits an `add` uevent for `netdev` so udevd re-runs `net_setup_link` and applies
-/// the matching `.link` `Name=`, renaming it to `target`. Best-effort and idempotent.
-///
-/// # Errors
-/// Returns [`Error::Backend`] if `udevadm` cannot be spawned.
-fn trigger_rename(netdev: &str, target: &str) -> Result<(), Error> {
-    let dev = format!("/sys/class/net/{netdev}");
-    tracing::info!(from = %netdev, to = %target, "applying stable name via udev");
-    let status = Command::new("udevadm")
-        .args(["trigger", "--action=add", "--settle", &dev])
-        .status()
-        .map_err(|e| Error::Backend(format!("failed to spawn udevadm: {e}")))?;
-    if !status.success() {
-        tracing::warn!(from = %netdev, to = %target, %status, "udevadm trigger did not succeed");
-    }
-    Ok(())
-}
-
-/// Reloads udev link configuration so freshly-written `.link` files are honoured
-/// before the netdev-add event fires (system-integration spec). Best-effort.
-///
-/// # Errors
-/// Returns [`Error::Backend`] if `udevadm` cannot be spawned.
-pub fn reload_udev() -> Result<(), Error> {
-    let status = Command::new("udevadm")
-        .args(["control", "--reload"])
-        .status()
-        .map_err(|e| Error::Backend(format!("failed to spawn udevadm: {e}")))?;
-    if !status.success() {
-        return Err(Error::Backend(format!(
-            "udevadm control --reload: {status}"
-        )));
-    }
-    Ok(())
 }

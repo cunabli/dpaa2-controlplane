@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::path::PathBuf;
 
 use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::core::family::Family;
@@ -676,6 +677,77 @@ impl Value for InterfaceName {
     }
 }
 
+/// A reading of something that may exist only once the board converges: its value, `new` while
+/// the object that carries it is not made yet, or `unknown` when the object exists and the value
+/// cannot be read; `null` in JSON for both (nested-cli task 4.2).
+///
+/// `reading = value / "new" / "unknown"`
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Reading<T> {
+    /// The value read.
+    Value(T),
+    /// The object is not made yet.
+    New,
+    /// The object exists and the value cannot be read.
+    Unknown,
+}
+
+impl<T> Reading<T> {
+    /// `value` when it was read; else `new` when its object does not `exist` yet, `unknown` when
+    /// it does.
+    pub fn of(value: Option<T>, exist: bool) -> Self {
+        match (value, exist) {
+            (Some(value), _) => Self::Value(value),
+            (None, false) => Self::New,
+            (None, true) => Self::Unknown,
+        }
+    }
+}
+
+impl<T: Value> Value for Reading<T> {
+    fn cell(&self) -> String {
+        match self {
+            Self::Value(value) => value.cell(),
+            Self::New => "new".to_owned(),
+            Self::Unknown => "unknown".to_owned(),
+        }
+    }
+
+    fn tone(&self) -> Tone {
+        match self {
+            Self::Value(value) => value.tone(),
+            Self::New | Self::Unknown => Tone::Plain,
+        }
+    }
+}
+
+impl<T: serde::Serialize> serde::Serialize for Reading<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Value(value) => value.serialize(serializer),
+            Self::New | Self::Unknown => serializer.serialize_none(),
+        }
+    }
+}
+
+/// A path on the host's filesystem; a byte the table cannot print reads `?`.
+///
+/// `file-path = 1*( VCHAR / SP )`
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FilePath(pub PathBuf);
+
+impl Value for FilePath {
+    fn cell(&self) -> String {
+        self.0.display().to_string()
+    }
+}
+
+impl serde::Serialize for FilePath {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0.display())
+    }
+}
+
 /// Text in the library's own words, which may hold spaces; only a row's last column carries
 /// it, so it runs to the end of the line.
 ///
@@ -1039,10 +1111,10 @@ mod tests {
 
     use super::{
         Action, Admission, Amount, BoardStatus, CommandLine, ContainerBlock, ContainerName,
-        ConvergedHeadline, Disposition, Disruption, DprcState, FirmwareVersion, FreeText, Headline,
-        HeldObject, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName, PortState,
-        PruneKind, RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict,
-        qualify_on_clash,
+        ConvergedHeadline, Disposition, Disruption, DprcState, FilePath, FirmwareVersion, FreeText,
+        Headline, HeldObject, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName,
+        PortState, PruneKind, Reading, RemainingState, Scope, Source, SourceKind, TenantHeading,
+        Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1061,6 +1133,33 @@ mod tests {
         assert_eq!(Maybe::<u32>(None).cell(), "-");
         assert_eq!(Maybe(Some(1000_u32)).cell(), "1000");
         assert_eq!(json(&Maybe::<u32>(None)), serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_reading_is_its_value_new_or_unknown() {
+        let read = Reading::Value(InterfaceName("eth1".to_owned()));
+        assert_eq!(read.cell(), "eth1");
+        assert_eq!(json(&read), "eth1");
+        assert_eq!(Reading::of(Some(1_u32), false), Reading::Value(1));
+        assert_eq!(Reading::<u32>::of(None, false), Reading::New);
+        assert_eq!(Reading::<u32>::of(None, true), Reading::Unknown);
+        assert_eq!(Reading::<InterfaceName>::New.cell(), "new");
+        assert_eq!(Reading::<InterfaceName>::Unknown.cell(), "unknown");
+        assert_eq!(
+            json(&Reading::<InterfaceName>::New),
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            json(&Reading::<InterfaceName>::Unknown),
+            serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn a_file_path_is_its_text() {
+        let path = FilePath("/run/systemd/network/10-dpaa2-lan0.link".into());
+        assert_eq!(path.cell(), "/run/systemd/network/10-dpaa2-lan0.link");
+        assert_eq!(json(&path), "/run/systemd/network/10-dpaa2-lan0.link");
     }
 
     #[test]

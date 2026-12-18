@@ -19,11 +19,6 @@ mod objects;
 mod refusals;
 pub mod wiring;
 
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::process;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::{Ceiling, Inventory};
@@ -38,8 +33,10 @@ use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::Gate;
 use dpaa2_tools::engine::ConvergeConfig;
+use std::collections::BTreeMap;
 
 use crate::common::{BoardOf, run_on};
+pub use crate::common::{assert_plain_words, intent_file};
 
 pub const REFERENCE: &str = "tests/intent/fixtures/reference.toml";
 const REFUSED: &str = "tests/intent/fixtures/refused.toml";
@@ -147,15 +144,6 @@ pub fn disruptive() -> ConvergeConfig {
     }
 }
 
-/// Writes `text` as an intent file of its own and gives its path.
-pub fn intent_file(text: &str) -> String {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("dpaa2ctl-plan-{}-{number}.toml", process::id()));
-    std::fs::write(&path, format!("[intent]\nschema = 1\n{text}")).unwrap();
-    path.display().to_string()
-}
-
 /// Runs `intent plan` on `board` with `file` and any further `options`.
 pub fn plan_with(
     board: fn() -> FakeBackend,
@@ -212,31 +200,6 @@ pub fn assert_headline_is_the_rows(json: &str) {
         .max();
     let worst = rank(&document["headline"]["worst"]);
     assert_eq!(worst, Some(rows.unwrap_or(0)), "{json}");
-}
-
-/// Numbers the scratch files of the process-reference check apart.
-static SCRATCH: AtomicUsize = AtomicUsize::new(0);
-
-/// No Rust debug form, no provenance anchor, and no process reference by the floor's check.
-pub fn assert_plain_words(text: &str) {
-    for debug in ['{', '}', '"', '[', ']'] {
-        assert!(!text.contains(debug), "{debug:?} in {text}");
-    }
-    assert!(!text.contains("anchor"), "{text}");
-    let number = SCRATCH.fetch_add(1, Ordering::Relaxed);
-    let file =
-        std::env::temp_dir().join(format!("dpaa2ctl-plan-text-{}-{number}.txt", process::id()));
-    std::fs::write(&file, text).unwrap();
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = process::Command::new("sh")
-        .arg("scripts/checks/process-refs.sh")
-        .arg("text")
-        .arg(&file)
-        .current_dir(repository)
-        .output()
-        .unwrap();
-    std::fs::remove_file(&file).unwrap();
-    assert!(output.status.success(), "{text}");
 }
 
 #[test]

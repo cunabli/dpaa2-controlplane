@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::model::{DesiredTopology, ObservedTopology};
 use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::matcher;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
@@ -89,9 +90,18 @@ pub(crate) fn run<P: BoardProvider>(
     arguments: &Arguments,
     context: &mut Context<'_, P>,
 ) -> Result<Plan, Failure> {
+    planned(&arguments.execution, context).map(|(plan, ..)| plan)
+}
+
+/// The plan under `execution`, with the topology it was planned to and the board it was planned
+/// on; `systemd service plan` lists its host step from the two (nested-cli design D13).
+pub(crate) fn planned<P: BoardProvider>(
+    execution: &Execution,
+    context: &Context<'_, P>,
+) -> Result<(Plan, DesiredTopology, ObservedTopology), Failure> {
     let mut planned = None;
     let _ = context.seat(Planning {
-        arguments,
+        execution,
         file: &context.config,
         root: &context.root,
         backend: word(&context.backend),
@@ -103,12 +113,12 @@ pub(crate) fn run<P: BoardProvider>(
 
 /// The plan, made once the board is seated; it leaves its result in `planned`.
 struct Planning<'a> {
-    arguments: &'a Arguments,
+    execution: &'a Execution,
     file: &'a Path,
     root: &'a str,
     backend: String,
     forced: bool,
-    planned: &'a mut Option<Result<Plan, Failure>>,
+    planned: &'a mut Option<Result<(Plan, DesiredTopology, ObservedTopology), Failure>>,
 }
 
 impl BoardVisitor for Planning<'_> {
@@ -117,7 +127,7 @@ impl BoardVisitor for Planning<'_> {
         mc: M,
         kernel: K,
     ) -> Result<ExitCode, Error> {
-        let plan = plan(&mc, &kernel, self.arguments, self.file, self.root, self.backend, self.forced);
+        let plan = plan(&mc, &kernel, self.execution, self.file, self.root, self.backend, self.forced);
         *self.planned = Some(plan);
         Ok(ExitCode::SUCCESS)
     }
@@ -126,12 +136,12 @@ impl BoardVisitor for Planning<'_> {
 fn plan<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
-    arguments: &Arguments,
+    execution: &Execution,
     file: &Path,
     root: &str,
     backend: String,
     forced: bool,
-) -> Result<Plan, Failure> {
+) -> Result<(Plan, DesiredTopology, ObservedTopology), Failure> {
     let (intent, compiled) = load_on_board(file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
     let observed = engine::observe(mc, kernel)?;
@@ -139,7 +149,7 @@ fn plan<M: McControl, K: KernelControl>(
         &desired,
         &observed,
         ReconcileOptions {
-            prune: arguments.execution.prune,
+            prune: execution.prune,
         },
         &BTreeSet::new(),
     );
@@ -192,16 +202,16 @@ fn plan<M: McControl, K: KernelControl>(
             objects::planned_object(object, container, &compiled.plan, &intent)
         })
         .collect();
-    Ok(Plan {
+    let plan = Plan {
         headline: Headline { worst },
         backend,
-        on_failure: word(&arguments.execution.on_failure),
+        on_failure: word(&execution.on_failure),
         changes,
         refused: wiring.refused,
         admission: budgets::budgets(&admission, &root),
         ceilings: IfAny(budgets::unknown_ceilings(&compiled.warnings)),
         containers: budgets::containers(&convergences, &children, &population),
-        prune: budgets::undeclared(&undeclared, arguments.execution.prune),
+        prune: budgets::undeclared(&undeclared, execution.prune),
         assertions: IfAny(assertions(&reconciled.assertions, &intent, &observed)),
         objects: Objects(objects),
         not_previewed: objects::not_previewed(&compiled.plan, &population),
@@ -210,7 +220,8 @@ fn plan<M: McControl, K: KernelControl>(
         census: JsonOnly(budgets::census(&pool_drift, &population, &root)),
         warnings: JsonOnly(compiled.warnings.iter().map(compile_warning).collect()),
         drift: JsonOnly(drift(&reconciled.drift)),
-    })
+    };
+    Ok((plan, desired, observed))
 }
 
 fn compile_warning(warning: &Warning) -> CompileWarning {

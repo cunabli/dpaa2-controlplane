@@ -524,5 +524,12 @@
         "summary": "A network interface created in this run read back different from plan, and the tool refused to rebuild it.",
         "detail": "{object} on {port} read back different from the plan in {fields}",
         "explanation": "A port's network interface that this run created read back with\nsettings other than those planned.\n\nDestroying and creating it again within the same run would churn live\nhardware, and repeated churn of a just-created port interface can\ncrash the kernel's link handling. Repeating the rebuild would also\nkeep the run looping.\n\nThe tool stops the run there and changes nothing more for that port.\nThe message names the port, the interface and each setting that\ndiffers, with the planned and the observed value."
+    },
+    "E0505": {
+        "code": "E0505",
+        "name": "host-naming-failed",
+        "summary": "The board converged and then a port's network interface did not take its declared name.",
+        "detail": "the interface of port '{port}' is still named {interface}",
+        "explanation": "The board reached the intent. The host step that follows it, which\nnames each port's network interface, then failed: a link file could\nnot be written, udev could not be run or reloaded, or an interface\nstill carried another name after udev was asked to rename it.\n\nA link file matches a port's interface by its MAC address and sets\nthe declared name. udev applies that name only when it processes the\ninterface again, and the kernel renames only an interface that is\ndown.\n\nEvery change the run made to the board stays in place and is listed\nas standing. Each interface keeps the name it carries now, so\nwhatever looks an interface up by its declared name does not find it."
     }
 }

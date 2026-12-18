@@ -225,6 +225,9 @@ pub fn write<R: Report>(
 /// - `show Name("kind", version) { field: Type, ... }` — a report written as `key: value` lines.
 /// - `list Name("kind", version) of Row;` — a report written as a table of `Row`, under `items`
 ///   in JSON.
+/// - `show Name("kind", version) extends Base { field: Type, ... }` — the report `Base` under a
+///   kind of its own, followed by more fields: its JSON keys sit beside `Base`'s, and its lines
+///   follow `Base`'s table. `Base`'s fields are not stated again.
 ///
 /// Doc attributes on items and fields pass through. A field named by a keyword is declared raw,
 /// as `r#in`, and keeps its plain name, `in`, in all three forms.
@@ -243,6 +246,36 @@ macro_rules! report {
 
             fn table(&self, color: bool, out: &mut String) {
                 $crate::report::table::show(self, 0, color, out);
+            }
+        }
+
+        $crate::report::report!($($rest)*);
+    };
+    ($(#[$attribute:meta])* show $name:ident($kind:literal, $version:literal) extends $base:ty {
+        $($(#[$field_attribute:meta])* $field:ident: $type:ty),* $(,)?
+    } $($rest:tt)*) => {
+        $(#[$attribute])*
+        #[derive(serde::Serialize, Debug)]
+        pub struct $name {
+            /// The report this one extends.
+            #[serde(flatten)]
+            pub base: $base,
+            $($(#[$field_attribute])* pub $field: $type,)*
+        }
+
+        impl $crate::report::Report for $name {
+            const KIND: &'static str = $kind;
+            const SCHEMA_VERSION: u32 = $version;
+
+            fn table(&self, color: bool, out: &mut String) {
+                $crate::report::Report::table(&self.base, color, out);
+                $($crate::report::Value::show(
+                    &self.$field,
+                    $crate::report::field_name(stringify!($field)),
+                    0,
+                    color,
+                    out,
+                );)*
             }
         }
 
@@ -448,6 +481,51 @@ mod tests {
             String::from_utf8(table).unwrap(),
             "placements: 1\n  IN\n  dprc.1\n"
         );
+    }
+
+    crate::report::report! {
+        /// An object and where it is placed.
+        show Placed("placed_object", 1) extends Object { placements: Vec<Placement> }
+    }
+
+    #[test]
+    fn an_extended_report_is_its_base_then_its_own_fields() {
+        let placed = Placed {
+            base: Object {
+                identity: "dpni.1".to_owned(),
+                num_queues: Some(8),
+                ports: vec![],
+            },
+            placements: vec![Placement {
+                r#in: "dprc.1".to_owned(),
+            }],
+        };
+        let mut table = Vec::new();
+        write(&placed, Format::Table, false, &mut table).unwrap();
+        assert_eq!(
+            String::from_utf8(table).unwrap(),
+            "identity: dpni.1\nnum_queues: 8\nports: none\nplacements: 1\n  IN\n  dprc.1\n"
+        );
+        let mut json = Vec::new();
+        write(&placed, Format::Json, false, &mut json).unwrap();
+        let text = String::from_utf8(json).unwrap();
+        let keys: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("  \""))
+            .filter_map(|line| line.split('"').nth(1))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "kind",
+                "schema_version",
+                "identity",
+                "num_queues",
+                "ports",
+                "placements"
+            ]
+        );
+        assert!(text.contains("\"kind\": \"placed_object\""), "{text}");
     }
 
     #[test]

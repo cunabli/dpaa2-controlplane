@@ -80,3 +80,4 @@ E0501 run-rolled-back
 E0502 run-aborted
 E0503 deadline-exceeded
 E0504 same-run-rebuild-refused
+E0505 host-naming-failed

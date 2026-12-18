@@ -12,8 +12,13 @@ package output
 
 // What applying the intent would change; nothing is changed.
 #Plan: {
+	#PlanFields
 	kind:           "plan"
 	schema_version: 1
+}
+
+// The fields of a plan, which `systemd service plan` also prints.
+#PlanFields: {
 	// The worst class the plan's passes judge.
 	headline: worst: #Class
 	// The invocation's backend selection.
@@ -255,8 +260,13 @@ package output
 
 // What a converged run did.
 #Convergence: {
+	#ConvergenceFields
 	kind:           "convergence"
 	schema_version: 1
+}
+
+// The fields of a converged run, which `systemd service apply` also prints.
+#ConvergenceFields: {
 	// The invocation's backend selection.
 	backend: "auto" | "restool"
 	// The highest disruption class the run was allowed.

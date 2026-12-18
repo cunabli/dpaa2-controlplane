@@ -7,6 +7,7 @@ use clap::ValueEnum;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
+use dpaa2_tools::link::{SystemUdev, Udev};
 use dpaa2_trace::{CaptureSource, SharedExporter};
 
 use crate::cli::BackendChoice;
@@ -48,8 +49,16 @@ pub trait BoardVisitor {
     ) -> Result<ExitCode, Error>;
 }
 
-/// Seats the backends for a root container and a backend choice, on demand.
+/// Seats the backends for a root container and a backend choice, on demand, and names the udev
+/// the host step drives.
 pub trait BoardProvider {
+    /// The udev the host step drives.
+    type Udev: Udev;
+
+    /// The udev beside this board. There is no default, so no provider reaches the host's udev
+    /// unless it names it (nested-cli task 4.2).
+    fn udev(&self) -> Self::Udev;
+
     /// Seats the backends and hands them to `visitor`; an `exporter` given is attached where
     /// the backends record their exchanges.
     ///
@@ -153,6 +162,12 @@ impl Holdings {
 pub struct SystemBoard;
 
 impl BoardProvider for SystemBoard {
+    type Udev = SystemUdev;
+
+    fn udev(&self) -> SystemUdev {
+        SystemUdev
+    }
+
     /// Seats the backend the invocation selects, then runs the visitor (mc-portal-backend
     /// task 5.5; mc-portal-backend design D6). The portal opens only when the ledger routes a
     /// family to it and the lever is off; a failure to open it is refused before any verb.

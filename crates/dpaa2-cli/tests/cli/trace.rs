@@ -12,7 +12,7 @@ use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_trace::{CaptureLog, Provenance, SharedExporter};
 
-use crate::common::{NoBoard, run_on};
+use crate::common::{NoBoard, RecordingUdev, run_on};
 
 /// The fake board, whose exchanges a scripted log feeds to the exporter: an answered dprc
 /// open, a refused read, its answered resend, and a close. With `fail`, the command then
@@ -22,6 +22,12 @@ struct ScriptedBoard {
 }
 
 impl BoardProvider for ScriptedBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,

@@ -86,9 +86,13 @@ pub(crate) const UNCLASSIFIED: Code = Code("E0001");
 /// The code of a firmware no-resources refusal while acting, chosen by [`code_while_acting`].
 const MID_RUN_OVERCOMMIT: Code = Code("E0500");
 
+/// The code of a failure of the host step after the board converged: raised by the call site,
+/// so a host error never takes a board code (nested-cli task 4.2).
+pub const HOST_NAMING_FAILED: Code = Code("E0505");
+
 /// The codes no table row gives: the caller raises them from what it knows about the failure.
 #[cfg(test)]
-const RAISED_BY_CONTEXT: [Code; 2] = [UNCLASSIFIED, MID_RUN_OVERCOMMIT];
+const RAISED_BY_CONTEXT: [Code; 3] = [UNCLASSIFIED, MID_RUN_OVERCOMMIT, HOST_NAMING_FAILED];
 
 /// `error_codes!` holds the whole mapping, in four kinds of section, in this order:
 ///
