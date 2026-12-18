@@ -512,7 +512,7 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "dpni.3 is connected to dpni.9, but the intent wires it to dpni.4",
             "dpni.3 is connected to dpni.9, but the intent wires it to a peer not yet created",
             "dpni.1 on dpmac.4 read back different from the plan in num_queues",
-            "container router holds objects added after it was handed to its consumer; they \
+            "container dprc.2 holds objects added after it was handed to its consumer; they \
              stay hidden until a rebind, which --allow=disruptive allows",
             "shared uplink up0 could not be read back, so the run judged nothing for it",
         ]

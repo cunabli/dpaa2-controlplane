@@ -20,7 +20,7 @@ use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome
 use dpaa2_trace::CaptureSource;
 
 use self::passes::{Converged, Run};
-use super::{Convergence, IntentFile, Route, routes, word};
+use super::{Convergence, IntentFile, PortFace, Route, routes, word};
 use crate::board::{BoardProvider, BoardVisitor};
 use crate::cli::SouthboundArg;
 use crate::context::Context;
@@ -28,8 +28,8 @@ use crate::error::mapping::{Coded, code_while_acting};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::JsonOnly;
 use crate::report::cell::{
-    ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe, ObjectName,
-    PruneKind, RenameCommand,
+    CommandLine, ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe,
+    ObjectName, PruneKind,
 };
 use crate::report::journal::{Act, Unwind, act};
 
@@ -47,7 +47,7 @@ crate::report::report! {
         port: Label,
         object: Maybe<ObjectName>,
         interface: Maybe<InterfaceName>,
-        rename_with: Maybe<RenameCommand>,
+        rename_with: Maybe<CommandLine>,
     }
     /// One undeclared object a prune pass found, and what it did with it.
     record Pruned {
@@ -168,8 +168,7 @@ fn applied(
     }
 }
 
-/// Each declared port as observed after the passes. The rename command is named where the
-/// kernel's name differs from the declared one.
+/// Each declared port as observed after the passes.
 fn ports(converged: &Converged) -> Vec<DeclaredPort> {
     converged
         .desired
@@ -177,16 +176,12 @@ fn ports(converged: &Converged) -> Vec<DeclaredPort> {
         .iter()
         .filter(|port| port.presence == Presence::Present)
         .map(|port| {
-            let dpni = converged.observed.dpni_connected_to(port.dpmac);
-            let kernel_name = dpni.and_then(|dpni| dpni.netdev.clone());
-            let differs = kernel_name
-                .as_deref()
-                .is_some_and(|name| name != port.name.as_str());
+            let face = PortFace::of(&port.name, converged.observed.dpni_connected_to(port.dpmac));
             DeclaredPort {
                 port: Label(port.name.clone()),
-                object: Maybe(dpni.map(|dpni| ObjectName::existing(Family::Dpni, dpni.id))),
-                interface: Maybe(kernel_name.map(InterfaceName)),
-                rename_with: Maybe(differs.then_some(RenameCommand)),
+                object: face.object,
+                interface: face.interface,
+                rename_with: face.rename_with,
             }
         })
         .collect()

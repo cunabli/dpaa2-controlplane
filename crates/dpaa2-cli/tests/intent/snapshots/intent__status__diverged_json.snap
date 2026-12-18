@@ -1,0 +1,191 @@
+---
+source: crates/dpaa2-cli/tests/intent/status.rs
+expression: stdout
+---
+{
+  "kind": "intent_status",
+  "schema_version": 1,
+  "status": "diverged",
+  "backend": "ledger",
+  "ports": [
+    {
+      "port": "lan0",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.4"
+      },
+      "state": "bound",
+      "interface": "eth1",
+      "rename_with": [
+        "dpaa2ctl",
+        "systemd",
+        "service",
+        "apply"
+      ]
+    },
+    {
+      "port": "lan1",
+      "object": null,
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.5"
+      },
+      "state": "absent",
+      "interface": null,
+      "rename_with": null
+    }
+  ],
+  "changes": [
+    {
+      "class": "disruptive",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": "lan1",
+        "interface": null,
+        "id": null
+      },
+      "count": 1,
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "port",
+        "construct": "lan1"
+      }
+    },
+    {
+      "class": "disruptive",
+      "action": "connect",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": "lan1",
+        "interface": null,
+        "id": null
+      },
+      "count": 1,
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.5"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "port",
+        "construct": "lan1"
+      }
+    },
+    {
+      "class": "hitless",
+      "action": "bind",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": "lan1",
+        "interface": null,
+        "id": null
+      },
+      "count": 1,
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "from": {
+        "kind": "port",
+        "construct": "lan1"
+      }
+    }
+  ],
+  "drift": [],
+  "assertions": [],
+  "pending_rebind": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ]
+}

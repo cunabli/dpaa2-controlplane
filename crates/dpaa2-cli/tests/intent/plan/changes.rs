@@ -86,18 +86,18 @@ fn undeclared_free_pool_objects_are_destroyed_by_family() {
     assert!(stdout.contains("  disruptive  destroy  dpbp "), "{stdout}");
 }
 
-const DECLARED: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x01]);
-const READ_BACK: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x02]);
+pub const DECLARED: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x01]);
+pub const READ_BACK: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x02]);
 
 /// lan0 with a MAC the intent asserts.
-fn asserted() -> String {
+pub fn asserted() -> String {
     format!(
         "[port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntenant = \"kernel\"\nmac = \"{DECLARED}\"\n"
     )
 }
 
 /// lan0's dpni stands, bound, with another MAC than the one the intent asserts.
-fn other_mac() -> FakeBackend {
+pub fn other_mac() -> FakeBackend {
     reference().with_dpni(ObservedDpni {
         id: DpniId::new(1),
         label: Some("lan0".into()),

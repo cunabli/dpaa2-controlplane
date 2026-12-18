@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/intent/status.rs
+expression: stdout
+---
+status: diverged
+backend: ledger
+ports: 2
+  PORT  OBJECT  PEER     STATE   INTERFACE  RENAME_WITH
+  lan0  dpni.1  dpmac.4  bound   eth1       dpaa2ctl systemd service apply
+  lan1  -       dpmac.5  absent  -          -
+changes: 3
+  CLASS       ACTION   OBJECT     COUNT  PEER     IN      FROM
+  disruptive  create   dpni/lan1      1  -        dprc.1  port/lan1
+  disruptive  connect  dpni/lan1      1  dpmac.5  dprc.1  port/lan1
+  hitless     bind     dpni/lan1      1  -        dprc.1  port/lan1
+pending_rebind: none

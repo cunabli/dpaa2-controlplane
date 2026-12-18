@@ -23,7 +23,7 @@
 - [ ] 3.1.1 Let `intent check` report the compile refusals that need no board: one public function in `dpaa2-api` runs the rule groups that read only the intent, a test holds it to `compile`, and `check` reports each refusal with its code (bead `dpaa2-controlplane-zkxr.45`) [Parked: a board-free check needs the reserved kernel tenant inserted without the board's CPU count, which is a change to the intent model and its Quint twin (bead `dpaa2-controlplane-t799.14`); it runs after that and after 3.1.2, and before the epic review. If the close-out is reached first, the user decides whether it leaves this change.]
 - [x] 3.2 Add `intent plan` over the existing dry-run path as a typed report: transitions with classes and headline, admission rows, switch and shared-uplink previews, the failure policy, derivations in plain words with no rule identifier or evidence anchor (design D12)
 - [x] 3.3 Add `intent apply` over the existing ensure path with `--allow`, `--on-failure`, `--deadline` and `--prune` in one shared option struct; no link files; the report shows each port's kernel interface name (design D13)
-- [ ] 3.4 Add `intent status`: board against intent only, obligation rows, the kernel interface name as an observation, exit 0 or 1
+- [x] 3.4 Add `intent status`: board against intent only, obligation rows, the kernel interface name as an observation, exit 0 or 1
 
 ## 4. The mc and systemd parents
 

@@ -1,114 +1,17 @@
-//! The change rows of a plan: the root ports' transitions, the root pools' creates and
+//! The change rows of a plan beside the root ports' transitions: the root pools' creates and
 //! destroys, and each existing child's population (nested-cli task 3.2).
 
-use std::collections::BTreeSet;
-
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, ObservedTopology};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::pool_lifecycle::PoolDeltas;
 use dpaa2_api::intent::compiled::{AttachPoint, CompiledPlan, ObjectKey};
-use dpaa2_api::intent::{Intent, KERNEL};
+use dpaa2_api::intent::KERNEL;
 use dpaa2_api::plan::pool::PoolDrift;
 use dpaa2_api::plan::populate::{ChildDpseci, ChildPlan};
-use dpaa2_api::plan::{Class, Transition};
+use dpaa2_api::plan::Class;
 
-use super::Change;
-use crate::report::cell::{Action, ContainerName, Disruption, Maybe, ObjectName, Source, SourceKind};
-
-/// One change row acting on `count` identical objects.
-fn row(
-    class: Class,
-    action: Action,
-    object: ObjectName,
-    count: i64,
-    container: &ContainerName,
-    from: Option<Source>,
-) -> Change {
-    Change {
-        class: Disruption(class),
-        action,
-        object,
-        count: usize::try_from(count).unwrap_or_default(),
-        peer: Maybe(None),
-        r#in: container.clone(),
-        from: Maybe(from),
-    }
-}
-
-/// The reconcile transitions, one row each. Every transition acts on a root port's dpni: a
-/// dpni the board holds is named by its board id, one this run creates by its port.
-pub(super) fn transitions(
-    transitions: &[Transition],
-    intent: &Intent,
-    observed: &ObservedTopology,
-    root: &ContainerName,
-) -> Vec<Change> {
-    let wired_to = |dpni: DpniId| {
-        observed
-            .dpnis
-            .iter()
-            .find(|observed| observed.id == dpni)
-            .and_then(|observed| observed.connected_to)
-    };
-    let mut created: BTreeSet<DpmacId> = BTreeSet::new();
-    let mut rows = Vec::new();
-    for transition in transitions {
-        let (action, dpmac, dpni, has_peer) = match transition {
-            Transition::Create { port, .. } => (Action::Create, Some(*port), None, false),
-            Transition::Connect { port } => (Action::Connect, Some(*port), None, true),
-            Transition::Bind { port } => (Action::Bind, Some(*port), None, false),
-            Transition::SetMac { port, .. } => (Action::Config, Some(*port), None, false),
-            Transition::Disconnect { dpni } => {
-                (Action::Disconnect, wired_to(*dpni), Some(*dpni), true)
-            }
-            Transition::Unbind { proof } => {
-                let dpni = proof.dpni();
-                (Action::Unbind, wired_to(dpni), Some(dpni), false)
-            }
-            Transition::Destroy { dpni } => (Action::Destroy, wired_to(*dpni), Some(*dpni), false),
-            Transition::SetLabel { dpni, .. } => {
-                (Action::Config, wired_to(*dpni), Some(*dpni), false)
-            }
-        };
-        if action == Action::Create
-            && let Some(dpmac) = dpmac
-        {
-            created.insert(dpmac);
-        }
-        let port = dpmac.and_then(|dpmac| intent.ports.iter().find(|port| port.dpmac == dpmac));
-        // A port's standing dpni is the one wired to its dpmac, until this run recreates it.
-        let standing = dpni.or_else(|| {
-            dpmac
-                .filter(|dpmac| !created.contains(dpmac))
-                .and_then(|dpmac| observed.dpni_connected_to(dpmac))
-                .map(|observed| observed.id)
-        });
-        let object = match (standing, port) {
-            (Some(dpni), _) => ObjectName::existing(Family::Dpni, dpni),
-            (None, Some(port)) => ObjectName::planned(Family::Dpni, port.name.clone()),
-            (None, None) => ObjectName::existing(Family::Dpmac, dpmac.map_or_default(|d| d.to_string())),
-        };
-        let mut change = row(
-            transition.class(),
-            action,
-            object,
-            1,
-            root,
-            port.map(|port| Source {
-                kind: SourceKind::Port,
-                construct: port.name.clone(),
-            }),
-        );
-        change.peer = Maybe(
-            dpmac
-                .filter(|_| has_peer)
-                .map(|dpmac| ObjectName::existing(Family::Dpmac, dpmac)),
-        );
-        rows.push(change);
-    }
-    rows
-}
+use crate::report::cell::{Action, ContainerName, Maybe, ObjectName, Source, SourceKind};
+use crate::report::reconcile::{Change, row};
 
 /// The creates, destroys and prunes of one pool family's delta, each one row for all its
 /// objects; any of them makes the pool pass disruptive (`PoolDrift::headline`).
