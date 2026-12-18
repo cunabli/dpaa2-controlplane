@@ -251,3 +251,19 @@ E0414: {
 		steps that follow. The message names the shared uplink.
 		"""
 }
+
+E0415: {
+	name:    "object-not-found"
+	summary: "The board holds no object with the identity asked for."
+	detail:  "{object} is not held by {container}"
+	explanation: """
+		A read named an object that the container it was looked up in does
+		not hold.
+
+		The tool shows only what the board reports. The board reports
+		nothing for an object it does not hold.
+
+		Nothing was read for the object and the board is unchanged. The
+		message names the object and the container it was looked up in.
+		"""
+}

@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dprc.1
+label: unknown
+state: unknown
+options:
+  spawn: unknown
+  alloc: unknown
+  obj_create: unknown
+  topology_changes: unknown
+objects: 4
+  OBJECT  LABEL  PLUGGED
+  dprc.2  neta   yes
+  dprc.3  -      yes
+  dpni.0  -      yes
+  dpbp.1  -      no

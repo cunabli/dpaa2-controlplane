@@ -1,0 +1,101 @@
+//! Object reads judge nothing and change nothing: they read no intent and send only reads
+//! (nested-cli task 5.1).
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::core::error::Error;
+use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
+use dpaa2_cli::cli::BackendChoice;
+use dpaa2_cli::error::exit::Exit;
+use dpaa2_mc::{RestoolMc, Runner};
+use dpaa2_trace::SharedExporter;
+
+use crate::common::{FakeBoard, RecordingUdev, run_on};
+
+/// The object reads this change offers, on the root container.
+const READS: [&[&str]; 2] = [&["list"], &["show", "dprc.1"]];
+
+#[test]
+fn a_read_needs_no_intent_file() {
+    for read in READS {
+        let mut arguments = vec![
+            "dpaa2ctl",
+            "--config",
+            "/no/such/directory/topology.toml",
+            "object",
+            "dprc",
+        ];
+        arguments.extend_from_slice(read);
+        let (code, _, stderr) = run_on(&arguments, FakeBoard);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{read:?}");
+    }
+}
+
+/// A restool runner that answers every command with one root listing and keeps each call.
+struct KeepingRunner(Rc<RefCell<Vec<String>>>);
+
+impl Runner for KeepingRunner {
+    fn run(&self, args: &[&str]) -> Result<String, Error> {
+        self.0.borrow_mut().push(args.join(" "));
+        Ok("dprc.1 contains 2 objects:\n\
+            object          label           plugged-state\n\
+            dprc.2          neta            plugged\n\
+            dpni.0                          plugged\n"
+            .to_owned())
+    }
+}
+
+/// Seats the restool backend on a keeping runner that shares its calls with the test.
+struct KeepingBoard(Rc<RefCell<Vec<String>>>);
+
+impl BoardProvider for KeepingBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
+    fn seat<V: BoardVisitor>(
+        &self,
+        root: &str,
+        _backend: BackendChoice,
+        _exporter: Option<SharedExporter>,
+        visitor: V,
+    ) -> Result<ExitCode, SeatFailure> {
+        let mc = RestoolMc::with_runner(KeepingRunner(Rc::clone(&self.0)), root);
+        visitor
+            .visit(mc, FakeBackend::new())
+            .map_err(SeatFailure::Command)
+    }
+}
+
+#[test]
+fn a_read_leaves_no_mark() {
+    for read in READS {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("object-read-{}.json", read.join("-")));
+        let file = path.to_str().unwrap();
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let mut arguments = vec!["dpaa2ctl", "--trace", file, "object", "dprc"];
+        arguments.extend_from_slice(read);
+        let (code, stdout, stderr) = run_on(&arguments, KeepingBoard(Rc::clone(&calls)));
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{read:?}");
+        assert!(stdout.contains("dprc.2"), "{stdout}");
+        assert_eq!(calls.take(), ["dprc show dprc.1"], "{read:?}");
+        let document: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(document["kind"], "trace");
+        for attempt in document["attempts"].as_array().unwrap() {
+            let verb = attempt["verb"].as_str().unwrap();
+            assert!(
+                ["open", "close"].contains(&verb) || verb.starts_with("get_"),
+                "{verb}"
+            );
+        }
+    }
+}

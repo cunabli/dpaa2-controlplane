@@ -67,20 +67,12 @@ pub fn show<R: Record>(record: &R, depth: usize, color: bool, out: &mut String) 
 /// `color` is on, the header is bold and each cell takes its value's tone; the padding is
 /// measured on the uncolored text, so the columns align the same either way. A number is
 /// flush right, and so is the header over a column of numbers. A column of JSON-only values,
-/// as the first row says, is left out.
+/// as the field's type says, is left out.
 ///
 /// `header = indent column *( 2*SP column ) LF`, each column its field name in upper case;
 /// `row = indent cell *( 2*SP cell ) LF`, each cell padded to its column's width.
 pub fn list<R: Record>(rows: &[R], depth: usize, color: bool, out: &mut String) {
-    let shown: Vec<bool> = rows.first().map_or_else(
-        || vec![true; R::FIELDS.len()],
-        |row| {
-            row.values()
-                .iter()
-                .map(|value| !value.json_only())
-                .collect()
-        },
-    );
+    let shown: Vec<bool> = R::json_only().iter().map(|json_only| !json_only).collect();
     let body: Vec<Vec<_>> = rows
         .iter()
         .map(|row| {
@@ -145,6 +137,8 @@ mod tests {
             endpoint: Endpoint,
             interfaces: Vec<Interface>,
         }
+        /// One route, its reason for programs only.
+        record Route { peer: &'static str, reason: crate::report::JsonOnly<u32> }
     }
 
     fn object(identity: &str, num_queues: Option<u32>, interfaces: Vec<Interface>) -> Object {
@@ -174,6 +168,13 @@ mod tests {
              dpni.1    8           yes      dpmac.3, no  1\n\
              dpni.12   unknown     yes      dpmac.3, no  0\n"
         );
+    }
+
+    #[test]
+    fn an_empty_list_leaves_out_a_json_only_header() {
+        let mut out = String::new();
+        list::<Route>(&[], 0, false, &mut out);
+        assert_eq!(out, "PEER\n");
     }
 
     #[test]

@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+OBJECT  LABEL  PLUGGED

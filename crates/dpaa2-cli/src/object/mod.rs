@@ -1,4 +1,13 @@
 //! The `object` commands: acting on one Management Complex object directly
 //! (nested-cli task 1.4; nested-cli design D17).
+//!
+//! The family table builds the subtree; each family's verbs live in `families/<family>.rs`
+//! (nested-cli task 5.1; nested-cli design D4).
 
-crate::commands::commands!(parent:);
+mod dispatch;
+mod families;
+mod identity;
+mod table;
+mod verbs;
+
+pub(crate) use table::{Arguments, ROWS, run};

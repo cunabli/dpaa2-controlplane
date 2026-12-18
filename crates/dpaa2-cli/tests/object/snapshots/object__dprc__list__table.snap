@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+OBJECT  LABEL  PLUGGED
+dprc.2  neta   yes
+dprc.3  -      yes

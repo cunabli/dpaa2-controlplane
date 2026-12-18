@@ -4,7 +4,26 @@ expression: text
 ---
 Act on one Management Complex object directly.
 
-Usage: dpaa2ctl object [OPTIONS]
+Usage: dpaa2ctl object [OPTIONS] <COMMAND>
+
+Commands:
+  dprc    Read the dprc objects of the board.
+  dpni    Read the dpni objects of the board.
+  dpmac   Read the dpmac objects of the board.
+  dpbp    Read the dpbp objects of the board.
+  dpio    Read the dpio objects of the board.
+  dpcon   Read the dpcon objects of the board.
+  dpmcp   Read the dpmcp objects of the board.
+  dpseci  Read the dpseci objects of the board.
+  dpsw    Read the dpsw objects of the board.
+  dpdmux  Read the dpdmux objects of the board.
+  dpaiop  Read the dpaiop objects of the board.
+  dpci    Read the dpci objects of the board.
+  dpdcei  Read the dpdcei objects of the board.
+  dpdmai  Read the dpdmai objects of the board.
+  dprtc   Read the dprtc objects of the board.
+  dpdbg   Read the dpdbg objects of the board.
+  help    Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>
