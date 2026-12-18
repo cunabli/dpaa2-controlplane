@@ -1,6 +1,6 @@
 //! `dpaa2ctl object dprc`: the containers of the board (nested-cli task 5.1).
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 
@@ -61,8 +61,9 @@ impl Show for Objects {
     type Arguments = ShowArguments;
     type Report = Container;
 
-    fn show<M: McControl>(
+    fn show<M: McControl, K: KernelControl>(
         mc: &M,
+        _kernel: &K,
         arguments: &ShowArguments,
         root: &str,
     ) -> Result<Container, Failure> {

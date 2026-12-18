@@ -33,3 +33,33 @@ package output
 	}
 	objects: [...#ListedObject]
 }
+
+// One network interface as the board reports it; null where nothing applies. mac and
+// attributes are null for a dpni a child container holds.
+#DpniObject: {
+	kind:           "dpni"
+	schema_version: 1
+	family:         "dpni"
+	id:             =~"^dpni\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	mac:            #Mac | null
+	connection:     "connected" | "disconnected"
+	peer:           #Identity | null
+	link:           "up" | "down"
+	driver:         string | null
+	interface:      string | null
+	attributes: {
+		// Each option in lower snake case, then each raw bit as 0x and its hex value.
+		options: [...=~"^([a-z0-9_]+|0x[0-9a-f]+)$"]
+		num_queues:          int & >=0
+		num_tcs:             int & >=0
+		mac_filter_entries:  int & >=0
+		vlan_filter_entries: int & >=0
+		qos_entries:         int & >=0
+		fs_entries:          int & >=0
+		num_cgs:             int & >=0
+		num_ceetm_ch:        int & >=0
+		num_opr:             int & >=0
+	} | null
+}

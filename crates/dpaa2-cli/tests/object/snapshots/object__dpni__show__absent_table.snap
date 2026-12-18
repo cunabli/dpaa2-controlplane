@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stderr
+---
+error[E0415]: object-not-found: dpni.9 is not held by dprc.1
+  object: dpni.9
