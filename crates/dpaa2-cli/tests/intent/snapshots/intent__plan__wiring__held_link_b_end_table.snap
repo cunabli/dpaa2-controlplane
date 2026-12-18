@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
 expression: "table(held_b, &file, &[])"
 ---
-plan: 9 changes, worst disruptive
+plan: disruptive
 backend: ledger
 on_failure: rollback
 changes: 9

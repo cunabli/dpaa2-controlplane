@@ -1,0 +1,19 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/converged.rs
+expression: stdout
+---
+apply: converged
+backend: ledger
+allow: disruptive
+on_failure: rollback
+changes: none
+ports: none
+prune: 1
+  OBJECT  KIND       DISPOSITION
+  dpni.1  candidate  destroy
+clean_on_reboot: 4
+  OBJECT  COUNT  IN
+  dpmcp      18  dprc.1
+  dpbp        2  dprc.1
+  dpcon      32  dprc.1
+  dpio       16  dprc.1

@@ -4,6 +4,7 @@ package error
 E0300: {
 	name:    "disruption-not-allowed"
 	summary: "The run would disturb traffic more than the run allows, so nothing was changed."
+	detail:  "the plan needs class {needed}, but the run allows only up to {allowed}; --allow={needed} allows it"
 	explanation: """
 		Part of the plan needs a higher disruption class than the run was
 		given.
@@ -22,6 +23,7 @@ E0300: {
 E0301: {
 	name:    "container-rebind-refused"
 	summary: "A container already handed to its consumer needs a rebind the run does not allow."
+	detail:  "container {container} holds objects added after it was handed to its consumer; they stay hidden until a rebind, which --allow=disruptive allows"
 	explanation: """
 		Objects were added to a container after it was handed to a userspace
 		consumer through VFIO.

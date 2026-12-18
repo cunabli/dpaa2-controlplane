@@ -1,19 +1,28 @@
 //! Each intent refusal in plain words: its detail names only the slots its row offers, and
 //! a refusal set becomes one error report (nested-cli task 3.1.2).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, process};
 
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::DpmacId;
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
+use dpaa2_api::families::dpni::ObservationDiff;
 use dpaa2_api::intent::refuse::{REFUSAL_VARIANTS, Referrer, Refusal};
 use dpaa2_api::intent::{Dataplane, Member};
+use dpaa2_api::plan::Class;
+use dpaa2_api::plan::RebuildRefusal;
+use dpaa2_api::plan::admission::AdmissionRefusal;
+use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
 use dpaa2_cli::error::exit::Exit;
-use dpaa2_cli::error::mapping::Coded;
-use dpaa2_cli::error::refusal::{self, Row};
+use dpaa2_cli::error::mapping::{Code, Coded, Codes};
+use dpaa2_cli::error::refusal::{self, Detailed, Row};
 use dpaa2_cli::error::report::Failure;
 use dpaa2_cli::report::Format;
+use dpaa2_tools::engine::{
+    ContainerOutcome, DemuxOutcome, DriftCause, FamilyPruneOutcome, LinkOutcome, Outcome,
+    PoolOutcome, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+};
 
 /// The slot names `template` holds, in order.
 fn slots(template: &str) -> Vec<&str> {
@@ -361,4 +370,158 @@ fn a_refusal_set_is_one_table_block_per_refusal() {
     assert_eq!(exit, Exit::Refused);
     assert_eq!(stdout, "");
     insta::assert_snapshot!("table", stderr);
+}
+
+/// One run refusal: its code, its row and its filled detail and object.
+type RunSample = (Code, Option<&'static Row>, Option<(String, Option<String>)>);
+
+/// One sample of each run refusal whose code's detail the catalogue fills.
+fn run_samples() -> Vec<RunSample> {
+    fn sample(code: Code, failure: &impl Detailed) -> RunSample {
+        (
+            code,
+            refusal::row(failure),
+            refusal::detailed(code, failure),
+        )
+    }
+    let admissions = [
+        AdmissionRefusal::Pool {
+            family: Family::Dpcon,
+            draw: 32,
+            headroom: 10,
+        },
+        AdmissionRefusal::GlobalPool {
+            family: Family::Dpbp,
+            draw: 2,
+            headroom: 1,
+        },
+        AdmissionRefusal::Fdb {
+            draw: 4,
+            headroom: 3,
+        },
+    ];
+    let held = |planned_peer| WireHeldRefusal {
+        end: WireEnd {
+            dpni: DpniId::new(3),
+            container: DprcId::ROOT,
+        },
+        observed_peer: ObjectRef::new(Family::Dpni, 9),
+        planned_peer,
+    };
+    let rebuild = RebuildRefusal {
+        port: DpmacId::new(4),
+        dpni: DpniId::new(1),
+        diff: vec![ObservationDiff {
+            field: "num_queues",
+            desired: "NumQueues(16)".to_owned(),
+            observed: "NumQueues(1)".to_owned(),
+        }],
+    };
+    let drift = PopulationOutcome::DriftRefused {
+        label: "router".into(),
+        cause: DriftCause::RebindDeclined,
+        residue: ChildDeferredVisibility::new("router".into(), DprcId::new(2)),
+    };
+    let unobservable = DemuxOutcome::Unobservable {
+        labels: vec!["up0".into()],
+    };
+    let mut out: Vec<_> = admissions.iter().map(|a| sample(a.code(), a)).collect();
+    for wire in [held(Some(ObjectRef::new(Family::Dpni, 4))), held(None)] {
+        out.push(sample(wire.code(), &wire));
+    }
+    out.push(sample(rebuild.code(), &rebuild));
+    out.push(sample(drift.codes()[0], &drift));
+    out.push(sample(unobservable.codes()[0], &unobservable));
+    out.extend(disruption_samples());
+    out
+}
+
+/// The disruption refusal of every pass, needing disruptive where the run allows hitless.
+fn disruption_samples() -> Vec<RunSample> {
+    let (headline, allowed) = (Class::Disruptive, Class::Hitless);
+    vec![
+        sample_of(&PoolOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&Outcome::DisruptionRefused { headline, allowed }),
+        sample_of(&ContainerOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&PopulationOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&LinkOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&SwitchOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&DemuxOutcome::DisruptionRefused { headline, allowed }),
+        sample_of(&PruneOutcome::DisruptionRefused {
+            headline,
+            allowed,
+            items: BTreeMap::new(),
+        }),
+        sample_of(&FamilyPruneOutcome::DisruptionRefused {
+            family: Family::Dpsw,
+            headline,
+            allowed,
+            candidates: vec![ObjectRef::new(Family::Dpsw, 2)],
+        }),
+        sample_of(&RootDpniPruneOutcome::DisruptionRefused {
+            headline,
+            allowed,
+            candidates: vec![DpniId::new(5)],
+        }),
+    ]
+}
+
+/// The sample of a failure whose first code is its refusal's.
+fn sample_of<F: Codes + Detailed>(failure: &F) -> RunSample {
+    let code = failure.codes()[0];
+    (
+        code,
+        refusal::row(failure),
+        refusal::detailed(code, failure),
+    )
+}
+
+#[test]
+fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
+    let mut codes = BTreeSet::new();
+    for (code, row, filled) in run_samples() {
+        let row = row.unwrap();
+        let detail = code.entry().detail.as_deref().unwrap();
+        let found = problems(detail, row);
+        assert!(found.is_empty(), "{found:?}");
+        let (detail, object) = filled.unwrap();
+        for line in [Some(detail), object].into_iter().flatten() {
+            assert!(!line.contains(['{', '}', '(', ')']), "{line}");
+            assert!(line.bytes().all(|b| (b' '..=b'~').contains(&b)), "{line}");
+        }
+        codes.insert(code.to_string());
+    }
+    let expected = [
+        "E0200", "E0201", "E0202", "E0300", "E0301", "E0410", "E0414", "E0504",
+    ];
+    assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
+}
+
+#[test]
+fn a_run_refusal_reads_its_catalogue_sentence() {
+    let filled: Vec<String> = run_samples()
+        .into_iter()
+        .map(|(_, _, filled)| filled.unwrap().0)
+        .collect();
+    assert_eq!(
+        filled,
+        [
+            "the dpcon pool of the container has 10 free, and the run needs 32",
+            "the board-wide dpbp pool has 1 free, and the run needs 2",
+            "the board has 3 switch forwarding tables free, and the run needs 4",
+            "dpni.3 is connected to dpni.9, but the intent wires it to dpni.4",
+            "dpni.3 is connected to dpni.9, but the intent wires it to a peer not yet created",
+            "dpni.1 on dpmac.4 read back different from the plan in num_queues",
+            "container router holds objects added after it was handed to its consumer; they \
+             stay hidden until a rebind, which --allow=disruptive allows",
+            "shared uplink up0 could not be read back, so the run judged nothing for it",
+        ]
+        .into_iter()
+        .chain(std::iter::repeat_n(
+            "the plan needs class disruptive, but the run allows only up to hitless; \
+             --allow=disruptive allows it",
+            10
+        ))
+        .collect::<Vec<_>>()
+    );
 }

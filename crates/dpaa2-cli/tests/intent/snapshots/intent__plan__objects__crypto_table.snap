@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/plan/objects.rs
 expression: "table(reference, &file, &[])"
 ---
-plan: 0 changes
+plan: disruptive
 backend: ledger
 on_failure: rollback
 changes: none

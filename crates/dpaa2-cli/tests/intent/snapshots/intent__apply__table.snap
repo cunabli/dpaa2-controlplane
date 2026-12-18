@@ -1,0 +1,86 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/mod.rs
+expression: stdout
+---
+apply: converged
+backend: ledger
+allow: disruptive
+on_failure: rollback
+changes: 71
+  ACTION   OBJECT     PEER     IN
+  create   dpmcp.144  -        dprc.1
+  create   dpmcp.145  -        dprc.1
+  create   dpmcp.146  -        dprc.1
+  create   dpmcp.147  -        dprc.1
+  create   dpmcp.148  -        dprc.1
+  create   dpmcp.149  -        dprc.1
+  create   dpmcp.150  -        dprc.1
+  create   dpmcp.151  -        dprc.1
+  create   dpmcp.152  -        dprc.1
+  create   dpmcp.153  -        dprc.1
+  create   dpmcp.154  -        dprc.1
+  create   dpmcp.155  -        dprc.1
+  create   dpmcp.156  -        dprc.1
+  create   dpmcp.157  -        dprc.1
+  create   dpmcp.158  -        dprc.1
+  create   dpmcp.159  -        dprc.1
+  create   dpmcp.160  -        dprc.1
+  create   dpmcp.161  -        dprc.1
+  create   dpbp.162   -        dprc.1
+  create   dpbp.163   -        dprc.1
+  create   dpcon.164  -        dprc.1
+  create   dpcon.165  -        dprc.1
+  create   dpcon.166  -        dprc.1
+  create   dpcon.167  -        dprc.1
+  create   dpcon.168  -        dprc.1
+  create   dpcon.169  -        dprc.1
+  create   dpcon.170  -        dprc.1
+  create   dpcon.171  -        dprc.1
+  create   dpcon.172  -        dprc.1
+  create   dpcon.173  -        dprc.1
+  create   dpcon.174  -        dprc.1
+  create   dpcon.175  -        dprc.1
+  create   dpcon.176  -        dprc.1
+  create   dpcon.177  -        dprc.1
+  create   dpcon.178  -        dprc.1
+  create   dpcon.179  -        dprc.1
+  create   dpcon.180  -        dprc.1
+  create   dpcon.181  -        dprc.1
+  create   dpcon.182  -        dprc.1
+  create   dpcon.183  -        dprc.1
+  create   dpcon.184  -        dprc.1
+  create   dpcon.185  -        dprc.1
+  create   dpcon.186  -        dprc.1
+  create   dpcon.187  -        dprc.1
+  create   dpcon.188  -        dprc.1
+  create   dpcon.189  -        dprc.1
+  create   dpcon.190  -        dprc.1
+  create   dpcon.191  -        dprc.1
+  create   dpcon.192  -        dprc.1
+  create   dpcon.193  -        dprc.1
+  create   dpcon.194  -        dprc.1
+  create   dpcon.195  -        dprc.1
+  create   dpio.196   -        dprc.1
+  create   dpio.197   -        dprc.1
+  create   dpio.198   -        dprc.1
+  create   dpio.199   -        dprc.1
+  create   dpio.200   -        dprc.1
+  create   dpio.201   -        dprc.1
+  create   dpio.202   -        dprc.1
+  create   dpio.203   -        dprc.1
+  create   dpio.204   -        dprc.1
+  create   dpio.205   -        dprc.1
+  create   dpio.206   -        dprc.1
+  create   dpio.207   -        dprc.1
+  create   dpio.208   -        dprc.1
+  create   dpio.209   -        dprc.1
+  create   dpio.210   -        dprc.1
+  create   dpio.211   -        dprc.1
+  create   dpni.1     -        dprc.1
+  connect  dpni.1     dpmac.4  dprc.1
+  bind     dpni.1     -        -
+ports: 1
+  PORT  OBJECT  INTERFACE  RENAME_WITH
+  lan0  dpni.1  eth1       dpaa2ctl systemd service apply
+prune: none
+clean_on_reboot: none

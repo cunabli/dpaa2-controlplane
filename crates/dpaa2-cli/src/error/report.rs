@@ -10,8 +10,9 @@ use dpaa2_api::intent::refuse::Refusal;
 
 use super::exit::Exit;
 use super::mapping::{Code, Coded};
-use super::refusal;
+use super::refusal::{self, Detailed};
 use crate::report::color::{self, Tone};
+use crate::report::journal::Unwind;
 use crate::report::table::{self, printable};
 use crate::report::{self, Format, Report};
 
@@ -35,6 +36,16 @@ impl Reason {
             detail: detail.to_string(),
             object: None,
             firmware_status: None,
+        }
+    }
+
+    /// The same reason under `code`, keeping its detail, object and firmware status.
+    #[must_use]
+    pub fn coded(self, code: Code) -> Self {
+        Self {
+            code,
+            name: code.entry().title.as_str(),
+            ..self
         }
     }
 
@@ -69,8 +80,16 @@ impl From<&Error> for Reason {
 /// know reports its code's summary.
 impl From<&Refusal> for Reason {
     fn from(refusal: &Refusal) -> Self {
-        let code = refusal.code();
-        match refusal::filled(refusal) {
+        Self::of(refusal.code(), refusal)
+    }
+}
+
+impl Reason {
+    /// The reason `code` gives `failure`: its catalogue detail filled from the failure's
+    /// values, about the object its row names; the code's summary when there is no detail.
+    #[must_use]
+    pub fn of(code: Code, failure: &impl Detailed) -> Self {
+        match refusal::detailed(code, failure) {
             Some((detail, object)) => Self {
                 object,
                 ..Self::new(code, detail)
@@ -80,17 +99,23 @@ impl From<&Refusal> for Reason {
     }
 }
 
-/// Why a command failed: one reason or more, never none.
+/// Why a command failed: one reason or more, never none; a run that failed while acting also
+/// says what it undid and what remains.
 #[derive(serde::Serialize, Debug)]
 pub struct ErrorReport {
     errors: Vec<Reason>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    unwind: Option<Unwind>,
 }
 
 impl ErrorReport {
     /// The report of `reasons`, or none when there is no reason.
     pub fn new(reasons: impl IntoIterator<Item = Reason>) -> Option<Self> {
         let errors: Vec<Reason> = reasons.into_iter().collect();
-        (!errors.is_empty()).then_some(Self { errors })
+        (!errors.is_empty()).then_some(Self {
+            errors,
+            unwind: None,
+        })
     }
 }
 
@@ -98,6 +123,7 @@ impl From<Reason> for ErrorReport {
     fn from(reason: Reason) -> Self {
         Self {
             errors: vec![reason],
+            unwind: None,
         }
     }
 }
@@ -106,12 +132,16 @@ impl From<&Error> for ErrorReport {
     fn from(error: &Error) -> Self {
         Self {
             errors: vec![Reason::from(error)],
+            unwind: None,
         }
     }
 }
 
 /// The table form is one block per reason: `error[CODE]: name: detail`, then the object, if
-/// any, one level in. The `error[CODE]` prefix is red and bold when `color` is on.
+/// any, one level in; then the `undone` and `remains` sections of a run that acted. The
+/// `error[CODE]` prefix is red and bold when `color` is on.
+///
+/// `error-line = "error[" code "]: " name ": " detail LF`
 impl Report for ErrorReport {
     const KIND: &'static str = "error";
     const SCHEMA_VERSION: u32 = 1;
@@ -128,6 +158,9 @@ impl Report for ErrorReport {
             if let Some(object) = &reason.object {
                 table::line(out, 1, "object", object, Tone::Plain, color);
             }
+        }
+        if let Some(unwind) = &self.unwind {
+            unwind.write(color, out);
         }
     }
 }
@@ -163,6 +196,14 @@ impl Failure {
             report,
             exit: Exit::Failed,
         }
+    }
+
+    /// The same failure after the run acted: it says what was undone and what remains.
+    #[must_use]
+    pub fn acted(mut self, unwind: Unwind) -> Self {
+        self.report.unwind = Some(unwind);
+        self.exit = Exit::Failed;
+        self
     }
 
     /// Writes the report, in JSON on `stdout` or as a table on `stderr` colored when `color` is

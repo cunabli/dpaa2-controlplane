@@ -348,7 +348,7 @@ fn drifted_demux() -> FakeBackend {
 }
 
 /// The demux reads back without its method.
-fn unreadable_demux() -> FakeBackend {
+pub fn unreadable_demux() -> FakeBackend {
     demux_made(|cfg, peers| DpdmuxDetail {
         method: None,
         ..read_back(cfg, peers)

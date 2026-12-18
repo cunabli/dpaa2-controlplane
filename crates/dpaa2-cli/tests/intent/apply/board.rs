@@ -1,0 +1,286 @@
+//! One fake board both sides of a seat share, and that outlives a run, so a run acts on what
+//! the kernel side reads and a second run sees what the first one made (nested-cli task 3.3).
+
+use std::collections::BTreeMap;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::inventory::Inventory;
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::DpdmuxCfg;
+use dpaa2_api::families::dpio::{DpioCfg, Priorities};
+use dpaa2_api::families::dpmac::{CarrierSource, DpmacObservation};
+use dpaa2_api::families::dpni::{DpniCfg, LinkState};
+use dpaa2_api::families::dprc;
+use dpaa2_api::families::dpseci::DpseciCfg;
+use dpaa2_api::families::dpsw::DpswCfg;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
+use dpaa2_api::plan::dprc::ObservedContainer;
+use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
+use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_trace::{Capture, CaptureSource, SharedExporter};
+
+/// The board a test keeps: each seat hands out the same fake on both sides.
+#[derive(Clone)]
+pub struct Kept(pub Rc<FakeBackend>);
+
+impl Kept {
+    pub fn new(board: FakeBackend) -> Self {
+        Self(Rc::new(board))
+    }
+}
+
+impl BoardProvider for Kept {
+    fn seat<V: BoardVisitor>(
+        &self,
+        _container: &str,
+        _southbound: SouthboundArg,
+        _exporter: Option<SharedExporter>,
+        visitor: V,
+    ) -> Result<ExitCode, SeatFailure> {
+        visitor
+            .visit(Shared(Rc::clone(&self.0)), Shared(Rc::clone(&self.0)))
+            .map_err(SeatFailure::Command)
+    }
+}
+
+/// One side of a seat on the kept board; every call goes to the one fake.
+pub struct Shared(Rc<FakeBackend>);
+
+impl McControl for Shared {
+    fn observe_pool(
+        &self,
+        container: Option<DprcId>,
+        family: Family,
+    ) -> Result<Vec<ObservedPoolObject>, Error> {
+        self.0.observe_pool(container, family)
+    }
+
+    fn dprc_get_connection(&self, dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
+        self.0.dprc_get_connection(dpni)
+    }
+
+    fn observe_containers(&self) -> Result<BTreeMap<DprcId, ObservedContainer>, Error> {
+        self.0.observe_containers()
+    }
+
+    fn observe(&self) -> Result<ObservedTopology, Error> {
+        self.0.observe()
+    }
+    fn read_inventory(&self) -> Result<Inventory, Error> {
+        self.0.read_inventory()
+    }
+    fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
+        self.0.observe_dpmac(dpmac)
+    }
+    fn observe_dpseci(&self, container: DprcId, dpseci: ObjectRef) -> Result<DpseciDetail, Error> {
+        self.0.observe_dpseci(container, dpseci)
+    }
+    fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
+        self.0.create_dpni(label, cfg)
+    }
+    fn create_dpni_in(
+        &self,
+        container: DprcId,
+        cfg: &DpniCfg,
+        label: &ConstructName,
+    ) -> Result<DpniId, Error> {
+        self.0.create_dpni_in(container, cfg, label)
+    }
+    fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
+        self.0.connect(dpni, dpmac)
+    }
+    fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
+        self.0.dprc_connect(ancestor, dpni, peer)
+    }
+    fn dpni_get_link_state(&self, dpni: DpniId) -> Result<LinkState, Error> {
+        self.0.dpni_get_link_state(dpni)
+    }
+    fn set_mac(&self, dpni: DpniId, mac: MacAddr) -> Result<(), Error> {
+        self.0.set_mac(dpni, mac)
+    }
+    fn set_label(&self, dpni: DpniId, label: &ConstructName) -> Result<(), Error> {
+        self.0.set_label(dpni, label)
+    }
+    fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
+        self.0.dprc_disconnect(ancestor, dpni)
+    }
+    fn destroy(&self, dpni: DpniId) -> Result<(), Error> {
+        self.0.destroy(dpni)
+    }
+    fn observe_container(&self, id: DprcId) -> Result<Option<ObservedContainer>, Error> {
+        self.0.observe_container(id)
+    }
+    fn dprc_create(
+        &self,
+        parent: DprcId,
+        options: dprc::Options,
+        label: &ConstructName,
+    ) -> Result<DprcId, Error> {
+        self.0.dprc_create(parent, options, label)
+    }
+    fn dprc_destroy(&self, container: DprcId) -> Result<(), Error> {
+        self.0.dprc_destroy(container)
+    }
+    fn dprc_assign(
+        &self,
+        container: DprcId,
+        object: ObjectRef,
+        child: Option<DprcId>,
+        plugged: Option<bool>,
+    ) -> Result<(), Error> {
+        self.0.dprc_assign(container, object, child, plugged)
+    }
+    fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
+        self.0.dprc_unassign(parent, child, object)
+    }
+    fn dprc_set_label(&self, container: DprcId, label: &ConstructName) -> Result<(), Error> {
+        self.0.dprc_set_label(container, label)
+    }
+    fn dprc_set_locked(&self, child: DprcId, locked: bool) -> Result<(), Error> {
+        self.0.dprc_set_locked(child, locked)
+    }
+    fn dpbp_create(
+        &self,
+        container: Option<DprcId>,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.dpbp_create(container, label)
+    }
+    fn dpmcp_create(
+        &self,
+        container: Option<DprcId>,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.dpmcp_create(container, label)
+    }
+    fn dpcon_create(
+        &self,
+        container: Option<DprcId>,
+        priorities: Priorities,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.dpcon_create(container, priorities, label)
+    }
+    fn dpio_create(
+        &self,
+        container: Option<DprcId>,
+        cfg: DpioCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.dpio_create(container, cfg, label)
+    }
+    fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
+        self.0.pool_destroy(object)
+    }
+    fn create_dpseci_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpseciCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.create_dpseci_in(container, cfg, label)
+    }
+    fn destroy_dpseci(&self, container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
+        self.0.destroy_dpseci(container, dpseci)
+    }
+    fn observe_dpsw(&self, container: DprcId, dpsw: ObjectRef) -> Result<DpswDetail, Error> {
+        self.0.observe_dpsw(container, dpsw)
+    }
+    fn create_dpsw_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpswCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.create_dpsw_in(container, cfg, label)
+    }
+    fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
+        self.0.destroy_dpsw(container, dpsw)
+    }
+    fn create_dpdmux_in(
+        &self,
+        container: Option<DprcId>,
+        cfg: &DpdmuxCfg,
+        label: &ConstructName,
+    ) -> Result<ObjectRef, Error> {
+        self.0.create_dpdmux_in(container, cfg, label)
+    }
+    fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
+        self.0.destroy_dpdmux(container, dpdmux)
+    }
+    fn observe_dpdmux(&self, container: DprcId, dpdmux: ObjectRef) -> Result<DpdmuxDetail, Error> {
+        self.0.observe_dpdmux(container, dpdmux)
+    }
+    fn connect_switch_port(
+        &self,
+        ancestor: DprcId,
+        dpsw: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.0.connect_switch_port(ancestor, dpsw, ifx, peer)
+    }
+    fn connect_demux_port(
+        &self,
+        ancestor: DprcId,
+        dpdmux: ObjectRef,
+        ifx: u32,
+        peer: ObjectRef,
+    ) -> Result<(), Error> {
+        self.0.connect_demux_port(ancestor, dpdmux, ifx, peer)
+    }
+}
+
+impl KernelControl for Shared {
+    fn bind(&self, dpni: DpniId) -> Result<(), Error> {
+        self.0.bind(dpni)
+    }
+    fn unbind(&self, dpni: DpniId) -> Result<(), Error> {
+        self.0.unbind(dpni)
+    }
+    fn netdev_of(&self, dpni: DpniId) -> Result<Option<String>, Error> {
+        self.0.netdev_of(dpni)
+    }
+    fn carrier(&self, source: CarrierSource) -> Result<Option<bool>, Error> {
+        self.0.carrier(source)
+    }
+    fn dpni_driver(&self, dpni: DpniId) -> Result<Option<RawDriver>, Error> {
+        self.0.dpni_driver(dpni)
+    }
+    fn vfio_set_override(&self, dprc: DprcId) -> Result<(), Error> {
+        self.0.vfio_set_override(dprc)
+    }
+    fn vfio_bind(&self, dprc: DprcId) -> Result<(), Error> {
+        self.0.vfio_bind(dprc)
+    }
+    fn dprc_kernel_bind(&self, dprc: DprcId) -> Result<(), Error> {
+        self.0.dprc_kernel_bind(dprc)
+    }
+    fn vfio_unbind(&self, dprc: DprcId) -> Result<(), Error> {
+        self.0.vfio_unbind(dprc)
+    }
+    fn bound_driver(&self, dprc: DprcId) -> Result<Option<RawDriver>, Error> {
+        self.0.bound_driver(dprc)
+    }
+    fn driver_override(&self, dprc: DprcId) -> Result<Option<String>, Error> {
+        self.0.driver_override(dprc)
+    }
+    fn iommu_group(&self, dprc: DprcId) -> Result<Option<u32>, Error> {
+        self.0.iommu_group(dprc)
+    }
+    fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
+        self.0.unbind_current(object)
+    }
+}
+
+impl CaptureSource for Shared {
+    fn drain_captures(&self) -> Vec<Capture> {
+        self.0.drain_captures()
+    }
+}

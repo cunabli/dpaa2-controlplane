@@ -6,6 +6,7 @@
 
 pub mod cell;
 pub mod color;
+pub mod journal;
 mod json;
 pub mod table;
 

@@ -1,0 +1,645 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/failures.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0501",
+      "name": "run-rolled-back",
+      "detail": "backend failure: the child DPRC for `router` was denied: permission gap: the spawn option is withheld",
+      "object": "router",
+      "firmware_status": null
+    }
+  ],
+  "undone": [
+    {
+      "action": "bind",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.2"
+      },
+      "peer": null,
+      "in": null
+    },
+    {
+      "action": "connect",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.2"
+      },
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.5"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.2"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    }
+  ],
+  "remains": [
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.247"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.246"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.245"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.244"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.243"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.242"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.241"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.240"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.239"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.238"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.237"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.236"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.235"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.234"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.233"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.232"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.231"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.230"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.229"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.228"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.227"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.226"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.225"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.224"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.223"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.222"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.221"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.220"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.219"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.218"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.217"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.216"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpbp",
+        "label": null,
+        "interface": null,
+        "id": "dpbp.215"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpbp",
+        "label": null,
+        "interface": null,
+        "id": "dpbp.214"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.213"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.212"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+//! A run that fails while acting: exit 4 with the error report, what was undone and what remains
+//! (nested-cli task 3.3). Carries what the flat rollback tests assert onto the command.
+
+use dpaa2_api::contract::McControl;
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_cli::error::exit::Exit;
+
+use super::super::plan::wiring::{SHARED_UPLINK, unreadable_demux};
+use super::board::Kept;
+use super::{ONE_PORT, WITH_ROUTER, apply, fresh, json, with_ports};
+
+const DISRUPTIVE: &[&str] = &["--allow", "disruptive"];
+
+/// A board whose container create is refused for a missing permission: the run grows the root
+/// pools and makes the kernel port first, then fails.
+fn denied() -> Kept {
+    Kept::new(fresh().with_dprc_create_refusal(Error::McStatus { status: 0x6 }))
+}
+
+/// The lines of a section, its head included, up to the next section.
+fn section<'a>(text: &'a str, head: &str) -> Vec<&'a str> {
+    let mut lines = text.lines().skip_while(|line| !line.starts_with(head));
+    let first = lines.next().into_iter();
+    first
+        .chain(lines.take_while(|line| line.starts_with(' ')))
+        .collect()
+}
+
+#[test]
+fn a_rollback_names_what_it_undid_and_what_remains() {
+    let board = denied();
+    let (code, stdout, stderr) = apply(&board, "table", WITH_ROUTER, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.starts_with("error[E0501]: run-rolled-back: backend failure: "),
+        "{stderr}"
+    );
+    assert_eq!(
+        section(&stderr, "undone:"),
+        [
+            "undone: 3",
+            "  ACTION   OBJECT  PEER     IN",
+            "  bind     dpni.1  -        -",
+            "  connect  dpni.1  dpmac.4  dprc.1",
+            "  create   dpni.1  -        dprc.1",
+        ]
+    );
+    let remains = section(&stderr, "remains:");
+    assert!(remains[0].starts_with("remains: "), "{stderr}");
+    assert!(
+        remains[2..]
+            .iter()
+            .all(|line| line.starts_with("  clean-on-reboot  create  ")),
+        "{stderr}"
+    );
+    // The undone dpni is gone from the board.
+    assert_eq!(board.0.observe().unwrap().dpnis, []);
+
+    let (code, stdout, _) = apply(&denied(), "json", WITH_ROUTER, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    let document = json(&stdout);
+    assert_eq!(document["kind"], "error");
+    assert_eq!(document["errors"][0]["code"], "E0501");
+    assert_eq!(document["errors"][0]["object"], "router");
+    assert_eq!(document["undone"].as_array().unwrap().len(), 3);
+    assert_eq!(document["undone"][0]["action"], "bind");
+    assert_eq!(document["remains"][0]["state"], "clean-on-reboot");
+}
+
+#[test]
+fn an_abort_leaves_every_act_standing() {
+    let board = denied();
+    let options = ["--allow", "disruptive", "--on-failure", "abort"];
+    let (code, _, stderr) = apply(&board, "table", WITH_ROUTER, &options);
+    assert_eq!(code, Exit::Failed);
+    assert!(
+        stderr.starts_with("error[E0502]: run-aborted: "),
+        "{stderr}"
+    );
+    assert!(stderr.contains("\nundone: none\nremains: "), "{stderr}");
+    let remains = section(&stderr, "remains:");
+    assert!(
+        remains[2..]
+            .iter()
+            .all(|line| line.starts_with("  standing  ")),
+        "{stderr}"
+    );
+    assert_eq!(
+        remains
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["standing", "bind", "dpni.1", "-", "-"]
+    );
+    // Nothing was undone: the dpni stands for the next run.
+    assert_eq!(board.0.observe().unwrap().dpnis.len(), 1);
+}
+
+#[test]
+fn an_overcommit_is_named_apart_from_its_rollback() {
+    let board = Kept::new(fresh().with_global_pool(Family::Dpbp, 1));
+    let (code, _, stderr) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    assert!(
+        stderr
+            .starts_with("error[E0500]: mid-run-overcommit: MC command refused with status 0x08\n"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("\nundone: none\nremains: "), "{stderr}");
+    let (_, stdout, _) = apply(
+        &Kept::new(fresh().with_global_pool(Family::Dpbp, 1)),
+        "json",
+        ONE_PORT,
+        DISRUPTIVE,
+    );
+    let document = json(&stdout);
+    assert_eq!(document["errors"][0]["firmware_status"], 8);
+    assert_eq!(document["undone"], serde_json::json!([]));
+}
+
+#[test]
+fn a_failure_before_any_act_has_nothing_to_undo() {
+    let board = Kept::new(fresh().with_global_pool(Family::Dpmcp, 0));
+    let (code, stdout, _) = apply(&board, "json", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    let document = json(&stdout);
+    assert_eq!(document["errors"][0]["code"], "E0500");
+    assert_eq!(document["undone"], serde_json::json!([]));
+    assert_eq!(document["remains"], serde_json::json!([]));
+}
+
+#[test]
+fn a_late_run_names_the_ports_that_did_not_converge() {
+    let board = Kept::new(fresh().with_bind_latency(1000));
+    let options = ["--allow", "disruptive", "--deadline", "0"];
+    let (code, _, stderr) = apply(&board, "table", ONE_PORT, &options);
+    assert_eq!(code, Exit::Failed);
+    assert!(
+        stderr.contains("error[E0503]: deadline-exceeded: The run did not converge before its deadline.\n  object: dpmac.4\nundone: none\nremains: "),
+        "{stderr}"
+    );
+    let (_, stdout, _) = apply(
+        &Kept::new(fresh().with_bind_latency(1000)),
+        "json",
+        ONE_PORT,
+        &options,
+    );
+    let document = json(&stdout);
+    assert_eq!(document["errors"][0]["object"], "dpmac.4");
+    assert_eq!(document["remains"][0]["state"], "standing");
+}
+
+#[test]
+fn a_refusal_after_acts_leaves_them_standing() {
+    let board = Kept::new(fresh().with_readback_drift());
+    let (code, _, stderr) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    assert!(
+        stderr.contains("error[E0504]: same-run-rebuild-refused: dpni.1 on dpmac.4 read back different from the plan in num_queues\n  object: dpni.1\nundone: none\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("\n  standing  connect  dpni.1     dpmac.4  dprc.1\n"),
+        "{stderr}"
+    );
+}
+
+/// A run on a converged board that adds a kernel port and a router: only this run's acts are
+/// undone or left.
+#[test]
+fn a_later_run_unwinds_only_its_own_acts() {
+    let board = denied();
+    let (code, _, _) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Done);
+    let text = format!(
+        "{WITH_ROUTER}[port.lan1]\ndpmac = \"dpmac.5\"\nrate = 25000\ntenant = \"kernel\"\n"
+    );
+    let (code, stdout, stderr) = apply(&board, "table", &text, DISRUPTIVE);
+    assert_eq!((code, stdout.as_str()), (Exit::Failed, ""));
+    assert!(!stderr.contains("dpni.1"), "{stderr}");
+    snapshot!("rolled_back_table", stderr);
+    // The first run's port stands; this run's is gone.
+    let dpnis = board.0.observe().unwrap().dpnis;
+    assert_eq!(
+        dpnis
+            .iter()
+            .map(|dpni| dpni.id.to_string())
+            .collect::<Vec<_>>(),
+        ["dpni.1"]
+    );
+    let board = denied();
+    let _ = apply(&board, "table", ONE_PORT, DISRUPTIVE);
+    let (code, stdout, _) = apply(&board, "json", &text, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    snapshot!("rolled_back_json", stdout);
+}
+
+#[test]
+fn an_unreadable_demux_is_named_by_its_shared_uplink() {
+    let board = Kept::new(with_ports(unreadable_demux()));
+    let (code, _, stderr) = apply(&board, "table", SHARED_UPLINK, DISRUPTIVE);
+    assert!(matches!(code, Exit::Refused | Exit::Failed), "{stderr}");
+    assert!(
+        stderr.contains(
+            "error[E0414]: shared-uplink-unobservable: shared uplink up0 could not be read \
+             back, so the run judged nothing for it\n  object: up0\n"
+        ),
+        "{stderr}"
+    );
+}

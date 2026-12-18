@@ -17,7 +17,7 @@ mod changes;
 mod invocation;
 mod objects;
 mod refusals;
-mod wiring;
+pub mod wiring;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -200,8 +200,8 @@ fn rank(class: &serde_json::Value) -> Option<u8> {
     }
 }
 
-/// The worst class the passes judge is the worst class of the rows that carry one, and there is
-/// no worst class without a change.
+/// The worst class the passes judge is the worst class of the rows that carry one, and hitless
+/// when no row carries one.
 pub fn assert_headline_is_the_rows(json: &str) {
     let document: serde_json::Value = serde_json::from_str(json).unwrap();
     let changes = document["changes"].as_array().unwrap();
@@ -211,12 +211,7 @@ pub fn assert_headline_is_the_rows(json: &str) {
         .filter_map(|row| rank(&row["class"]))
         .max();
     let worst = rank(&document["headline"]["worst"]);
-    assert_eq!(document["headline"]["changes"], changes.len());
-    if changes.is_empty() {
-        assert_eq!(worst, None, "{json}");
-    } else {
-        assert_eq!(worst, rows, "{json}");
-    }
+    assert_eq!(worst, Some(rows.unwrap_or(0)), "{json}");
 }
 
 /// Numbers the scratch files of the process-reference check apart.
@@ -248,7 +243,7 @@ pub fn assert_plain_words(text: &str) {
 fn a_plan_reports_a_table() {
     let stdout = table(reference, REFERENCE, &[]);
     assert!(
-        stdout.starts_with("plan: 7 changes, worst disruptive\n"),
+        stdout.starts_with("plan: disruptive\nbackend: ledger\n"),
         "{stdout}"
     );
     snapshot!("table", stdout);

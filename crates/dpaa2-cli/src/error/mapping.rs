@@ -81,7 +81,7 @@ pub fn code_while_acting(error: &Error) -> Code {
 }
 
 /// The code of a failure the table cannot classify.
-const UNCLASSIFIED: Code = Code("E0001");
+pub(crate) const UNCLASSIFIED: Code = Code("E0001");
 
 /// The code of a firmware no-resources refusal while acting, chosen by [`code_while_acting`].
 const MID_RUN_OVERCOMMIT: Code = Code("E0500");
@@ -104,7 +104,8 @@ const RAISED_BY_CONTEXT: [Code; 2] = [UNCLASSIFIED, MID_RUN_OVERCOMMIT];
 ///
 /// A row is `Variant pattern => answer`; the variant is matched as `Self::Variant`, so a
 /// variant the library removed fails the build. The answer is a code (`E0101`), `from x`
-/// (the codes of the carried value `x`), `each x` (one code per element of `x`), or `none`.
+/// (the codes of the carried value `x`), `each x` (one code per element of `x`), a code and a
+/// list (`E0414 x`: that code once per element of `x`), or `none`.
 macro_rules! error_codes {
     (
         $(open $open:path as $covered:ident {
@@ -178,6 +179,7 @@ macro_rules! error_codes {
     (@codes from $binding:ident) => { Codes::codes($binding) };
     (@codes each $binding:ident) => { $binding.iter().map(Coded::code).collect() };
     (@codes $code:ident) => { vec![Code(stringify!($code))] };
+    (@codes $code:ident $binding:ident) => { vec![Code(stringify!($code)); $binding.len()] };
     (@listed none) => { None };
     (@listed from) => { None };
     (@listed each) => { None };
@@ -328,7 +330,7 @@ error_codes! {
         Converged => none,
         DisruptionRefused { .. } => E0300,
         Refused { refusal, .. } => from refusal,
-        Unobservable { .. } => none,
+        Unobservable { labels } => E0414 labels,
     }
     outcome FamilyPruneOutcome {
         Clean { .. } => none,

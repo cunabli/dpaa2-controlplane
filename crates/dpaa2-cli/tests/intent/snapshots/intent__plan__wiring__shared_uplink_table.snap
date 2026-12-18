@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
 expression: stdout
 ---
-plan: 5 changes, worst disruptive
+plan: disruptive
 backend: ledger
 on_failure: rollback
 changes: 5

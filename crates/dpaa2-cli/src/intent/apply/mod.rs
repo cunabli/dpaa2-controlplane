@@ -1,0 +1,286 @@
+//! `dpaa2ctl intent apply`: converges the board to the intent and writes no host file
+//! (nested-cli task 3.3; nested-cli design D13).
+//!
+//! The run is the passes' typed outcome; the report renders it and judges nothing. Each declared
+//! port's kernel interface name is an observation: it never changes the exit.
+
+mod passes;
+mod refusals;
+
+use std::process::ExitCode;
+
+use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::{ObjectRef, Presence};
+use dpaa2_api::families::dpio::SeatDisposition;
+use dpaa2_api::families::pool_lifecycle::PoolDisposition;
+use dpaa2_api::plan::rollback_exec::FailureDisposition;
+use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
+use dpaa2_trace::CaptureSource;
+
+use self::passes::{Converged, Run};
+use super::{Convergence, IntentFile, Route, routes, word};
+use crate::board::{BoardProvider, BoardVisitor};
+use crate::cli::SouthboundArg;
+use crate::context::Context;
+use crate::error::mapping::{Coded, code_while_acting};
+use crate::error::report::{ErrorReport, Failure, Reason};
+use crate::report::JsonOnly;
+use crate::report::cell::{
+    ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe, ObjectName,
+    PruneKind, RenameCommand,
+};
+use crate::report::journal::{Act, Unwind, act};
+
+#[derive(clap::Args, Debug)]
+pub(crate) struct Arguments {
+    #[command(flatten)]
+    file: IntentFile,
+    #[command(flatten)]
+    convergence: Convergence,
+}
+
+crate::report::report! {
+    /// One declared port: its dpni and the name the kernel gives its interface now.
+    record DeclaredPort {
+        port: Label,
+        object: Maybe<ObjectName>,
+        interface: Maybe<InterfaceName>,
+        rename_with: Maybe<RenameCommand>,
+    }
+    /// One undeclared object a prune pass found, and what it did with it.
+    record Pruned {
+        object: ObjectName,
+        kind: PruneKind,
+        disposition: Disposition,
+    }
+    /// Capacity the run leaves above what the intent needs; only a reboot clears it.
+    record Surplus {
+        object: ObjectName,
+        count: i64,
+        r#in: ContainerName,
+    }
+    /// What a converged run did.
+    show Applied("convergence", 1) {
+        #[serde(skip)]
+        headline: ConvergedHeadline,
+        backend: String,
+        allow: String,
+        on_failure: String,
+        deadline: JsonOnly<u64>,
+        changes: Vec<Act>,
+        ports: Vec<DeclaredPort>,
+        prune: Vec<Pruned>,
+        clean_on_reboot: Vec<Surplus>,
+        routes: JsonOnly<Vec<Route>>,
+    }
+}
+
+/// Converges the seated board; a refusal before acting is exit 3, a failure while acting exit 4
+/// with what was undone and what remains.
+pub(crate) fn run<P: BoardProvider>(
+    arguments: &Arguments,
+    context: &mut Context<'_, P>,
+) -> Result<Applied, Failure> {
+    let mut ran = None;
+    let _ = context.seat(Applying {
+        arguments,
+        ran: &mut ran,
+    })?;
+    let run = ran.expect("a seated board runs the passes");
+    let root = context.container.as_str();
+    match run {
+        Run::Converged(converged) => Ok(applied(
+            &converged,
+            arguments,
+            root,
+            word(&context.southbound),
+            context.southbound == SouthboundArg::Restool,
+        )),
+        Run::Refused { failure, standing } if standing.is_empty() => Err(failure),
+        Run::Refused { failure, standing } | Run::Late { failure, standing } => {
+            Err(failure.acted(Unwind::standing(&standing, root)))
+        }
+        Run::Failed { error, disposition } => Err(failed(&error, &disposition, root)),
+    }
+}
+
+/// The passes, run once the board is seated; they leave their outcome in `ran`.
+struct Applying<'a> {
+    arguments: &'a Arguments,
+    ran: &'a mut Option<Run>,
+}
+
+impl BoardVisitor for Applying<'_> {
+    fn visit<M: McControl + CaptureSource, K: KernelControl>(
+        self,
+        mc: M,
+        kernel: K,
+    ) -> Result<ExitCode, Error> {
+        let arguments = self.arguments;
+        *self.ran = Some(passes::converge(
+            mc,
+            kernel,
+            &arguments.file,
+            &arguments.convergence,
+        ));
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// The failure while acting: an overcommit by its own code, any other failure by the policy
+/// that ran; in the error's own words.
+fn failed(error: &Error, disposition: &FailureDisposition, root: &str) -> Failure {
+    let overcommit = code_while_acting(error);
+    let code = if overcommit == error.code() {
+        disposition.code()
+    } else {
+        overcommit
+    };
+    Failure::while_acting(ErrorReport::from(Reason::from(error).coded(code)))
+        .acted(Unwind::of(disposition, root))
+}
+
+fn applied(
+    converged: &Converged,
+    arguments: &Arguments,
+    root: &str,
+    backend: String,
+    forced: bool,
+) -> Applied {
+    let options = &arguments.convergence;
+    Applied {
+        headline: ConvergedHeadline,
+        backend,
+        allow: word(&options.allow),
+        on_failure: word(&options.execution.on_failure),
+        deadline: JsonOnly(options.deadline),
+        changes: converged
+            .journal
+            .iter()
+            .map(|record| act(record, root))
+            .collect(),
+        ports: ports(converged),
+        prune: pruned(converged),
+        clean_on_reboot: surplus(converged, root),
+        routes: JsonOnly(routes(forced)),
+    }
+}
+
+/// Each declared port as observed after the passes. The rename command is named where the
+/// kernel's name differs from the declared one.
+fn ports(converged: &Converged) -> Vec<DeclaredPort> {
+    converged
+        .desired
+        .ports()
+        .iter()
+        .filter(|port| port.presence == Presence::Present)
+        .map(|port| {
+            let dpni = converged.observed.dpni_connected_to(port.dpmac);
+            let kernel_name = dpni.and_then(|dpni| dpni.netdev.clone());
+            let differs = kernel_name
+                .as_deref()
+                .is_some_and(|name| name != port.name.as_str());
+            DeclaredPort {
+                port: Label(port.name.clone()),
+                object: Maybe(dpni.map(|dpni| ObjectName::existing(Family::Dpni, dpni.id))),
+                interface: Maybe(kernel_name.map(InterfaceName)),
+                rename_with: Maybe(differs.then_some(RenameCommand)),
+            }
+        })
+        .collect()
+}
+
+/// What the prune passes report: undeclared containers, then root dpdmux, dpsw and dpni
+/// objects. A pass that pruned destroyed its candidates; one that only reported kept them. A
+/// container outside the fence the tool never touches.
+fn pruned(converged: &Converged) -> Vec<Pruned> {
+    let mut rows = Vec::new();
+    let (items, done) = match &converged.containers {
+        PruneOutcome::ReportOnly { items } => (Some(items), Disposition::Kept),
+        PruneOutcome::Pruned { items } => (Some(items), Disposition::Destroy),
+        _ => (None, Disposition::Kept),
+    };
+    if let Some(items) = items {
+        for (id, item) in items {
+            let disposition = if item.plan.is_some() {
+                done
+            } else {
+                Disposition::Untouched
+            };
+            rows.push(Pruned {
+                object: ObjectName::existing(Family::Dprc, id),
+                kind: PruneKind::from(item.classification.bucket),
+                disposition,
+            });
+        }
+    }
+    let candidate = |object: ObjectName, disposition| Pruned {
+        object,
+        kind: PruneKind::Candidate,
+        disposition,
+    };
+    let objects = |list: &[ObjectRef], disposition| {
+        list.iter()
+            .map(move |object| candidate(ObjectName::existing(object.family(), object), disposition))
+            .collect::<Vec<_>>()
+    };
+    for family in &converged.families {
+        match family {
+            FamilyPruneOutcome::ReportOnly { candidates, .. } => {
+                rows.extend(objects(candidates, Disposition::Kept));
+            }
+            FamilyPruneOutcome::Pruned { pruned, .. } => {
+                rows.extend(objects(pruned, Disposition::Destroy));
+            }
+            _ => {}
+        }
+    }
+    let (dpnis, disposition) = match &converged.root_dpnis {
+        RootDpniPruneOutcome::ReportOnly { candidates } => (candidates.as_slice(), Disposition::Kept),
+        RootDpniPruneOutcome::Pruned { pruned } => (pruned.as_slice(), Disposition::Destroy),
+        _ => (&[][..], Disposition::Kept),
+    };
+    rows.extend(
+        dpnis
+            .iter()
+            .map(|dpni| candidate(ObjectName::existing(Family::Dpni, dpni), disposition)),
+    );
+    rows
+}
+
+/// The capacity above the intent's need that only a reboot clears: each root pool family, the
+/// root dpio seats, then each child's dpio seats. The data counts objects of a family; it
+/// names none.
+fn surplus(converged: &Converged, root: &str) -> Vec<Surplus> {
+    let in_root = ContainerName {
+        id: Some(root.to_owned()),
+        label: None,
+    };
+    let row = |family: Family, count: i64, container: &ContainerName| Surplus {
+        object: ObjectName::Unnamed { family },
+        count,
+        r#in: container.clone(),
+    };
+    let mut rows = Vec::new();
+    for pool in &converged.pools.families {
+        if let PoolDisposition::RebootRequired(residue) = pool.residue() {
+            let count = residue.observed - residue.required;
+            rows.push(row(residue.family.family(), count, &in_root));
+        }
+    }
+    if let SeatDisposition::RebootRequired(residue) = converged.pools.dpio_disposition() {
+        rows.push(row(Family::Dpio, residue.observed - residue.required, &in_root));
+    }
+    for child in &converged.population {
+        if let SeatDisposition::RebootRequired(residue) = child.dpio_disposition() {
+            let container = ContainerName {
+                id: Some(child.child.to_string()),
+                label: Some(child.label.clone()),
+            };
+            rows.push(row(Family::Dpio, residue.observed - residue.required, &container));
+        }
+    }
+    rows
+}

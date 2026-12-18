@@ -359,18 +359,21 @@
         "code": "E0200",
         "name": "container-budget-exceeded",
         "summary": "The run would create more pool objects than the container has free.",
+        "detail": "the {family} pool of the container has {free} free, and the run needs {needed}",
         "explanation": "The tool counted the pool objects the run would create, family by\nfamily (dpbp, dpio, dpcon, dpmcp), and one family's count is larger\nthan the free headroom it observed in the container's pool.\n\nEach create draws one object from that pool. A run that draws past\nthe free headroom would meet the firmware's no-resources refusal part\nway through the run.\n\nThe check runs before any change, so the run was refused and nothing\nwas created. The message names the family, the count the run needs\nand the free headroom."
     },
     "E0201": {
         "code": "E0201",
         "name": "board-budget-exceeded",
         "summary": "The run would create more objects than the board-wide pool has free.",
+        "detail": "the board-wide {family} pool has {free} free, and the run needs {needed}",
         "explanation": "What the run would draw from one of the board's board-wide pools is\nlarger than the free count the Management Complex reports for it.\n\nBesides each container's pool, the Management Complex keeps\nboard-wide pools that every create of some families draws from; a\ndemux draws from the buffer-pool row. These can run short while a\ncontainer still shows headroom, when the hardware side has drained\nthem, and a create past them is refused by the firmware.\n\nThe check runs before any change, so the run was refused and nothing\nwas created. The message names the pool, the draw and the free count."
     },
     "E0202": {
         "code": "E0202",
         "name": "switch-fdb-budget-exceeded",
         "summary": "The run would create more switch forwarding tables than the board has free.",
+        "detail": "the board has {free} switch forwarding tables free, and the run needs {needed}",
         "explanation": "The switch forwarding tables the run would take are more than the\nfree headroom the tool knows of.\n\nEach hardware switch the run creates takes forwarding tables from a\nboard-wide budget. That budget cannot be read from the board, so the\ntool holds a figure measured on the board for it.\n\nThe check runs before any change, so the run was refused and nothing\nwas created. The message names the draw and the headroom."
     },
     "E0203": {
@@ -389,12 +392,14 @@
         "code": "E0300",
         "name": "disruption-not-allowed",
         "summary": "The run would disturb traffic more than the run allows, so nothing was changed.",
+        "detail": "the plan needs class {needed}, but the run allows only up to {allowed}; --allow={needed} allows it",
         "explanation": "Part of the plan needs a higher disruption class than the run was\ngiven.\n\nEvery change the tool plans has a class: hitless, boundary or\ndisruptive. A run acts only up to the class given with `--allow`,\nwhich is hitless by default; disruptive is never implied. Creating or\ndestroying an object, tearing down undeclared objects, and connecting\nor rewiring a link are disruptive.\n\nThe tool changed nothing for the refused part of the plan. The\nmessage names the class the plan needs and the class the run allows."
     },
     "E0301": {
         "code": "E0301",
         "name": "container-rebind-refused",
         "summary": "A container already handed to its consumer needs a rebind the run does not allow.",
+        "detail": "container {container} holds objects added after it was handed to its consumer; they stay hidden until a rebind, which --allow=disruptive allows",
         "explanation": "Objects were added to a container after it was handed to a userspace\nconsumer through VFIO.\n\nThe Management Complex accepts such objects, but they stay invisible\nto the kernel until the container is unbound and bound again. That\nrebind is disruptive, and a run acts only up to the disruption class\nit was given.\n\nThe tool changed nothing for the container; its new objects stay\npending until a run that allows the rebind. The message names the\ncontainer."
     },
     "E0400": {
@@ -461,6 +466,7 @@
         "code": "E0410",
         "name": "link-end-held",
         "summary": "A link end is connected to another peer than the plan names.",
+        "detail": "{object} is connected to {peer}, but the intent wires it to {wanted}",
         "explanation": "One end of a link is already connected on the board to a different\nobject than the intent wires it to.\n\nThe firmware connects two ends only while both are unconnected, so a\nnew connection needs a disconnect first. The tool refuses rather\nthan rewire a live connection silently.\n\nNothing was changed in this pass for the links. The message names\nthe end, the peer it faces now and the planned peer."
     },
     "E0411": {
@@ -480,6 +486,13 @@
         "name": "kernel-container-vfio-bound",
         "summary": "A container meant for the kernel is bound to the userspace driver.",
         "explanation": "A container whose objects the kernel should drive is bound to the\nVFIO driver for userspace instead.\n\nWhile VFIO holds the container, the kernel does not see its network\ninterfaces. The tool never moves a kernel container away from VFIO by\nitself.\n\nThe tool changed nothing for the container, and its interfaces stay\nhidden from the kernel. The message names the container."
+    },
+    "E0414": {
+        "code": "E0414",
+        "name": "shared-uplink-unobservable",
+        "summary": "A shared uplink exists on the board but could not be read back.",
+        "detail": "shared uplink {uplink} could not be read back, so the run judged nothing for it",
+        "explanation": "The demux a shared uplink needs is on the board, but what was read\nback of it lacks a fact the run judges it by: its method, its\ninterface count, or the connection of one of its interfaces. The read\nitself did not fail, and what left the fact out is not known.\n\nJudging such a demux as absent would plan a second one, and judging a\nmissing interface as unconnected would wire it again, so the run\njudges nothing for it.\n\nNothing was sent for that shared uplink. Shared uplinks that read\nback in full were still acted on, and the run stopped before the\nsteps that follow. The message names the shared uplink."
     },
     "E0500": {
         "code": "E0500",
@@ -509,6 +522,7 @@
         "code": "E0504",
         "name": "same-run-rebuild-refused",
         "summary": "A network interface created in this run read back different from plan, and the tool refused to rebuild it.",
+        "detail": "{object} on {port} read back different from the plan in {fields}",
         "explanation": "A port's network interface that this run created read back with\nsettings other than those planned.\n\nDestroying and creating it again within the same run would churn live\nhardware, and repeated churn of a just-created port interface can\ncrash the kernel's link handling. Repeating the rebuild would also\nkeep the run looping.\n\nThe tool stops the run there and changes nothing more for that port.\nThe message names the port, the interface and each setting that\ndiffers, with the planned and the observed value."
     }
 }
