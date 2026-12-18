@@ -8,6 +8,10 @@ use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::refuse::Compiled;
+use dpaa2_api::plan::Class;
+use dpaa2_api::plan::rollback::FailurePolicy;
+use dpaa2_mc::{Backend, LEDGER_PROJECTION};
+use dpaa2_tools::engine::ConvergeConfig;
 use dpaa2_tools::{Gate, GateRefusal};
 
 use crate::error::mapping::Codes;
@@ -18,6 +22,8 @@ crate::commands::commands!(parent:
     Check => check,
     #[command(about = "Show what applying the intent would change; change nothing.")]
     Plan => plan,
+    #[command(about = "Converge the board to the intent; write no host file.")]
+    Apply => apply,
 );
 
 /// The intent file every intent command reads; it is not a global option.
@@ -97,6 +103,85 @@ pub(crate) enum OnFailure {
     Rollback,
     #[value(help = "Stop the run and leave the executed prefix standing for the next run")]
     Abort,
+}
+
+impl From<OnFailure> for FailurePolicy {
+    fn from(choice: OnFailure) -> Self {
+        match choice {
+            OnFailure::Rollback => Self::Rollback,
+            OnFailure::Abort => Self::Abort,
+        }
+    }
+}
+
+/// The options of a command that converges the board; `systemd service apply` takes the same
+/// (nested-cli design D13).
+#[derive(clap::Args, Debug)]
+pub(crate) struct Convergence {
+    #[command(flatten)]
+    execution: Execution,
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = Allow::Hitless,
+        help = "Maximum disruption class the run may act on; a plan whose worst class is above \
+                it is refused, changing nothing. Disruptive is never implied"
+    )]
+    allow: Allow,
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        default_value_t = ConvergeConfig::default().deadline.as_secs(),
+        help = "Overall time budget for the ports to converge, in seconds"
+    )]
+    deadline: u64,
+}
+
+/// The highest disruption class a run may act on.
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
+pub(crate) enum Allow {
+    #[default]
+    #[value(help = "Only relabels and attribute asserts (the default)")]
+    Hitless,
+    #[value(help = "Also a change that renames a held interface")]
+    Boundary,
+    #[value(help = "Also creating, destroying, connecting and rewiring objects")]
+    Disruptive,
+}
+
+impl From<Allow> for Class {
+    fn from(choice: Allow) -> Self {
+        match choice {
+            Allow::Hitless => Self::Hitless,
+            Allow::Boundary => Self::Boundary,
+            Allow::Disruptive => Self::Disruptive,
+        }
+    }
+}
+
+/// The backend one family's commands take this run.
+#[derive(serde::Serialize, Debug)]
+pub struct Route {
+    /// The family.
+    pub family: &'static str,
+    /// `restool` or `portal`.
+    pub backend: &'static str,
+}
+
+/// Each family with the backend its commands take: the ledger's, or restool for every family
+/// when the invocation forces it.
+fn routes(forced: bool) -> Vec<Route> {
+    LEDGER_PROJECTION
+        .iter()
+        .map(|&(family, backend)| Route {
+            family: family.as_str(),
+            backend: if forced || backend == Backend::Restool {
+                "restool"
+            } else {
+                "portal"
+            },
+        })
+        .collect()
 }
 
 /// The word an option value is given as.

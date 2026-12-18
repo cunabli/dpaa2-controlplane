@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/plan/budgets.rs
 expression: "table(converged_child, REFERENCE, &[])"
 ---
-plan: 7 changes, worst disruptive
+plan: disruptive
 backend: ledger
 on_failure: rollback
 changes: 7

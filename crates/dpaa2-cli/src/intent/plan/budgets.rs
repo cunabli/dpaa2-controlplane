@@ -13,7 +13,7 @@ use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::capacity::PoolHeadroom;
 use dpaa2_api::plan::dprc::{
-    ConsumerConvergence, ContainerStep, ContainerVerdict, Divergence, FingerprintField, PruneBucket,
+    ConsumerConvergence, ContainerStep, ContainerVerdict, Divergence, FingerprintField,
     PruneItem,
 };
 use dpaa2_api::plan::pool::PoolDrift;
@@ -263,11 +263,7 @@ pub(super) fn undeclared(items: &BTreeMap<DprcId, PruneItem>, prune: bool) -> Ve
         .iter()
         .map(|(id, item)| {
             let classification = &item.classification;
-            let kind = match classification.bucket {
-                PruneBucket::PruneCandidateFull => PruneKind::Candidate,
-                PruneBucket::PruneCandidatePartial => PruneKind::PartialCandidate,
-                PruneBucket::ReportOnly | PruneBucket::Converged => PruneKind::ReportOnly,
-            };
+            let kind = PruneKind::from(classification.bucket);
             let disposition = match (&item.plan, prune) {
                 (Some(_), true) => Disposition::Destroy,
                 (Some(_), false) => Disposition::Kept,

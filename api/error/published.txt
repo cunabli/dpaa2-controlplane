@@ -74,6 +74,7 @@ E0410 link-end-held
 E0411 demux-uplink-held
 E0412 demux-settings-drifted
 E0413 kernel-container-vfio-bound
+E0414 shared-uplink-unobservable
 E0500 mid-run-overcommit
 E0501 run-rolled-back
 E0502 run-aborted

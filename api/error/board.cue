@@ -171,6 +171,7 @@ E0409: {
 E0410: {
 	name:    "link-end-held"
 	summary: "A link end is connected to another peer than the plan names."
+	detail:  "{object} is connected to {peer}, but the intent wires it to {wanted}"
 	explanation: """
 		One end of a link is already connected on the board to a different
 		object than the intent wires it to.
@@ -228,5 +229,25 @@ E0413: {
 
 		The tool changed nothing for the container, and its interfaces stay
 		hidden from the kernel. The message names the container.
+		"""
+}
+
+E0414: {
+	name:    "shared-uplink-unobservable"
+	summary: "A shared uplink exists on the board but could not be read back."
+	detail:  "shared uplink {uplink} could not be read back, so the run judged nothing for it"
+	explanation: """
+		The demux a shared uplink needs is on the board, but what was read
+		back of it lacks a fact the run judges it by: its method, its
+		interface count, or the connection of one of its interfaces. The read
+		itself did not fail, and what left the fact out is not known.
+
+		Judging such a demux as absent would plan a second one, and judging a
+		missing interface as unconnected would wire it again, so the run
+		judges nothing for it.
+
+		Nothing was sent for that shared uplink. Shared uplinks that read
+		back in full were still acted on, and the run stopped before the
+		steps that follow. The message names the shared uplink.
 		"""
 }

@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/refusals.rs
+expression: stderr
+---
+error[E0200]: container-budget-exceeded: the dpcon pool of the container has 10 free, and the run needs 32

@@ -1,0 +1,1169 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/mod.rs
+expression: stdout
+---
+{
+  "kind": "convergence",
+  "schema_version": 1,
+  "backend": "ledger",
+  "allow": "disruptive",
+  "on_failure": "rollback",
+  "deadline": 30,
+  "changes": [
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.144"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.145"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.146"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.147"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.148"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.149"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.150"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.151"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.152"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.153"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.154"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.155"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.156"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.157"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.158"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.159"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.160"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.161"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpbp",
+        "label": null,
+        "interface": null,
+        "id": "dpbp.162"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpbp",
+        "label": null,
+        "interface": null,
+        "id": "dpbp.163"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.164"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.165"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.166"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.167"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.168"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.169"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.170"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.171"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.172"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.173"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.174"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.175"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.176"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.177"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.178"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.179"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.180"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.181"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.182"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.183"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.184"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.185"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.186"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.187"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.188"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.189"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.190"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.191"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.192"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.193"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.194"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpcon",
+        "label": null,
+        "interface": null,
+        "id": "dpcon.195"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.196"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.197"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.198"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.199"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.200"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.201"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.202"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.203"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.204"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.205"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.206"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.207"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.208"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.209"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.210"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpio",
+        "label": null,
+        "interface": null,
+        "id": "dpio.211"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "connect",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "peer": {
+        "tenant": null,
+        "family": "dpmac",
+        "label": null,
+        "interface": null,
+        "id": "dpmac.4"
+      },
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "action": "bind",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "peer": null,
+      "in": null
+    }
+  ],
+  "ports": [
+    {
+      "port": "lan0",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "interface": "eth1",
+      "rename_with": [
+        "dpaa2ctl",
+        "systemd",
+        "service",
+        "apply"
+      ]
+    }
+  ],
+  "prune": [],
+  "clean_on_reboot": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ]
+}

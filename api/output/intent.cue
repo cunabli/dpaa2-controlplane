@@ -14,11 +14,8 @@ package output
 #Plan: {
 	kind:           "plan"
 	schema_version: 1
-	headline: {
-		changes: int & >=0
-		// The worst class the plan's passes judge; null when there is no change.
-		worst: #Class | null
-	}
+	// The worst class the plan's passes judge.
+	headline: worst: #Class
 	// The invocation's backend selection.
 	backend: string
 	// The selected mid-run failure policy.
@@ -101,8 +98,9 @@ package output
 
 #Class: "hitless" | "boundary" | "disruptive"
 
-// One object: by family, label and interface when the run makes it, by board id when the
-// board holds it, by family alone for counted objects no one declares; the rest is null.
+// One object: by family, label and interface when the run makes it, by board id and
+// interface when the board holds it, by family alone for counted objects no one declares;
+// the rest is null.
 // A planned object carries its tenant when the data states it, else null; the others never do.
 #ObjectName: {
 	tenant:    null
@@ -114,7 +112,7 @@ package output
 	tenant:    null
 	family:    string
 	label:     null
-	interface: null
+	interface: int & >=0 | null
 	id:        string
 } | {
 	tenant:    string | null
@@ -243,4 +241,44 @@ package output
 	warning: "unmeasured_combination"
 	tenant:  string
 	rates: [...int]
+}
+
+// What a converged run did.
+#Convergence: {
+	kind:           "convergence"
+	schema_version: 1
+	// The invocation's backend selection.
+	backend: string
+	// The highest disruption class the run was allowed.
+	allow: #Class
+	// The selected mid-run failure policy.
+	on_failure: "rollback" | "abort"
+	// The time budget for the ports to converge, in seconds.
+	deadline: int & >=0
+	// One row per act the run recorded, in order.
+	changes: [...#Act]
+	// Each declared port as observed after the run.
+	ports: [...#Port]
+	// What the prune passes found and did.
+	prune: [...#Pruned]
+	// Capacity above the intent's need that only a reboot clears.
+	clean_on_reboot: [...{object: #ObjectName, count: int & >0, in: #ContainerName}]
+	// The backend each family's commands take this run.
+	routes: [...{family: string, backend: "restool" | "portal"}]
+}
+
+// A declared port: its dpni, the kernel's current name for its interface, and the command
+// that renames it where the two names differ.
+#Port: {
+	port:        string
+	object:      #ObjectName | null
+	interface:   string | null
+	rename_with: ["dpaa2ctl", "systemd", "service", "apply"] | null
+}
+
+// An undeclared object a prune pass found.
+#Pruned: {
+	object:      #ObjectName
+	kind:        "candidate" | "partial-candidate" | "report-only"
+	disposition: "destroy" | "kept" | "untouched"
 }

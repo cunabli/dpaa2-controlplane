@@ -10,11 +10,32 @@ import "cunabli.dev/dpaa2/api/error"
 	schema_version: 1
 }
 
-// Why a command failed: one entry per reason, never none.
+// Why a command failed: one entry per reason, never none. A run that failed while
+// acting also lists what it undid, in order, and what it leaves on the board; the two
+// come together.
 #Error: {
 	kind:           "error"
 	schema_version: 1
 	errors: [#ErrorEntry, ...#ErrorEntry]
+	undone?: [...#Act]
+	remains?: [...#Remaining]
+	if undone != _|_ {remains: _}
+	if remains != _|_ {undone: _}
+}
+
+// One act of a run, on an object the board holds; in is null when the record names no
+// container.
+#Act: {
+	action: "create" | "connect" | "bind"
+	object: #ObjectName
+	peer:   #ObjectName | null
+	in:     #ContainerName | null
+}
+
+// One act a failed run leaves on the board, and why it is still there.
+#Remaining: {
+	#Act
+	state: "clean-on-reboot" | "not-reversed" | "standing"
 }
 
 // One reason a command failed.

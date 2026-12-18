@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/refusals.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0300",
+      "name": "disruption-not-allowed",
+      "detail": "the plan needs class disruptive, but the run allows only up to boundary; --allow=disruptive allows it",
+      "object": null,
+      "firmware_status": null
+    }
+  ]
+}

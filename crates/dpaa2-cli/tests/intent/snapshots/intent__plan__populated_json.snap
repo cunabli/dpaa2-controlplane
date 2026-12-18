@@ -6,7 +6,6 @@ expression: stdout
   "kind": "plan",
   "schema_version": 1,
   "headline": {
-    "changes": 15,
     "worst": "disruptive"
   },
   "backend": "ledger",

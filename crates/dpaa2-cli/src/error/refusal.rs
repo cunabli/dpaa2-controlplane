@@ -1,13 +1,22 @@
-//! An intent refusal in plain words: its catalogue detail with the `{field}` slots filled
-//! from the refusal's own values (nested-cli task 3.1.2).
+//! A refusal in plain words: its catalogue detail with the `{field}` slots filled from the
+//! refusal's own values (nested-cli task 3.1.2; nested-cli task 3.3).
 
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::DpmacId;
+use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpni::ObservationDiff;
 use dpaa2_api::intent::refuse::{Referrer, Refusal};
 use dpaa2_api::intent::{Dataplane, Member};
+use dpaa2_api::plan::Class;
+use dpaa2_api::plan::RebuildRefusal;
+use dpaa2_api::plan::admission::AdmissionRefusal;
+use dpaa2_api::plan::connect::{WireEnd, WireHeldRefusal};
+use dpaa2_tools::engine::{
+    ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome, PoolOutcome,
+    PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+};
 
-use super::mapping::Coded;
+use super::mapping::{Code, Coded};
 
 /// What one refusal variant offers its detail: the slots, the fields it leaves unused with
 /// the reason, and the object template.
@@ -43,11 +52,39 @@ displayed!(
     TenantName,
     String,
     DpmacId,
+    DpniId,
+    ObjectRef,
+    Class,
     Family,
     i64,
     u32,
     u16
 );
+
+/// A link end is its dpni.
+impl Slot for WireEnd {
+    fn slot(&self) -> String {
+        self.dpni.to_string()
+    }
+}
+
+/// The peer the intent wires an end to, when that peer exists yet.
+impl Slot for Option<ObjectRef> {
+    fn slot(&self) -> String {
+        self.map_or_else(
+            || "a peer not yet created".to_owned(),
+            |peer| peer.to_string(),
+        )
+    }
+}
+
+/// A read-back difference is the field that differs; the library writes its two values in a
+/// debug form.
+impl Slot for ObservationDiff {
+    fn slot(&self) -> String {
+        self.field.to_owned()
+    }
+}
 
 /// A list joins its items with `, `.
 impl<T: Slot> Slot for Vec<T> {
@@ -92,44 +129,92 @@ impl Slot for Dataplane {
     }
 }
 
-/// `refusal_details!` states each variant's facts once, one row per variant:
+/// A failure whose detail fills its code's catalogue sentence from the failure's own values.
+pub trait Detailed {
+    /// The row of the failure and its slot values, or none for a variant the table lacks.
+    fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)>;
+}
+
+/// `details!` states each failure's facts once, one row per variant of an `enum`, or one row
+/// for a `struct`:
 ///
-/// `Variant { slot fields } unused { field: "reason" } derived { slot = value } object "template";`
+/// `Variant { field, field as slot } unused { field: "reason" } derived { slot = value }
+/// object "template";`
 ///
-/// The `unused`, `derived` and `object` parts are optional. The fields are matched without
-/// `..`, so a field the library adds fails the build until its row offers or leaves it.
-macro_rules! refusal_details {
-    ($(
-        $variant:ident { $($field:ident),* }
+/// A field fills the slot of its own name, or the slot named after `as`. The `unused`,
+/// `derived` and `object` parts are optional. The fields are matched without `..`, so a field
+/// the library adds fails the build until its row offers or leaves it.
+macro_rules! details {
+    () => {};
+    (enum $type:ident { $(
+        $variant:ident { $($field:ident $(as $slot:ident)?),* }
         $(unused { $($unused:ident: $reason:literal),* })?
         $(derived { $($derived:ident = $value:expr),* })?
         $(object $object:literal)?;
-    )*) => {
-        /// The row of `refusal` and its slot values, or none for a variant the table lacks.
-        fn parts(refusal: &Refusal) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
-            match refusal {
-                $(Refusal::$variant { $($field,)* $($($unused: _,)*)? } => {
-                    const ROW: Row = Row {
-                        variant: stringify!($variant),
-                        slots: &[$(stringify!($field),)* $($(stringify!($derived),)*)?],
-                        unused: &[$($((stringify!($unused), $reason),)*)?],
-                        object: refusal_details!(@object $($object)?),
-                    };
-                    let slots = vec![
-                        $((stringify!($field), Slot::slot($field)),)*
-                        $($((stringify!($derived), ($value).to_string()),)*)?
-                    ];
-                    Some((&ROW, slots))
-                })*
-                _ => None,
+    )* } $($rest:tt)*) => {
+        impl Detailed for $type {
+            #[allow(unreachable_patterns)] // a table may cover every variant
+            fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
+                match self {
+                    $(Self::$variant { $($field,)* $($($unused: _,)*)? } => details!(@row
+                        stringify!($variant),
+                        [$($field $(as $slot)?),*],
+                        [$($($unused: $reason),*)?],
+                        [$($($derived = $value),*)?],
+                        [$($object)?]
+                    ),)*
+                    _ => None,
+                }
             }
         }
+        details!($($rest)*);
     };
+    (struct $type:ident { $($field:ident $(as $slot:ident)?),* }
+        $(unused { $($unused:ident: $reason:literal),* })?
+        $(derived { $($derived:ident = $value:expr),* })?
+        $(object $object:literal)?;
+        $($rest:tt)*
+    ) => {
+        impl Detailed for $type {
+            fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
+                let Self { $($field,)* $($($unused: _,)*)? } = self;
+                details!(@row
+                    stringify!($type),
+                    [$($field $(as $slot)?),*],
+                    [$($($unused: $reason),*)?],
+                    [$($($derived = $value),*)?],
+                    [$($object)?]
+                )
+            }
+        }
+        details!($($rest)*);
+    };
+    (@row $variant:expr,
+        [$($field:ident $(as $slot:ident)?),*],
+        [$($unused:ident: $reason:literal),*],
+        [$($derived:ident = $value:expr),*],
+        [$($object:literal)?]
+    ) => {{
+        const ROW: Row = Row {
+            variant: $variant,
+            slots: &[$(details!(@slot $field $($slot)?),)* $(stringify!($derived),)*],
+            unused: &[$((stringify!($unused), $reason),)*],
+            object: details!(@object $($object)?),
+        };
+        let slots = vec![
+            $((details!(@slot $field $($slot)?), Slot::slot($field)),)*
+            $((stringify!($derived), ($value).to_string()),)*
+        ];
+        Some((&ROW, slots))
+    }};
+    (@slot $field:ident) => { stringify!($field) };
+    (@slot $field:ident $slot:ident) => { stringify!($slot) };
     (@object) => { None };
     (@object $object:literal) => { Some($object) };
 }
 
-refusal_details! {
+details! {
+enum Refusal {
     TenantAbsent { referrer, tenant } object "{referrer}";
     MemberUnresolved { fabric, member } object "fabric '{fabric}'";
     SelfMember { fabric, member } object "fabric '{fabric}'";
@@ -174,19 +259,78 @@ refusal_details! {
     UplinkTenantMismatch { shared_uplink, port, tenant, steered_by }
         object "shared uplink '{shared_uplink}'";
 }
+enum AdmissionRefusal {
+    Pool { family, draw as needed, headroom as free };
+    GlobalPool { family, draw as needed, headroom as free };
+    Fdb { draw as needed, headroom as free };
+}
+enum PopulationOutcome {
+    DisruptionRefused { headline as needed, allowed };
+    DriftRefused { label as container }
+        unused {
+            cause: "the code tells the cause",
+            residue: "its text carries an internal reference"
+        }
+        object "{container}";
+}
+enum DemuxOutcome {
+    DisruptionRefused { headline as needed, allowed };
+    Unobservable { labels as uplink } object "{uplink}";
+}
+enum PoolOutcome {
+    DisruptionRefused { headline as needed, allowed };
+}
+enum Outcome {
+    DisruptionRefused { headline as needed, allowed };
+}
+enum ContainerOutcome {
+    DisruptionRefused { headline as needed, allowed };
+}
+enum LinkOutcome {
+    DisruptionRefused { headline as needed, allowed };
+}
+enum SwitchOutcome {
+    DisruptionRefused { headline as needed, allowed };
+}
+enum PruneOutcome {
+    DisruptionRefused { headline as needed, allowed }
+        unused { items: "the report's object names the containers" };
+}
+enum FamilyPruneOutcome {
+    DisruptionRefused { headline as needed, allowed }
+        unused {
+            family: "the report's object names the objects",
+            candidates: "the report's object names the objects"
+        };
+}
+enum RootDpniPruneOutcome {
+    DisruptionRefused { headline as needed, allowed }
+        unused { candidates: "the report's object names the dpnis" };
+}
+struct WireHeldRefusal { end as object, observed_peer as peer, planned_peer as wanted }
+    object "{object}";
+struct RebuildRefusal { port, dpni as object, diff as fields } object "{object}";
+}
 
-/// The row of `refusal`, or none for a variant the table lacks.
+/// The row of `failure`, or none for a variant the table lacks.
 #[must_use]
-pub fn row(refusal: &Refusal) -> Option<&'static Row> {
-    parts(refusal).map(|(row, _)| row)
+pub fn row(failure: &impl Detailed) -> Option<&'static Row> {
+    failure.parts().map(|(row, _)| row)
 }
 
 /// The filled detail and object of `refusal`, or none for a variant the table lacks or a
 /// code with no detail.
 #[must_use]
 pub fn filled(refusal: &Refusal) -> Option<(String, Option<String>)> {
-    let (row, slots) = parts(refusal)?;
-    let detail = refusal.code().entry().detail.as_deref()?;
+    detailed(refusal.code(), refusal)
+}
+
+/// The filled detail of `code` and the object, from `failure`'s values; none for a variant
+/// the table lacks or a code with no detail.
+#[must_use]
+pub fn detailed(code: Code, failure: &impl Detailed) -> Option<(String, Option<String>)> {
+    let (row, slots) = failure.parts()?;
+    let detail = code.entry().detail.as_deref()?;
     Some((
         fill(detail, &slots),
         row.object.map(|object| fill(object, &slots)),

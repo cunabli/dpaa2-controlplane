@@ -22,14 +22,13 @@ use dpaa2_api::plan::AssertMismatch;
 use dpaa2_api::plan::matcher;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::populate::ChildPlan;
-use dpaa2_mc::{Backend, LEDGER_PROJECTION};
 use dpaa2_tools::engine;
 use dpaa2_trace::CaptureSource;
 
 use self::budgets::{Budgets, Census, ContainerChange, Undeclared, UnknownCeiling};
 use self::objects::{NotPreviewed, Objects};
 use self::wiring::{Refused, Unchanged, Wiring};
-use super::{Execution, IntentFile, word};
+use super::{Execution, IntentFile, Route, routes, word};
 use crate::board::{BoardProvider, BoardVisitor};
 use crate::cli::SouthboundArg;
 use crate::context::Context;
@@ -86,31 +85,6 @@ crate::report::report! {
         observed: Maybe<MacAddress>,
         detail: JsonOnly<String>,
     }
-}
-
-/// The backend one family's commands take this run.
-#[derive(serde::Serialize, Debug)]
-pub struct Route {
-    /// The family.
-    pub family: &'static str,
-    /// `restool` or `portal`.
-    pub backend: &'static str,
-}
-
-/// Each family with the backend its commands take: the ledger's, or restool for every family
-/// when the invocation forces it.
-fn routes(forced: bool) -> Vec<Route> {
-    LEDGER_PROJECTION
-        .iter()
-        .map(|&(family, backend)| Route {
-            family: family.as_str(),
-            backend: if forced || backend == Backend::Restool {
-                "restool"
-            } else {
-                "portal"
-            },
-        })
-        .collect()
 }
 
 /// A note the compile attached to an accepted intent.
@@ -251,7 +225,7 @@ fn plan<M: McControl, K: KernelControl>(
         })
         .collect();
     Ok(Plan {
-        headline: Headline::of(changes.len(), worst),
+        headline: Headline { worst },
         backend,
         on_failure: word(&arguments.execution.on_failure),
         changes,

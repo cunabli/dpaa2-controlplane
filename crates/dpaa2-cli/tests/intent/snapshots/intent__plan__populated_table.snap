@@ -1,8 +1,8 @@
 ---
-source: crates/dpaa2-cli/tests/intent/plan.rs
+source: crates/dpaa2-cli/tests/intent/plan/mod.rs
 expression: stdout
 ---
-plan: 15 changes, worst disruptive
+plan: disruptive
 backend: ledger
 on_failure: rollback
 changes: 15

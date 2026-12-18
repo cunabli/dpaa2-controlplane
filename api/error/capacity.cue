@@ -4,6 +4,7 @@ package error
 E0200: {
 	name:    "container-budget-exceeded"
 	summary: "The run would create more pool objects than the container has free."
+	detail:  "the {family} pool of the container has {free} free, and the run needs {needed}"
 	explanation: """
 		The tool counted the pool objects the run would create, family by
 		family (dpbp, dpio, dpcon, dpmcp), and one family's count is larger
@@ -22,6 +23,7 @@ E0200: {
 E0201: {
 	name:    "board-budget-exceeded"
 	summary: "The run would create more objects than the board-wide pool has free."
+	detail:  "the board-wide {family} pool has {free} free, and the run needs {needed}"
 	explanation: """
 		What the run would draw from one of the board's board-wide pools is
 		larger than the free count the Management Complex reports for it.
@@ -40,6 +42,7 @@ E0201: {
 E0202: {
 	name:    "switch-fdb-budget-exceeded"
 	summary: "The run would create more switch forwarding tables than the board has free."
+	detail:  "the board has {free} switch forwarding tables free, and the run needs {needed}"
 	explanation: """
 		The switch forwarding tables the run would take are more than the
 		free headroom the tool knows of.

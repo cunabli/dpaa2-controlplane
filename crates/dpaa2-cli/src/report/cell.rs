@@ -1,5 +1,5 @@
-//! The cells and lines of a plan, each one type with one written form (nested-cli task 3.2;
-//! nested-cli design D5).
+//! The cells and lines of a plan and of a run, each one type with one written form
+//! (nested-cli task 3.2; nested-cli design D5).
 //!
 //! Each type states its table form in ABNF and is written by its `Value::cell`, or by its
 //! `Value::show` for a line. In JSON each type is its parts, never its cell text
@@ -9,6 +9,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::MacAddr;
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::plan::Class;
+use dpaa2_api::plan::dprc::PruneBucket;
 use serde::ser::{SerializeStruct, Serializer};
 
 use super::color::Tone;
@@ -113,8 +114,8 @@ impl Value for Action {
 /// objects of a pool the data counts but does not name. A planned object is written with its
 /// tenant in front only when [`qualify_on_clash`] asks for it.
 ///
-/// `object = [ tenant ":" ] family "/" label [ "." interface ] / board-id / family`, where
-/// `board-id = family "." 1*DIGIT`
+/// `object = [ tenant ":" ] family "/" label [ "." interface ] / board-id [ "." interface ] /
+/// family`, where `board-id = family "." 1*DIGIT`
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ObjectName {
     /// An object the run makes, named as the intent names it.
@@ -136,6 +137,8 @@ pub enum ObjectName {
         family: Family,
         /// Its board id, as `family.N`.
         id: String,
+        /// The interface meant, when the cell names one.
+        interface: Option<u32>,
     },
     /// Objects of a family, counted but not named.
     Unnamed {
@@ -185,7 +188,17 @@ impl ObjectName {
         Self::Existing {
             family,
             id: id.to_string(),
+            interface: None,
         }
+    }
+
+    /// The same object, meaning its interface `number`; an unnamed family is left as it is.
+    #[must_use]
+    pub fn with_interface(mut self, number: u32) -> Self {
+        if let Self::Planned { interface, .. } | Self::Existing { interface, .. } = &mut self {
+            *interface = Some(number);
+        }
+        self
     }
 }
 
@@ -206,7 +219,10 @@ impl Value for ObjectName {
                 };
                 format!("{tenant}{}/{}{interface}", family.as_str(), label.as_str())
             }
-            Self::Existing { id, .. } => id.clone(),
+            Self::Existing { id, interface, .. } => match interface {
+                Some(interface) => format!("{id}.{interface}"),
+                None => id.clone(),
+            },
             Self::Unnamed { family } => family.as_str().to_owned(),
         }
     }
@@ -228,7 +244,11 @@ impl serde::Serialize for ObjectName {
                 None,
                 tenant.as_ref().map(TenantName::as_str),
             ),
-            Self::Existing { family, id } => (family, None, None, Some(id.as_str()), None),
+            Self::Existing {
+                family,
+                id,
+                interface,
+            } => (family, None, *interface, Some(id.as_str()), None),
             Self::Unnamed { family } => (family, None, None, None, None),
         };
         let mut parts = serializer.serialize_struct("ObjectName", 5)?;
@@ -513,6 +533,16 @@ pub enum PruneKind {
     ReportOnly,
 }
 
+impl From<PruneBucket> for PruneKind {
+    fn from(bucket: PruneBucket) -> Self {
+        match bucket {
+            PruneBucket::PruneCandidateFull => Self::Candidate,
+            PruneBucket::PruneCandidatePartial => Self::PartialCandidate,
+            PruneBucket::ReportOnly | PruneBucket::Converged => Self::ReportOnly,
+        }
+    }
+}
+
 impl Value for PruneKind {
     fn cell(&self) -> String {
         match self {
@@ -551,34 +581,18 @@ impl Value for Disposition {
     }
 }
 
-/// The plan's first line: how many changes it makes and the worst class among them.
+/// The plan's first line: the worst class the plan's passes judge.
 ///
-/// `headline = "plan: " count " changes, worst " class / "plan: 0 changes"`
+/// `headline = "plan: " class`
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Headline {
-    /// How many changes the plan makes.
-    pub changes: usize,
-    /// The worst class the plan's passes judge; none when there is no change.
-    pub worst: Option<Class>,
-}
-
-impl Headline {
-    /// The headline of `changes` changes whose passes judge `worst` the worst class.
-    #[must_use]
-    pub fn of(changes: usize, worst: Class) -> Self {
-        Self {
-            changes,
-            worst: (changes > 0).then_some(worst),
-        }
-    }
+    /// The worst class the plan's passes judge.
+    pub worst: Class,
 }
 
 impl Value for Headline {
     fn cell(&self) -> String {
-        match self.worst {
-            Some(worst) => format!("{} changes, worst {worst}", self.changes),
-            None => format!("{} changes", self.changes),
-        }
+        self.worst.to_string()
     }
 
     /// The headline is its own line; the field's key is not written.
@@ -589,9 +603,8 @@ impl Value for Headline {
 
 impl serde::Serialize for Headline {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut parts = serializer.serialize_struct("Headline", 2)?;
-        parts.serialize_field("changes", &self.changes)?;
-        parts.serialize_field("worst", &self.worst.map(Disruption))?;
+        let mut parts = serializer.serialize_struct("Headline", 1)?;
+        parts.serialize_field("worst", &Disruption(self.worst))?;
         parts.end()
     }
 }
@@ -618,6 +631,86 @@ impl Value for TenantHeading<'_> {
     }
 }
 
+/// What became of an act a failed run leaves on the board.
+///
+/// `state = "clean-on-reboot" / "not-reversed" / "standing"`
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RemainingState {
+    /// Grow-only capacity no undo reclaims while the board runs; a reboot clears it.
+    #[serde(rename = "clean-on-reboot")]
+    CleanOnReboot,
+    /// Its undo failed; the next run judges it afresh.
+    #[serde(rename = "not-reversed")]
+    NotReversed,
+    /// Left as the run made it, because the run did not unwind.
+    #[serde(rename = "standing")]
+    Standing,
+}
+
+impl Value for RemainingState {
+    fn cell(&self) -> String {
+        match self {
+            Self::CleanOnReboot => "clean-on-reboot",
+            Self::NotReversed => "not-reversed",
+            Self::Standing => "standing",
+        }
+        .to_owned()
+    }
+}
+
+/// The name the kernel gives a network interface.
+///
+/// `interface-name = 1*VCHAR`
+#[derive(serde::Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(transparent)]
+pub struct InterfaceName(pub String);
+
+impl Value for InterfaceName {
+    fn cell(&self) -> String {
+        self.0.clone()
+    }
+}
+
+/// The command that renames a port's kernel interface to its declared name; in JSON its words.
+///
+/// `rename-with = "dpaa2ctl systemd service apply"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct RenameCommand;
+
+impl RenameCommand {
+    const WORDS: [&'static str; 4] = ["dpaa2ctl", "systemd", "service", "apply"];
+}
+
+impl Value for RenameCommand {
+    fn cell(&self) -> String {
+        Self::WORDS.join(" ")
+    }
+}
+
+impl serde::Serialize for RenameCommand {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::WORDS.serialize(serializer)
+    }
+}
+
+/// The first line of a converged run. It carries nothing JSON needs: the document's kind says
+/// the run converged.
+///
+/// `apply-headline = "apply: converged"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConvergedHeadline;
+
+impl Value for ConvergedHeadline {
+    fn cell(&self) -> String {
+        "converged".to_owned()
+    }
+
+    /// The headline is its own line; the field's key is not written.
+    fn show(&self, _key: &str, depth: usize, color: bool, out: &mut String) {
+        table::line(out, depth, "apply", &self.cell(), Tone::Plain, color);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use dpaa2_api::core::family::Family;
@@ -626,9 +719,10 @@ mod tests {
     use dpaa2_api::core::model::MacAddr;
 
     use super::{
-        Action, Admission, Amount, ContainerName, Disposition, Disruption, Headline, Input, Inputs,
-        Label, MacAddress, Maybe, ObjectName, PruneKind, Scope, Source, SourceKind, TenantHeading,
-        Verdict, qualify_on_clash,
+        Action, Admission, Amount, ContainerName, ConvergedHeadline, Disposition, Disruption,
+        Headline, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName, PruneKind,
+        RemainingState, RenameCommand, Scope, Source, SourceKind, TenantHeading, Verdict,
+        qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -785,16 +879,14 @@ mod tests {
     }
 
     #[test]
-    fn the_headline_counts_changes_and_names_the_worst() {
-        let headline = Headline::of(3, Class::Disruptive);
-        assert_eq!(shown(&headline), "  plan: 3 changes, worst disruptive\n");
-        assert_eq!(
-            shown(&Headline::of(0, Class::Hitless)),
-            "  plan: 0 changes\n"
-        );
+    fn the_headline_names_the_worst_class() {
+        let headline = Headline {
+            worst: Class::Disruptive,
+        };
+        assert_eq!(shown(&headline), "  plan: disruptive\n");
         assert_eq!(
             json(&headline),
-            serde_json::json!({ "changes": 3, "worst": "disruptive" })
+            serde_json::json!({ "worst": "disruptive" })
         );
     }
 
@@ -868,5 +960,45 @@ mod tests {
         let canonical = ["02", "00", "00", "00", "00", "0a"].join(":");
         assert_eq!(mac.cell(), canonical);
         assert_eq!(json(&mac), canonical.as_str());
+    }
+
+    #[test]
+    fn an_existing_object_can_name_its_interface() {
+        let port = ObjectName::existing(Family::Dpsw, "dpsw.9").with_interface(0);
+        assert_eq!(port.cell(), "dpsw.9.0");
+        assert_eq!(
+            json(&port),
+            serde_json::json!({
+                "tenant": null, "family": "dpsw", "label": null, "interface": 0, "id": "dpsw.9"
+            })
+        );
+    }
+
+    #[test]
+    fn a_remaining_state_is_one_word() {
+        assert_eq!(RemainingState::CleanOnReboot.cell(), "clean-on-reboot");
+        assert_eq!(RemainingState::NotReversed.cell(), "not-reversed");
+        assert_eq!(json(&RemainingState::Standing), "standing");
+    }
+
+    #[test]
+    fn an_interface_name_is_the_kernel_name() {
+        let name = InterfaceName("eth1".to_owned());
+        assert_eq!(name.cell(), "eth1");
+        assert_eq!(json(&name), "eth1");
+    }
+
+    #[test]
+    fn the_rename_command_is_its_words() {
+        assert_eq!(RenameCommand.cell(), "dpaa2ctl systemd service apply");
+        assert_eq!(
+            json(&RenameCommand),
+            serde_json::json!(["dpaa2ctl", "systemd", "service", "apply"])
+        );
+    }
+
+    #[test]
+    fn the_converged_headline_is_one_word() {
+        assert_eq!(shown(&ConvergedHeadline), "  apply: converged\n");
     }
 }

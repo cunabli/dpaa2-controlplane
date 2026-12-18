@@ -1,0 +1,49 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/failures.rs
+expression: stderr
+---
+error[E0501]: run-rolled-back: backend failure: the child DPRC for `router` was denied: permission gap: the spawn option is withheld
+  object: router
+undone: 3
+  ACTION   OBJECT  PEER     IN
+  bind     dpni.2  -        -
+  connect  dpni.2  dpmac.5  dprc.1
+  create   dpni.2  -        dprc.1
+remains: 36
+  STATE            ACTION  OBJECT     PEER  IN
+  clean-on-reboot  create  dpcon.247  -     dprc.1
+  clean-on-reboot  create  dpcon.246  -     dprc.1
+  clean-on-reboot  create  dpcon.245  -     dprc.1
+  clean-on-reboot  create  dpcon.244  -     dprc.1
+  clean-on-reboot  create  dpcon.243  -     dprc.1
+  clean-on-reboot  create  dpcon.242  -     dprc.1
+  clean-on-reboot  create  dpcon.241  -     dprc.1
+  clean-on-reboot  create  dpcon.240  -     dprc.1
+  clean-on-reboot  create  dpcon.239  -     dprc.1
+  clean-on-reboot  create  dpcon.238  -     dprc.1
+  clean-on-reboot  create  dpcon.237  -     dprc.1
+  clean-on-reboot  create  dpcon.236  -     dprc.1
+  clean-on-reboot  create  dpcon.235  -     dprc.1
+  clean-on-reboot  create  dpcon.234  -     dprc.1
+  clean-on-reboot  create  dpcon.233  -     dprc.1
+  clean-on-reboot  create  dpcon.232  -     dprc.1
+  clean-on-reboot  create  dpcon.231  -     dprc.1
+  clean-on-reboot  create  dpcon.230  -     dprc.1
+  clean-on-reboot  create  dpcon.229  -     dprc.1
+  clean-on-reboot  create  dpcon.228  -     dprc.1
+  clean-on-reboot  create  dpcon.227  -     dprc.1
+  clean-on-reboot  create  dpcon.226  -     dprc.1
+  clean-on-reboot  create  dpcon.225  -     dprc.1
+  clean-on-reboot  create  dpcon.224  -     dprc.1
+  clean-on-reboot  create  dpcon.223  -     dprc.1
+  clean-on-reboot  create  dpcon.222  -     dprc.1
+  clean-on-reboot  create  dpcon.221  -     dprc.1
+  clean-on-reboot  create  dpcon.220  -     dprc.1
+  clean-on-reboot  create  dpcon.219  -     dprc.1
+  clean-on-reboot  create  dpcon.218  -     dprc.1
+  clean-on-reboot  create  dpcon.217  -     dprc.1
+  clean-on-reboot  create  dpcon.216  -     dprc.1
+  clean-on-reboot  create  dpbp.215   -     dprc.1
+  clean-on-reboot  create  dpbp.214   -     dprc.1
+  clean-on-reboot  create  dpmcp.213  -     dprc.1
+  clean-on-reboot  create  dpmcp.212  -     dprc.1

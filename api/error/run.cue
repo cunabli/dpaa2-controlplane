@@ -68,6 +68,7 @@ E0503: {
 E0504: {
 	name:    "same-run-rebuild-refused"
 	summary: "A network interface created in this run read back different from plan, and the tool refused to rebuild it."
+	detail:  "{object} on {port} read back different from the plan in {fields}"
 	explanation: """
 		A port's network interface that this run created read back with
 		settings other than those planned.
