@@ -1,5 +1,5 @@
 //! Object reads judge nothing and change nothing: they need no intent and send only reads
-//! (nested-cli task 5.1; nested-cli task 5.3).
+//! (nested-cli task 5.1; nested-cli task 5.3; nested-cli task 5.4).
 
 use std::cell::RefCell;
 use std::fs;
@@ -48,6 +48,7 @@ impl Runner for KeepingRunner {
             object          label           plugged-state\n\
             dprc.2          neta            plugged\n\
             dpni.0                          plugged\n\
+            dpbp.0                          plugged\n\
             link status: 0 - down\n"
             .to_owned())
     }
@@ -104,39 +105,42 @@ fn a_read_leaves_no_mark() {
 }
 
 #[test]
-fn a_dpni_show_needs_no_intent_and_leaves_no_mark() {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("object-read-dpni-show.json");
-    let calls = Rc::new(RefCell::new(Vec::new()));
-    let arguments = [
-        "dpaa2ctl",
-        "--config",
-        "/no/such/directory/topology.toml",
-        "--trace",
-        path.to_str().unwrap(),
-        "object",
-        "dpni",
-        "show",
-        "dpni.0",
-    ];
-    let (code, stdout, stderr) = run_on(&arguments, KeepingBoard(Rc::clone(&calls)));
-    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
-    assert!(stdout.starts_with("id: dpni.0\n"), "{stdout}");
-    let calls = calls.take();
-    assert_ne!(calls, Vec::<String>::new());
-    for call in &calls {
-        assert!(
-            call.starts_with("dprc show ") || call.starts_with("dpni info "),
-            "{calls:?}"
-        );
-    }
-    let document: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    for attempt in document["attempts"].as_array().unwrap() {
-        let verb = attempt["verb"].as_str().unwrap();
-        assert!(
-            ["open", "close"].contains(&verb) || verb.starts_with("get_"),
-            "{verb}"
-        );
+fn a_dpni_or_pool_show_needs_no_intent_and_leaves_no_mark() {
+    for (family, object) in [("dpni", "dpni.0"), ("dpbp", "dpbp.0")] {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("object-read-{family}-show.json"));
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let arguments = [
+            "dpaa2ctl",
+            "--config",
+            "/no/such/directory/topology.toml",
+            "--trace",
+            path.to_str().unwrap(),
+            "object",
+            family,
+            "show",
+            object,
+        ];
+        let (code, stdout, stderr) = run_on(&arguments, KeepingBoard(Rc::clone(&calls)));
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{object}");
+        assert!(stdout.starts_with(&format!("id: {object}\n")), "{stdout}");
+        let calls = calls.take();
+        assert_ne!(calls, Vec::<String>::new());
+        for call in &calls {
+            assert!(
+                call.starts_with("dprc show ") || call.starts_with("dpni info "),
+                "{calls:?}"
+            );
+        }
+        let document: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        for attempt in document["attempts"].as_array().unwrap() {
+            let verb = attempt["verb"].as_str().unwrap();
+            assert!(
+                ["open", "close"].contains(&verb) || verb.starts_with("get_"),
+                "{verb}"
+            );
+        }
     }
 }
 

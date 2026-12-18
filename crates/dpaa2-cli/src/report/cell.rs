@@ -16,7 +16,7 @@ use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
 use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
-use dpaa2_api::families::pool_lifecycle::RawDriver;
+use dpaa2_api::families::pool_lifecycle::{PoolMembership, RawDriver};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
 use serde::ser::{SerializeStruct, Serializer};
@@ -1132,6 +1132,30 @@ impl serde::Serialize for PortMacRelation {
     }
 }
 
+/// Whose a pool object is, as the library judges its label against the names the intent
+/// declares.
+///
+/// `custody = "managed" / "dpl-born" / "foreign"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Custody(pub PoolMembership);
+
+impl Value for Custody {
+    fn cell(&self) -> String {
+        match self.0 {
+            PoolMembership::Managed => "managed",
+            PoolMembership::DplBorn => "dpl-born",
+            PoolMembership::Foreign => "foreign",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for Custody {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
 /// The carrier of a MAC port's link; `driverless` where no interface carries it, never `down`.
 ///
 /// `carrier = "up" / "down" / "driverless"`
@@ -1352,14 +1376,15 @@ mod tests {
     use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
     use dpaa2_api::families::dpni::{DpniOpt, LinkState, OptionMask, RawEscape};
     use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
+    use dpaa2_api::families::pool_lifecycle::PoolMembership;
 
     use super::{
         Action, Admission, Amount, BoardStatus, Carrier, CommandLine, Connection, ContainerBlock,
-        ContainerName, ConvergedHeadline, Disposition, Disruption, DpmacLinkType, DpniOptions,
-        DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText, Headline,
-        HeldObject, Input, Inputs, InterfaceName, Label, Link, MacAddress, Maybe, ObjectName,
-        PortArbitration, PortMacRelation, PortState, PruneKind, Reading, RemainingState, Scope,
-        Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
+        ContainerName, ConvergedHeadline, Custody, Disposition, Disruption, DpmacLinkType,
+        DpniOptions, DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText,
+        Headline, HeldObject, Input, Inputs, InterfaceName, Label, Link, MacAddress, Maybe,
+        ObjectName, PortArbitration, PortMacRelation, PortState, PruneKind, Reading,
+        RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1436,6 +1461,13 @@ mod tests {
         assert_eq!(json(&PortMacRelation(mismatched)), "mismatched");
         assert_eq!(Carrier(CarrierReading::NoObservable).cell(), "driverless");
         assert_eq!(json(&Carrier(CarrierReading::Down)), "down");
+    }
+
+    #[test]
+    fn a_custody_is_its_word() {
+        assert_eq!(Custody(PoolMembership::Managed).cell(), "managed");
+        assert_eq!(json(&Custody(PoolMembership::DplBorn)), "dpl-born");
+        assert_eq!(Custody(PoolMembership::Foreign).cell(), "foreign");
     }
 
     #[test]

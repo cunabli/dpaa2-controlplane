@@ -9,10 +9,8 @@ use dpaa2_api::core::model::DpniId;
 use dpaa2_api::families::dpni::DpniObservation;
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{List, ListArguments, ObjectList, Show};
-use crate::error::mapping::OBJECT_NOT_FOUND;
-use crate::error::refusal::ObjectNotFound;
-use crate::error::report::{ErrorReport, Failure, Reason};
+use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
+use crate::error::report::Failure;
 use crate::report::cell::{
     Connection, DpniOptions, Driver, InterfaceName, Label, Link, MacAddress, Maybe,
 };
@@ -105,30 +103,7 @@ impl Show for Objects {
     ) -> Result<NetworkInterface, Failure> {
         let id = arguments.object;
         let dpni = DpniId::new(id.object.ordinal());
-        let mut held = None;
-        if let Some(row) = mc
-            .observe_objects(None)?
-            .into_iter()
-            .find(|row| row.object == id.object)
-        {
-            held = Some((root.to_owned(), row, true));
-        } else {
-            for child in mc.observe_containers()?.into_keys() {
-                let rows = mc.observe_objects(Some(child))?;
-                if let Some(row) = rows.into_iter().find(|row| row.object == id.object) {
-                    held = Some((child.to_string(), row, false));
-                    break;
-                }
-            }
-        }
-        let Some((container, row, in_root)) = held else {
-            let absent = ObjectNotFound {
-                object: id.object,
-                container: root.to_owned(),
-            };
-            let reason = Reason::of(OBJECT_NOT_FOUND, &absent);
-            return Err(Failure::refused(ErrorReport::from(reason)));
-        };
+        let (container, row, in_root) = verbs::held(mc, id, root)?;
         // The board reports a dpni's MAC and attributes only for the root's own dpnis.
         let observed = if in_root {
             mc.observe()?.dpnis.into_iter().find(|seen| seen.id == dpni)

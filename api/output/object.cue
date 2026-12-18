@@ -90,3 +90,16 @@ package output
 		value:   int & >=0 | null
 	}] | null
 }
+
+// One object of a pool family as the board reports it; custody is null without a
+// configuration file.
+#PoolObject: {
+	kind:           "pool_object"
+	schema_version: 1
+	family:         "dpbp" | "dpio" | "dpcon" | "dpmcp"
+	id:             =~"^(dpbp|dpio|dpcon|dpmcp)\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
+	custody:        "managed" | "dpl-born" | "foreign" | null
+}

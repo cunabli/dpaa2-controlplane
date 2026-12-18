@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+id: dpbp.3
+container: dprc.2
+label: neta
+plugged: yes
+custody: unknown

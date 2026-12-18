@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+{
+  "kind": "pool_object",
+  "schema_version": 1,
+  "family": "dpio",
+  "id": "dpio.3",
+  "container": "dprc.2",
+  "label": "neta",
+  "plugged": true,
+  "custody": "managed"
+}
