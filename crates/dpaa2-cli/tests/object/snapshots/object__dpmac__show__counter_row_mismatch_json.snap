@@ -1,0 +1,24 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpmac.rs
+expression: stdout
+---
+{
+  "kind": "dpmac",
+  "schema_version": 1,
+  "family": "dpmac",
+  "id": "dpmac.7",
+  "label": null,
+  "link_type": "phy",
+  "eth_if": "other_serdes_protocol",
+  "max_rate": 10000,
+  "mac": "02:00:00:00:00:07",
+  "arbitration": "kernel-owned",
+  "peer": "dpni.1",
+  "mac_relation": "inherited",
+  "carrier": "up",
+  "counter_rows": {
+    "read": 30,
+    "expected": 28
+  },
+  "counters": null
+}

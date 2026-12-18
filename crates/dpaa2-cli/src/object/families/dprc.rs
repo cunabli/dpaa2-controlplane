@@ -1,5 +1,7 @@
 //! `dpaa2ctl object dprc`: the containers of the board (nested-cli task 5.1).
 
+use std::path::Path;
+
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
@@ -66,6 +68,7 @@ impl Show for Objects {
         _kernel: &K,
         arguments: &ShowArguments,
         root: &str,
+        _config: &Path,
     ) -> Result<Container, Failure> {
         let id = arguments.object;
         if id.to_string() == root {

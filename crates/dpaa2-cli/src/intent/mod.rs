@@ -5,7 +5,6 @@ use std::path::Path;
 
 use clap::ValueEnum;
 use dpaa2_api::contract::McControl;
-use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::ObservedDpni;
 use dpaa2_api::core::types::ConstructName;
@@ -16,6 +15,7 @@ use dpaa2_api::plan::rollback::FailurePolicy;
 use dpaa2_tools::engine::ConvergeConfig;
 use dpaa2_tools::{Gate, GateRefusal};
 
+use crate::configuration::load;
 use crate::error::mapping::Codes;
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::cell::{CommandLine, InterfaceName, Maybe, ObjectName};
@@ -34,15 +34,6 @@ crate::commands::commands!(parent:
 // What `systemd service` runs of these commands (nested-cli design D13).
 pub(crate) use self::apply::{AfterConverged, Applied, Converged, converge_with};
 pub(crate) use self::plan::{Plan, planned};
-
-/// Reads and validates the configuration file every intent command reads, the global
-/// `--config` (nested-cli task 4.1.2); a file that cannot be read is the failure's object.
-fn load(file: &Path) -> Result<Intent, Failure> {
-    dpaa2_config::load(file).map_err(|error| match error {
-        Error::Io(_) => Failure::refused(Reason::from(&error).about(file.display()).into()),
-        other => other.into(),
-    })
-}
 
 /// Reads the file and compiles it against the seated board's inventory; a refused
 /// compile is one coded reason per refusal (nested-cli task 3.2).

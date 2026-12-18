@@ -63,3 +63,30 @@ package output
 		num_opr:             int & >=0
 	} | null
 }
+
+// One MAC port as the board reports it; peer is null for a port with no peer, mac_relation
+// null for a port a demux feeds, and counters null when the counter rows do not match the
+// firmware's.
+#DpmacObject: {
+	kind:           "dpmac"
+	schema_version: 1
+	family:         "dpmac"
+	id:             =~"^dpmac\\.[0-9]+$"
+	label:          string | null
+	link_type:      "phy" | "fixed" | "backplane"
+	eth_if:         "usxgmii" | "other_serdes_protocol"
+	max_rate:       int & >=0
+	mac:            #Mac
+	arbitration:    "offered" | "kernel-owned" | "remote-owned"
+	peer:           #Identity | null
+	mac_relation:   "inherited" | "overridden" | "pending" | "mismatched" | null
+	carrier:        "up" | "down" | "driverless"
+	counter_rows: {
+		read:     int & >=0
+		expected: int & >=0
+	}
+	counters: [...{
+		counter: string
+		value:   int & >=0 | null
+	}] | null
+}

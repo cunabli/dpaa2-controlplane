@@ -1,0 +1,47 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpmac.rs
+expression: stdout
+---
+id: dpmac.9
+label: -
+link_type: phy
+eth_if: other_serdes_protocol
+max_rate: 10000
+mac: 02:00:00:00:00:09
+arbitration: remote-owned
+peer: dpdmux.0
+mac_relation: -
+carrier: up
+counter_rows:
+  read: 28
+  expected: 28
+counters: 28
+  COUNTER     VALUE
+  counter-0   0
+  counter-1   0
+  counter-2   0
+  counter-3   0
+  counter-4   0
+  counter-5   0
+  counter-6   0
+  counter-7   0
+  counter-8   0
+  counter-9   0
+  counter-10  0
+  counter-11  0
+  counter-12  0
+  counter-13  0
+  counter-14  0
+  counter-15  0
+  counter-16  0
+  counter-17  0
+  counter-18  0
+  counter-19  0
+  counter-20  0
+  counter-21  0
+  counter-22  0
+  counter-23  0
+  counter-24  0
+  counter-25  0
+  counter-26  0
+  counter-27  0

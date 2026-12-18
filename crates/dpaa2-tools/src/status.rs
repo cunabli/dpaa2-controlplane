@@ -13,12 +13,12 @@ use dpaa2_api::contract::{
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{
-    DesiredTopology, DpmacId, DprcId, Lifecycle, ObjectRef, ObservedTopology,
+    DesiredTopology, DpmacId, DprcId, Lifecycle, MacAddr, ObjectRef, ObservedTopology,
 };
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{
-    Arbitration, CarrierReading, CounterReadout, MacRelation, RootPeer, carrier_source,
-    judge_arbitration, judge_mac_relation_observed, peer_observation_from_root,
+    Arbitration, CarrierReading, CounterReadout, DpmacObservation, MacRelation, RootPeer,
+    carrier_source, judge_arbitration, judge_mac_relation_observed, peer_observation_from_root,
 };
 use dpaa2_api::plan::Plan;
 use dpaa2_api::plan::dpdmux::UPLINK_IF;
@@ -146,33 +146,75 @@ pub fn port_details<M: McControl, K: KernelControl>(
         .ports()
         .iter()
         .map(|p| {
-            let obs = mc.observe_dpmac(p.dpmac)?;
-            let peer = mux_uplinks.get(&p.dpmac).map_or_else(
-                || observed.dpni_connected_to(p.dpmac).map(RootPeer::Dpni),
-                |&mux| Some(RootPeer::MuxUplink(mux)),
-            );
-            let arbitration = judge_arbitration(peer_observation_from_root(peer));
-            // Mux-fed: out of scope for the dpni edge, so the judgment is not invoked.
-            let mac_face = match peer {
-                Some(RootPeer::MuxUplink(mux)) => PortMacFace::MuxFed(mux),
-                _ => PortMacFace::Judged(judge_mac_relation_observed(
-                    peer.and_then(RootPeer::dpni).and_then(|d| d.mac),
-                    obs.mac,
-                    p.mac,
-                )),
-            };
-            let source = carrier_source(arbitration, p.dpmac, peer);
-            let carrier = CarrierReading::from(kernel.carrier(source)?);
+            let reading = port_reading(mc, kernel, p.dpmac, p.mac, observed, mux_uplinks)?;
             Ok(PortDetail {
                 dpmac: p.dpmac,
                 name: p.name.clone(),
-                arbitration,
-                mac_face,
-                carrier,
-                counters: obs.counters,
+                arbitration: reading.arbitration,
+                mac_face: reading.mac_face,
+                carrier: reading.carrier?,
+                counters: reading.observation.counters,
             })
         })
         .collect()
+}
+
+/// One dpmac's read-only detail, before it is tied to a declared port (nested-cli task 5.3):
+/// the dpmac observation and the facets [`port_details`] judges from it. Display-only by
+/// construct, like [`PortDetail`].
+#[derive(Debug)]
+pub struct PortReading<'a> {
+    /// The dpmac observation: attributes, burned-in MAC and counters.
+    pub observation: DpmacObservation,
+    /// What the root-scoped read finds on the far side of the dpmac.
+    pub peer: Option<RootPeer<'a>>,
+    /// Who owns the port, judged from the observed peer ([`judge_arbitration`]).
+    pub arbitration: Arbitration,
+    /// The port's MAC face: a judged dpni relation, or the feeding demux when mux-fed.
+    pub mac_face: PortMacFace,
+    /// The link carrier, or the error of its read.
+    pub carrier: Result<CarrierReading, Error>,
+}
+
+/// Reads one dpmac and judges its detail facets as [`port_details`] does for a declared port,
+/// against the intent-declared MAC `declared` (`None` when intent declares none)
+/// (nested-cli task 5.3).
+///
+/// # Errors
+/// Propagates a [`McControl::observe_dpmac`] failure; a [`KernelControl::carrier`] failure is
+/// carried in [`PortReading::carrier`].
+pub fn port_reading<'a, M: McControl, K: KernelControl>(
+    mc: &M,
+    kernel: &K,
+    dpmac: DpmacId,
+    declared: Option<MacAddr>,
+    observed: &'a ObservedTopology,
+    mux_uplinks: &BTreeMap<DpmacId, ObjectRef>,
+) -> Result<PortReading<'a>, Error> {
+    let obs = mc.observe_dpmac(dpmac)?;
+    let peer = mux_uplinks.get(&dpmac).map_or_else(
+        || observed.dpni_connected_to(dpmac).map(RootPeer::Dpni),
+        |&mux| Some(RootPeer::MuxUplink(mux)),
+    );
+    let arbitration = judge_arbitration(peer_observation_from_root(peer));
+    // Mux-fed: out of scope for the dpni edge, so the judgment is not invoked.
+    let mac_face = match peer {
+        Some(RootPeer::MuxUplink(mux)) => PortMacFace::MuxFed(mux),
+        _ => PortMacFace::Judged(judge_mac_relation_observed(
+            peer.and_then(RootPeer::dpni).and_then(|d| d.mac),
+            obs.mac,
+            declared,
+        )),
+    };
+    let source = carrier_source(arbitration, dpmac, peer);
+    let carrier = kernel.carrier(source).map(CarrierReading::from);
+    Ok(PortReading {
+        observation: obs,
+        peer,
+        arbitration,
+        mac_face,
+        carrier,
+    })
 }
 
 /// One dpseci object's read-only detail surface for the `status --detail` face

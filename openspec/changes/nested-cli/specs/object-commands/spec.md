@@ -41,7 +41,9 @@ family whose read the library cannot carry SHALL have no `show`.
 
 ### Requirement: Object reads judge nothing and change nothing
 `list` and `show` SHALL issue reads only. No value they render SHALL gate
-convergence, and they SHALL consult no intent file. A read the backend
+convergence, and they SHALL consult no intent file, except that
+`object dpmac show` SHALL read the configuration file, when it exists,
+only to learn the MAC the intent declares for the port. A read the backend
 cannot serve SHALL render as unknown where it is one attribute, and as a
 coded failure where it is the whole object.
 
@@ -53,3 +55,9 @@ coded failure where it is the whole object.
 #### Scenario: Reads leave no mark
 - **WHEN** any object read runs with `--trace`
 - **THEN** the Trace holds no mutating exchange
+
+#### Scenario: A declared MAC reads overridden, and no file is needed
+- **WHEN** the operator shows a dpmac whose dpni carries the MAC the
+  configuration file declares for the port
+- **THEN** the MAC relation reads `overridden`, and with no configuration
+  file the same port is judged from the board alone
