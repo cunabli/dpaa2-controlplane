@@ -243,7 +243,7 @@ pub fn assert_plain_words(text: &str) {
 fn a_plan_reports_a_table() {
     let stdout = table(reference, REFERENCE, &[]);
     assert!(
-        stdout.starts_with("plan: disruptive\nbackend: ledger\n"),
+        stdout.starts_with("plan: disruptive\nbackend: auto\n"),
         "{stdout}"
     );
     snapshot!("table", stdout);

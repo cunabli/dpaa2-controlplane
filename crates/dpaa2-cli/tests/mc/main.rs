@@ -3,4 +3,8 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod backend;
+mod capacity;
+mod objects;
+mod version;
 mod wait_ready;

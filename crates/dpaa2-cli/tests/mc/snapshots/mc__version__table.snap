@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/mc/version.rs
+expression: stdout
+---
+firmware: 10.39.0
+built_for: 10.39.0

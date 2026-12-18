@@ -150,6 +150,24 @@ impl<R: Record> Value for IfAny<R> {
     }
 }
 
+/// Rows written as a table under the line before them, with no section head of their own;
+/// JSON lists them.
+///
+/// `rows = list`, one level deeper than the line before
+#[derive(serde::Serialize, Debug)]
+#[serde(transparent)]
+pub struct Rows<R>(pub Vec<R>);
+
+impl<R: Record> Value for Rows<R> {
+    fn cell(&self) -> String {
+        self.0.cell()
+    }
+
+    fn show(&self, _key: &str, depth: usize, color: bool, out: &mut String) {
+        table::list(&self.0, depth + 1, color, out);
+    }
+}
+
 /// A field written in JSON only: the table form leaves it out.
 #[derive(serde::Serialize, Debug)]
 #[serde(transparent)]

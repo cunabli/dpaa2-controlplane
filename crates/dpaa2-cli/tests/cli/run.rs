@@ -67,7 +67,7 @@ fn a_global_option_after_a_parent_still_ends_in_its_help() {
     );
     let (mut stdout, with_option) = (Vec::new(), Shared::default());
     let code = dpaa2_cli::run(
-        ["dpaa2ctl", "intent", "--container", "dprc.1"],
+        ["dpaa2ctl", "intent", "--root", "dprc.1"],
         &TerminalFacts::default(),
         NoBoard,
         &mut stdout,

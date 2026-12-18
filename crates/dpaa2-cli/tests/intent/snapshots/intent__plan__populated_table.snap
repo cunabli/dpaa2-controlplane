@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/plan/mod.rs
 expression: stdout
 ---
 plan: disruptive
-backend: ledger
+backend: auto
 on_failure: rollback
 changes: 15
   CLASS       ACTION   OBJECT        COUNT  PEER     IN      FROM

@@ -16,8 +16,8 @@ use std::collections::HashSet;
 
 use crate::contract::{
     Actuated, Applied, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail,
-    DpswIfDetail, DpswIfFace, KernelControl, McControl, Primitive, Probe, Readback, WireControl,
-    WireRead,
+    DpswIfDetail, DpswIfFace, KernelControl, McControl, McFirmwareVersion, Primitive, Probe,
+    Readback, WireControl, WireRead,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -122,6 +122,8 @@ struct FakeState {
     /// of minting a container — the one-shot seam that drives the refusal (non-zero
     /// exit) path. Consumed on use ([`Error`] is not `Clone`).
     refuse_dprc_create: Option<Error>,
+    /// When set, every [`McControl::observe`] fails with the error this builds.
+    refuse_observe: Option<fn() -> Error>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -211,6 +213,7 @@ impl FakeBackend {
                 next_dprc: 2,
                 containers: BTreeMap::new(),
                 refuse_dprc_create: None,
+                refuse_observe: None,
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -326,6 +329,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_dprc_create_refusal(self, error: Error) -> Self {
         self.state.borrow_mut().refuse_dprc_create = Some(error);
+        self
+    }
+
+    /// Makes every [`McControl::observe`] fail with the error `error` builds, so a test
+    /// drives a board that cannot be observed (nested-cli task 4.1).
+    #[must_use]
+    pub fn with_observe_refusal(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_observe = Some(error);
         self
     }
 
@@ -642,6 +653,9 @@ fn merge_pool_residents(
 impl McControl for FakeBackend {
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let mut st = self.state.borrow_mut();
+        if let Some(error) = st.refuse_observe {
+            return Err(error());
+        }
         st.tick += 1;
 
         let dpmacs = st
@@ -671,6 +685,15 @@ impl McControl for FakeBackend {
 
     fn read_inventory(&self) -> Result<Inventory, Error> {
         Ok(self.state.borrow().inventory.clone())
+    }
+
+    /// The built-for firmware; a dpaa2-mc test ties this literal to its pin.
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        Ok(McFirmwareVersion {
+            major: 10,
+            minor: 39,
+            revision: 0,
+        })
     }
 
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {

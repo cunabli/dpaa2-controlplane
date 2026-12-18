@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/status.rs
 expression: stdout
 ---
 status: diverged
-backend: ledger
+backend: auto
 ports: 1
   PORT  OBJECT  PEER     STATE   INTERFACE  RENAME_WITH
   lan0  -       dpmac.4  absent  -          -

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
-use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::report::color::TerminalFacts;
 use dpaa2_trace::SharedExporter;
@@ -20,8 +20,8 @@ pub struct FakeBoard;
 impl BoardProvider for FakeBoard {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
@@ -38,8 +38,8 @@ pub struct BoardOf(pub fn() -> FakeBackend);
 impl BoardProvider for BoardOf {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
@@ -55,8 +55,8 @@ pub struct NoBoard;
 impl BoardProvider for NoBoard {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
@@ -70,8 +70,8 @@ pub struct FailingBoard(pub fn() -> Error);
 impl BoardProvider for FailingBoard {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
@@ -85,8 +85,8 @@ pub struct UnseatedBoard(pub &'static str);
 impl BoardProvider for UnseatedBoard {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {

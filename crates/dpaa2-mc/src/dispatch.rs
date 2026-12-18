@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
     Actuated, Applied, CreateShape, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpswDetail,
-    DpswIfFace, McControl, Primitive, Probe, Readback, WireControl, WireRead,
+    DpswIfFace, McControl, McFirmwareVersion, Primitive, Probe, Readback, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -262,6 +262,11 @@ impl<
 
     fn read_inventory(&self) -> Result<Inventory, Error> {
         self.owner(Family::Dprc).read_inventory()
+    }
+
+    /// The portal's open already read the version; restool would spawn for it.
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        self.portal.firmware_version()
     }
 
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
@@ -755,6 +760,9 @@ mod tests {
             self.hit()
         }
         fn read_inventory(&self) -> Result<Inventory, Error> {
+            self.hit()
+        }
+        fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
             self.hit()
         }
         fn observe_dpmac(&self, _: DpmacId) -> Result<DpmacObservation, Error> {

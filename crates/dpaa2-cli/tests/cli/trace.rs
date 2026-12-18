@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
-use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_trace::{CaptureLog, Provenance, SharedExporter};
 
@@ -24,8 +24,8 @@ struct ScriptedBoard {
 impl BoardProvider for ScriptedBoard {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {

@@ -23,9 +23,7 @@ impl<P: BoardProvider> Context<'_, P> {
     /// command failed on it.
     pub(crate) fn seat<V: BoardVisitor>(&self, visitor: V) -> Result<ExitCode, SeatFailure> {
         let Some(path) = &self.trace else {
-            return self
-                .provider
-                .seat(&self.container, self.southbound, None, visitor);
+            return self.provider.seat(&self.root, self.backend, None, visitor);
         };
         let mut file = File::create(path).map_err(|error| {
             let why = format!(
@@ -38,7 +36,7 @@ impl<P: BoardProvider> Context<'_, P> {
         let shared: SharedExporter = exporter.clone();
         let seated = self
             .provider
-            .seat(&self.container, self.southbound, Some(shared), visitor);
+            .seat(&self.root, self.backend, Some(shared), visitor);
         let document = std::mem::take(&mut *exporter.borrow_mut()).finish();
         // The command's own result stands; a lost trace is only said.
         if let Err(error) = file.write_all(document.as_bytes()) {

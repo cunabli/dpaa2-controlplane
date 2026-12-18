@@ -98,7 +98,7 @@ sweep() {
   done
 }
 
-sweep output 9
+sweep output 15
 sweep error 6
 
 echo "PASS: cli-contract ($found JSON snapshots)"

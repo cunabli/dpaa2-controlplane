@@ -1,0 +1,58 @@
+---
+source: crates/dpaa2-cli/tests/mc/capacity.rs
+expression: stdout
+---
+{
+  "kind": "capacity",
+  "schema_version": 1,
+  "items": [
+    {
+      "family": "dprc",
+      "ceiling": null,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpni",
+      "ceiling": 18,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpbp",
+      "ceiling": null,
+      "existing": 3,
+      "free": 63
+    },
+    {
+      "family": "dpio",
+      "ceiling": null,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpcon",
+      "ceiling": null,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpmcp",
+      "ceiling": 203,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpseci",
+      "ceiling": null,
+      "existing": 0,
+      "free": null
+    },
+    {
+      "family": "dpsw",
+      "ceiling": null,
+      "existing": 0,
+      "free": null
+    }
+  ]
+}

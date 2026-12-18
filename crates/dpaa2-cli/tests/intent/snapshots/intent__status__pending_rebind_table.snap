@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/status.rs
 expression: stdout
 ---
 status: converged
-backend: ledger
+backend: auto
 ports: none
 changes: none
 pending_rebind: 1

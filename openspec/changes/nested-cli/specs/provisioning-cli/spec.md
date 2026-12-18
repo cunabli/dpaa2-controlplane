@@ -384,7 +384,7 @@ the portal was bypassed and migrated defaults did not apply.
 
 ### Requirement: CLI exposes scan, ensure, status, and dry-run
 **Reason**: The flat command set is replaced by the four-parent tree
-(ADR-0029). `scan` becomes `mc tree`, `wait-ready` becomes `mc
+(ADR-0029). `scan` becomes `mc objects`, `wait-ready` becomes `mc
 wait-ready`, and `ensure`, `dry-run` and `status` become `intent apply`,
 `intent plan` and `intent status`. The provenance tree's rule and
 evidence-anchor lines leave the operator's output.

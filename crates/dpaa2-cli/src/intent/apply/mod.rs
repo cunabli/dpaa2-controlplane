@@ -20,9 +20,9 @@ use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome
 use dpaa2_trace::CaptureSource;
 
 use self::passes::{Converged, Run};
-use super::{Convergence, IntentFile, PortFace, Route, routes, word};
-use crate::board::{BoardProvider, BoardVisitor};
-use crate::cli::SouthboundArg;
+use super::{Convergence, IntentFile, PortFace};
+use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
+use crate::cli::BackendChoice;
 use crate::context::Context;
 use crate::error::mapping::{Coded, code_while_acting};
 use crate::error::report::{ErrorReport, Failure, Reason};
@@ -89,14 +89,14 @@ pub(crate) fn run<P: BoardProvider>(
         ran: &mut ran,
     })?;
     let run = ran.expect("a seated board runs the passes");
-    let root = context.container.as_str();
+    let root = context.root.as_str();
     match run {
         Run::Converged(converged) => Ok(applied(
             &converged,
             arguments,
             root,
-            word(&context.southbound),
-            context.southbound == SouthboundArg::Restool,
+            word(&context.backend),
+            context.backend == BackendChoice::Restool,
         )),
         Run::Refused { failure, standing } if standing.is_empty() => Err(failure),
         Run::Refused { failure, standing } | Run::Late { failure, standing } => {

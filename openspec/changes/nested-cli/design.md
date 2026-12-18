@@ -133,7 +133,8 @@ rejected by R27.
   family. A nested collection appears as a count or a short summary.
 - `show`: indented `key: value` lines, two spaces per level; a list of
   records renders as a sub-table under its key.
-- `mc tree`: containment drawn with `|--` and `` `-- ``.
+- `mc objects`: one block per container, a head line and one line per
+  family, following the grammar stated with its line types.
 - No column selection or filtering in table form. Row narrowing by an
   argument such as `--container` is allowed: it narrows what is read.
 
@@ -287,7 +288,7 @@ kernel calls its interface.
 | Command | Source |
 |---|---|
 | `mc version` | the firmware version read, and the version the tool is built for |
-| `mc tree` | the observed topology and the container observations |
+| `mc objects` | the pool observations per family and the container observations |
 | `mc capacity` | the inventory ceilings and the pool observations |
 | `mc backend` | the ledger projection, under the `--backend` choice |
 | `mc wait-ready` | the existing readiness probe |
@@ -326,7 +327,7 @@ crates/dpaa2-cli/src/
   board.rs         the board provider
   trace.rs         the --trace file
   intent/          check.rs  plan.rs  apply.rs  status.rs
-  mc/              version.rs  tree.rs  capacity.rs  backend.rs  wait_ready.rs
+  mc/              version.rs  objects.rs  capacity.rs  backend.rs  wait_ready.rs
   systemd/         service/plan.rs  service/apply.rs
   object/          verbs.rs (one trait per verb)  dispatch.rs (generic)
                    table.rs (the family table)   families/<family>.rs

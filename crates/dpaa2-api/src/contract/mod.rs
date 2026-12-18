@@ -31,7 +31,7 @@ pub use config::ConfigSource;
 pub use kernel::KernelControl;
 pub use mc::{
     DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
-    DpswIfFace, McControl,
+    DpswIfFace, McControl, McFirmwareVersion,
 };
 pub use recording::{JournalHandle, Recording};
 pub use wire::{

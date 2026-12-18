@@ -17,7 +17,7 @@ package output
 	// The worst class the plan's passes judge.
 	headline: worst: #Class
 	// The invocation's backend selection.
-	backend: string
+	backend: "auto" | "restool"
 	// The selected mid-run failure policy.
 	on_failure: "rollback" | "abort"
 	changes: [...#Change]
@@ -42,7 +42,7 @@ package output
 	// Each construct a pass leaves as it is, or cannot judge this run.
 	unchanged: [...#Unchanged]
 	// The backend each family's commands take this run.
-	routes: [...{family: string, backend: "restool" | "portal"}]
+	routes: [...#Route]
 	// What each pool holds against what the plan requires of it.
 	census: [...#Census]
 	warnings: [...#CompileWarning]
@@ -104,6 +104,9 @@ package output
 }
 
 #Class: "hitless" | "boundary" | "disruptive"
+
+// The backend one family's commands take.
+#Route: {family: string, backend: "restool" | "portal"}
 
 // One object: by family, label and interface when the run makes it, by board id and
 // interface when the board holds it, by family alone for counted objects no one declares;
@@ -255,7 +258,7 @@ package output
 	kind:           "convergence"
 	schema_version: 1
 	// The invocation's backend selection.
-	backend: string
+	backend: "auto" | "restool"
 	// The highest disruption class the run was allowed.
 	allow: #Class
 	// The selected mid-run failure policy.
@@ -271,7 +274,7 @@ package output
 	// Capacity above the intent's need that only a reboot clears.
 	clean_on_reboot: [...{object: #ObjectName, count: int & >0, in: #ContainerName}]
 	// The backend each family's commands take this run.
-	routes: [...{family: string, backend: "restool" | "portal"}]
+	routes: [...#Route]
 }
 
 // A declared port: its dpni, the kernel's current name for its interface, and the command
@@ -300,7 +303,7 @@ package output
 	// holds a value the intent asserts otherwise.
 	status: "converged" | "diverged"
 	// The invocation's backend selection.
-	backend: string
+	backend: "auto" | "restool"
 	// Each declared port, its dpmac and how far its dpni has come.
 	ports: [...{
 		#Port
@@ -321,5 +324,5 @@ package output
 		rebind_with: ["dpaa2ctl", "intent", "apply", "--allow=disruptive"]
 	}]
 	// The backend each family's commands take this run.
-	routes: [...{family: string, backend: "restool" | "portal"}]
+	routes: [...#Route]
 }

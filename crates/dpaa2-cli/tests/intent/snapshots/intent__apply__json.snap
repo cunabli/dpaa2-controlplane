@@ -5,7 +5,7 @@ expression: stdout
 {
   "kind": "convergence",
   "schema_version": 1,
-  "backend": "ledger",
+  "backend": "auto",
   "allow": "disruptive",
   "on_failure": "rollback",
   "deadline": 30,

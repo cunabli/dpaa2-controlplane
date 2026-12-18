@@ -80,6 +80,7 @@ pub enum AssertionRefusal {
 #[derive(Debug)]
 pub struct Asserted<C: Carrier> {
     carrier: C,
+    version: FirmwareVersion,
 }
 
 impl<C: Carrier> Asserted<C> {
@@ -105,7 +106,10 @@ impl<C: Carrier> Asserted<C> {
             revision: response.param_u32(REVISION),
         };
         if found == BUILT_FOR_FIRMWARE {
-            Ok(Self { carrier })
+            Ok(Self {
+                carrier,
+                version: found,
+            })
         } else {
             let mismatch = VersionMismatch {
                 expected: BUILT_FOR_FIRMWARE,
@@ -113,6 +117,12 @@ impl<C: Carrier> Asserted<C> {
             };
             Err((carrier, AssertionRefusal::Mismatch(mismatch)))
         }
+    }
+
+    /// The firmware version `GET_VERSION` answered at the assertion.
+    #[must_use]
+    pub fn version(&self) -> FirmwareVersion {
+        self.version
     }
 }
 
@@ -208,7 +218,8 @@ mod tests {
     #[test]
     fn the_assertion_matches_the_captured_get_version_exchange() {
         let mut mock = Mock::answering([Ok(ResponseFrame(GET_VERSION_10_39_0))]);
-        Asserted::new(&mut mock).unwrap();
+        let version = Asserted::new(&mut mock).unwrap().version();
+        assert_eq!(version, BUILT_FOR_FIRMWARE);
         assert_eq!(mock.sent[0].0, GET_VERSION);
     }
 

@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use crate::board::BoardProvider;
-use crate::cli::{GlobalOptions, SouthboundArg};
+use crate::cli::{BackendChoice, GlobalOptions};
 use crate::report::Format;
 use crate::report::color::{self, TerminalFacts};
 
@@ -12,10 +12,10 @@ use crate::report::color::{self, TerminalFacts};
 pub struct Context<'a, P> {
     /// Path to the desired-topology file.
     pub config: PathBuf,
-    /// The fsl-mc root container to operate on.
-    pub container: String,
-    /// The southbound strategy.
-    pub southbound: SouthboundArg,
+    /// The root container to operate on.
+    pub root: String,
+    /// Which backend carries each family.
+    pub backend: BackendChoice,
     /// The form command output is written in.
     pub format: Format,
     /// Whether command output is colored.
@@ -47,8 +47,8 @@ impl<'a, P: BoardProvider> Context<'a, P> {
         // No `..`: a new global option fails to compile here until the context carries it.
         let GlobalOptions {
             config,
-            container,
-            southbound,
+            root,
+            backend,
             format,
             color,
             verbose,
@@ -59,8 +59,8 @@ impl<'a, P: BoardProvider> Context<'a, P> {
         } = options;
         Self {
             config,
-            container,
-            southbound,
+            root,
+            backend,
             format,
             color: color::colored(color, format, terminal.stdout_is_terminal, terminal),
             verbose,

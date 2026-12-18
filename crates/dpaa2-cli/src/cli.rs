@@ -66,27 +66,26 @@ pub struct GlobalOptions {
     )]
     pub config: PathBuf,
 
-    /// The fsl-mc root container to operate on.
+    /// The root container to operate on.
     #[arg(
         long,
         default_value = dpaa2_mc::DEFAULT_CONTAINER,
         global = true,
-        help = "The fsl-mc root container to operate on"
+        help = "The root container to operate on"
     )]
-    pub container: String,
+    pub root: String,
 
-    /// The southbound strategy (mc-portal-backend design D6): `ledger` (default) routes each
-    /// family by the migration ledger; `restool` forces every family to restool and never opens
-    /// the portal.
+    /// Which backend carries each family (mc-portal-backend design D6; nested-cli task 4.1).
     #[arg(
         long,
         value_enum,
-        default_value_t = SouthboundArg::Ledger,
+        default_value_t = BackendChoice::Auto,
         global = true,
-        help = "The southbound strategy: `ledger` (default) routes each family by the migration \
-                ledger; `restool` forces every family to restool and never opens the portal"
+        help = "Which backend carries each family: `auto` (default) routes each family the way \
+                the tool's migration record states; `restool` sends every family through \
+                restool and never opens the portal"
     )]
-    pub southbound: SouthboundArg,
+    pub backend: BackendChoice,
 
     /// The form command output is written in (nested-cli task 2.1; nested-cli design D3).
     #[arg(
@@ -148,20 +147,18 @@ pub struct GlobalOptions {
     pub trace: Option<PathBuf>,
 }
 
-/// The `--southbound` strategy (mc-portal-backend design D6; provisioning-cli spec "Southbound
-/// selection is an invocation concern"): chosen per invocation, never read from topology intent.
-/// A CLI-side mirror so `dpaa2-api` stays free of the `clap` dependency.
+/// The `--backend` choice (mc-portal-backend design D6; nested-cli task 4.1): chosen per
+/// invocation, never read from the intent. A CLI-side mirror so `dpaa2-api` stays free of the
+/// `clap` dependency.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
-pub enum SouthboundArg {
-    /// Each family rides the backend the migration ledger defaults it to (the default).
+pub enum BackendChoice {
+    /// Each family rides the backend the migration record states (the default).
     #[default]
     #[value(
-        help = "Each family rides the backend the migration ledger defaults it to (the default)"
+        help = "Each family rides the backend the tool's migration record states (the default)"
     )]
-    Ledger,
-    /// Every family rides restool and the portal is never opened (the incident lever).
-    #[value(
-        help = "Every family rides restool and the portal is never opened (the incident lever)"
-    )]
+    Auto,
+    /// Every family rides restool and the portal is never opened.
+    #[value(help = "Every family rides restool and the portal is never opened")]
     Restool,
 }

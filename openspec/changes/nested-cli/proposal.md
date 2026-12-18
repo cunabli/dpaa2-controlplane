@@ -22,7 +22,7 @@ second change, `object-mutations`, adds the mutating object verbs.
   - `intent check | plan | apply | status` — the porcelain.
   - `object <family> list | show` — the plumbing, read verbs only in this
     change.
-  - `mc version | tree | capacity | backend | wait-ready`.
+  - `mc version | objects | capacity | backend | wait-ready`.
   - `systemd service plan | apply` — the host half, composed over intent.
 - **BREAKING** `intent apply` converges the board only. Link files, the
   udev reload and the interface renames move to `systemd service apply`,

@@ -17,19 +17,19 @@ Options:
           
           [default: 60]
 
-      --container <CONTAINER>
-          The fsl-mc root container to operate on
+      --root <ROOT>
+          The root container to operate on
           
           [default: dprc.1]
 
-      --southbound <SOUTHBOUND>
-          The southbound strategy: `ledger` (default) routes each family by the migration ledger; `restool` forces every family to restool and never opens the portal
+      --backend <BACKEND>
+          Which backend carries each family: `auto` (default) routes each family the way the tool's migration record states; `restool` sends every family through restool and never opens the portal
 
           Possible values:
-          - ledger:  Each family rides the backend the migration ledger defaults it to (the default)
-          - restool: Every family rides restool and the portal is never opened (the incident lever)
+          - auto:    Each family rides the backend the tool's migration record states (the default)
+          - restool: Every family rides restool and the portal is never opened
           
-          [default: ledger]
+          [default: auto]
 
       --format <FORMAT>
           The form command output is written in

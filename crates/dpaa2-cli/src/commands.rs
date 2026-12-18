@@ -108,7 +108,7 @@ mod tests {
     use dpaa2_trace::SharedExporter;
 
     use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
-    use crate::cli::{GlobalOptions, SouthboundArg};
+    use crate::cli::{BackendChoice, GlobalOptions};
     use crate::commands::Outcome;
     use crate::context::Context;
     use crate::error::exit::Exit;
@@ -156,8 +156,8 @@ mod tests {
     impl BoardProvider for NoBoard {
         fn seat<V: BoardVisitor>(
             &self,
-            _container: &str,
-            _southbound: SouthboundArg,
+            _root: &str,
+            _backend: BackendChoice,
             _exporter: Option<SharedExporter>,
             _visitor: V,
         ) -> Result<ExitCode, SeatFailure> {
@@ -170,8 +170,8 @@ mod tests {
         let root = Root::try_parse_from(["test", "parent", "dummy", "--no"]).unwrap();
         let options = GlobalOptions {
             config: "unused".into(),
-            container: "dprc.1".into(),
-            southbound: SouthboundArg::Ledger,
+            root: "dprc.1".into(),
+            backend: BackendChoice::Auto,
             format: Format::Table,
             color: ColorChoice::Auto,
             verbose: 0,
@@ -212,8 +212,8 @@ mod tests {
     fn conclude_writes_once_and_keeps_the_exit() {
         let options = || GlobalOptions {
             config: "unused".into(),
-            container: "dprc.1".into(),
-            southbound: SouthboundArg::Ledger,
+            root: "dprc.1".into(),
+            backend: BackendChoice::Auto,
             format: Format::Table,
             color: ColorChoice::Auto,
             verbose: 0,

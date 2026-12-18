@@ -38,7 +38,7 @@ fn an_unseated_board_keeps_the_flat_refusal_line_and_exit() {
     assert_eq!(
         stdout,
         "refused: the ledger routes families to the portal, but opening /dev/dprc.1 failed; \
-         nothing ran.\nre-run with `--southbound restool` to bypass the portal.\n"
+         nothing ran.\nre-run with `--backend restool` to bypass the portal.\n"
     );
     assert_eq!(stderr, "");
 }

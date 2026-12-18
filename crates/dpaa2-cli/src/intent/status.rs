@@ -16,9 +16,9 @@ use dpaa2_tools::engine;
 use dpaa2_tools::status::StatusReport;
 use dpaa2_trace::CaptureSource;
 
-use super::{IntentFile, PortFace, Route, routes, word};
-use crate::board::{BoardProvider, BoardVisitor};
-use crate::cli::SouthboundArg;
+use super::{IntentFile, PortFace};
+use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
+use crate::cli::BackendChoice;
 use crate::context::Context;
 use crate::error::exit::Exit;
 use crate::error::report::Failure;
@@ -73,9 +73,9 @@ pub(crate) fn run<P: BoardProvider>(
     let mut judged = None;
     let _ = context.seat(Judging {
         file: &arguments.file,
-        root: &context.container,
-        backend: word(&context.southbound),
-        forced: context.southbound == SouthboundArg::Restool,
+        root: &context.root,
+        backend: word(&context.backend),
+        forced: context.backend == BackendChoice::Restool,
         judged: &mut judged,
     })?;
     let status = judged.expect("a seated board is judged")?;
@@ -187,7 +187,7 @@ mod tests {
         };
         let status = IntentStatus {
             status: BoardStatus::Diverged,
-            backend: "ledger".to_owned(),
+            backend: "auto".to_owned(),
             ports: vec![],
             changes: vec![],
             drift: IfAny(drift(&[report])),
@@ -199,7 +199,7 @@ mod tests {
         write(&status, Format::Table, false, &mut table).unwrap();
         assert_eq!(
             String::from_utf8(table).unwrap(),
-            "status: diverged\nbackend: ledger\nports: none\nchanges: none\ndrift: 1\n  \
+            "status: diverged\nbackend: auto\nports: none\nchanges: none\ndrift: 1\n  \
              OBJECT  ATTRIBUTE   DETAIL\n  dpni.3  num_queues  wanted 8 observed 4\n\
              pending_rebind: unknown\n"
         );

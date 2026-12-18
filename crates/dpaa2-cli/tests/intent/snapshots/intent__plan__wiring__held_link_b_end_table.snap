@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
 expression: "table(held_b, &file, &[])"
 ---
 plan: disruptive
-backend: ledger
+backend: auto
 on_failure: rollback
 changes: 9
   CLASS       ACTION   OBJECT        COUNT  PEER    IN      FROM

@@ -57,7 +57,7 @@ fn a_converged_port_under_a_default_name_is_converged() {
     let (code, stdout, stderr) = status(&board, "table", ONE_PORT);
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{stderr}");
     assert!(
-        stdout.starts_with("status: converged\nbackend: ledger\n"),
+        stdout.starts_with("status: converged\nbackend: auto\n"),
         "{stdout}"
     );
     assert_eq!(
@@ -103,7 +103,7 @@ fn a_diverged_board_answers_no_without_an_error() {
     let (code, stdout, stderr) = status(&board, "table", TWO_PORTS);
     assert_eq!((code, stderr.as_str()), (Exit::No, ""), "{stderr}");
     assert!(
-        stdout.starts_with("status: diverged\nbackend: ledger\n"),
+        stdout.starts_with("status: diverged\nbackend: auto\n"),
         "{stdout}"
     );
     assert!(!stdout.contains("error"), "{stdout}");

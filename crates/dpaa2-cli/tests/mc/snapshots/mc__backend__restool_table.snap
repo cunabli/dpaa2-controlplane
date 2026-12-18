@@ -1,0 +1,22 @@
+---
+source: crates/dpaa2-cli/tests/mc/backend.rs
+expression: table
+---
+backend: restool
+  FAMILY  BACKEND
+  dprc    restool
+  dpni    restool
+  dpmac   restool
+  dpbp    restool
+  dpio    restool
+  dpcon   restool
+  dpmcp   restool
+  dpseci  restool
+  dpsw    restool
+  dpdmux  restool
+  dpaiop  restool
+  dpci    restool
+  dpdcei  restool
+  dpdmai  restool
+  dprtc   restool
+  dpdbg   restool
