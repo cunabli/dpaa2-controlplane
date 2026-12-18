@@ -1303,6 +1303,21 @@ impl McControl for FakeBackend {
             .map(|(_, o)| o.clone())
             .collect())
     }
+
+    // In family order, as one pool read per family gives them (nested-cli task 4.1.1).
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
+        let want = container.unwrap_or(DprcId::ROOT);
+        let mut rows: Vec<ObservedPoolObject> = self
+            .state
+            .borrow()
+            .pool_objects
+            .iter()
+            .filter(|(c, _)| *c == want)
+            .map(|(_, o)| o.clone())
+            .collect();
+        rows.sort_by_key(|row| row.object.family());
+        Ok(rows)
+    }
 }
 
 /// The fake carries no frames, so every drain is empty (ADR-0027).
@@ -1657,5 +1672,29 @@ mod tests {
         backend
             .dprc_destroy(container)
             .expect("destroy succeeds once unplugged");
+    }
+
+    // nested-cli task 4.1.1: one listing equals one pool read per family, in family order.
+    #[test]
+    fn observe_objects_equals_every_family_pool_read_in_family_order() {
+        let row = |family, id| ObservedPoolObject {
+            object: ObjectRef::new(family, id),
+            label: RawLabel::from(""),
+            plugged: true,
+            drawn: false,
+        };
+        let backend = FakeBackend::new()
+            .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 1))
+            .with_pool_object(DprcId::ROOT, row(Family::Dprc, 2))
+            .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 0))
+            .with_pool_object(DprcId::ROOT, row(Family::Dpni, 3))
+            .with_pool_object(DprcId::new(2), row(Family::Dpio, 4));
+        for container in [None, Some(DprcId::new(2))] {
+            let per_family: Vec<ObservedPoolObject> = crate::core::family::ALL_FAMILIES
+                .into_iter()
+                .flat_map(|family| backend.observe_pool(container, family).unwrap())
+                .collect();
+            assert_eq!(backend.observe_objects(container).unwrap(), per_family);
+        }
     }
 }

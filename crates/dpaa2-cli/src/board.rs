@@ -6,7 +6,6 @@ use std::process::ExitCode;
 use clap::ValueEnum;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::family::ALL_FAMILIES;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
 use dpaa2_trace::{CaptureSource, SharedExporter};
 
@@ -103,24 +102,22 @@ pub(crate) fn word(value: &impl ValueEnum) -> String {
 pub(crate) struct Holdings(pub Vec<ContainerBlock>);
 
 impl Holdings {
-    /// Reads the holdings of `root`. The root's objects come from one pool read per family,
-    /// the only read that lists every family with its plugged column; the children and their
-    /// residents come from the container read.
+    /// Reads the holdings of `root`. The root's objects come from one object listing, grouped
+    /// by family; the children and their residents come from the container read.
     ///
     /// # Errors
     /// Propagates a backend read error.
     pub(crate) fn read<M: McControl>(mc: &M, root: &str) -> Result<Self, Error> {
-        let mut objects = Vec::new();
-        for family in ALL_FAMILIES {
-            objects.extend(
-                mc.observe_pool(None, family)?
-                    .into_iter()
-                    .map(|row| HeldObject {
-                        object: row.object,
-                        plugged: row.plugged,
-                    }),
-            );
-        }
+        let mut objects: Vec<HeldObject> = mc
+            .observe_objects(None)?
+            .into_iter()
+            .map(|row| HeldObject {
+                object: row.object,
+                plugged: row.plugged,
+            })
+            .collect();
+        // A stable sort keeps the listing order within each family.
+        objects.sort_by_key(|held| held.object.family());
         let mut blocks = vec![ContainerBlock {
             index: 1,
             container: root.to_owned(),

@@ -620,6 +620,10 @@ impl<
     ) -> Result<Vec<ObservedPoolObject>, Error> {
         self.owner(Family::Dprc).observe_pool(container, family)
     }
+
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
+        self.owner(Family::Dprc).observe_objects(container)
+    }
 }
 
 #[cfg(test)]
@@ -928,6 +932,9 @@ mod tests {
             _: Option<DprcId>,
             _: Family,
         ) -> Result<Vec<ObservedPoolObject>, Error> {
+            self.hit()
+        }
+        fn observe_objects(&self, _: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
             self.hit()
         }
     }

@@ -802,4 +802,12 @@ pub trait McControl {
         container: Option<DprcId>,
         family: Family,
     ) -> Result<Vec<ObservedPoolObject>, Error>;
+
+    /// Lists every object `container` holds, every family, as the rows
+    /// [`observe_pool`](Self::observe_pool) reports; it reads and changes nothing
+    /// (nested-cli task 4.1.1).
+    ///
+    /// # Errors
+    /// Returns an error if the backend cannot be queried.
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error>;
 }
