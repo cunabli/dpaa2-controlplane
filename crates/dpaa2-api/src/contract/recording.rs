@@ -24,8 +24,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::contract::{
-    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, Primitive,
-    WireControl,
+    Actuated, Applied, DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl,
+    McFirmwareVersion, Primitive, WireControl,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -87,6 +87,10 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
 
     fn read_inventory(&self) -> Result<Inventory, Error> {
         self.backend.read_inventory()
+    }
+
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        self.backend.firmware_version()
     }
 
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {

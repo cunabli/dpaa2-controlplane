@@ -1,4 +1,4 @@
-//! The table form: list, show and tree text (nested-cli task 2.1; nested-cli design D5).
+//! The table form: list and show text (nested-cli task 2.1; nested-cli design D5).
 //!
 //! Every line starts with `indent = *( 2SP )`, two spaces per level of depth.
 
@@ -8,17 +8,6 @@ use super::Record;
 use super::color::{BOLD, Tone, paint};
 
 const INDENT: &str = "  ";
-
-/// A node of a containment tree.
-pub trait Node {
-    /// The text of the node's own line.
-    fn label(&self) -> String;
-
-    /// The nodes it contains, in drawing order.
-    fn children(&self) -> &[Self]
-    where
-        Self: Sized;
-}
 
 /// The list-row cells of `record`, in field order.
 pub fn cells<R: Record>(record: &R) -> Vec<String> {
@@ -139,30 +128,9 @@ pub fn list<R: Record>(rows: &[R], depth: usize, color: bool, out: &mut String) 
     }
 }
 
-/// Appends `root` and everything it contains, drawn with `|-- ` and `` `-- ``.
-pub fn tree<N: Node>(root: &N, out: &mut String) {
-    out.push_str(&printable(&root.label()));
-    out.push('\n');
-    branches(root, "", out);
-}
-
-fn branches<N: Node>(node: &N, prefix: &str, out: &mut String) {
-    let children = node.children();
-    for (index, child) in children.iter().enumerate() {
-        let last = index + 1 == children.len();
-        let (branch, continuation) = if last {
-            ("`-- ", "    ")
-        } else {
-            ("|-- ", "|   ")
-        };
-        let _ = writeln!(out, "{prefix}{branch}{}", printable(&child.label()));
-        branches(child, &format!("{prefix}{continuation}"), out);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Node, list, show, tree};
+    use super::{list, show};
 
     crate::report::report! {
         /// One interface.
@@ -235,56 +203,6 @@ mod tests {
             \x20 ID  STATE\n\
             \x20  0  up\n\
             \x20  1  unknown\n"
-        );
-    }
-
-    struct Container {
-        name: &'static str,
-        children: Vec<Container>,
-    }
-
-    impl Node for Container {
-        fn label(&self) -> String {
-            self.name.to_owned()
-        }
-
-        fn children(&self) -> &[Self] {
-            &self.children
-        }
-    }
-
-    fn leaf(name: &'static str) -> Container {
-        Container {
-            name,
-            children: vec![],
-        }
-    }
-
-    #[test]
-    fn a_tree_draws_last_and_other_children() {
-        let root = Container {
-            name: "dprc.1",
-            children: vec![
-                Container {
-                    name: "dprc.2",
-                    children: vec![leaf("dpni.1"), leaf("dpni.2")],
-                },
-                Container {
-                    name: "dprc.3",
-                    children: vec![leaf("dpni.3")],
-                },
-            ],
-        };
-        let mut out = String::new();
-        tree(&root, &mut out);
-        assert_eq!(
-            out,
-            "dprc.1\n\
-             |-- dprc.2\n\
-             |   |-- dpni.1\n\
-             |   `-- dpni.2\n\
-             `-- dprc.3\n\
-            \x20   `-- dpni.3\n"
         );
     }
 }

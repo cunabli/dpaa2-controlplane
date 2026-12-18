@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/mc/version.rs
+expression: stdout
+---
+{
+  "kind": "firmware_version",
+  "schema_version": 1,
+  "firmware": {
+    "major": 10,
+    "minor": 39,
+    "revision": 0
+  },
+  "built_for": {
+    "major": 10,
+    "minor": 39,
+    "revision": 0
+  }
+}

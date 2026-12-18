@@ -118,7 +118,7 @@ fn a_converged_run_reports_a_table() {
     let (code, stdout, stderr) = apply(&board, "table", ONE_PORT, &["--allow", "disruptive"]);
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{stderr}");
     assert!(
-        stdout.starts_with("apply: converged\nbackend: ledger\n"),
+        stdout.starts_with("apply: converged\nbackend: auto\n"),
         "{stdout}"
     );
     assert!(

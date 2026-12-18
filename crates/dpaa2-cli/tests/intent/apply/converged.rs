@@ -45,7 +45,7 @@ fn a_second_run_on_the_converged_board_changes_nothing() {
         let (code, stdout, _) = apply(&board, "table", ONE_PORT, options);
         assert_eq!(code, Exit::Done);
         assert!(
-            stdout.starts_with("apply: converged\nbackend: ledger\n"),
+            stdout.starts_with("apply: converged\nbackend: auto\n"),
             "{stdout}"
         );
         assert!(stdout.contains("\nchanges: none\n"), "{stdout}");
@@ -163,8 +163,8 @@ fn an_undeclared_container_is_kept_without_prune() {
 fn the_backend_line_names_a_forced_backend() {
     let board = Kept::new(fresh());
     let (_, stdout, _) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
-    assert!(stdout.contains("\nbackend: ledger\n"), "{stdout}");
-    let options = ["--southbound", "restool", "--allow", "disruptive"];
+    assert!(stdout.contains("\nbackend: auto\n"), "{stdout}");
+    let options = ["--backend", "restool", "--allow", "disruptive"];
     let document = converged(&Kept::new(fresh()), ONE_PORT, &options);
     assert_eq!(document["backend"], "restool");
     let routes = document["routes"].as_array().unwrap();

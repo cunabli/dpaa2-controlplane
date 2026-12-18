@@ -3,17 +3,18 @@
 ### Requirement: The mc parent shows board-wide facts
 `dpaa2ctl mc` SHALL offer four read-only commands, each showing one fact
 that belongs to no single object: `version` (the firmware version on the
-board and the version the tool is built for), `tree` (every object drawn
-by containment), `capacity` (per family: the ceiling, the number in use,
-the number free, and unknown where the board gives no measurement) and
+board and the version the tool is built for), `objects` (every object
+listed by the container that holds it), `capacity` (per family: the
+ceiling, the number that exist, the number free, and unknown where the
+board gives no measurement) and
 `backend` (per family: how its commands reach the firmware in this
 invocation).
 
-#### Scenario: The tree draws containment
-- **WHEN** the operator runs `dpaa2ctl mc tree` on a board with a child
+#### Scenario: The objects are listed by container
+- **WHEN** the operator runs `dpaa2ctl mc objects` on a board with a child
   container
-- **THEN** the child container's objects are drawn beneath it and the
-  root's objects beneath the root
+- **THEN** the child container's objects are listed in its block and the
+  root's objects in the root's block
 
 #### Scenario: An unmeasured ceiling is unknown
 - **WHEN** the board gives no measurement for a family's ceiling

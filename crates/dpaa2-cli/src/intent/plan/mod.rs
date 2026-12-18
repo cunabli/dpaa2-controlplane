@@ -25,9 +25,9 @@ use dpaa2_trace::CaptureSource;
 use self::budgets::{Budgets, Census, ContainerChange, Undeclared, UnknownCeiling};
 use self::objects::{NotPreviewed, Objects};
 use self::wiring::{Refused, Unchanged, Wiring};
-use super::{Execution, IntentFile, Route, routes, word};
-use crate::board::{BoardProvider, BoardVisitor};
-use crate::cli::SouthboundArg;
+use super::{Execution, IntentFile};
+use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
+use crate::cli::BackendChoice;
 use crate::context::Context;
 use crate::error::report::Failure;
 use crate::report::cell::{ContainerName, Headline, qualify_on_clash};
@@ -93,9 +93,9 @@ pub(crate) fn run<P: BoardProvider>(
     let mut planned = None;
     let _ = context.seat(Planning {
         arguments,
-        root: &context.container,
-        backend: word(&context.southbound),
-        forced: context.southbound == SouthboundArg::Restool,
+        root: &context.root,
+        backend: word(&context.backend),
+        forced: context.backend == BackendChoice::Restool,
         planned: &mut planned,
     })?;
     planned.expect("a seated board runs the plan")

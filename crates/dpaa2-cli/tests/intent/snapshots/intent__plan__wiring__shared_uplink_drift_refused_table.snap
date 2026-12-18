@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/plan/wiring.rs
 expression: "table(drifted_demux, &file, &[])"
 ---
 plan: hitless
-backend: ledger
+backend: auto
 on_failure: rollback
 changes: none
 refused: 1

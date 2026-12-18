@@ -13,7 +13,7 @@ use std::path::Path;
 
 use dpaa2_api::contract::{
     DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
-    DpswIfFace, Evidence, McControl, RestoolInvocation,
+    DpswIfFace, Evidence, McControl, McFirmwareVersion, RestoolInvocation,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
@@ -2006,6 +2006,33 @@ impl<R: Runner> McControl for RestoolMc<R> {
         })
     }
 
+    /// Reads `restool --mc-version`, whose one line is `MC firmware version: %u.%u.%u`
+    /// (`print_mc_version` in `restool/restool.c`).
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        let out = self.run_verb(&["--mc-version"])?;
+        let version = out.trim().strip_prefix("MC firmware version: ");
+        let mut numbers = version
+            .unwrap_or_default()
+            .split('.')
+            .map(str::parse::<u32>);
+        match (
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+            numbers.next(),
+        ) {
+            (Some(Ok(major)), Some(Ok(minor)), Some(Ok(revision)), None) => Ok(McFirmwareVersion {
+                major,
+                minor,
+                revision,
+            }),
+            _ => Err(Error::Parse(format!(
+                "no MC firmware version in `{}`",
+                out.trim()
+            ))),
+        }
+    }
+
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
         // One spawn per dpmac; restool's assert(false) abort on an out-of-enum value is a signal death `run_verb` reports as `Error::Backend`, so no partial state is ever parsed from a dead stdout (dpmac-typestate design D4; docs/baseline/dpmac.md "Silent-failure notes").
         let out = self.run_verb(&["dpmac", "info", &dpmac.to_string()])?;
@@ -2612,6 +2639,32 @@ mod tests {
     /// restool collides with the single opener of `/dev/dprc.1` and fails at `open()`.
     fn portal_einval() -> RunOutcome {
         refused("error: open() failed : Invalid argument")
+    }
+
+    /// `restool --mc-version` prints one line; it reads back as the three numbers, and a
+    /// line of another shape is a parse failure (nested-cli task 4.1).
+    #[test]
+    fn firmware_version_reads_the_mc_version_line() {
+        let runner = ScriptedRunner::canned(&[("--mc-version", "MC firmware version: 10.39.0\n")]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        assert_eq!(mc.firmware_version().unwrap().to_string(), "10.39.0");
+        assert_eq!(mc.runner().calls(), [["--mc-version"]]);
+
+        for line in ["MC firmware version: 10.39\n", "restool v2.4\n"] {
+            let runner = ScriptedRunner::canned(&[("--mc-version", line)]);
+            let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+            assert!(
+                matches!(mc.firmware_version(), Err(Error::Parse(_))),
+                "{line}"
+            );
+        }
+    }
+
+    /// The fake board answers the firmware this tool is built for.
+    #[test]
+    fn the_fake_answers_the_built_for_firmware() {
+        let fake = dpaa2_api::contract::fake::FakeBackend::new();
+        assert_eq!(fake.firmware_version().unwrap(), crate::BUILT_FOR_FIRMWARE);
     }
 
     // ---- dprc verb surface (dprc-encapsulation task 3.1) ----

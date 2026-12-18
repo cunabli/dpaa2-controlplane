@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/mc/capacity.rs
+expression: stdout
+---
+FAMILY  CEILING  EXISTING     FREE
+dprc    unknown         0  unknown
+dpni         18         0  unknown
+dpbp    unknown         3       63
+dpio    unknown         0  unknown
+dpcon   unknown         0  unknown
+dpmcp       203         0  unknown
+dpseci  unknown         0  unknown
+dpsw    unknown         0  unknown

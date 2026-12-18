@@ -8,7 +8,7 @@ expression: stdout
   "headline": {
     "worst": "disruptive"
   },
-  "backend": "ledger",
+  "backend": "auto",
   "on_failure": "rollback",
   "changes": [
     {

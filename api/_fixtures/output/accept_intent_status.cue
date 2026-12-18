@@ -7,7 +7,7 @@ document: output.#Document & {
 	kind:           "intent_status"
 	schema_version: 1
 	status:         "diverged"
-	backend:        "ledger"
+	backend:        "auto"
 	ports: [{
 		port:   "lan1"
 		object: null

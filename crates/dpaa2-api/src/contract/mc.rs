@@ -213,6 +213,24 @@ pub struct DpdmuxDetail {
     pub ifaces: BTreeMap<u32, DpdmuxIfDetail>,
 }
 
+/// The Management Complex firmware version, the `struct mc_version` triple
+/// (`restool/mc_v10/fsl_dpmng.h`); it prints as `major.minor.revision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McFirmwareVersion {
+    /// Incremented on API compatibility changes.
+    pub major: u32,
+    /// Incremented on backward-compatible API additions.
+    pub minor: u32,
+    /// Incremented on implementation changes with no API impact.
+    pub revision: u32,
+}
+
+impl std::fmt::Display for McFirmwareVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.revision)
+    }
+}
+
 /// Southbound MC-portal control at MC-command granularity.
 ///
 /// Each method corresponds to a single MC firmware command so a future ioctl
@@ -239,6 +257,12 @@ pub trait McControl {
     /// # Errors
     /// Returns an error if the backend cannot be queried.
     fn read_inventory(&self) -> Result<Inventory, Error>;
+
+    /// Reads the Management Complex firmware version (nested-cli task 4.1).
+    ///
+    /// # Errors
+    /// Returns an error if the backend cannot be queried or its answer cannot be parsed.
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error>;
 
     /// Reads one dpmac's witnessable observation surface through a single `restool dpmac
     /// info dpmac.N` spawn — the DPC-born attributes, the burned-in MAC, and the

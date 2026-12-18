@@ -1,18 +1,23 @@
-//! The cells and lines of a plan and of a run, each one type with one written form
-//! (nested-cli task 3.2; nested-cli design D5).
+//! The cells and lines of a plan, of a run and of the board's facts, each one type with one
+//! written form (nested-cli task 3.2; nested-cli design D5).
 //!
 //! Each type states its table form in ABNF and is written by its `Value::cell`, or by its
 //! `Value::show` for a line. In JSON each type is its parts, never its cell text
 //! (nested-cli design D6).
 
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{Lifecycle, MacAddr};
+use dpaa2_api::core::model::{Lifecycle, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
 use serde::ser::{SerializeStruct, Serializer};
 
-use super::color::Tone;
+use super::color::{BOLD, Tone, paint};
 use super::{Value, table};
 
 /// A cell that may not apply: `-` in a table, `null` in JSON.
@@ -783,6 +788,244 @@ impl Value for ConvergedHeadline {
     }
 }
 
+/// A Management Complex firmware version; in JSON its three numbers.
+///
+/// `version = 1*DIGIT "." 1*DIGIT "." 1*DIGIT`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FirmwareVersion(pub McFirmwareVersion);
+
+impl Value for FirmwareVersion {
+    fn cell(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+impl serde::Serialize for FirmwareVersion {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut parts = serializer.serialize_struct("FirmwareVersion", 3)?;
+        parts.serialize_field("major", &self.0.major)?;
+        parts.serialize_field("minor", &self.0.minor)?;
+        parts.serialize_field("revision", &self.0.revision)?;
+        parts.end()
+    }
+}
+
+/// How far a child container has come, in the library's lifecycle.
+///
+/// `container-state = "declared" / "created" / "populated" / "plugged" / "locked" /
+/// "emptied" / "destroyed"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DprcState(pub ContainerState);
+
+impl Value for DprcState {
+    fn cell(&self) -> String {
+        match self.0 {
+            ContainerState::Declared => "declared",
+            ContainerState::Created => "created",
+            ContainerState::Populated => "populated",
+            ContainerState::Plugged(_) => "plugged",
+            ContainerState::Locked => "locked",
+            ContainerState::Emptied => "emptied",
+            ContainerState::Destroyed => "destroyed",
+        }
+        .to_owned()
+    }
+
+    fn tone(&self) -> Tone {
+        match self.0 {
+            ContainerState::Plugged(_) => Tone::Good,
+            ContainerState::Locked | ContainerState::Emptied => Tone::Pending,
+            ContainerState::Destroyed => Tone::Bad,
+            ContainerState::Declared | ContainerState::Created | ContainerState::Populated => {
+                Tone::Plain
+            }
+        }
+    }
+}
+
+impl serde::Serialize for DprcState {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// One object a container holds, and whether it is plugged.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HeldObject {
+    /// The object.
+    pub object: ObjectRef,
+    /// Whether the object is handed to a driver.
+    pub plugged: bool,
+}
+
+impl serde::Serialize for HeldObject {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut parts = serializer.serialize_struct("HeldObject", 3)?;
+        parts.serialize_field("family", self.object.family().as_str())?;
+        parts.serialize_field("id", &self.object.to_string())?;
+        parts.serialize_field("plugged", &self.plugged)?;
+        parts.end()
+    }
+}
+
+/// One container and the objects it holds, written as one block of lines:
+///
+/// ```abnf
+/// blocks      = 1*block
+/// block       = head *family-line [unplugged]     ; a container with no object has no family-line
+/// head        = index ": " object ["@" object] ": <" [flags] "> " *(pair SP) "objects " count LF
+/// flags       = flag *("," flag)                   ; ROOT / SPAWN / ALLOC / OBJ_CREATE / TOPOLOGY_CHANGES
+/// pair        = ("label" / "state") SP word
+/// family-line = 4SP family 1*SP count 1*SP run *(SP run) LF
+/// run         = object ["-" 1*DIGIT]               ; dpbp.0-11 = neighbouring ordinals 0..=11
+/// unplugged   = 4SP "unplugged" 1*SP object *(SP object) LF
+/// ```
+///
+/// The root carries `ROOT` alone and no pair; a child names its holder after `@`, and its flags
+/// are its options that are set. Family lines go in family order, their columns aligned.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ContainerBlock {
+    /// The block's place in the list, from 1.
+    pub index: usize,
+    /// The container's board id.
+    pub container: String,
+    /// The container that holds it; `None` for the root.
+    pub holder: Option<String>,
+    /// The observed options; `None` for the root, which observes none.
+    pub options: Option<Options>,
+    /// The observed label; `None` for the root and for an empty label.
+    pub label: Option<ConstructName>,
+    /// The observed state; `None` for the root.
+    pub state: Option<DprcState>,
+    /// Every object the container holds.
+    pub objects: Vec<HeldObject>,
+}
+
+impl ContainerBlock {
+    /// Appends the block's lines, the identity bold, the state in its tone and the unplugged
+    /// line yellow when `color` is on.
+    pub fn write(&self, color: bool, out: &mut String) {
+        let identity = match &self.holder {
+            Some(holder) => format!("{}@{holder}", self.container),
+            None => self.container.clone(),
+        };
+        let flags = match self.options {
+            None => "ROOT".to_owned(),
+            Some(options) => [
+                (options.spawn, "SPAWN"),
+                (options.alloc, "ALLOC"),
+                (options.obj_create, "OBJ_CREATE"),
+                (options.topology_changes, "TOPOLOGY_CHANGES"),
+            ]
+            .iter()
+            .filter(|(set, _)| *set)
+            .map(|(_, flag)| *flag)
+            .collect::<Vec<_>>()
+            .join(","),
+        };
+        let mut head = format!(
+            "{}: {}: <{flags}> ",
+            self.index,
+            paint(&table::printable(&identity), BOLD, color)
+        );
+        if let Some(label) = &self.label {
+            let _ = write!(head, "label {} ", table::printable(label.as_str()));
+        }
+        if let Some(state) = self.state {
+            let _ = write!(
+                head,
+                "state {} ",
+                paint(&state.cell(), state.tone().style(), color)
+            );
+        }
+        let _ = writeln!(out, "{head}objects {}", self.objects.len());
+
+        let mut families: BTreeMap<Family, Vec<u32>> = BTreeMap::new();
+        for held in &self.objects {
+            families
+                .entry(held.object.family())
+                .or_default()
+                .push(held.object.ordinal());
+        }
+        let family_width = families.keys().map(|f| f.as_str().len()).max().unwrap_or(0);
+        let count_width = families
+            .values()
+            .map(|ordinals| ordinals.len().to_string().len())
+            .max()
+            .unwrap_or(0);
+        for (family, ordinals) in &mut families {
+            ordinals.sort_unstable();
+            let _ = writeln!(
+                out,
+                "    {:<family_width$}  {:<count_width$}  {}",
+                family.as_str(),
+                ordinals.len(),
+                runs(*family, ordinals).join(" ")
+            );
+        }
+
+        let unplugged: Vec<String> = self
+            .objects
+            .iter()
+            .filter(|held| !held.plugged)
+            .map(|held| held.object.to_string())
+            .collect();
+        if !unplugged.is_empty() {
+            let line = format!("unplugged  {}", unplugged.join(" "));
+            let _ = writeln!(out, "    {}", paint(&line, Tone::Pending.style(), color));
+        }
+    }
+}
+
+/// The sorted `ordinals` of `family` with each stretch of two or more neighbours joined.
+fn runs(family: Family, ordinals: &[u32]) -> Vec<String> {
+    let mut runs = Vec::new();
+    let mut start = 0;
+    while start < ordinals.len() {
+        let mut end = start;
+        while end + 1 < ordinals.len() && ordinals[end + 1] == ordinals[end] + 1 {
+            end += 1;
+        }
+        runs.push(if end > start {
+            format!("{family}.{}-{}", ordinals[start], ordinals[end])
+        } else {
+            format!("{family}.{}", ordinals[start])
+        });
+        start = end + 1;
+    }
+    runs
+}
+
+/// A child container's options; in JSON one flag per option.
+struct OptionBits(Options);
+
+impl serde::Serialize for OptionBits {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut parts = serializer.serialize_struct("Options", 4)?;
+        parts.serialize_field("spawn", &self.0.spawn)?;
+        parts.serialize_field("alloc", &self.0.alloc)?;
+        parts.serialize_field("obj_create", &self.0.obj_create)?;
+        parts.serialize_field("topology_changes", &self.0.topology_changes)?;
+        parts.end()
+    }
+}
+
+impl serde::Serialize for ContainerBlock {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let options = self.options.map(OptionBits);
+        let mut parts = serializer.serialize_struct("ContainerBlock", 8)?;
+        parts.serialize_field("index", &self.index)?;
+        parts.serialize_field("container", &self.container)?;
+        parts.serialize_field("holder", &self.holder)?;
+        parts.serialize_field("root", &self.holder.is_none())?;
+        parts.serialize_field("options", &options)?;
+        parts.serialize_field("label", &self.label.as_ref().map(ConstructName::as_str))?;
+        parts.serialize_field("state", &self.state)?;
+        parts.serialize_field("objects", &self.objects)?;
+        parts.end()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use dpaa2_api::core::family::Family;
@@ -790,11 +1033,16 @@ mod tests {
 
     use dpaa2_api::core::model::{Lifecycle, MacAddr};
 
+    use dpaa2_api::contract::McFirmwareVersion;
+    use dpaa2_api::core::model::ObjectRef;
+    use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
+
     use super::{
-        Action, Admission, Amount, BoardStatus, CommandLine, ContainerName, ConvergedHeadline,
-        Disposition, Disruption, FreeText, Headline, Input, Inputs, InterfaceName, Label,
-        MacAddress, Maybe, ObjectName, PortState, PruneKind, RemainingState, Scope, Source,
-        SourceKind, TenantHeading, Verdict, qualify_on_clash,
+        Action, Admission, Amount, BoardStatus, CommandLine, ContainerBlock, ContainerName,
+        ConvergedHeadline, Disposition, Disruption, DprcState, FirmwareVersion, FreeText, Headline,
+        HeldObject, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName, PortState,
+        PruneKind, RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict,
+        qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1108,5 +1356,114 @@ mod tests {
     #[test]
     fn the_converged_headline_is_one_word() {
         assert_eq!(shown(&ConvergedHeadline), "  apply: converged\n");
+    }
+
+    #[test]
+    fn a_firmware_version_is_three_numbers() {
+        let version = FirmwareVersion(McFirmwareVersion {
+            major: 10,
+            minor: 39,
+            revision: 0,
+        });
+        assert_eq!(version.cell(), "10.39.0");
+        assert_eq!(
+            json(&version),
+            serde_json::json!({"major": 10, "minor": 39, "revision": 0})
+        );
+    }
+
+    #[test]
+    fn a_container_state_is_one_lower_case_word() {
+        let states = [
+            (ContainerState::Declared, "declared"),
+            (ContainerState::Created, "created"),
+            (ContainerState::Populated, "populated"),
+            (ContainerState::Plugged(VfioBind::Unbound), "plugged"),
+            (ContainerState::Locked, "locked"),
+            (ContainerState::Emptied, "emptied"),
+            (ContainerState::Destroyed, "destroyed"),
+        ];
+        for (state, word) in states {
+            assert_eq!(DprcState(state).cell(), word);
+            assert_eq!(json(&DprcState(state)), word);
+        }
+    }
+
+    fn held(family: Family, id: u32, plugged: bool) -> HeldObject {
+        HeldObject {
+            object: ObjectRef::new(family, id),
+            plugged,
+        }
+    }
+
+    fn written(block: &ContainerBlock) -> String {
+        let mut out = String::new();
+        block.write(false, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_root_block_is_its_head_family_lines_and_unplugged_line() {
+        let mut objects: Vec<_> = (0..12).map(|id| held(Family::Dpbp, id, true)).collect();
+        objects.extend([
+            held(Family::Dpni, 5, true),
+            held(Family::Dpni, 0, false),
+            held(Family::Dpni, 1, true),
+            held(Family::Dprc, 2, true),
+        ]);
+        let block = ContainerBlock {
+            index: 1,
+            container: "dprc.1".to_owned(),
+            holder: None,
+            options: None,
+            label: None,
+            state: None,
+            objects,
+        };
+        assert_eq!(
+            written(&block),
+            "1: dprc.1: <ROOT> objects 16\n\
+            \x20   dprc  1   dprc.2\n\
+            \x20   dpni  3   dpni.0-1 dpni.5\n\
+            \x20   dpbp  12  dpbp.0-11\n\
+            \x20   unplugged  dpni.0\n"
+        );
+        assert_eq!(json(&block)["root"], true);
+        assert_eq!(json(&block)["options"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_child_block_names_its_holder_flags_label_and_state() {
+        let block = ContainerBlock {
+            index: 2,
+            container: "dprc.2".to_owned(),
+            holder: Some("dprc.1".to_owned()),
+            options: Some(Options::DEFAULT),
+            label: Some("router".into()),
+            state: Some(DprcState(ContainerState::Populated)),
+            objects: vec![],
+        };
+        assert_eq!(
+            written(&block),
+            "2: dprc.2@dprc.1: <SPAWN,ALLOC,OBJ_CREATE> label router state populated objects 0\n"
+        );
+        let none = Options {
+            spawn: false,
+            alloc: false,
+            obj_create: false,
+            topology_changes: false,
+        };
+        let bare = ContainerBlock {
+            options: Some(none),
+            label: None,
+            ..block
+        };
+        assert!(written(&bare).starts_with("2: dprc.2@dprc.1: <> state "));
+        assert_eq!(
+            json(&bare)["options"],
+            serde_json::json!({
+                "spawn": false, "alloc": false, "obj_create": false, "topology_changes": false
+            })
+        );
     }
 }

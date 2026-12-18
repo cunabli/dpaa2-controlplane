@@ -33,7 +33,7 @@ use dpaa2_tools::{Gate, StatusReport, link, status};
 use dpaa2_trace::CaptureSource;
 
 use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
-use crate::cli::SouthboundArg;
+use crate::cli::BackendChoice;
 use crate::context::Context;
 use crate::error::exit::Exit;
 use crate::error::report::Failure;
@@ -217,7 +217,7 @@ pub(crate) fn run<P: BoardProvider>(
             let _ = writeln!(
                 context.stdout,
                 "refused: the ledger routes families to the portal, but {why}; nothing ran.\n\
-                 re-run with `--southbound restool` to bypass the portal."
+                 re-run with `--backend restool` to bypass the portal."
             );
             ExitCode::FAILURE
         }
@@ -275,7 +275,7 @@ fn run_with<M: McControl + CaptureSource, K: KernelControl, P>(
     command: &Command,
     context: &Context<'_, P>,
 ) -> Result<ExitCode, Error> {
-    let forced = context.southbound == SouthboundArg::Restool;
+    let forced = context.backend == BackendChoice::Restool;
     match command {
         Command::Scan => {
             let observed = engine::observe(&mc, &kernel)?;
@@ -1016,17 +1016,17 @@ mod tests {
     use dpaa2_tools::complete_kernel;
 
     use super::{Command, OnFailureArg, southbound_rows};
-    use crate::cli::{Cli, SouthboundArg};
+    use crate::cli::{BackendChoice, Cli};
 
-    /// No flag rides the ledger; `--southbound restool` forces restool on every family row
-    /// (mc-portal-backend task 5.5; design D6).
+    /// No flag rides the ledger; `--backend restool` forces restool on every family row
+    /// (mc-portal-backend task 5.5; mc-portal-backend design D6).
     #[test]
-    fn southbound_defaults_to_ledger_and_the_lever_forces_restool() {
+    fn backend_defaults_to_auto_and_the_lever_forces_restool() {
         let cli = Cli::try_parse_from(["dpaa2ctl", "dry-run"]).expect("dry-run parses");
-        assert_eq!(cli.global.southbound, SouthboundArg::Ledger);
-        let cli = Cli::try_parse_from(["dpaa2ctl", "ensure", "--southbound", "restool"])
-            .expect("ensure --southbound restool parses");
-        assert_eq!(cli.global.southbound, SouthboundArg::Restool);
+        assert_eq!(cli.global.backend, BackendChoice::Auto);
+        let cli = Cli::try_parse_from(["dpaa2ctl", "ensure", "--backend", "restool"])
+            .expect("ensure --backend restool parses");
+        assert_eq!(cli.global.backend, BackendChoice::Restool);
         assert!(southbound_rows(true).iter().all(|(_, b)| *b == "restool"));
     }
 

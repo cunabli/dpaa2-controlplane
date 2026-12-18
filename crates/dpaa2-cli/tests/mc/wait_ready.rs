@@ -3,7 +3,9 @@
 use dpaa2_api::core::error::Error;
 use dpaa2_cli::error::exit::Exit;
 
-use crate::common::{FailingBoard, FakeBoard, UnseatedBoard, only_basic_styles, run_on};
+use dpaa2_api::contract::fake::FakeBackend;
+
+use crate::common::{BoardOf, FailingBoard, FakeBoard, UnseatedBoard, only_basic_styles, run_on};
 
 #[test]
 fn mc_wait_ready_reports_a_table() {
@@ -32,6 +34,44 @@ fn mc_wait_ready_reports_one_json_document() {
     assert_eq!(document["schema_version"], 1);
     assert_eq!(document["ready"], true);
     insta::assert_snapshot!("json", stdout);
+}
+
+/// A board whose every observation fails, so the MC never answers.
+fn silent() -> FakeBackend {
+    FakeBackend::new().with_observe_refusal(|| Error::Backend("the MC is not answering".to_owned()))
+}
+
+/// A board that never answers is a no, exit 1, with the readiness report and no error report
+/// (nested-cli task 4.1).
+#[test]
+fn a_board_that_never_answers_reports_not_ready() {
+    let (code, stdout, stderr) = run_on(
+        &["dpaa2ctl", "mc", "wait-ready", "--timeout", "0"],
+        BoardOf(silent),
+    );
+    assert_eq!(code, Exit::No);
+    assert_eq!(code as u8, 1);
+    assert!(!stderr.contains("error["), "{stderr}");
+    insta::assert_snapshot!("not_ready_table", stdout);
+
+    let (code, stdout, stderr) = run_on(
+        &[
+            "dpaa2ctl",
+            "--format",
+            "json",
+            "mc",
+            "wait-ready",
+            "--timeout",
+            "0",
+        ],
+        BoardOf(silent),
+    );
+    assert_eq!(code, Exit::No);
+    assert!(!stderr.contains("error["), "{stderr}");
+    let document: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(document["kind"], "readiness");
+    assert_eq!(document["ready"], false);
+    insta::assert_snapshot!("not_ready_json", stdout);
 }
 
 fn refused() -> Error {

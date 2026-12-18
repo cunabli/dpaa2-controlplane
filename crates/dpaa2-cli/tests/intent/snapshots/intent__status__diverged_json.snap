@@ -6,7 +6,7 @@ expression: stdout
   "kind": "intent_status",
   "schema_version": 1,
   "status": "diverged",
-  "backend": "ledger",
+  "backend": "auto",
   "ports": [
     {
       "port": "lan0",

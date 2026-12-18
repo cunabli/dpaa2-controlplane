@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/intent/apply/mod.rs
 expression: stdout
 ---
 apply: converged
-backend: ledger
+backend: auto
 allow: disruptive
 on_failure: rollback
 changes: 71

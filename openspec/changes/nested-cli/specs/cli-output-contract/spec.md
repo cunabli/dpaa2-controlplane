@@ -33,8 +33,9 @@ A `list` SHALL render one header row and one flat row per object with a
 fixed column set per family, a nested collection reduced to a count or a
 short summary. A `show` SHALL render indented `key: value` lines, two
 spaces per nesting level, a list of records as a sub-table under its key.
-Only `mc tree` SHALL draw a tree, and only for containment. The table form
-SHALL offer no column selection.
+Containment SHALL be shown only by `mc objects`, as one block per
+container whose lines follow a stated grammar; no table form draws a
+tree. The table form SHALL offer no column selection.
 
 #### Scenario: A list never wraps a nested collection
 - **WHEN** the operator lists a family whose objects hold interfaces

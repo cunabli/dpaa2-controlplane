@@ -156,7 +156,10 @@ fn the_reach_scan_names_another_command() {
         reaches(&module, "use crate::intent::check::Arguments;"),
         ["intent::check"]
     );
-    assert_eq!(reaches(&module, "super::tree::Arguments"), ["mc::tree"]);
+    assert_eq!(
+        reaches(&module, "super::objects::Arguments"),
+        ["mc::objects"]
+    );
     assert_eq!(
         reaches(&module, "use crate::board::BoardProvider; super::super::mc"),
         [] as [String; 0]

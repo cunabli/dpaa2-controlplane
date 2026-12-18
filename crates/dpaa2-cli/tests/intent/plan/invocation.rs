@@ -25,7 +25,7 @@ fn the_failure_policy_is_the_one_selected() {
 #[test]
 fn without_a_backend_option_each_family_rides_the_ledger() {
     let stdout = table(reference, REFERENCE, &[]);
-    assert!(stdout.contains("\nbackend: ledger\n"), "{stdout}");
+    assert!(stdout.contains("\nbackend: auto\n"), "{stdout}");
     let document = document(reference, REFERENCE, &[]);
     let routes = document["routes"].as_array().unwrap();
     assert_ne!(routes.len(), 0);
@@ -38,9 +38,9 @@ fn without_a_backend_option_each_family_rides_the_ledger() {
 
 #[test]
 fn a_forced_backend_is_named_and_every_family_rides_it() {
-    let stdout = table(reference, REFERENCE, &["--southbound", "restool"]);
+    let stdout = table(reference, REFERENCE, &["--backend", "restool"]);
     assert!(stdout.contains("\nbackend: restool\n"), "{stdout}");
-    let document = document(reference, REFERENCE, &["--southbound", "restool"]);
+    let document = document(reference, REFERENCE, &["--backend", "restool"]);
     assert_eq!(document["backend"], "restool");
     let routes = document["routes"].as_array().unwrap();
     assert!(routes.iter().all(|route| route["backend"] == "restool"));

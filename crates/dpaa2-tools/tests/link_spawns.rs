@@ -18,6 +18,7 @@ use dpaa2_api::contract::DpdmuxDetail;
 use dpaa2_api::contract::DpseciDetail;
 use dpaa2_api::contract::DpswDetail;
 use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -127,6 +128,9 @@ impl McControl for SpawnCounter {
     }
     fn read_inventory(&self) -> Result<Inventory, Error> {
         self.inner.read_inventory()
+    }
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        self.inner.firmware_version()
     }
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
         self.inner.observe_dpmac(dpmac)

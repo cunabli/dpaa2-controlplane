@@ -6,7 +6,9 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::contract::{DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl};
+use dpaa2_api::contract::{
+    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Inventory;
@@ -22,7 +24,7 @@ use dpaa2_api::families::dpsw::DpswCfg;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
-use dpaa2_cli::cli::SouthboundArg;
+use dpaa2_cli::cli::BackendChoice;
 use dpaa2_trace::{Capture, CaptureSource, SharedExporter};
 
 /// The board a test keeps: each seat hands out the same fake on both sides.
@@ -38,8 +40,8 @@ impl Kept {
 impl BoardProvider for Kept {
     fn seat<V: BoardVisitor>(
         &self,
-        _container: &str,
-        _southbound: SouthboundArg,
+        _root: &str,
+        _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
@@ -67,6 +69,10 @@ impl McControl for Shared {
 
     fn observe_containers(&self) -> Result<BTreeMap<DprcId, ObservedContainer>, Error> {
         self.0.observe_containers()
+    }
+
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        self.0.firmware_version()
     }
 
     fn observe(&self) -> Result<ObservedTopology, Error> {

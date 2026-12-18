@@ -10,7 +10,7 @@ document: output.#IntentStatus & {
 	kind:           "intent_status"
 	schema_version: 1
 	status:         "converged"
-	backend:        "ledger"
+	backend:        "auto"
 	ports: []
 	changes: []
 	drift: []

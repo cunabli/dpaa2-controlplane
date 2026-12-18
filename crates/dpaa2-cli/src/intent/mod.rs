@@ -13,7 +13,6 @@ use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::rollback::FailurePolicy;
-use dpaa2_mc::{Backend, LEDGER_PROJECTION};
 use dpaa2_tools::engine::ConvergeConfig;
 use dpaa2_tools::{Gate, GateRefusal};
 
@@ -163,38 +162,6 @@ impl From<Allow> for Class {
             Allow::Disruptive => Self::Disruptive,
         }
     }
-}
-
-/// The backend one family's commands take this run.
-#[derive(serde::Serialize, Debug)]
-pub struct Route {
-    /// The family.
-    pub family: &'static str,
-    /// `restool` or `portal`.
-    pub backend: &'static str,
-}
-
-/// Each family with the backend its commands take: the ledger's, or restool for every family
-/// when the invocation forces it.
-fn routes(forced: bool) -> Vec<Route> {
-    LEDGER_PROJECTION
-        .iter()
-        .map(|&(family, backend)| Route {
-            family: family.as_str(),
-            backend: if forced || backend == Backend::Restool {
-                "restool"
-            } else {
-                "portal"
-            },
-        })
-        .collect()
-}
-
-/// The word an option value is given as.
-fn word(value: &impl ValueEnum) -> String {
-    value
-        .to_possible_value()
-        .map_or_default(|value| value.get_name().to_owned())
 }
 
 /// A declared port's dpni and the name the kernel gives its interface now, with the command that

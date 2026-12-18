@@ -27,7 +27,8 @@
 
 ## 4. The mc and systemd parents
 
-- [ ] 4.1 Add `mc version`, `mc tree`, `mc capacity`, `mc backend` and `mc wait-ready`; rename the options to `--backend auto|restool` and `--root` (design D14)
+- [x] 4.1 Add `mc version`, `mc objects`, `mc capacity`, `mc backend` and `mc wait-ready`; rename the options to `--backend auto|restool` and `--root` (design D14)
+- [ ] 4.1.1 Add one library read that lists every object of a container, so `mc objects` and `mc capacity` read the root's listing once instead of once per family; an addition only, the per-family read keeps its meaning and the snapshots do not change (bead `dpaa2-controlplane-zkxr.47`)
 - [ ] 4.2 Add `systemd service plan` and `systemd service apply`: the shared convergence, then the existing link step; the exit code covers both halves (design D13)
 
 ## 5. Object read verbs and the cutover

@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/mc/objects.rs
+expression: stdout
+---
+1: dprc.1: <ROOT> objects 10
+    dprc   2  dprc.2-3
+    dpni   2  dpni.0 dpni.2
+    dpmac  1  dpmac.3
+    dpbp   4  dpbp.0-3
+    dpmcp  1  dpmcp.7
+    unplugged  dpmcp.7
+2: dprc.2@dprc.1: <SPAWN,ALLOC,OBJ_CREATE> label router state populated objects 3
+    dpni  2  dpni.3-4
+    dpio  1  dpio.8
+    unplugged  dpni.4
+3: dprc.3@dprc.1: <> state created objects 0

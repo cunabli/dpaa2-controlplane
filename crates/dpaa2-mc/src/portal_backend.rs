@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use dpaa2_api::contract::{
     Actuated, Applied, CreateShape, DpdmuxDetail, DpseciDetail, DpswDetail, DpswIfFace, Evidence,
-    McControl, PortFace, PortReadout, PortalRefusal, Primitive, Probe, Readback, WireControl,
-    WireRead,
+    McControl, McFirmwareVersion, PortFace, PortReadout, PortalRefusal, Primitive, Probe, Readback,
+    WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
@@ -491,6 +491,13 @@ fn open_refusal(e: std::io::Error) -> TransportRefusal {
     }
 }
 
+/// The one firmware this tool is built for (ADR-0004 §4), as the api reads it.
+pub const BUILT_FOR_FIRMWARE: McFirmwareVersion = McFirmwareVersion {
+    major: dpaa2_hal::BUILT_FOR_FIRMWARE.major,
+    minor: dpaa2_hal::BUILT_FOR_FIRMWARE.minor,
+    revision: dpaa2_hal::BUILT_FOR_FIRMWARE.revision,
+};
+
 /// The MC backend over one portal carrier, sending frames instead of spawning restool.
 pub struct PortalMc<C: Carrier> {
     carrier: RefCell<Retrying<Teed<C>>>,
@@ -506,6 +513,8 @@ pub struct PortalMc<C: Carrier> {
     /// Inside one wire step: its sessions accumulate in the capture log until the
     /// caller drains at step end (mc-portal-backend design D10).
     stepping: Cell<bool>,
+    /// The firmware version the open's assertion read; a portal built without it has none.
+    firmware: Option<McFirmwareVersion>,
 }
 
 /// Sends `GET_VERSION` through a carrier from `open` and keeps it only for the built-for
@@ -566,15 +575,22 @@ impl PortalMc<Asserted<ReopeningPortal>> {
             },
             &device,
         )?;
+        let version = carrier.version();
         let capabilities = HeldCapabilities::read()
             .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
-        Ok(Self::new(
+        let mut portal = Self::new(
             carrier,
             capabilities,
             root,
             FslMcSysfs::new(container),
             Provenance::ObservedLive,
-        ))
+        );
+        portal.firmware = Some(McFirmwareVersion {
+            major: version.major,
+            minor: version.minor,
+            revision: version.revision,
+        });
+        Ok(portal)
     }
 }
 
@@ -599,6 +615,7 @@ impl<C: Carrier> PortalMc<C> {
             queues: u8::try_from(default_cores()).unwrap_or(u8::MAX),
             refused: Cell::new(None),
             stepping: Cell::new(false),
+            firmware: None,
         }
     }
 
@@ -1891,6 +1908,13 @@ impl<C: Carrier> McControl for PortalMc<C> {
         })
     }
 
+    /// Answers from the open's firmware assertion; no command is sent.
+    fn firmware_version(&self) -> Result<McFirmwareVersion, Error> {
+        self.firmware.ok_or_else(|| {
+            Error::Backend("the MC firmware version was not read when the portal opened".to_owned())
+        })
+    }
+
     fn observe_dpmac(&self, dpmac: DpmacId) -> Result<DpmacObservation, Error> {
         let observed = portal::observe_dpmac(
             &mut *self.carrier.borrow_mut(),
@@ -2599,6 +2623,25 @@ mod tests {
             "{err:?}"
         );
         assert_eq!(backend.carrier().carries, PORTAL_OPEN_ATTEMPTS as usize);
+    }
+
+    // A portal built without the open's assertion claims no version and sends nothing
+    // (nested-cli task 4.1).
+    #[test]
+    fn a_portal_built_without_the_assertion_has_no_firmware_version() {
+        let backend = PortalMc::new(
+            FakeMc::new([]),
+            HELD,
+            1,
+            FslMcSysfs::new("dprc.1"),
+            Provenance::ObservedFake,
+        );
+        let error = backend.firmware_version().expect_err("nothing was read");
+        assert!(
+            matches!(&error, Error::Backend(why) if why.contains("not read")),
+            "{error:?}"
+        );
+        assert_eq!(backend.carrier().carries, 0);
     }
 
     thread_local! {

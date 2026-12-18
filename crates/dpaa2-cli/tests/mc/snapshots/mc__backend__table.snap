@@ -1,0 +1,22 @@
+---
+source: crates/dpaa2-cli/tests/mc/backend.rs
+expression: stdout
+---
+backend: auto
+  FAMILY  BACKEND
+  dprc    portal
+  dpni    portal
+  dpmac   portal
+  dpbp    portal
+  dpio    portal
+  dpcon   portal
+  dpmcp   portal
+  dpseci  portal
+  dpsw    portal
+  dpdmux  portal
+  dpaiop  portal
+  dpci    portal
+  dpdcei  portal
+  dpdmai  portal
+  dprtc   portal
+  dpdbg   portal
