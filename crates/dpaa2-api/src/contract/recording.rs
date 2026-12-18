@@ -353,6 +353,10 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
     ) -> Result<Vec<ObservedPoolObject>, Error> {
         self.backend.observe_pool(container, family)
     }
+
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
+        self.backend.observe_objects(container)
+    }
 }
 
 // The wire port journals here too, never in a second layer: one verb-to-record mapping

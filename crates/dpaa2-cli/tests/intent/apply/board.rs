@@ -63,6 +63,10 @@ impl McControl for Shared {
         self.0.observe_pool(container, family)
     }
 
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
+        self.0.observe_objects(container)
+    }
+
     fn dprc_get_connection(&self, dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
         self.0.dprc_get_connection(dpni)
     }

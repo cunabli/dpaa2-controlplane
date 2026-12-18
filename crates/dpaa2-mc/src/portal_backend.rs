@@ -2423,16 +2423,26 @@ impl<C: Carrier> McControl for PortalMc<C> {
         container: Option<DprcId>,
         family: Family,
     ) -> Result<Vec<ObservedPoolObject>, Error> {
+        Ok(self
+            .observe_objects(container)?
+            .into_iter()
+            .filter(|row| row.object.family() == family)
+            .collect())
+    }
+
+    // Every row of a family the library knows, in listing order (nested-cli task 4.1.1).
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
         let container = container.map_or(self.root, DprcId::into_inner);
         Ok(self
             .rows(container)?
             .iter()
-            .filter(|row| family_of(&row.obj_type) == Some(family))
-            .map(|row| ObservedPoolObject {
-                object: ObjectRef::new(family, row.id),
-                label: RawLabel::from(name_of(&row.label)),
-                plugged: plugged(row),
-                drawn: false,
+            .filter_map(|row| {
+                Some(ObservedPoolObject {
+                    object: ObjectRef::new(family_of(&row.obj_type)?, row.id),
+                    label: RawLabel::from(name_of(&row.label)),
+                    plugged: plugged(row),
+                    drawn: false,
+                })
             })
             .collect())
     }

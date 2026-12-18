@@ -2497,10 +2497,17 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // label captured verbatim — the empty column stays empty (the DPL sentinel the core
         // judges). The adapter reports; `census_of` judges custody (pool-objects task 3.1;
         // PASS5-F1).
+        Ok(self
+            .observe_objects(container)?
+            .into_iter()
+            .filter(|row| row.object.family() == family)
+            .collect())
+    }
+
+    fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
         let show = self.run_verb(&["dprc", "show", &self.container_name(container)])?;
         Ok(parse::parse_dprc_rows(&show)
             .into_iter()
-            .filter(|r| r.family == family)
             .map(|r| ObservedPoolObject {
                 object: ObjectRef::new(r.family, r.num),
                 label: RawLabel::from(r.label.as_str()),
@@ -3966,6 +3973,38 @@ mod tests {
                 },
             ]
         );
+    }
+
+    // nested-cli task 4.1.1: every family's rows from one `dprc show`, the same rows one
+    // pool read per family gives once grouped by family.
+    #[test]
+    fn observe_objects_lists_every_family_in_one_show() {
+        let show = dprc_show(&[
+            "dpbp.0                          unplugged",
+            "dpcon.2         vpp             plugged",
+            "dpbp.1          vpp             plugged",
+            "dpmac.7                         plugged",
+        ]);
+        let runner = ScriptedRunner::canned(&[("dprc show dprc.1", &show)]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mut rows = mc.observe_objects(None).expect("observe objects");
+        assert_eq!(mc.runner().calls(), vec![vec!["dprc", "show", "dprc.1"]]);
+        let listed: Vec<ObjectRef> = rows.iter().map(|row| row.object).collect();
+        assert_eq!(
+            listed,
+            vec![
+                ObjectRef::new(Family::Dpbp, 0),
+                ObjectRef::new(Family::Dpcon, 2),
+                ObjectRef::new(Family::Dpbp, 1),
+                ObjectRef::new(Family::Dpmac, 7),
+            ]
+        );
+        rows.sort_by_key(|row| row.object.family());
+        let per_family: Vec<ObservedPoolObject> = ALL_FAMILIES
+            .into_iter()
+            .flat_map(|family| mc.observe_pool(None, family).expect("observe pool"))
+            .collect();
+        assert_eq!(rows, per_family);
     }
 
     // The typed funnel comes free on every pool verb through `run_verb` — the three
