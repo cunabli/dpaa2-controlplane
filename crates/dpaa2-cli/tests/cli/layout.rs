@@ -21,6 +21,18 @@ fn missing_modules(command: &clap::Command, path: &[String], source: &Path) -> V
         if path.is_empty() && FLAT.contains(&name) {
             continue;
         }
+        // A family's verbs live in its one module under `object/families/` (nested-cli design D17).
+        if path == ["object"] {
+            if !source
+                .join("object/families")
+                .join(name)
+                .with_extension("rs")
+                .is_file()
+            {
+                missing.push(format!("object {name}"));
+            }
+            continue;
+        }
         let mut child_path = path.to_vec();
         child_path.push(name.replace('-', "_"));
         let module = source.join(child_path.join("/"));
@@ -62,7 +74,12 @@ fn reaches(module: &[&str], text: &str) -> Vec<String> {
         }
         let Some(top) = target.first() else { continue };
         let own = target.iter().zip(module).all(|(a, b)| a == b);
-        let allowed = module.starts_with(&["systemd", "service"]) && *top == "intent";
+        // Under `object` a command is a family; the table, the verbs and the dispatch are the
+        // parent's own code, which every family uses (nested-cli design D17).
+        let in_family = |path: &[&str]| matches!(path, ["object", "families", _, ..]);
+        let other_family = in_family(module) && in_family(&target);
+        let allowed = (module.starts_with(&["systemd", "service"]) && *top == "intent")
+            || (module.starts_with(&["object"]) && *top == "object" && !other_family);
         if PARENTS.contains(top) && !own && !allowed {
             found.push(target.join("::"));
         }
@@ -144,9 +161,14 @@ fn commands_do_not_reach_into_each_other() {
 fn the_module_walk_names_a_command_without_a_module() {
     let tree = clap::Command::new("dpaa2ctl")
         .subcommand(clap::Command::new("scan"))
-        .subcommand(clap::Command::new("mc").subcommand(clap::Command::new("no-such-command")));
+        .subcommand(clap::Command::new("mc").subcommand(clap::Command::new("no-such-command")))
+        .subcommand(
+            clap::Command::new("object")
+                .subcommand(clap::Command::new("dprc").subcommand(clap::Command::new("list")))
+                .subcommand(clap::Command::new("no-such-family")),
+        );
     let missing = missing_modules(&tree, &[], &source());
-    assert_eq!(missing, ["mc no-such-command"]);
+    assert_eq!(missing, ["mc no-such-command", "object no-such-family"]);
 }
 
 #[test]
@@ -170,6 +192,19 @@ fn the_reach_scan_names_another_command() {
         [] as [String; 0]
     );
     assert_eq!(reaches(&service, "crate::mc::version"), ["mc::version"]);
+    let family = ["object", "families", "dprc"];
+    assert_eq!(
+        reaches(
+            &family,
+            "use super::super::verbs::List; crate::object::identity"
+        ),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        reaches(&family, "super::dpni::FAMILY"),
+        ["object::families::dpni"]
+    );
+    assert_eq!(reaches(&family, "crate::mc::objects"), ["mc::objects"]);
 }
 
 // The one configuration file has one default, on the global `--config`, so no command carries

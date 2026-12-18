@@ -1,0 +1,22 @@
+---
+source: crates/dpaa2-cli/tests/object/families/lists.rs
+expression: stdout
+---
+{
+  "kind": "object_list",
+  "schema_version": 1,
+  "items": [
+    {
+      "family": "dpdcei",
+      "id": "dpdcei.1",
+      "label": "lan",
+      "plugged": true
+    },
+    {
+      "family": "dpdcei",
+      "id": "dpdcei.2",
+      "label": null,
+      "plugged": false
+    }
+  ]
+}

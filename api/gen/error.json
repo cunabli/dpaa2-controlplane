@@ -494,6 +494,13 @@
         "detail": "shared uplink {uplink} could not be read back, so the run judged nothing for it",
         "explanation": "The demux a shared uplink needs is on the board, but what was read\nback of it lacks a fact the run judges it by: its method, its\ninterface count, or the connection of one of its interfaces. The read\nitself did not fail, and what left the fact out is not known.\n\nJudging such a demux as absent would plan a second one, and judging a\nmissing interface as unconnected would wire it again, so the run\njudges nothing for it.\n\nNothing was sent for that shared uplink. Shared uplinks that read\nback in full were still acted on, and the run stopped before the\nsteps that follow. The message names the shared uplink."
     },
+    "E0415": {
+        "code": "E0415",
+        "name": "object-not-found",
+        "summary": "The board holds no object with the identity asked for.",
+        "detail": "{object} is not held by {container}",
+        "explanation": "A read named an object that the container it was looked up in does\nnot hold.\n\nThe tool shows only what the board reports. The board reports\nnothing for an object it does not hold.\n\nNothing was read for the object and the board is unchanged. The\nmessage names the object and the container it was looked up in."
+    },
     "E0500": {
         "code": "E0500",
         "name": "mid-run-overcommit",

@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dprc.2
+label: neta
+state: populated
+options:
+  spawn: no
+  alloc: yes
+  obj_create: yes
+  topology_changes: no
+objects: 2
+  OBJECT  LABEL  PLUGGED
+  dpni.4  lan0   yes
+  dpio.9  -      yes

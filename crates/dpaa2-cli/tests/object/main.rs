@@ -1,0 +1,14 @@
+//! The `object` commands (nested-cli task 5.1).
+
+#[path = "../common/mod.rs"]
+mod common;
+
+mod dispatch;
+// Named by its command path, `object dprc`, so its snapshots are too.
+#[path = "families/dprc.rs"]
+mod dprc;
+mod identity;
+// Every family's list but dprc's, one loop over the families.
+#[path = "families/lists.rs"]
+mod lists;
+mod table;

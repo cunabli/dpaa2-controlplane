@@ -15,8 +15,8 @@ use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
 use dpaa2_cli::error::exit::Exit;
-use dpaa2_cli::error::mapping::{Code, Coded, Codes, HOST_NAMING_FAILED};
-use dpaa2_cli::error::refusal::{self, Detailed, NameKept, Row};
+use dpaa2_cli::error::mapping::{Code, Coded, Codes, HOST_NAMING_FAILED, OBJECT_NOT_FOUND};
+use dpaa2_cli::error::refusal::{self, Detailed, NameKept, ObjectNotFound, Row};
 use dpaa2_cli::error::report::Failure;
 use dpaa2_cli::report::Format;
 use dpaa2_tools::engine::{
@@ -437,6 +437,11 @@ fn run_samples() -> Vec<RunSample> {
         interface: "eth1".to_owned(),
     };
     out.push(sample(HOST_NAMING_FAILED, &kept));
+    let absent = ObjectNotFound {
+        object: ObjectRef::new(Family::Dprc, 7),
+        container: "dprc.1".to_owned(),
+    };
+    out.push(sample(OBJECT_NOT_FOUND, &absent));
     out.extend(disruption_samples());
     out
 }
@@ -497,7 +502,7 @@ fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
         codes.insert(code.to_string());
     }
     let expected = [
-        "E0200", "E0201", "E0202", "E0300", "E0301", "E0410", "E0414", "E0504", "E0505",
+        "E0200", "E0201", "E0202", "E0300", "E0301", "E0410", "E0414", "E0415", "E0504", "E0505",
     ];
     assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
 }
@@ -521,6 +526,7 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
              stay hidden until a rebind, which --allow=disruptive allows",
             "shared uplink up0 could not be read back, so the run judged nothing for it",
             "the interface of port 'lan0' is still named eth1",
+            "dprc.7 is not held by dprc.1",
         ]
         .into_iter()
         .chain(std::iter::repeat_n(

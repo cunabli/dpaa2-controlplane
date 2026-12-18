@@ -46,6 +46,10 @@ pub trait Record {
 
     /// The field values, in declaration order.
     fn values(&self) -> Vec<&dyn Value>;
+
+    /// Whether each field is written in JSON only, in declaration order; its type decides.
+    #[must_use]
+    fn json_only() -> Vec<bool>;
 }
 
 /// How one field reads in a table.
@@ -64,8 +68,12 @@ pub trait Value {
         false
     }
 
-    /// Whether the value is written in JSON only: a list leaves out its column.
-    fn json_only(&self) -> bool {
+    /// Whether a value of this type is written in JSON only: a list leaves out its column.
+    #[must_use]
+    fn json_only() -> bool
+    where
+        Self: Sized,
+    {
         false
     }
 
@@ -178,7 +186,7 @@ impl<T> Value for JsonOnly<T> {
         String::new()
     }
 
-    fn json_only(&self) -> bool {
+    fn json_only() -> bool {
         true
     }
 
@@ -315,6 +323,10 @@ macro_rules! report {
 
             fn values(&self) -> Vec<&dyn $crate::report::Value> {
                 vec![$(&self.$field),*]
+            }
+
+            fn json_only() -> Vec<bool> {
+                vec![$(<$kind as $crate::report::Value>::json_only()),*]
             }
         }
 

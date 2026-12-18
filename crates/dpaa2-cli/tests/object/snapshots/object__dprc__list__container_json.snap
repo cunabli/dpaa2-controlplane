@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "object_list",
+  "schema_version": 1,
+  "items": []
+}

@@ -90,9 +90,18 @@ const MID_RUN_OVERCOMMIT: Code = Code("E0500");
 /// so a host error never takes a board code (nested-cli task 4.2).
 pub const HOST_NAMING_FAILED: Code = Code("E0505");
 
+/// The code of a read whose object the board does not hold: raised by the object command that
+/// looked it up (nested-cli task 5.1).
+pub const OBJECT_NOT_FOUND: Code = Code("E0415");
+
 /// The codes no table row gives: the caller raises them from what it knows about the failure.
 #[cfg(test)]
-const RAISED_BY_CONTEXT: [Code; 3] = [UNCLASSIFIED, MID_RUN_OVERCOMMIT, HOST_NAMING_FAILED];
+const RAISED_BY_CONTEXT: [Code; 4] = [
+    UNCLASSIFIED,
+    MID_RUN_OVERCOMMIT,
+    HOST_NAMING_FAILED,
+    OBJECT_NOT_FOUND,
+];
 
 /// `error_codes!` holds the whole mapping, in four kinds of section, in this order:
 ///

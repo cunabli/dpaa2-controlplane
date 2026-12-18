@@ -219,6 +219,13 @@ pub fn command() -> clap::Command {
     Cli::command()
 }
 
+/// The family table's rows: each family under `object` and the words of its verbs, for the test
+/// that holds the table to the library (nested-cli task 5.1; nested-cli design D4).
+#[must_use]
+pub fn object_families() -> &'static [(dpaa2_api::core::family::Family, &'static [&'static str])] {
+    object::ROWS
+}
+
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;

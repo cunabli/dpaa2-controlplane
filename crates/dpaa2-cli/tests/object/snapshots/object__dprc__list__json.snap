@@ -1,0 +1,22 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "object_list",
+  "schema_version": 1,
+  "items": [
+    {
+      "family": "dprc",
+      "id": "dprc.2",
+      "label": "neta",
+      "plugged": true
+    },
+    {
+      "family": "dprc",
+      "id": "dprc.3",
+      "label": null,
+      "plugged": true
+    }
+  ]
+}

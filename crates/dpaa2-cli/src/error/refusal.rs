@@ -147,6 +147,16 @@ pub struct NameKept {
     pub interface: String,
 }
 
+/// An object a read named that the container it was looked up in does not hold
+/// (nested-cli task 5.1).
+#[derive(Debug)]
+pub struct ObjectNotFound {
+    /// The object asked for.
+    pub object: ObjectRef,
+    /// The container it was looked up in.
+    pub container: String,
+}
+
 /// A failure whose detail fills its code's catalogue sentence from the failure's own values.
 pub trait Detailed {
     /// The row of the failure and its slot values, or none for a variant the table lacks.
@@ -328,6 +338,7 @@ struct WireHeldRefusal { end as object, observed_peer as peer, planned_peer as w
     object "{object}";
 struct RebuildRefusal { port, dpni as object, diff as fields } object "{object}";
 struct NameKept { port, interface } object "port '{port}'";
+struct ObjectNotFound { object, container } object "{object}";
 }
 
 /// The row of `failure`, or none for a variant the table lacks.
