@@ -13,6 +13,7 @@ use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{Lifecycle, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
 use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::pool_lifecycle::RawDriver;
@@ -1039,6 +1040,129 @@ impl serde::Serialize for Driver {
     }
 }
 
+/// How a MAC port meets its line, as the board reports it.
+///
+/// `link-type = "phy" / "fixed" / "backplane"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DpmacLinkType(pub LinkType);
+
+impl Value for DpmacLinkType {
+    fn cell(&self) -> String {
+        match self.0 {
+            LinkType::PhyManaged => "phy",
+            LinkType::Fixed => "fixed",
+            LinkType::Backplane => "backplane",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for DpmacLinkType {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// The ethernet interface protocol of a MAC port, in the library's words.
+///
+/// `eth-if = "usxgmii" / "other_serdes_protocol"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct EthernetInterface(pub EthIf);
+
+impl Value for EthernetInterface {
+    fn cell(&self) -> String {
+        match self.0 {
+            EthIf::Usxgmii => "usxgmii",
+            EthIf::OtherSerdesProtocol => "other_serdes_protocol",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for EthernetInterface {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// Who owns a MAC port, as the library judges it.
+///
+/// `arbitration = "offered" / "kernel-owned" / "remote-owned"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PortArbitration(pub Arbitration);
+
+impl Value for PortArbitration {
+    fn cell(&self) -> String {
+        match self.0 {
+            Arbitration::Offered => "offered",
+            Arbitration::KernelOwned => "kernel-owned",
+            Arbitration::RemoteOwned => "remote-owned",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for PortArbitration {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// How the MAC of a port's dpni relates to the port, as the library judges it.
+///
+/// `mac-relation = "inherited" / "overridden" / "pending" / "mismatched"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PortMacRelation(pub MacRelation);
+
+impl Value for PortMacRelation {
+    fn cell(&self) -> String {
+        match self.0 {
+            MacRelation::Inherited => "inherited",
+            MacRelation::Overridden => "overridden",
+            MacRelation::Pending => "pending",
+            MacRelation::Mismatched { .. } => "mismatched",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for PortMacRelation {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// The carrier of a MAC port's link; `driverless` where no interface carries it, never `down`.
+///
+/// `carrier = "up" / "down" / "driverless"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Carrier(pub CarrierReading);
+
+impl Value for Carrier {
+    fn cell(&self) -> String {
+        match self.0 {
+            CarrierReading::Up => "up",
+            CarrierReading::Down => "down",
+            CarrierReading::NoObservable => "driverless",
+        }
+        .to_owned()
+    }
+
+    fn tone(&self) -> Tone {
+        match self.0 {
+            CarrierReading::Up => Tone::Good,
+            CarrierReading::Down => Tone::Bad,
+            CarrierReading::NoObservable => Tone::Plain,
+        }
+    }
+}
+
+impl serde::Serialize for Carrier {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
 /// One object a container holds, and whether it is plugged.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HeldObject {
@@ -1225,15 +1349,17 @@ mod tests {
 
     use dpaa2_api::contract::McFirmwareVersion;
     use dpaa2_api::core::model::ObjectRef;
+    use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
     use dpaa2_api::families::dpni::{DpniOpt, LinkState, OptionMask, RawEscape};
     use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
 
     use super::{
-        Action, Admission, Amount, BoardStatus, CommandLine, Connection, ContainerBlock,
-        ContainerName, ConvergedHeadline, Disposition, Disruption, DpniOptions, DprcState, Driver,
-        FilePath, FirmwareVersion, FreeText, Headline, HeldObject, Input, Inputs, InterfaceName,
-        Label, Link, MacAddress, Maybe, ObjectName, PortState, PruneKind, Reading, RemainingState,
-        Scope, Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
+        Action, Admission, Amount, BoardStatus, Carrier, CommandLine, Connection, ContainerBlock,
+        ContainerName, ConvergedHeadline, Disposition, Disruption, DpmacLinkType, DpniOptions,
+        DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText, Headline,
+        HeldObject, Input, Inputs, InterfaceName, Label, Link, MacAddress, Maybe, ObjectName,
+        PortArbitration, PortMacRelation, PortState, PruneKind, Reading, RemainingState, Scope,
+        Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1290,6 +1416,26 @@ mod tests {
         let driver = Driver("fsl_dpaa2_eth".into());
         assert_eq!(driver.cell(), "fsl_dpaa2_eth");
         assert_eq!(json(&driver), "fsl_dpaa2_eth");
+    }
+
+    #[test]
+    fn a_dpmac_reading_is_its_word() {
+        assert_eq!(DpmacLinkType(LinkType::PhyManaged).cell(), "phy");
+        assert_eq!(json(&DpmacLinkType(LinkType::Backplane)), "backplane");
+        assert_eq!(
+            json(&EthernetInterface(EthIf::OtherSerdesProtocol)),
+            "other_serdes_protocol"
+        );
+        assert_eq!(
+            PortArbitration(Arbitration::KernelOwned).cell(),
+            "kernel-owned"
+        );
+        let mismatched = MacRelation::Mismatched {
+            intent_declared: true,
+        };
+        assert_eq!(json(&PortMacRelation(mismatched)), "mismatched");
+        assert_eq!(Carrier(CarrierReading::NoObservable).cell(), "driverless");
+        assert_eq!(json(&Carrier(CarrierReading::Down)), "down");
     }
 
     #[test]

@@ -29,8 +29,9 @@ use dpaa2_trace::CaptureSource;
 // command's refusals.
 use super::{
     refusals,
-    super::{Convergence, load, refused},
+    super::{Convergence, refused},
 };
+use crate::configuration::load;
 use crate::error::report::Failure;
 
 /// What a run comes to.

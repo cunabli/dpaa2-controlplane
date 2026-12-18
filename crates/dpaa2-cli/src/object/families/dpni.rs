@@ -1,6 +1,8 @@
 //! `dpaa2ctl object dpni`: the network interfaces of the board (nested-cli task 5.1;
 //! nested-cli task 5.2).
 
+use std::path::Path;
+
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DpniId;
@@ -99,6 +101,7 @@ impl Show for Objects {
         kernel: &K,
         arguments: &ShowArguments,
         root: &str,
+        _config: &Path,
     ) -> Result<NetworkInterface, Failure> {
         let id = arguments.object;
         let dpni = DpniId::new(id.object.ordinal());

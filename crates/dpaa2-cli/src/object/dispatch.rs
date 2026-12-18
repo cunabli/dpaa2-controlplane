@@ -66,6 +66,7 @@ pub(crate) mod list {
 
 /// `object <family> show <OBJECT>`.
 pub(crate) mod show {
+    use std::path::Path;
     use std::process::ExitCode;
 
     use dpaa2_api::contract::{KernelControl, McControl};
@@ -95,6 +96,7 @@ pub(crate) mod show {
         let _ = context.seat(Reading::<F> {
             arguments,
             root: &context.root,
+            config: &context.config,
             answer: &mut answer,
         })?;
         answer.expect("a seated board is read")
@@ -104,6 +106,7 @@ pub(crate) mod show {
     struct Reading<'a, F: Show> {
         arguments: &'a F::Arguments,
         root: &'a str,
+        config: &'a Path,
         answer: &'a mut Option<Result<F::Report, Failure>>,
     }
 
@@ -113,7 +116,13 @@ pub(crate) mod show {
             mc: M,
             kernel: K,
         ) -> Result<ExitCode, Error> {
-            *self.answer = Some(F::show(&mc, &kernel, self.arguments, self.root));
+            *self.answer = Some(F::show(
+                &mc,
+                &kernel,
+                self.arguments,
+                self.root,
+                self.config,
+            ));
             Ok(ExitCode::SUCCESS)
         }
     }

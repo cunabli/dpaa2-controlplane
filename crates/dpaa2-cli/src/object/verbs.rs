@@ -4,6 +4,8 @@
 //! A family implements a verb by calling the library on the seated board; the generic code in
 //! `dispatch` does the rest.
 
+use std::path::Path;
+
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -37,7 +39,7 @@ pub(crate) trait Show {
     type Report: Report;
 
     /// Reads the object on the seated board `mc` and its host `kernel`, whose root container is
-    /// `root`.
+    /// `root`; `config` is the configuration file the global `--config` names.
     ///
     /// # Errors
     /// Says why the object could not be read, or that the board does not hold it.
@@ -46,6 +48,7 @@ pub(crate) trait Show {
         kernel: &K,
         arguments: &Self::Arguments,
         root: &str,
+        config: &Path,
     ) -> Result<Self::Report, Failure>;
 }
 

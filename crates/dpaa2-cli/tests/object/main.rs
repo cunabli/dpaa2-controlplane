@@ -4,6 +4,9 @@
 mod common;
 
 mod dispatch;
+// Named by its command path, `object dpmac`, so its snapshots are too.
+#[path = "families/dpmac.rs"]
+mod dpmac;
 // Named by its command path, `object dpni`, so its snapshots are too.
 #[path = "families/dpni.rs"]
 mod dpni;

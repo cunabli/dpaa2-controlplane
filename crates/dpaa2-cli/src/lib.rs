@@ -3,6 +3,7 @@
 pub mod board;
 pub mod cli;
 mod commands;
+mod configuration;
 pub mod context;
 pub mod error;
 mod flat;

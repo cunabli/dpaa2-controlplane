@@ -1,8 +1,8 @@
 //! `dpaa2ctl intent check`: validates the intent file alone, without a board
 //! (nested-cli task 3.1).
 
-use super::{self as intent};
 use crate::board::BoardProvider;
+use crate::configuration;
 use crate::context::Context;
 use crate::error::report::Failure;
 
@@ -21,7 +21,7 @@ pub(crate) fn run<P: BoardProvider>(
     context: &mut Context<'_, P>,
 ) -> Result<IntentValidity, Failure> {
     let file = &context.config;
-    intent::load(file)?;
+    configuration::load(file)?;
     Ok(IntentValidity {
         file: file.display().to_string(),
         valid: true,

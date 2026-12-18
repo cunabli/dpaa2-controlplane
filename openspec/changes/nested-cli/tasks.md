@@ -36,7 +36,8 @@
 
 - [x] 5.1 Add the `List` and `Show` verb traits, the generic dispatch, the family table macro and the table-against-library test; land `dprc` as the first family, and `list` for all sixteen families, one module per family under `object/families/` (design D4, D17)
 - [x] 5.2 Add `object dpni show`: attributes, the link with its peer and connection state, the kernel binding; counters only if the library exposes the read
-- [ ] 5.3 Add `object dpmac show`: the port-detail view moved from status, with every counter under its board name
+- [x] 5.3 Add `object dpmac show`: the port-detail view moved from status, with every counter under its board name
+- [ ] 5.3.1 Keep the rows of a counter-row mismatch: the library carries each row read with its board name, its value and whether the expected list holds it, and the expected rows that did not come, model first; `object dpmac show` lists them with an EXPECTED column instead of reading `unknown` (bead `dpaa2-controlplane-zkxr.49`)
 - [ ] 5.4 Add `show` for `dpbp`, `dpio`, `dpcon` and `dpmcp`
 - [ ] 5.5 Add `object dpseci show`: the crypto surface moved from status
 - [ ] 5.6 Add `object dpsw show`: attributes and the per-interface sub-table moved from status

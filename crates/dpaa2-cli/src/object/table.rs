@@ -72,7 +72,7 @@ macro_rules! families {
 families! {
     dprc: [list, show],
     dpni: [list, show],
-    dpmac: [list],
+    dpmac: [list, show],
     dpbp: [list],
     dpio: [list],
     dpcon: [list],

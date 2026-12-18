@@ -1,0 +1,338 @@
+//! `object dpmac show` on fake boards: a converged kernel port, a driverless port, a demux-fed
+//! port and boards whose reads fail (nested-cli task 5.3).
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::{
+    DesiredPort, DesiredTopology, DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef,
+};
+use dpaa2_api::families::dpmac::{
+    CarrierSource, CounterRead, CounterReadout, DPMAC_1039_COUNTER_ROWS,
+};
+use dpaa2_api::families::dpsw::CounterReadout as DpswCounterReadout;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::plan::{Class, Transition};
+use dpaa2_cli::error::exit::Exit;
+use dpaa2_tools::StatusReport;
+use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+
+use crate::common::{BoardOf, intent_file, run_on};
+
+/// Asserts a snapshot kept beside the other `object` snapshots, named by its command path.
+macro_rules! snapshot {
+    ($name:expr, $value:expr) => {
+        insta::with_settings!({ snapshot_path => "../snapshots" }, {
+            insta::assert_snapshot!($name, $value);
+        })
+    };
+}
+
+/// The burned-in MAC of dpmac.7.
+const MAC_7: MacAddr = MacAddr::new([2, 0, 0, 0, 0, 7]);
+/// The burned-in MAC of dpmac.9.
+const MAC_9: MacAddr = MacAddr::new([2, 0, 0, 0, 0, 9]);
+
+/// A configuration file no test writes.
+const NO_FILE: &str = "/no/such/directory/topology.toml";
+
+fn row(family: Family, id: u32) -> ObservedPoolObject {
+    ObservedPoolObject {
+        object: ObjectRef::new(family, id),
+        label: RawLabel::from(""),
+        plugged: true,
+        drawn: false,
+    }
+}
+
+/// The port the converged board declares on dpmac.7.
+fn desired() -> DesiredTopology {
+    DesiredTopology::from_ports([DesiredPort::new(DpmacId::new(7), "lan0")])
+}
+
+/// A root holding the PHY dpmac.7, converged to a kernel port: its peer dpni.1 inherits its MAC
+/// and reads carrier up.
+fn converged() -> FakeBackend {
+    let backend = FakeBackend::new()
+        .with_dpmac(DpmacId::new(7), LinkType::Phy, MAC_7)
+        .with_carrier(CarrierSource::PeerDpni(DpniId::new(1)), true)
+        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 7));
+    let config = ConvergeConfig {
+        deadline: Duration::from_secs(5),
+        poll_interval: Duration::ZERO,
+        prune: false,
+        allow: Class::Disruptive,
+    };
+    assert_eq!(
+        engine::ensure(&desired(), &backend, &backend, config).unwrap(),
+        Outcome::Converged
+    );
+    backend
+}
+
+/// The converged board whose counters carry the board's own row names, the pause row at 18.
+fn named_counters() -> FakeBackend {
+    let backend = converged();
+    let mut rows: Vec<(String, CounterRead)> = (0..28u64)
+        .map(|i| (format!("row-{i}"), CounterRead::Known(i)))
+        .collect();
+    rows[18] = ("rx pause".to_owned(), CounterRead::Known(9191));
+    backend.set_counters(DpmacId::new(7), CounterReadout::Vocabulary(rows));
+    backend
+}
+
+/// The converged board whose counter rows do not match the firmware's.
+fn version_signal() -> FakeBackend {
+    let backend = converged();
+    backend.set_counters(
+        DpmacId::new(7),
+        CounterReadout::VersionSignal {
+            expected: DPMAC_1039_COUNTER_ROWS,
+            got: DPMAC_1039_COUNTER_ROWS + 2,
+        },
+    );
+    backend
+}
+
+/// The converged board whose topology read fails.
+fn unobservable() -> FakeBackend {
+    converged().with_observe_refusal(|| Error::Backend("topology unreadable".to_owned()))
+}
+
+/// A root holding the fixed-link dpmac.9, with no peer and no interface.
+fn driverless() -> FakeBackend {
+    FakeBackend::new()
+        .with_dpmac(DpmacId::new(9), LinkType::Fixed, MAC_9)
+        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 9))
+}
+
+/// A root holding dpmac.9 on the uplink of dpdmux.0, whose evb interface reads carrier up.
+fn demux_fed() -> FakeBackend {
+    let mux = ObjectRef::new(Family::Dpdmux, 0);
+    let uplink = DpdmuxIfDetail {
+        face: DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 9)),
+        link: None,
+        max_frame_length: None,
+        counters: DpswCounterReadout::new(vec![]),
+    };
+    let detail = DpdmuxDetail {
+        id: Some(0),
+        plugged: Some(true),
+        options: None,
+        method: None,
+        manip: None,
+        num_ifs: None,
+        default_if: None,
+        mem_size: None,
+        max_dmat_entries: None,
+        max_mc_groups: None,
+        max_vlan_ids: None,
+        custom_key_size: None,
+        ifaces: BTreeMap::from([(0, uplink)]),
+    };
+    FakeBackend::new()
+        .with_dpmac(DpmacId::new(9), LinkType::Phy, MAC_9)
+        .with_carrier(CarrierSource::EvbUplink(mux), true)
+        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 9))
+        .with_pool_object(DprcId::ROOT, row(Family::Dpdmux, 0))
+        .with_dpdmux_detail(mux, detail)
+}
+
+/// Runs `object dpmac show` of `object` on `board`, in `format`, with `config` as the
+/// configuration file.
+fn show(
+    board: fn() -> FakeBackend,
+    format: &str,
+    object: &str,
+    config: &str,
+) -> (Exit, String, String) {
+    let command = [
+        "dpaa2ctl", "--format", format, "--config", config, "object", "dpmac", "show", object,
+    ];
+    run_on(&command, BoardOf(board))
+}
+
+fn json(stdout: &str) -> serde_json::Value {
+    serde_json::from_str(stdout).unwrap()
+}
+
+#[test]
+fn show_of_a_converged_kernel_port_reads_its_full_surface() {
+    let (code, stdout, stderr) = show(converged, "table", "dpmac.7", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(
+        stdout.starts_with(&format!(
+            "id: dpmac.7\nlabel: -\nlink_type: phy\neth_if: other_serdes_protocol\n\
+             max_rate: 10000\nmac: {MAC_7}\narbitration: kernel-owned\npeer: dpni.1\n\
+             mac_relation: inherited\ncarrier: up\ncounter_rows:\n  read: 28\n  expected: 28\n\
+             counters: 28\n  COUNTER     VALUE\n  counter-0   0\n"
+        )),
+        "{stdout}"
+    );
+    snapshot!("show__table", stdout);
+    let (code, stdout, _) = show(converged, "json", "dpmac.7", NO_FILE);
+    assert_eq!(code, Exit::Done);
+    let document = json(&stdout);
+    assert_eq!(document["kind"], "dpmac");
+    assert_eq!(document["family"], "dpmac");
+    assert_eq!(document["id"], "dpmac.7");
+    assert_eq!(document["peer"], "dpni.1");
+    assert_eq!(document["counters"].as_array().unwrap().len(), 28);
+    assert_eq!(
+        document["counters"][0],
+        serde_json::json!({"counter": "counter-0", "value": 0})
+    );
+    snapshot!("show__json", stdout);
+}
+
+#[test]
+fn a_shown_value_never_reaches_the_plan() {
+    for board in [converged, named_counters] {
+        let (code, _, _) = show(board, "table", "dpmac.7", NO_FILE);
+        assert_eq!(code, Exit::Done);
+        let backend = board();
+        let observed = engine::observe(&backend, &backend).unwrap();
+        let report = StatusReport::compute(&desired(), &observed);
+        assert_eq!(report.plan.transitions, [] as [Transition; 0]);
+        assert!(!report.has_diverged());
+    }
+}
+
+#[test]
+fn counters_read_under_their_carried_names() {
+    let (code, stdout, _) = show(named_counters, "table", "dpmac.7", NO_FILE);
+    assert_eq!(code, Exit::Done);
+    assert!(stdout.contains("\n  rx pause  9191\n"), "{stdout}");
+    assert!(!stdout.contains("IngressPauseFrames"), "{stdout}");
+    let (_, stdout, _) = show(named_counters, "json", "dpmac.7", NO_FILE);
+    assert_eq!(
+        json(&stdout)["counters"][18],
+        serde_json::json!({"counter": "rx pause", "value": 9191})
+    );
+}
+
+#[test]
+fn show_of_a_driverless_port_reads_offered_and_the_driverless_carrier() {
+    let (code, stdout, stderr) = show(driverless, "table", "dpmac.9", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(
+        stdout.contains(&format!(
+            "\nlink_type: fixed\neth_if: other_serdes_protocol\nmax_rate: 10000\n\
+             mac: {MAC_9}\narbitration: offered\npeer: -\nmac_relation: pending\n\
+             carrier: driverless\n"
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn show_of_a_demux_fed_port_names_the_demux_and_no_mac_relation() {
+    let (code, stdout, stderr) = show(demux_fed, "table", "dpmac.9", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(
+        stdout.contains(
+            "\narbitration: remote-owned\npeer: dpdmux.0\nmac_relation: -\ncarrier: up\n"
+        ),
+        "{stdout}"
+    );
+    snapshot!("show__demux_fed_table", stdout);
+    let (code, stdout, _) = show(demux_fed, "json", "dpmac.9", NO_FILE);
+    assert_eq!(code, Exit::Done);
+    let document = json(&stdout);
+    assert_eq!(document["peer"], "dpdmux.0");
+    assert_eq!(document["mac_relation"], serde_json::Value::Null);
+    snapshot!("show__demux_fed_json", stdout);
+}
+
+#[test]
+fn a_counter_row_mismatch_reads_both_counts_and_unknown_counters() {
+    let (code, stdout, stderr) = show(version_signal, "table", "dpmac.7", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(
+        stdout.ends_with("counter_rows:\n  read: 30\n  expected: 28\ncounters: unknown\n"),
+        "{stdout}"
+    );
+    snapshot!("show__counter_row_mismatch_table", stdout);
+    let (code, stdout, _) = show(version_signal, "json", "dpmac.7", NO_FILE);
+    assert_eq!(code, Exit::Done);
+    let document = json(&stdout);
+    assert_eq!(
+        document["counter_rows"],
+        serde_json::json!({"read": 30, "expected": 28})
+    );
+    assert_eq!(document["counters"], serde_json::Value::Null);
+    snapshot!("show__counter_row_mismatch_json", stdout);
+}
+
+#[test]
+fn the_configuration_file_tells_an_overridden_mac() {
+    // The dpni carries the burned-in MAC, so the board alone reads inherited; a file that
+    // declares that MAC for the port reads overridden.
+    let (_, stdout, _) = show(converged, "table", "dpmac.7", NO_FILE);
+    assert!(stdout.contains("\nmac_relation: inherited\n"), "{stdout}");
+    let declaring = intent_file(&format!(
+        "[port.lan0]\ndpmac = \"dpmac.7\"\nrate = 10000\nmac = \"{MAC_7}\"\n"
+    ));
+    let (code, stdout, stderr) = show(converged, "table", "dpmac.7", &declaring);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(stdout.contains("\nmac_relation: overridden\n"), "{stdout}");
+}
+
+#[test]
+fn an_invalid_configuration_file_is_a_coded_failure() {
+    let invalid = intent_file("[port.lan0]\nrate = \"fast\"\n");
+    let (code, stdout, stderr) = show(converged, "table", "dpmac.7", &invalid);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    assert_eq!(
+        stderr,
+        "error[E0100]: invalid-intent: invalid configuration: invalid type: string \"fast\", \
+         expected i64\n"
+    );
+    let (code, stdout, stderr) = show(converged, "json", "dpmac.7", &invalid);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let document = json(&stdout);
+    assert_eq!(document["kind"], "error");
+    assert_eq!(document["errors"][0]["code"], "E0100");
+}
+
+#[test]
+fn a_failing_topology_read_is_a_coded_failure() {
+    let (code, stdout, stderr) = show(unobservable, "table", "dpmac.7", NO_FILE);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    assert_eq!(
+        stderr,
+        "error[E0003]: backend-failure: backend failure: topology unreadable\n"
+    );
+    let (code, stdout, stderr) = show(unobservable, "json", "dpmac.7", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let document = json(&stdout);
+    assert_eq!(document["kind"], "error");
+    assert_eq!(document["errors"][0]["code"], "E0003");
+}
+
+#[test]
+fn show_of_an_absent_dpmac_is_a_coded_refusal() {
+    let (code, stdout, stderr) = show(converged, "table", "dpmac.3", NO_FILE);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    assert_eq!(
+        stderr,
+        "error[E0415]: object-not-found: dpmac.3 is not held by dprc.1\n  object: dpmac.3\n"
+    );
+    snapshot!("show__absent_table", stderr);
+    let (code, stdout, stderr) = show(converged, "json", "dpmac.3", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["name"], "object-not-found");
+    snapshot!("show__absent_json", stdout);
+}
+
+#[test]
+fn show_takes_only_a_dpmac() {
+    for object in ["dpni.1", "7"] {
+        let (code, stdout, _) = show(converged, "table", object, NO_FILE);
+        assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{object}");
+    }
+}
