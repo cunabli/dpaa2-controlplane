@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0416",
+      "name": "board-not-accessible",
+      "detail": "dpseci.1 could not be read: dpseci MC-portal unavailable (open /dev/dprc.1): Permission denied (os error 13)",
+      "object": "dpseci.1",
+      "firmware_status": null
+    }
+  ]
+}

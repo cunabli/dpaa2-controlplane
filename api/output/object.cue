@@ -103,3 +103,24 @@ package output
 	plugged:        bool
 	custody:        "managed" | "dpl-born" | "foreign" | null
 }
+
+// One crypto interface as the board reports it; a queue count is null when restool reports
+// none.
+#DpseciObject: {
+	kind:           "dpseci"
+	schema_version: 1
+	family:         "dpseci"
+	id:             =~"^dpseci\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
+	num_tx_queues:  int & >=0 | null
+	num_rx_queues:  int & >=0 | null
+	tx_priorities: [...int & >=0]
+	// Each option in lower snake case, then each raw bit as 0x and its hex value.
+	options: [...=~"^([a-z0-9_]+|0x[0-9a-f]+)$"]
+	api_version: {
+		major: int & >=0
+		minor: int & >=0
+	}
+}

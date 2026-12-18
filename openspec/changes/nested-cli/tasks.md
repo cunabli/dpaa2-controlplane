@@ -39,7 +39,8 @@
 - [x] 5.3 Add `object dpmac show`: the port-detail view moved from status, with every counter under its board name
 - [ ] 5.3.1 Keep the rows of a counter-row mismatch: the library carries each row read with its board name, its value and whether the expected list holds it, and the expected rows that did not come, model first; `object dpmac show` lists them with an EXPECTED column instead of reading `unknown` (bead `dpaa2-controlplane-zkxr.49`)
 - [x] 5.4 Add `show` for `dpbp`, `dpio`, `dpcon` and `dpmcp`
-- [ ] 5.5 Add `object dpseci show`: the crypto surface moved from status
+- [x] 5.5 Add `object dpseci show`: the crypto surface moved from status
+- [ ] 5.5.1 State and hold the rule that a command which cannot reach or read the board fails: every command that needs the board exits 3 before any act when the device cannot be opened, under the `board-not-accessible` code for both backends, and no command turns a failed read into `unknown` or a warning (bead `dpaa2-controlplane-zkxr.50`)
 - [ ] 5.6 Add `object dpsw show`: attributes and the per-interface sub-table moved from status
 - [ ] 5.7 Add `object dpdmux show`: attributes and the per-interface block moved from status
 - [ ] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap

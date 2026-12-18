@@ -13,6 +13,9 @@ mod dpni;
 // Named by its command path, `object dprc`, so its snapshots are too.
 #[path = "families/dprc.rs"]
 mod dprc;
+// Named by its command path, `object dpseci`, so its snapshots are too.
+#[path = "families/dpseci.rs"]
+mod dpseci;
 mod identity;
 // Every pool family's show, one loop over the families.
 #[path = "families/pools.rs"]
