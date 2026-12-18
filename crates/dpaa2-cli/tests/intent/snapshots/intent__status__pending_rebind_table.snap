@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/intent/status.rs
+expression: stdout
+---
+status: converged
+backend: ledger
+ports: none
+changes: none
+pending_rebind: 1
+  CONTAINER  TENANT  REBIND_WITH
+  dprc.2     router  dpaa2ctl intent apply --allow=disruptive

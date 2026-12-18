@@ -90,11 +90,12 @@ pub(super) fn containers(outcome: &ContainerOutcome) -> Option<Failure> {
 
 pub(super) fn population(outcome: &PopulationOutcome) -> Option<Failure> {
     refusal(outcome, |code| match outcome {
-        PopulationOutcome::DisruptionRefused { .. }
-        | PopulationOutcome::DriftRefused {
+        PopulationOutcome::DisruptionRefused { .. } => Reason::of(code, outcome),
+        PopulationOutcome::DriftRefused {
+            label,
             cause: DriftCause::RebindDeclined,
             ..
-        } => Reason::of(code, outcome),
+        } => Reason::of(code, outcome).about(label),
         PopulationOutcome::DriftRefused { label, .. } => summary(code).about(label),
         PopulationOutcome::ShrinkRefused { label, refusal } => {
             Reason::new(code, refusal).about(label)

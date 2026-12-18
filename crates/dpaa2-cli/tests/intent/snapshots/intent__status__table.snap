@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/intent/status.rs
+expression: stdout
+---
+status: converged
+backend: ledger
+ports: 1
+  PORT  OBJECT  PEER     STATE  INTERFACE  RENAME_WITH
+  lan0  dpni.1  dpmac.4  bound  eth1       dpaa2ctl systemd service apply
+changes: none
+pending_rebind: none

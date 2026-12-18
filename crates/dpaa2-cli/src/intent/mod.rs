@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::ObservedDpni;
+use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
@@ -16,6 +19,7 @@ use dpaa2_tools::{Gate, GateRefusal};
 
 use crate::error::mapping::Codes;
 use crate::error::report::{ErrorReport, Failure, Reason};
+use crate::report::cell::{CommandLine, InterfaceName, Maybe, ObjectName};
 
 crate::commands::commands!(parent:
     #[command(about = "Check the intent file alone, without a board.")]
@@ -24,6 +28,8 @@ crate::commands::commands!(parent:
     Plan => plan,
     #[command(about = "Converge the board to the intent; write no host file.")]
     Apply => apply,
+    #[command(about = "Say whether the board matches the intent; change nothing.")]
+    Status => status,
 );
 
 /// The intent file every intent command reads; it is not a global option.
@@ -189,4 +195,28 @@ fn word(value: &impl ValueEnum) -> String {
     value
         .to_possible_value()
         .map_or_default(|value| value.get_name().to_owned())
+}
+
+/// A declared port's dpni and the name the kernel gives its interface now, with the command that
+/// renames it where that name differs from the declared one. An observation: it judges nothing
+/// (nested-cli design D13).
+struct PortFace {
+    object: Maybe<ObjectName>,
+    interface: Maybe<InterfaceName>,
+    rename_with: Maybe<CommandLine>,
+}
+
+impl PortFace {
+    /// The face of the port declared as `name`, whose dpmac is wired to `dpni`.
+    fn of(name: &ConstructName, dpni: Option<&ObservedDpni>) -> Self {
+        let kernel_name = dpni.and_then(|dpni| dpni.netdev.clone());
+        let differs = kernel_name
+            .as_deref()
+            .is_some_and(|kernel_name| kernel_name != name.as_str());
+        Self {
+            object: Maybe(dpni.map(|dpni| ObjectName::existing(Family::Dpni, dpni.id))),
+            interface: Maybe(kernel_name.map(InterfaceName)),
+            rename_with: Maybe(differs.then_some(CommandLine::RENAME)),
+        }
+    }
 }

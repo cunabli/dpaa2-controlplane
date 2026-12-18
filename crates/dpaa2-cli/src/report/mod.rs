@@ -8,6 +8,7 @@ pub mod cell;
 pub mod color;
 pub mod journal;
 mod json;
+pub(crate) mod reconcile;
 pub mod table;
 
 use std::io::{self, Write};

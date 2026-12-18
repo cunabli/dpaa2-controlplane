@@ -11,7 +11,7 @@ macro_rules! snapshot {
     };
 }
 
-mod board;
+pub mod board;
 mod converged;
 mod failures;
 mod refusals;
@@ -87,6 +87,11 @@ pub const ONE_PORT: &str = "[port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntena
 pub const WITH_ROUTER: &str = "[tenant.router]\ndataplane = \"userspace-poll\"\nmax_cores = 4\n\
     [port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntenant = \"kernel\"\n\
     [port.wan0]\ndpmac = \"dpmac.7\"\nrate = 10000\ntenant = \"router\"\n";
+
+/// A userspace router on two ports of its own, so its container carries residents.
+pub const ROUTER: &str = "[tenant.router]\ndataplane = \"userspace-poll\"\nmax_cores = 16\n\
+    [port.wan0]\ndpmac = \"dpmac.7\"\nrate = 10000\ntenant = \"router\"\n\
+    [port.wan1]\ndpmac = \"dpmac.9\"\nrate = 10000\ntenant = \"router\"\n";
 
 /// Runs `intent apply` on `board` with `text` as the intent and any further `options`.
 pub fn apply(board: &Kept, format: &str, text: &str, options: &[&str]) -> (Exit, String, String) {

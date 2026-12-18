@@ -16,9 +16,6 @@ use std::process::ExitCode;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::intent::refuse::Warning;
-use dpaa2_api::core::model::ObservedTopology;
-use dpaa2_api::intent::Intent;
-use dpaa2_api::plan::AssertMismatch;
 use dpaa2_api::plan::matcher;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::populate::ChildPlan;
@@ -33,10 +30,9 @@ use crate::board::{BoardProvider, BoardVisitor};
 use crate::cli::SouthboundArg;
 use crate::context::Context;
 use crate::error::report::Failure;
+use crate::report::cell::{ContainerName, Headline, qualify_on_clash};
+use crate::report::reconcile::{Assertion, Change, Drift, assertions, drift, transitions};
 use crate::report::{IfAny, JsonOnly};
-use crate::report::cell::{qualify_on_clash, 
-    Action, ContainerName, Disruption, Headline, Label, MacAddress, Maybe, ObjectName, Source,
-};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
@@ -47,16 +43,6 @@ pub(crate) struct Arguments {
 }
 
 crate::report::report! {
-    /// One change the plan makes, to `count` identical objects.
-    record Change {
-        class: Disruption,
-        action: Action,
-        object: ObjectName,
-        count: usize,
-        peer: Maybe<ObjectName>,
-        r#in: ContainerName,
-        from: Maybe<Source>,
-    }
     /// What applying the intent would change.
     show Plan("plan", 1) {
         headline: Headline,
@@ -76,14 +62,6 @@ crate::report::report! {
         census: JsonOnly<Vec<Census>>,
         warnings: JsonOnly<Vec<CompileWarning>>,
         drift: JsonOnly<Vec<Drift>>,
-    }
-    /// A value the intent asserts that the board does not hold; reported, never written.
-    record Assertion {
-        port: Label,
-        field: String,
-        asserted: Maybe<MacAddress>,
-        observed: Maybe<MacAddress>,
-        detail: JsonOnly<String>,
     }
 }
 
@@ -106,18 +84,6 @@ pub enum CompileWarning {
         rates: Vec<i64>,
     },
 }
-
-/// A create-time attribute of a dpni that differs from the intent; never changed.
-#[derive(serde::Serialize, Debug)]
-pub struct Drift {
-    /// The dpni, as `dpni.N`.
-    pub dpni: String,
-    /// The attribute.
-    pub attribute: String,
-    /// What the intent wants and what the board holds.
-    pub detail: String,
-}
-
 
 /// Plans on the seated board; a refused intent is the failure, and nothing is changed.
 pub(crate) fn run<P: BoardProvider>(
@@ -198,7 +164,7 @@ fn plan<M: McControl, K: KernelControl>(
         id: Some(root.to_owned()),
         label: None,
     };
-    let mut changes = changes::transitions(&reconciled.transitions, &intent, &observed, &root);
+    let mut changes = transitions(&reconciled.transitions, &intent, &observed, &root);
     changes.extend(changes::root_pools(&pool_drift, &root));
     for child in &population {
         changes.extend(changes::population(&compiled.plan, child));
@@ -241,50 +207,8 @@ fn plan<M: McControl, K: KernelControl>(
         routes: JsonOnly(routes(forced)),
         census: JsonOnly(budgets::census(&pool_drift, &population, &root)),
         warnings: JsonOnly(compiled.warnings.iter().map(compile_warning).collect()),
-        drift: JsonOnly(
-            reconciled
-                .drift
-                .iter()
-                .map(|drift| Drift {
-                    dpni: drift.dpni.to_string(),
-                    attribute: drift.attribute.clone(),
-                    detail: drift.detail.clone(),
-                })
-                .collect(),
-        ),
+        drift: JsonOnly(drift(&reconciled.drift)),
     })
-}
-
-/// Each assert-mode mismatch, its values read from the intent and the observation the plan was
-/// reconciled against. Only the MAC is asserted: the declared one against the one read back.
-fn assertions(
-    mismatches: &[AssertMismatch],
-    intent: &Intent,
-    observed: &ObservedTopology,
-) -> Vec<Assertion> {
-    mismatches
-        .iter()
-        .map(|assertion| {
-            let port = intent.ports.iter().find(|port| port.dpmac == assertion.port);
-            let mac = assertion.field == "mac";
-            Assertion {
-                port: Label(port.map_or_else(
-                    || assertion.port.to_string().as_str().into(),
-                    |port| port.name.clone(),
-                )),
-                field: assertion.field.clone(),
-                asserted: Maybe(port.and_then(|port| port.mac).filter(|_| mac).map(MacAddress)),
-                observed: Maybe(
-                    observed
-                        .dpni_connected_to(assertion.port)
-                        .and_then(|dpni| dpni.mac)
-                        .filter(|_| mac)
-                        .map(MacAddress),
-                ),
-                detail: JsonOnly(assertion.detail.clone()),
-            }
-        })
-        .collect()
 }
 
 fn compile_warning(warning: &Warning) -> CompileWarning {

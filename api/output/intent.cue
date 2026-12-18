@@ -47,7 +47,14 @@ package output
 	census: [...#Census]
 	warnings: [...#CompileWarning]
 	// Create-time attributes of a dpni that differ from the intent; never changed.
-	drift: [...{dpni: string, attribute: string, detail: string}]
+	drift: [...#Drift]
+}
+
+// A create-time attribute of a dpni that differs from the intent, in the library's words.
+#Drift: {
+	object:    #ObjectName
+	attribute: string
+	detail:    string
 }
 
 // One assert-mode mismatch: the declared value against the one read back.
@@ -273,12 +280,46 @@ package output
 	port:        string
 	object:      #ObjectName | null
 	interface:   string | null
-	rename_with: ["dpaa2ctl", "systemd", "service", "apply"] | null
+	rename_with: #RenameWith | null
 }
+
+#RenameWith: ["dpaa2ctl", "systemd", "service", "apply"]
 
 // An undeclared object a prune pass found.
 #Pruned: {
 	object:      #ObjectName
 	kind:        "candidate" | "partial-candidate" | "report-only"
 	disposition: "destroy" | "kept" | "untouched"
+}
+
+// Whether the board matches the intent, and what a run would still change.
+#IntentStatus: {
+	kind:           "intent_status"
+	schema_version: 1
+	// The library's answer: diverged when a run would still change the board or the board
+	// holds a value the intent asserts otherwise.
+	status: "converged" | "diverged"
+	// The invocation's backend selection.
+	backend: string
+	// Each declared port, its dpmac and how far its dpni has come.
+	ports: [...{
+		#Port
+		peer:  #ObjectName
+		state: "absent" | "created" | "connected" | "bound"
+	}]
+	// What a run would still change.
+	changes: [...#Change]
+	// Create-time attributes of a dpni that differ from the intent; never changed.
+	drift: [...#Drift]
+	// Values the intent asserts that the board does not hold; never written.
+	assertions: [...#Assertion]
+	// Each tenant's container whose new objects the kernel sees only after a rebind; null when
+	// the board could not be read for it.
+	pending_rebind: null | [...{
+		container: #ContainerName
+		tenant:    string
+		rebind_with: ["dpaa2ctl", "intent", "apply", "--allow=disruptive"]
+	}]
+	// The backend each family's commands take this run.
+	routes: [...{family: string, backend: "restool" | "portal"}]
 }

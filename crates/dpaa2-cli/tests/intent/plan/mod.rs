@@ -13,7 +13,7 @@ macro_rules! snapshot {
 }
 
 mod budgets;
-mod changes;
+pub mod changes;
 mod invocation;
 mod objects;
 mod refusals;

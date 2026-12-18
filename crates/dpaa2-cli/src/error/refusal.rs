@@ -10,7 +10,7 @@ use dpaa2_api::intent::{Dataplane, Member};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
-use dpaa2_api::plan::connect::{WireEnd, WireHeldRefusal};
+use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
 use dpaa2_tools::engine::{
     ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome, PoolOutcome,
     PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
@@ -75,6 +75,14 @@ impl Slot for Option<ObjectRef> {
             || "a peer not yet created".to_owned(),
             |peer| peer.to_string(),
         )
+    }
+}
+
+/// A container a rebind would make visible is its board id; the residue's own text carries an
+/// internal reference.
+impl Slot for ChildDeferredVisibility {
+    fn slot(&self) -> String {
+        self.child().to_string()
     }
 }
 
@@ -266,12 +274,11 @@ enum AdmissionRefusal {
 }
 enum PopulationOutcome {
     DisruptionRefused { headline as needed, allowed };
-    DriftRefused { label as container }
+    DriftRefused { residue as container }
         unused {
-            cause: "the code tells the cause",
-            residue: "its text carries an internal reference"
-        }
-        object "{container}";
+            label: "the report's object names the container's tenant",
+            cause: "the code tells the cause"
+        };
 }
 enum DemuxOutcome {
     DisruptionRefused { headline as needed, allowed };

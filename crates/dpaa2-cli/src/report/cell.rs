@@ -6,7 +6,7 @@
 //! (nested-cli design D6).
 
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::MacAddr;
+use dpaa2_api::core::model::{Lifecycle, MacAddr};
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
@@ -671,25 +671,97 @@ impl Value for InterfaceName {
     }
 }
 
-/// The command that renames a port's kernel interface to its declared name; in JSON its words.
+/// Text in the library's own words, which may hold spaces; only a row's last column carries
+/// it, so it runs to the end of the line.
 ///
-/// `rename-with = "dpaa2ctl systemd service apply"`
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RenameCommand;
+/// `free-text = *( VCHAR / SP )`
+#[derive(serde::Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(transparent)]
+pub struct FreeText(pub String);
 
-impl RenameCommand {
-    const WORDS: [&'static str; 4] = ["dpaa2ctl", "systemd", "service", "apply"];
-}
-
-impl Value for RenameCommand {
+impl Value for FreeText {
     fn cell(&self) -> String {
-        Self::WORDS.join(" ")
+        self.0.clone()
     }
 }
 
-impl serde::Serialize for RenameCommand {
+/// A command the operator runs to finish what a report shows pending; in JSON its words.
+///
+/// `command = rename-with / rebind-with` with
+/// `rename-with = "dpaa2ctl systemd service apply"` and
+/// `rebind-with = "dpaa2ctl intent apply --allow=disruptive"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CommandLine(&'static [&'static str]);
+
+impl CommandLine {
+    /// Renames a port's kernel interface to its declared name.
+    pub const RENAME: Self = Self(&["dpaa2ctl", "systemd", "service", "apply"]);
+    /// Rebinds a container so the kernel sees the objects created in it.
+    pub const REBIND: Self = Self(&["dpaa2ctl", "intent", "apply", "--allow=disruptive"]);
+}
+
+impl Value for CommandLine {
+    fn cell(&self) -> String {
+        self.0.join(" ")
+    }
+}
+
+impl serde::Serialize for CommandLine {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Self::WORDS.serialize(serializer)
+        self.0.serialize(serializer)
+    }
+}
+
+/// Whether the board matches the intent, as the library judges it.
+///
+/// `status = "converged" / "diverged"`
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardStatus {
+    /// The board matches the intent.
+    Converged,
+    /// A run would still change the board, or it holds a value the intent asserts otherwise.
+    Diverged,
+}
+
+impl Value for BoardStatus {
+    fn cell(&self) -> String {
+        match self {
+            Self::Converged => "converged",
+            Self::Diverged => "diverged",
+        }
+        .to_owned()
+    }
+
+    fn tone(&self) -> Tone {
+        match self {
+            Self::Converged => Tone::Good,
+            Self::Diverged => Tone::Pending,
+        }
+    }
+}
+
+/// How far a port's dpni has come, in the library's lifecycle.
+///
+/// `port-state = "absent" / "created" / "connected" / "bound"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PortState(pub Lifecycle);
+
+impl Value for PortState {
+    fn cell(&self) -> String {
+        match self.0 {
+            Lifecycle::Absent => "absent",
+            Lifecycle::Created => "created",
+            Lifecycle::Connected => "connected",
+            Lifecycle::Bound => "bound",
+        }
+        .to_owned()
+    }
+}
+
+impl serde::Serialize for PortState {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
     }
 }
 
@@ -716,13 +788,13 @@ mod tests {
     use dpaa2_api::core::family::Family;
     use dpaa2_api::plan::Class;
 
-    use dpaa2_api::core::model::MacAddr;
+    use dpaa2_api::core::model::{Lifecycle, MacAddr};
 
     use super::{
-        Action, Admission, Amount, ContainerName, ConvergedHeadline, Disposition, Disruption,
-        Headline, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName, PruneKind,
-        RemainingState, RenameCommand, Scope, Source, SourceKind, TenantHeading, Verdict,
-        qualify_on_clash,
+        Action, Admission, Amount, BoardStatus, CommandLine, ContainerName, ConvergedHeadline,
+        Disposition, Disruption, FreeText, Headline, Input, Inputs, InterfaceName, Label,
+        MacAddress, Maybe, ObjectName, PortState, PruneKind, RemainingState, Scope, Source,
+        SourceKind, TenantHeading, Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -989,12 +1061,48 @@ mod tests {
     }
 
     #[test]
-    fn the_rename_command_is_its_words() {
-        assert_eq!(RenameCommand.cell(), "dpaa2ctl systemd service apply");
+    fn free_text_is_the_words_as_given() {
+        let text = FreeText("num_queues wanted 8 observed 4".to_owned());
+        assert_eq!(text.cell(), "num_queues wanted 8 observed 4");
+        assert_eq!(json(&text), "num_queues wanted 8 observed 4");
+    }
+
+    #[test]
+    fn a_command_is_its_words() {
+        assert_eq!(CommandLine::RENAME.cell(), "dpaa2ctl systemd service apply");
         assert_eq!(
-            json(&RenameCommand),
+            json(&CommandLine::RENAME),
             serde_json::json!(["dpaa2ctl", "systemd", "service", "apply"])
         );
+        assert_eq!(
+            CommandLine::REBIND.cell(),
+            "dpaa2ctl intent apply --allow=disruptive"
+        );
+        assert_eq!(
+            json(&CommandLine::REBIND),
+            serde_json::json!(["dpaa2ctl", "intent", "apply", "--allow=disruptive"])
+        );
+    }
+
+    #[test]
+    fn a_board_status_is_one_word() {
+        assert_eq!(BoardStatus::Converged.cell(), "converged");
+        assert_eq!(BoardStatus::Diverged.cell(), "diverged");
+        assert_eq!(json(&BoardStatus::Diverged), "diverged");
+    }
+
+    #[test]
+    fn a_port_state_is_the_lifecycle_in_lower_case() {
+        let states = [
+            (Lifecycle::Absent, "absent"),
+            (Lifecycle::Created, "created"),
+            (Lifecycle::Connected, "connected"),
+            (Lifecycle::Bound, "bound"),
+        ];
+        for (lifecycle, word) in states {
+            assert_eq!(PortState(lifecycle).cell(), word);
+            assert_eq!(json(&PortState(lifecycle)), word);
+        }
     }
 
     #[test]
