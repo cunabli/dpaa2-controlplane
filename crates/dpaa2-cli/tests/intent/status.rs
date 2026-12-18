@@ -23,7 +23,7 @@ const TWO_PORTS: &str = "[port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntenant 
 fn status(board: &Kept, format: &str, text: &str) -> (Exit, String, String) {
     let file = intent_file(text);
     let arguments = [
-        "dpaa2ctl", "--format", format, "intent", "status", "--intent", &file,
+        "dpaa2ctl", "--format", format, "intent", "status", "--config", &file,
     ];
     let (code, stdout, stderr) = run_on(&arguments, board.clone());
     if format == "table" {
@@ -126,7 +126,7 @@ fn the_changes_are_the_rows_the_plan_shows_for_the_ports() {
     assert_ne!(changes, serde_json::json!([]));
     let file = intent_file(TWO_PORTS);
     let arguments = [
-        "dpaa2ctl", "--format", "json", "intent", "plan", "--intent", &file,
+        "dpaa2ctl", "--format", "json", "intent", "plan", "--config", &file,
     ];
     let (code, stdout, _) = run_on(&arguments, board.clone());
     assert_eq!(code, Exit::Done);

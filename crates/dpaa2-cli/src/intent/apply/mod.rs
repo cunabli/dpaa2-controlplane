@@ -7,6 +7,7 @@
 mod passes;
 mod refusals;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use dpaa2_api::contract::{KernelControl, McControl};
@@ -20,7 +21,7 @@ use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome
 use dpaa2_trace::CaptureSource;
 
 use self::passes::{Converged, Run};
-use super::{Convergence, IntentFile, PortFace};
+use super::{Convergence, PortFace};
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
 use crate::context::Context;
@@ -35,8 +36,6 @@ use crate::report::journal::{Act, Unwind, act};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
-    #[command(flatten)]
-    file: IntentFile,
     #[command(flatten)]
     convergence: Convergence,
 }
@@ -86,6 +85,7 @@ pub(crate) fn run<P: BoardProvider>(
     let mut ran = None;
     let _ = context.seat(Applying {
         arguments,
+        file: &context.config,
         ran: &mut ran,
     })?;
     let run = ran.expect("a seated board runs the passes");
@@ -109,6 +109,7 @@ pub(crate) fn run<P: BoardProvider>(
 /// The passes, run once the board is seated; they leave their outcome in `ran`.
 struct Applying<'a> {
     arguments: &'a Arguments,
+    file: &'a Path,
     ran: &'a mut Option<Run>,
 }
 
@@ -118,12 +119,11 @@ impl BoardVisitor for Applying<'_> {
         mc: M,
         kernel: K,
     ) -> Result<ExitCode, Error> {
-        let arguments = self.arguments;
         *self.ran = Some(passes::converge(
             mc,
             kernel,
-            &arguments.file,
-            &arguments.convergence,
+            self.file,
+            &self.arguments.convergence,
         ));
         Ok(ExitCode::SUCCESS)
     }

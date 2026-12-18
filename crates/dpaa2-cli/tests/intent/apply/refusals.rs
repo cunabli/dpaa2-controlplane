@@ -90,7 +90,7 @@ fn a_refused_intent_and_a_missing_file_are_refused() {
         "dpaa2ctl",
         "intent",
         "apply",
-        "--intent",
+        "--config",
         "tests/intent/fixtures/no-such-file.toml",
     ];
     let (code, _, stderr) = crate::common::run_on(&arguments, board.clone());
@@ -127,7 +127,7 @@ fn a_pending_rebind_is_refused_without_the_disruptive_allowance() {
     assert_eq!(code, Exit::Done, "{stderr}");
     let file = super::super::plan::intent_file(ROUTER);
     let arguments = [
-        "dpaa2ctl", "--format", "json", "intent", "status", "--intent", &file,
+        "dpaa2ctl", "--format", "json", "intent", "status", "--config", &file,
     ];
     let (_, stdout, _) = crate::common::run_on(&arguments, board.clone());
     assert_eq!(json(&stdout)["pending_rebind"], serde_json::json!([]));

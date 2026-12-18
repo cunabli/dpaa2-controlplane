@@ -1,3 +1,3 @@
 bin.name = "dpaa2ctl"
-args = ["--format", "json", "intent", "check", "--intent", "tests/intent/fixtures/unknown-tenant.toml"]
+args = ["--format", "json", "intent", "check", "--config", "tests/intent/fixtures/unknown-tenant.toml"]
 status.code = 3

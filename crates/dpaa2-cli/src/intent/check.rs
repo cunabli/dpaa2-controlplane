@@ -1,15 +1,13 @@
 //! `dpaa2ctl intent check`: validates the intent file alone, without a board
 //! (nested-cli task 3.1).
 
+use super::{self as intent};
 use crate::board::BoardProvider;
 use crate::context::Context;
 use crate::error::report::Failure;
 
 #[derive(clap::Args, Debug)]
-pub(crate) struct Arguments {
-    #[command(flatten)]
-    file: super::IntentFile,
-}
+pub(crate) struct Arguments {}
 
 crate::report::report! {
     /// Whether the intent file parses and validates on its own.
@@ -19,11 +17,11 @@ crate::report::report! {
 /// Loads the file and nothing else; a refusal is the loader's error, and a file that cannot
 /// be read is named as its object.
 pub(crate) fn run<P: BoardProvider>(
-    arguments: &Arguments,
-    _context: &mut Context<'_, P>,
+    _arguments: &Arguments,
+    context: &mut Context<'_, P>,
 ) -> Result<IntentValidity, Failure> {
-    let file = &arguments.file.intent;
-    arguments.file.load()?;
+    let file = &context.config;
+    intent::load(file)?;
     Ok(IntentValidity {
         file: file.display().to_string(),
         valid: true,

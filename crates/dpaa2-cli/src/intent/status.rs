@@ -7,6 +7,7 @@
 //! observations: neither changes the exit. A rebind check the board cannot answer reads unknown
 //! with a warning, and the answer stays the ports'.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use dpaa2_api::contract::{KernelControl, McControl};
@@ -16,7 +17,7 @@ use dpaa2_tools::engine;
 use dpaa2_tools::status::StatusReport;
 use dpaa2_trace::CaptureSource;
 
-use super::{IntentFile, PortFace};
+use super::{PortFace, load_on_board};
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
 use crate::context::Context;
@@ -29,10 +30,7 @@ use crate::report::reconcile::{Assertion, Change, Drift, assertions, drift, tran
 use crate::report::{IfAny, JsonOnly};
 
 #[derive(clap::Args, Debug)]
-pub(crate) struct Arguments {
-    #[command(flatten)]
-    file: IntentFile,
-}
+pub(crate) struct Arguments {}
 
 crate::report::report! {
     /// One declared port: its dpni, its dpmac, how far the dpni has come, and the name the
@@ -67,12 +65,12 @@ crate::report::report! {
 /// Judges the seated board; a refused intent is the failure, and a diverged board is the answer
 /// no.
 pub(crate) fn run<P: BoardProvider>(
-    arguments: &Arguments,
+    _arguments: &Arguments,
     context: &mut Context<'_, P>,
 ) -> Result<(IntentStatus, Exit), Failure> {
     let mut judged = None;
     let _ = context.seat(Judging {
-        file: &arguments.file,
+        file: &context.config,
         root: &context.root,
         backend: word(&context.backend),
         forced: context.backend == BackendChoice::Restool,
@@ -88,7 +86,7 @@ pub(crate) fn run<P: BoardProvider>(
 
 /// The judgment, made once the board is seated; it leaves its result in `judged`.
 struct Judging<'a> {
-    file: &'a IntentFile,
+    file: &'a Path,
     root: &'a str,
     backend: String,
     forced: bool,
@@ -111,7 +109,7 @@ fn judge<M: McControl, K: KernelControl>(
     kernel: &K,
     judging: &Judging<'_>,
 ) -> Result<IntentStatus, Failure> {
-    let (intent, compiled) = judging.file.load_on_board(mc)?;
+    let (intent, compiled) = load_on_board(judging.file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
     let observed = engine::observe(mc, kernel)?;
     let report = StatusReport::compute(&desired, &observed);

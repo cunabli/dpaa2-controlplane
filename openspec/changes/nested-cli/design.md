@@ -272,11 +272,12 @@ provenance fields are not edited; the reports do not project them.
 ### D13. `systemd service` composes over `intent`
 
 `systemd service apply` calls the same engine entry as `intent apply`, with
-the same shared option struct (`--intent`, `--allow`, `--on-failure`,
-`--deadline`, `--prune`), then runs the existing link step: write the
-files, reload udev, trigger the renames. `systemd service plan` shows the
-`intent plan` report followed by the files and renames it would make. The
-dependency points one way: nothing under `intent` knows the host step.
+the same shared option struct (`--allow`, `--on-failure`, `--deadline`,
+`--prune`) and the same file the global `--config` names, then runs the
+existing link step: write the files, reload udev, trigger the renames.
+`systemd service plan` shows the `intent plan` report followed by the files
+and renames it would make. The dependency points one way: nothing under
+`intent` knows the host step.
 
 `intent apply` and `intent status` show each declared port's current
 kernel interface name as an observation. Neither acts on it, and neither

@@ -57,12 +57,12 @@ crate::commands::commands! {
 /// The options every command accepts; the context unpacks them once.
 #[derive(Args, Debug)]
 pub struct GlobalOptions {
-    /// Path to the desired-topology file.
+    /// Path to the configuration file.
     #[arg(
         long,
         default_value = "/etc/dpaa2/topology.toml",
         global = true,
-        help = "Path to the desired-topology file"
+        help = "Path to the configuration file"
     )]
     pub config: PathBuf,
 

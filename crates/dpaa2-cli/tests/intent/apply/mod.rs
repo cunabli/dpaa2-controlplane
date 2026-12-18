@@ -97,7 +97,7 @@ pub const ROUTER: &str = "[tenant.router]\ndataplane = \"userspace-poll\"\nmax_c
 pub fn apply(board: &Kept, format: &str, text: &str, options: &[&str]) -> (Exit, String, String) {
     let file = intent_file(text);
     let mut arguments = vec![
-        "dpaa2ctl", "--format", format, "intent", "apply", "--intent", &file,
+        "dpaa2ctl", "--format", format, "intent", "apply", "--config", &file,
     ];
     arguments.extend_from_slice(options);
     let (code, stdout, stderr) = run_on(&arguments, board.clone());
