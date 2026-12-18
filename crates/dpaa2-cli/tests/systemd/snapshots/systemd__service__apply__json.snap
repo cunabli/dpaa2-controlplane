@@ -1,0 +1,104 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/apply.rs
+expression: stdout
+---
+{
+  "kind": "service_convergence",
+  "schema_version": 1,
+  "backend": "auto",
+  "allow": "hitless",
+  "on_failure": "rollback",
+  "deadline": 30,
+  "changes": [],
+  "ports": [
+    {
+      "port": "lan0",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "interface": "lan0",
+      "rename_with": null
+    }
+  ],
+  "prune": [],
+  "clean_on_reboot": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ],
+  "host": [
+    {
+      "port": "lan0",
+      "file": "../../target/tmp/dpaa2ctl-links-apply-repaired-json/10-dpaa2-lan0.link",
+      "mac": "02:00:00:00:00:04",
+      "renamed_from": "eth1",
+      "interface": "lan0"
+    }
+  ]
+}

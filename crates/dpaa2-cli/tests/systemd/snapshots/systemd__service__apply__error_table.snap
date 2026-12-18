@@ -1,0 +1,8 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/apply.rs
+expression: stderr
+---
+error[E0505]: host-naming-failed: the interface of port 'lan0' is still named eth1
+  object: port 'lan0'
+undone: none
+remains: none

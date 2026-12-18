@@ -19,7 +19,7 @@ use dpaa2_cli::error::exit::Exit;
 use dpaa2_mc::{RestoolMc, Runner};
 use dpaa2_trace::SharedExporter;
 
-use crate::common::{BoardOf, FakeBoard, only_basic_styles, run_on};
+use crate::common::{BoardOf, FakeBoard, RecordingUdev, only_basic_styles, run_on};
 
 fn row(family: Family, id: u32, plugged: bool) -> ObservedPoolObject {
     ObservedPoolObject {
@@ -166,6 +166,12 @@ impl Runner for CountingRunner {
 struct CountingBoard(Rc<RefCell<Vec<String>>>);
 
 impl BoardProvider for CountingBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         root: &str,

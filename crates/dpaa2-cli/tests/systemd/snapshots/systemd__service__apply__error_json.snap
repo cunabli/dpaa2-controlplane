@@ -1,0 +1,19 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/apply.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0505",
+      "name": "host-naming-failed",
+      "detail": "the interface of port 'lan0' is still named eth1",
+      "object": "port 'lan0'",
+      "firmware_status": null
+    }
+  ],
+  "undone": [],
+  "remains": []
+}

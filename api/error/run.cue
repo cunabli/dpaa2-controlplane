@@ -83,3 +83,24 @@ E0504: {
 		differs, with the planned and the observed value.
 		"""
 }
+
+E0505: {
+	name:    "host-naming-failed"
+	summary: "The board converged and then a port's network interface did not take its declared name."
+	detail:  "the interface of port '{port}' is still named {interface}"
+	explanation: """
+		The board reached the intent. The host step that follows it, which
+		names each port's network interface, then failed: a link file could
+		not be written, udev could not be run or reloaded, or an interface
+		still carried another name after udev was asked to rename it.
+
+		A link file matches a port's interface by its MAC address and sets
+		the declared name. udev applies that name only when it processes the
+		interface again, and the kernel renames only an interface that is
+		down.
+
+		Every change the run made to the board stays in place and is listed
+		as standing. Each interface keeps the name it carries now, so
+		whatever looks an interface up by its declared name does not find it.
+		"""
+}

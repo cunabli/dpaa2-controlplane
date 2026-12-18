@@ -71,6 +71,23 @@ pub(crate) struct Converged {
     pub(crate) observed: ObservedTopology,
 }
 
+/// What runs on the seated board once every pass converged, before the seat ends. It reads the
+/// board and may replace the run's last observation; it changes nothing on the board.
+pub(crate) trait AfterConverged {
+    /// Runs on the converged run, its journal attached, with the same seated backends.
+    fn after<M: McControl, K: KernelControl>(
+        &mut self,
+        converged: &mut Converged,
+        mc: &M,
+        kernel: &K,
+    );
+}
+
+/// Nothing runs after the passes.
+impl AfterConverged for () {
+    fn after<M: McControl, K: KernelControl>(&mut self, _: &mut Converged, _: &M, _: &K) {}
+}
+
 /// How the passes end, before the journal is attached.
 enum Ending {
     Converged(Box<Converged>),
@@ -78,12 +95,14 @@ enum Ending {
     Late(Failure),
 }
 
-/// Runs every pass on the board under the recording layer and the selected failure policy.
+/// Runs every pass on the board under the recording layer and the selected failure policy, then
+/// `after` on a converged run.
 pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     mc: M,
     kernel: K,
     file: &Path,
     options: &Convergence,
+    after: &mut impl AfterConverged,
 ) -> Run {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
     let mc = Recording::new(mc, Rc::clone(&journal));
@@ -95,6 +114,7 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     match ending {
         Ok(Ending::Converged(mut converged)) => {
             converged.journal = standing();
+            after.after(&mut converged, &mc, &kernel);
             Run::Converged(converged)
         }
         Ok(Ending::Refused(failure)) => Run::Refused {

@@ -724,7 +724,7 @@ fn ensure<M: McControl, K: KernelControl, P>(
     // takes effect this boot (system-integration spec).
     if !no_link {
         let observed = engine::observe(mc, kernel)?;
-        link::apply(&desired, &observed, link_dir)?;
+        link::apply(&link::SystemUdev, &desired, &observed, link_dir)?;
     }
 
     match outcome {

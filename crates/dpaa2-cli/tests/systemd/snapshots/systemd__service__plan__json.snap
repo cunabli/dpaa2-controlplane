@@ -1,0 +1,2095 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/plan.rs
+expression: stdout
+---
+{
+  "kind": "service_plan",
+  "schema_version": 1,
+  "headline": {
+    "worst": "hitless"
+  },
+  "backend": "auto",
+  "on_failure": "rollback",
+  "changes": [],
+  "refused": [],
+  "admission": {
+    "verdict": "admitted",
+    "budgets": []
+  },
+  "ceilings": [
+    {
+      "family": "dpio",
+      "needed": 16,
+      "ceiling": null
+    },
+    {
+      "family": "dpcon",
+      "needed": 32,
+      "ceiling": null
+    }
+  ],
+  "containers": [],
+  "prune": [],
+  "assertions": [],
+  "objects": [
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dprtc",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "cpus",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpbp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpbp",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "label": "kernel",
+      "settings": {},
+      "inputs": [
+        {
+          "key": "dpni-queues",
+          "value": 16,
+          "measured": true
+        },
+        {
+          "key": "dpnis",
+          "value": 1,
+          "measured": true
+        },
+        {
+          "key": "ports",
+          "value": 1,
+          "measured": true
+        }
+      ],
+      "rate_mbps": null,
+      "requested": null,
+      "extra": null
+    },
+    {
+      "tenant": "kernel",
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpni",
+      "label": "lan0",
+      "settings": {
+        "num_queues": 16,
+        "options": [
+          "HasKeyMasking"
+        ]
+      },
+      "inputs": [],
+      "rate_mbps": 25000,
+      "requested": null,
+      "extra": null
+    }
+  ],
+  "not_previewed": [
+    {
+      "family": "dprtc",
+      "count": 1
+    }
+  ],
+  "unchanged": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ],
+  "census": [
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpmcp",
+      "required": 18,
+      "managed": 18,
+      "population": 82,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpbp",
+      "required": 2,
+      "managed": 2,
+      "population": 18,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpcon",
+      "required": 32,
+      "managed": 32,
+      "population": 96,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    },
+    {
+      "container": {
+        "id": "dprc.1",
+        "label": null
+      },
+      "family": "dpio",
+      "required": 16,
+      "managed": 16,
+      "population": 16,
+      "prune": 0,
+      "below_drawn": null,
+      "reboot_required": false
+    }
+  ],
+  "warnings": [
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpio",
+      "needed": 16
+    },
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpcon",
+      "needed": 32
+    }
+  ],
+  "drift": [],
+  "host": [
+    {
+      "port": "lan0",
+      "object": {
+        "tenant": null,
+        "family": "dpni",
+        "label": null,
+        "interface": null,
+        "id": "dpni.1"
+      },
+      "file": "../../target/tmp/dpaa2ctl-links-plan-rename/10-dpaa2-lan0.link",
+      "mac": "02:00:00:00:00:04",
+      "interface": "eth1",
+      "rename_to": "lan0"
+    }
+  ]
+}

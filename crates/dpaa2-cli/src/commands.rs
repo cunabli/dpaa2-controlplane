@@ -105,6 +105,8 @@ mod tests {
 
     use clap::Parser;
 
+    use dpaa2_api::core::error::Error;
+    use dpaa2_tools::link::Udev;
     use dpaa2_trace::SharedExporter;
 
     use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
@@ -153,7 +155,26 @@ mod tests {
 
     struct NoBoard;
 
+    /// A udev no command here reaches.
+    struct NoUdev;
+
+    impl Udev for NoUdev {
+        fn reload(&self) -> Result<(), Error> {
+            panic!("udev was asked to reload");
+        }
+
+        fn trigger(&self, _interface: &str, _target: &str) -> Result<(), Error> {
+            panic!("udev was asked to trigger");
+        }
+    }
+
     impl BoardProvider for NoBoard {
+        type Udev = NoUdev;
+
+        fn udev(&self) -> NoUdev {
+            NoUdev
+        }
+
         fn seat<V: BoardVisitor>(
             &self,
             _root: &str,

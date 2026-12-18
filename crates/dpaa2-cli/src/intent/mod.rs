@@ -31,6 +31,10 @@ crate::commands::commands!(parent:
     Status => status,
 );
 
+// What `systemd service` runs of these commands (nested-cli design D13).
+pub(crate) use self::apply::{AfterConverged, Applied, Converged, converge_with};
+pub(crate) use self::plan::{Plan, planned};
+
 /// Reads and validates the configuration file every intent command reads, the global
 /// `--config` (nested-cli task 4.1.2); a file that cannot be read is the failure's object.
 fn load(file: &Path) -> Result<Intent, Failure> {

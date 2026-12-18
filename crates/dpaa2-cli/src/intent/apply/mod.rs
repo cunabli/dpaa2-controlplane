@@ -20,7 +20,8 @@ use dpaa2_api::plan::rollback_exec::FailureDisposition;
 use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
 use dpaa2_trace::CaptureSource;
 
-use self::passes::{Converged, Run};
+pub(crate) use self::passes::{AfterConverged, Converged};
+use self::passes::Run;
 use super::{Convergence, PortFace};
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
@@ -82,10 +83,21 @@ pub(crate) fn run<P: BoardProvider>(
     arguments: &Arguments,
     context: &mut Context<'_, P>,
 ) -> Result<Applied, Failure> {
+    converge_with(&arguments.convergence, context, &mut ())
+}
+
+/// Converges the seated board under `options` and runs `after` on a converged run while the board
+/// is still seated; `systemd service apply` runs its host step there (nested-cli design D13).
+pub(crate) fn converge_with<P: BoardProvider>(
+    options: &Convergence,
+    context: &mut Context<'_, P>,
+    after: &mut impl AfterConverged,
+) -> Result<Applied, Failure> {
     let mut ran = None;
     let _ = context.seat(Applying {
-        arguments,
+        options,
         file: &context.config,
+        after,
         ran: &mut ran,
     })?;
     let run = ran.expect("a seated board runs the passes");
@@ -93,7 +105,7 @@ pub(crate) fn run<P: BoardProvider>(
     match run {
         Run::Converged(converged) => Ok(applied(
             &converged,
-            arguments,
+            options,
             root,
             word(&context.backend),
             context.backend == BackendChoice::Restool,
@@ -107,13 +119,14 @@ pub(crate) fn run<P: BoardProvider>(
 }
 
 /// The passes, run once the board is seated; they leave their outcome in `ran`.
-struct Applying<'a> {
-    arguments: &'a Arguments,
+struct Applying<'a, A> {
+    options: &'a Convergence,
     file: &'a Path,
+    after: &'a mut A,
     ran: &'a mut Option<Run>,
 }
 
-impl BoardVisitor for Applying<'_> {
+impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
         mc: M,
@@ -123,7 +136,8 @@ impl BoardVisitor for Applying<'_> {
             mc,
             kernel,
             self.file,
-            &self.arguments.convergence,
+            self.options,
+            self.after,
         ));
         Ok(ExitCode::SUCCESS)
     }
@@ -144,12 +158,11 @@ fn failed(error: &Error, disposition: &FailureDisposition, root: &str) -> Failur
 
 fn applied(
     converged: &Converged,
-    arguments: &Arguments,
+    options: &Convergence,
     root: &str,
     backend: String,
     forced: bool,
 ) -> Applied {
-    let options = &arguments.convergence;
     Applied {
         headline: ConvergedHeadline,
         backend,

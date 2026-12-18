@@ -2,8 +2,15 @@
 
 #![allow(dead_code)] // each test program uses its own slice of the module
 
+pub mod board;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io::Write;
-use std::process::ExitCode;
+use std::path::Path;
+use std::process::{self, ExitCode};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use dpaa2_api::contract::fake::FakeBackend;
@@ -12,12 +19,84 @@ use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::report::color::TerminalFacts;
+use dpaa2_tools::link::Udev;
 use dpaa2_trace::SharedExporter;
+
+/// The interface names a udev changed, from the kernel's name to the new one.
+pub type Renamed = Rc<RefCell<BTreeMap<String, String>>>;
+
+/// A udev that keeps each call the host step makes and renames nothing; a renaming one makes
+/// each trigger land, and a refusing one fails every reload (nested-cli task 4.2).
+#[derive(Clone, Default)]
+pub struct RecordingUdev {
+    calls: Rc<RefCell<Vec<String>>>,
+    renamed: Renamed,
+    renames: bool,
+    refuses: bool,
+}
+
+impl RecordingUdev {
+    /// A udev whose every trigger renames the interface to its target.
+    pub fn renaming() -> Self {
+        Self {
+            renames: true,
+            ..Self::default()
+        }
+    }
+
+    /// The renames made so far, shared with the board's kernel side.
+    pub fn renamed(&self) -> Renamed {
+        Rc::clone(&self.renamed)
+    }
+
+    /// A udev whose every reload fails.
+    pub fn refusing() -> Self {
+        Self {
+            refuses: true,
+            ..Self::default()
+        }
+    }
+
+    /// Each call so far, in order: `reload`, or `trigger <interface> <target>`.
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Udev for RecordingUdev {
+    fn reload(&self) -> Result<(), Error> {
+        self.calls.borrow_mut().push("reload".to_owned());
+        if self.refuses {
+            return Err(Error::Backend(
+                "udevadm control --reload: exit status: 1".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn trigger(&self, interface: &str, target: &str) -> Result<(), Error> {
+        self.calls
+            .borrow_mut()
+            .push(format!("trigger {interface} {target}"));
+        if self.renames {
+            self.renamed
+                .borrow_mut()
+                .insert(interface.to_owned(), target.to_owned());
+        }
+        Ok(())
+    }
+}
 
 /// Hands out the library's fake board.
 pub struct FakeBoard;
 
 impl BoardProvider for FakeBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -36,6 +115,12 @@ impl BoardProvider for FakeBoard {
 pub struct BoardOf(pub fn() -> FakeBackend);
 
 impl BoardProvider for BoardOf {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -53,6 +138,12 @@ impl BoardProvider for BoardOf {
 pub struct NoBoard;
 
 impl BoardProvider for NoBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -68,6 +159,12 @@ impl BoardProvider for NoBoard {
 pub struct FailingBoard(pub fn() -> Error);
 
 impl BoardProvider for FailingBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -83,6 +180,12 @@ impl BoardProvider for FailingBoard {
 pub struct UnseatedBoard(pub &'static str);
 
 impl BoardProvider for UnseatedBoard {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        RecordingUdev::default()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -141,4 +244,38 @@ pub fn only_basic_styles(text: &str) -> bool {
                     .all(|p| ["", "0", "1", "31", "32", "33"].contains(&p))
             })
     })
+}
+
+/// Writes `text` as an intent file of its own and gives its path.
+pub fn intent_file(text: &str) -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("dpaa2ctl-plan-{}-{number}.toml", process::id()));
+    std::fs::write(&path, format!("[intent]\nschema = 1\n{text}")).unwrap();
+    path.display().to_string()
+}
+
+/// Numbers the scratch files of the process-reference check apart.
+static SCRATCH: AtomicUsize = AtomicUsize::new(0);
+
+/// No Rust debug form, no provenance anchor, and no process reference by the floor's check.
+pub fn assert_plain_words(text: &str) {
+    for debug in ['{', '}', '"', '[', ']'] {
+        assert!(!text.contains(debug), "{debug:?} in {text}");
+    }
+    assert!(!text.contains("anchor"), "{text}");
+    let number = SCRATCH.fetch_add(1, Ordering::Relaxed);
+    let file =
+        std::env::temp_dir().join(format!("dpaa2ctl-plan-text-{}-{number}.txt", process::id()));
+    std::fs::write(&file, text).unwrap();
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = process::Command::new("sh")
+        .arg("scripts/checks/process-refs.sh")
+        .arg("text")
+        .arg(&file)
+        .current_dir(repository)
+        .output()
+        .unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert!(output.status.success(), "{text}");
 }

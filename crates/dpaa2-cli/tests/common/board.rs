@@ -1,5 +1,6 @@
 //! One fake board both sides of a seat share, and that outlives a run, so a run acts on what
-//! the kernel side reads and a second run sees what the first one made (nested-cli task 3.3).
+//! the kernel side reads and a second run sees what the first one made (nested-cli task 3.3);
+//! the fresh board the run tests start from (nested-cli task 4.2).
 
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -12,7 +13,9 @@ use dpaa2_api::contract::{
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Inventory;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedTopology};
+use dpaa2_api::core::model::{
+    DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef, ObservedTopology,
+};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::DpdmuxCfg;
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
@@ -21,23 +24,34 @@ use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::families::dprc;
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::DpswCfg;
+use dpaa2_api::families::pool_lifecycle::RawLabel;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use dpaa2_api::plan::dprc::ObservedContainer;
+use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_trace::{Capture, CaptureSource, SharedExporter};
 
-/// The board a test keeps: each seat hands out the same fake on both sides.
+use super::{RecordingUdev, Renamed};
+
+/// The board a test keeps: each seat hands out the same fake on both sides, beside a udev that
+/// keeps what it is asked.
 #[derive(Clone)]
-pub struct Kept(pub Rc<FakeBackend>);
+pub struct Kept(pub Rc<FakeBackend>, pub RecordingUdev);
 
 impl Kept {
     pub fn new(board: FakeBackend) -> Self {
-        Self(Rc::new(board))
+        Self(Rc::new(board), RecordingUdev::default())
     }
 }
 
 impl BoardProvider for Kept {
+    type Udev = RecordingUdev;
+
+    fn udev(&self) -> RecordingUdev {
+        self.1.clone()
+    }
+
     fn seat<V: BoardVisitor>(
         &self,
         _root: &str,
@@ -46,13 +60,17 @@ impl BoardProvider for Kept {
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         visitor
-            .visit(Shared(Rc::clone(&self.0)), Shared(Rc::clone(&self.0)))
+            .visit(
+                Shared(Rc::clone(&self.0), self.1.renamed()),
+                Shared(Rc::clone(&self.0), self.1.renamed()),
+            )
             .map_err(SeatFailure::Command)
     }
 }
 
 /// One side of a seat on the kept board; every call goes to the one fake.
-pub struct Shared(Rc<FakeBackend>);
+/// The kernel side reads an interface name through the renames the udev made.
+pub struct Shared(Rc<FakeBackend>, Renamed);
 
 impl McControl for Shared {
     fn observe_pool(
@@ -255,7 +273,9 @@ impl KernelControl for Shared {
         self.0.unbind(dpni)
     }
     fn netdev_of(&self, dpni: DpniId) -> Result<Option<String>, Error> {
-        self.0.netdev_of(dpni)
+        let netdev = self.0.netdev_of(dpni)?;
+        let renamed = self.1.borrow();
+        Ok(netdev.map(|name| renamed.get(&name).cloned().unwrap_or(name)))
     }
     fn carrier(&self, source: CarrierSource) -> Result<Option<bool>, Error> {
         self.0.carrier(source)
@@ -294,3 +314,53 @@ impl CaptureSource for Shared {
         self.0.drain_captures()
     }
 }
+
+/// The dpmacs the test intents name, each a PHY port with its burned-in MAC.
+pub fn with_ports(board: FakeBackend) -> FakeBackend {
+    [4, 5, 7, 9].into_iter().fold(board, |board, number| {
+        let mac = MacAddr::new([0x02, 0, 0, 0, 0, u8::try_from(number).unwrap()]);
+        board.with_dpmac(DpmacId::new(number), LinkType::Phy, mac)
+    })
+}
+
+/// `count` objects of `family` in the root from `first`, free or drawn by a consumer.
+pub fn seed(
+    board: FakeBackend,
+    family: Family,
+    first: u32,
+    count: u32,
+    drawn: bool,
+) -> FakeBackend {
+    (first..first + count).fold(board, |board, ordinal| {
+        board.with_pool_object(
+            DprcId::ROOT,
+            ObservedPoolObject {
+                object: ObjectRef::new(family, ordinal),
+                label: RawLabel::from(""),
+                plugged: drawn,
+                drawn,
+            },
+        )
+    })
+}
+
+/// A fresh board on `inventory`: the root pools hold what the board's layout leaves free.
+fn fresh_on(inventory: Inventory) -> FakeBackend {
+    let board = with_ports(FakeBackend::new().with_inventory(inventory));
+    let board = seed(board, Family::Dpbp, 0, 16, false);
+    let board = seed(board, Family::Dpmcp, 16, 64, false);
+    seed(board, Family::Dpcon, 80, 64, false)
+}
+
+/// A fresh board with sixteen CPUs and the reference dpmacs.
+pub fn fresh() -> FakeBackend {
+    fresh_on(ref_inventory(16))
+}
+
+/// One port the kernel terminates.
+pub const ONE_PORT: &str = "[port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntenant = \"kernel\"\n";
+
+/// The kernel port beside a userspace router on its own port, so the run creates a container.
+pub const WITH_ROUTER: &str = "[tenant.router]\ndataplane = \"userspace-poll\"\nmax_cores = 4\n\
+    [port.lan0]\ndpmac = \"dpmac.4\"\nrate = 25000\ntenant = \"kernel\"\n\
+    [port.wan0]\ndpmac = \"dpmac.7\"\nrate = 10000\ntenant = \"router\"\n";

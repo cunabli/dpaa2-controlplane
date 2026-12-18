@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/systemd/service/apply.rs
+expression: stdout
+---
+apply: converged
+backend: auto
+allow: hitless
+on_failure: rollback
+changes: none
+ports: 1
+  PORT  OBJECT  INTERFACE  RENAME_WITH
+  lan0  dpni.1  lan0       -
+prune: none
+clean_on_reboot: none
+host: 1
+  PORT  FILE                                                               MAC                RENAMED_FROM  INTERFACE
+  lan0  ../../target/tmp/dpaa2ctl-links-apply-repaired/10-dpaa2-lan0.link  02:00:00:00:00:04  eth1          lan0
