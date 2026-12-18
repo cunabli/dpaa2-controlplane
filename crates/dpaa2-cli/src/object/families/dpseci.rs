@@ -1,10 +1,18 @@
-//! `dpaa2ctl object dpseci`: the crypto interfaces of the board (nested-cli task 5.1).
+//! `dpaa2ctl object dpseci`: the crypto interfaces of the board (nested-cli task 5.1;
+//! nested-cli task 5.5).
 
-use dpaa2_api::contract::McControl;
+use std::path::Path;
+
+use dpaa2_api::contract::{DpseciPortalReadout, KernelControl, McControl};
 use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::DprcId;
 
-use super::super::verbs::{List, ListArguments, ObjectList};
-use crate::error::report::Failure;
+use super::super::identity::{self, Identity};
+use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
+use crate::error::mapping::BOARD_NOT_ACCESSIBLE;
+use crate::error::refusal::BoardNotAccessible;
+use crate::error::report::{ErrorReport, Failure, Reason};
+use crate::report::cell::{ApiVersion, Label, Maybe, ObjectOptions, Priorities};
 
 /// The family this module reads.
 pub(crate) const FAMILY: Family = Family::Dpseci;
@@ -18,5 +26,84 @@ impl List for Objects {
 
     fn list<M: McControl>(mc: &M, arguments: &ListArguments) -> Result<ObjectList, Failure> {
         Ok(ObjectList::read(mc, FAMILY, arguments)?)
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub(crate) struct ShowArguments {
+    /// The crypto interface to show.
+    #[arg(
+        value_name = "OBJECT",
+        value_parser = identity::of(FAMILY),
+        help = "The crypto interface to show, written dpseci.N"
+    )]
+    object: Identity,
+}
+
+crate::report::report! {
+    /// One crypto interface: where it is held, its label, whether it is plugged, its queues and
+    /// what the read through its container's device gives; `unknown` where restool reports no
+    /// queue count, `-` where nothing applies.
+    show CryptoInterface("dpseci", 1) {
+        #[serde(flatten)]
+        id: Identity,
+        container: String,
+        label: Maybe<Label>,
+        plugged: bool,
+        num_tx_queues: Option<u8>,
+        num_rx_queues: Option<u8>,
+        tx_priorities: Priorities,
+        options: ObjectOptions,
+        api_version: ApiVersion,
+    }
+}
+
+impl Show for Objects {
+    type Arguments = ShowArguments;
+    type Report = CryptoInterface;
+
+    fn show<M: McControl, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        arguments: &ShowArguments,
+        root: &str,
+        _config: &Path,
+    ) -> Result<CryptoInterface, Failure> {
+        let id = arguments.object;
+        let (holder, row) = verbs::held(mc, id, root)?;
+        let detail = mc.observe_dpseci(holder.unwrap_or(DprcId::ROOT), id.object)?;
+        let (options, api_version) = match detail.portal {
+            DpseciPortalReadout::Observed {
+                options,
+                api_major,
+                api_minor,
+            } => (
+                ObjectOptions::dpseci(&options),
+                ApiVersion {
+                    major: api_major,
+                    minor: api_minor,
+                },
+            ),
+            DpseciPortalReadout::Unobservable { reason } => {
+                let refused = BoardNotAccessible {
+                    object: id.object,
+                    reason,
+                };
+                let reason = Reason::of(BOARD_NOT_ACCESSIBLE, &refused);
+                return Err(Failure::refused(ErrorReport::from(reason)));
+            }
+        };
+        let label = row.label.as_str();
+        Ok(CryptoInterface {
+            id,
+            container: verbs::container_text(holder, root),
+            label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
+            plugged: row.plugged,
+            num_tx_queues: detail.num_tx_queues,
+            num_rx_queues: detail.num_rx_queues,
+            tx_priorities: Priorities(detail.tx_priorities),
+            options,
+            api_version,
+        })
     }
 }

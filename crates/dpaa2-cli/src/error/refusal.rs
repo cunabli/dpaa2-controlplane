@@ -157,6 +157,16 @@ pub struct ObjectNotFound {
     pub container: String,
 }
 
+/// An object whose facts the board would not give through its container's device
+/// (nested-cli task 5.5).
+#[derive(Debug)]
+pub struct BoardNotAccessible {
+    /// The object read.
+    pub object: ObjectRef,
+    /// Why the read did not happen, in the library's words.
+    pub reason: String,
+}
+
 /// A failure whose detail fills its code's catalogue sentence from the failure's own values.
 pub trait Detailed {
     /// The row of the failure and its slot values, or none for a variant the table lacks.
@@ -339,6 +349,7 @@ struct WireHeldRefusal { end as object, observed_peer as peer, planned_peer as w
 struct RebuildRefusal { port, dpni as object, diff as fields } object "{object}";
 struct NameKept { port, interface } object "port '{port}'";
 struct ObjectNotFound { object, container } object "{object}";
+struct BoardNotAccessible { object, reason } object "{object}";
 }
 
 /// The row of `failure`, or none for a variant the table lacks.

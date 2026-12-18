@@ -267,3 +267,23 @@ E0415: {
 		message names the object and the container it was looked up in.
 		"""
 }
+
+E0416: {
+	name:    "board-not-accessible"
+	summary: "A read of an object did not happen because its container's device could not be used."
+	detail:  "{object} could not be read: {reason}"
+	explanation: """
+		The tool reads some facts of an object through the device of the
+		container that holds it, and that read did not happen. The device
+		is missing, the caller may not open it, or the kernel does not
+		allow that command.
+
+		The board gives those facts through that device only, so the tool
+		cannot show the object in full. It shows nothing rather than a
+		report with facts left out.
+
+		Nothing was read for the object and the board is unchanged. The
+		message names the object and carries the reason the read did not
+		happen.
+		"""
+}

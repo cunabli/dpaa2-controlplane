@@ -12,7 +12,7 @@ use super::super::identity::{self, Identity};
 use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
 use crate::error::report::Failure;
 use crate::report::cell::{
-    Connection, DpniOptions, Driver, InterfaceName, Label, Link, MacAddress, Maybe,
+    Connection, Driver, InterfaceName, Label, Link, MacAddress, Maybe, ObjectOptions,
 };
 
 /// The family this module reads.
@@ -44,7 +44,7 @@ pub(crate) struct ShowArguments {
 crate::report::report! {
     /// The attributes the board reports of a network interface.
     record Attributes {
-        options: DpniOptions,
+        options: ObjectOptions,
         num_queues: u16,
         num_tcs: u16,
         mac_filter_entries: u16,
@@ -74,9 +74,9 @@ crate::report::report! {
 }
 
 impl Attributes {
-    fn of(observed: DpniObservation) -> Self {
+    fn of(observed: &DpniObservation) -> Self {
         Self {
-            options: DpniOptions(observed.options),
+            options: ObjectOptions::dpni(&observed.options),
             num_queues: observed.num_queues.get(),
             num_tcs: observed.num_tcs.get(),
             mac_filter_entries: observed.mac_filter_entries.get(),
@@ -103,24 +103,23 @@ impl Show for Objects {
     ) -> Result<NetworkInterface, Failure> {
         let id = arguments.object;
         let dpni = DpniId::new(id.object.ordinal());
-        let (container, row, in_root) = verbs::held(mc, id, root)?;
+        let (holder, row) = verbs::held(mc, id, root)?;
         // The board reports a dpni's MAC and attributes only for the root's own dpnis.
-        let observed = if in_root {
-            mc.observe()?.dpnis.into_iter().find(|seen| seen.id == dpni)
-        } else {
-            None
+        let observed = match holder {
+            None => mc.observe()?.dpnis.into_iter().find(|seen| seen.id == dpni),
+            Some(_) => None,
         };
         let (mac, attributes) = observed.map_or((None, None), |seen| {
             (
                 seen.mac.map(MacAddress),
-                seen.cfg_observation.map(Attributes::of),
+                seen.cfg_observation.as_ref().map(Attributes::of),
             )
         });
         let peer = mc.dprc_get_connection(dpni)?;
         let label = row.label.as_str();
         Ok(NetworkInterface {
             id,
-            container,
+            container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
             mac,
             connection: if peer.is_some() {

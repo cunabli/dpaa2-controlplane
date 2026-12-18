@@ -46,9 +46,11 @@ convergence, and they SHALL consult no intent file, except that
 only to learn the MAC the intent declares for the port, and the pool
 families' `show` (`dpbp`, `dpio`, `dpcon`, `dpmcp`) SHALL read the
 configuration file, when it exists, only to learn the names the intent
-declares. A read the backend
-cannot serve SHALL render as unknown where it is one attribute, and as a
-coded failure where it is the whole object.
+declares. A read that fails SHALL fail the command with its coded error
+and a non-zero exit. `unknown` SHALL appear only for a fact the library
+does not read or itself answers as absent. A configuration file that
+exists and cannot be read or is invalid SHALL fail the command; an absent
+one SHALL not.
 
 #### Scenario: A read needs no intent
 - **WHEN** the operator runs an object read on a board with no intent
@@ -70,3 +72,14 @@ coded failure where it is the whole object.
   file declares
 - **THEN** its custody reads `managed`, and with no configuration file the
   same object reads custody `unknown` and the command still succeeds
+
+#### Scenario: A configuration file that exists and is invalid fails the read
+- **WHEN** the operator shows a dpmac or a pool object while the
+  configuration file exists but is invalid
+- **THEN** the command fails with the loader's coded error and a non-zero
+  exit, and reports no object
+
+#### Scenario: A failed attribute read fails the command
+- **WHEN** the operator shows a dpni whose link state read fails
+- **THEN** the command fails with the read's coded error and a non-zero
+  exit, and reports no unknown link

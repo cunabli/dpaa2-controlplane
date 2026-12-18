@@ -94,13 +94,18 @@ pub const HOST_NAMING_FAILED: Code = Code("E0505");
 /// looked it up (nested-cli task 5.1).
 pub const OBJECT_NOT_FOUND: Code = Code("E0415");
 
+/// The code of a read the board refused through the container's device: raised by the object
+/// command that read it (nested-cli task 5.5).
+pub const BOARD_NOT_ACCESSIBLE: Code = Code("E0416");
+
 /// The codes no table row gives: the caller raises them from what it knows about the failure.
 #[cfg(test)]
-const RAISED_BY_CONTEXT: [Code; 4] = [
+const RAISED_BY_CONTEXT: [Code; 5] = [
     UNCLASSIFIED,
     MID_RUN_OVERCOMMIT,
     HOST_NAMING_FAILED,
     OBJECT_NOT_FOUND,
+    BOARD_NOT_ACCESSIBLE,
 ];
 
 /// `error_codes!` holds the whole mapping, in four kinds of section, in this order:

@@ -16,6 +16,7 @@ use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
 use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
+use dpaa2_api::families::dpseci;
 use dpaa2_api::families::pool_lifecycle::{PoolMembership, RawDriver};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
@@ -975,20 +976,38 @@ impl serde::Serialize for Link {
     }
 }
 
-/// A dpni's options: each named option in lower snake case, then each raw bit by its value; in
-/// JSON a list of strings.
+/// An object's options: each named option in lower snake case, then each raw bit by its value;
+/// in JSON a list of strings.
 ///
-/// `dpni-options = option *( "," option ) / "-"`, where `option = 1*( LOWER / DIGIT / "_" ) /
+/// `options = option *( "," option ) / "-"`, where `option = 1*( LOWER / DIGIT / "_" ) /
 /// "0x" 1*HEXDIG`
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct DpniOptions(pub OptionMask);
+pub struct ObjectOptions(Vec<String>);
 
-impl DpniOptions {
-    /// The options, in the mask's order.
-    fn words(&self) -> Vec<String> {
-        let named = self.0.flags().iter().map(|flag| {
+impl ObjectOptions {
+    /// A dpni's options, in the mask's order.
+    #[must_use]
+    pub fn dpni(mask: &OptionMask) -> Self {
+        Self::of(
+            mask.flags().iter().map(|flag| flag.name()),
+            mask.escapes().iter().map(|escape| escape.raw_value()),
+        )
+    }
+
+    /// A dpseci's options, in the mask's order.
+    #[must_use]
+    pub fn dpseci(mask: &dpseci::OptionMask) -> Self {
+        Self::of(
+            mask.flags().iter().map(|flag| flag.name()),
+            mask.escapes().iter().map(|escape| escape.raw_value()),
+        )
+    }
+
+    /// The `named` options, from the library's variant names, then the `raw` bits.
+    fn of(named: impl Iterator<Item = &'static str>, raw: impl Iterator<Item = u32>) -> Self {
+        let named = named.map(|name| {
             let mut word = String::new();
-            for (place, letter) in flag.name().chars().enumerate() {
+            for (place, letter) in name.chars().enumerate() {
                 if letter.is_ascii_uppercase() && place > 0 {
                     word.push('_');
                 }
@@ -996,29 +1015,60 @@ impl DpniOptions {
             }
             word
         });
-        let raw = self
-            .0
-            .escapes()
-            .iter()
-            .map(|escape| format!("{:#x}", escape.raw_value()));
-        named.chain(raw).collect()
+        Self(named.chain(raw.map(|bits| format!("{bits:#x}"))).collect())
     }
 }
 
-impl Value for DpniOptions {
+impl Value for ObjectOptions {
     fn cell(&self) -> String {
-        let words = self.words();
-        if words.is_empty() {
+        if self.0.is_empty() {
             "-".to_owned()
         } else {
-            words.join(",")
+            self.0.join(",")
         }
     }
 }
 
-impl serde::Serialize for DpniOptions {
+impl serde::Serialize for ObjectOptions {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.words())
+        serializer.collect_seq(&self.0)
+    }
+}
+
+/// A dpseci's per-queue transmit priorities; in JSON a list of numbers.
+///
+/// `priorities = 1*DIGIT *( "," 1*DIGIT ) / "-"`
+#[derive(serde::Serialize, Clone, PartialEq, Eq, Debug)]
+#[serde(transparent)]
+pub struct Priorities(pub Vec<u8>);
+
+impl Value for Priorities {
+    fn cell(&self) -> String {
+        if self.0.is_empty() {
+            return "-".to_owned();
+        }
+        self.0
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+/// An object's API version; in JSON its two numbers.
+///
+/// `api-version = 1*DIGIT "." 1*DIGIT`
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ApiVersion {
+    /// The major version.
+    pub major: u16,
+    /// The minor version.
+    pub minor: u16,
+}
+
+impl Value for ApiVersion {
+    fn cell(&self) -> String {
+        format!("{}.{}", self.major, self.minor)
     }
 }
 
@@ -1376,15 +1426,17 @@ mod tests {
     use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
     use dpaa2_api::families::dpni::{DpniOpt, LinkState, OptionMask, RawEscape};
     use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
+    use dpaa2_api::families::dpseci;
     use dpaa2_api::families::pool_lifecycle::PoolMembership;
 
     use super::{
-        Action, Admission, Amount, BoardStatus, Carrier, CommandLine, Connection, ContainerBlock,
-        ContainerName, ConvergedHeadline, Custody, Disposition, Disruption, DpmacLinkType,
-        DpniOptions, DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText,
+        Action, Admission, Amount, ApiVersion, BoardStatus, Carrier, CommandLine, Connection,
+        ContainerBlock, ContainerName, ConvergedHeadline, Custody, Disposition, Disruption,
+        DpmacLinkType, DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText,
         Headline, HeldObject, Input, Inputs, InterfaceName, Label, Link, MacAddress, Maybe,
-        ObjectName, PortArbitration, PortMacRelation, PortState, PruneKind, Reading,
-        RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
+        ObjectName, ObjectOptions, PortArbitration, PortMacRelation, PortState, Priorities,
+        PruneKind, Reading, RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict,
+        qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1472,8 +1524,8 @@ mod tests {
 
     #[test]
     fn dpni_options_are_snake_case_words_then_raw_bits_in_hex() {
-        let options = DpniOptions(
-            OptionMask::empty()
+        let options = ObjectOptions::dpni(
+            &OptionMask::empty()
                 .with_flag(DpniOpt::TxFrmRelease)
                 .with_flag(DpniOpt::SingleSender)
                 .with_escape(RawEscape::PfdrInPeb),
@@ -1483,9 +1535,29 @@ mod tests {
             json(&options),
             serde_json::json!(["single_sender", "tx_frm_release", "0x80000000"])
         );
-        let none = DpniOptions(OptionMask::empty());
+        let none = ObjectOptions::dpni(&OptionMask::empty());
         assert_eq!(none.cell(), "-");
         assert_eq!(json(&none), serde_json::json!([]));
+    }
+
+    #[test]
+    fn dpseci_readings_are_words_numbers_and_a_version() {
+        let options = ObjectOptions::dpseci(
+            &dpseci::OptionMask::empty()
+                .with_flag(dpseci::DpseciOpt::HasCg)
+                .with_escape(dpseci::RawEscape::new(0x4)),
+        );
+        assert_eq!(options.cell(), "has_cg,0x4");
+        assert_eq!(json(&options), serde_json::json!(["has_cg", "0x4"]));
+        assert_eq!(Priorities(vec![1, 2]).cell(), "1,2");
+        assert_eq!(Priorities(Vec::new()).cell(), "-");
+        assert_eq!(json(&Priorities(vec![1, 2])), serde_json::json!([1, 2]));
+        let version = ApiVersion { major: 5, minor: 3 };
+        assert_eq!(version.cell(), "5.3");
+        assert_eq!(
+            json(&version),
+            serde_json::json!({ "major": 5, "minor": 3 })
+        );
     }
 
     #[test]

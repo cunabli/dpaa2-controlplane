@@ -71,6 +71,29 @@ renames it.
 - **THEN** the port is reported converged with its kernel name shown, and
   the exit code is 0
 
+### Requirement: Object dpseci show renders the crypto surface read-only
+
+`dpaa2ctl object dpseci show` SHALL render the dpseci surface: queue
+count, per-queue tx priorities, observed options (`Known` names plus
+raw-hex escapes), API version, and binding state. When the read through
+the container's device is unavailable the command SHALL fail with the
+board-not-accessible error and a non-zero exit, and SHALL print no partial
+report. The view is display-only: no field in it gates convergence.
+
+#### Scenario: The detail row reads through both transports
+
+- **WHEN** an operator runs `object dpseci show` with access to
+  `/dev/dprc.N`
+- **THEN** the report shows queues and priorities from the restool
+  parse and options plus API version from the GET_ATTR read
+
+#### Scenario: A refused read fails the command
+
+- **WHEN** `object dpseci show` runs without access to the container's
+  device
+- **THEN** the tool reports the board-not-accessible error with the
+  reason the read did not happen, prints no report, and exits 3
+
 ## MODIFIED Requirements
 
 ### Requirement: Dry-run reports the disruption headline and converge gates on `--allow`
@@ -132,35 +155,14 @@ dpmac-typestate D7 unchanged).
   into `families/dpmac.rs`, and no alphabet constructor or zero-MAC
   sentinel appears in the tools crate or the cli crate
 
-### Requirement: Status detail shows the crypto surface read-only
-
-`dpaa2ctl object dpseci show` SHALL render the dpseci surface: queue
-count, per-queue tx priorities, observed options (`Known` names plus
-raw-hex escapes), API version, and binding state. When the ioctl read
-path is unavailable the options and version render as explicitly unknown,
-never as empty or zero. The view is display-only: no field in it gates
-convergence.
-
-#### Scenario: The detail row reads through both transports
-
-- **WHEN** an operator runs `object dpseci show` with access to
-  `/dev/dprc.N`
-- **THEN** the report shows queues and priorities from the restool
-  parse and options plus API version from the GET_ATTR read
-
-#### Scenario: Unprivileged status stays honest
-
-- **WHEN** `object dpseci show` runs without ioctl access
-- **THEN** the options and API-version cells state that the read was
-  unavailable, and the command exits successfully
-
 ### Requirement: The detail row shows an attributed raw bit by value
 
 The `object dpseci show` report SHALL render an attributed raw-escape bit
 by its value beside the named options (never a bare `options=[unknown]`
 when the bit's identity is known), closing the asymmetry between the
-desired and observed option renders. A genuinely unobservable options
-face stays the honest-unknown row this surface already guarantees.
+desired and observed option renders. An options read the board refuses
+fails the command, as "Status detail shows the crypto surface read-only"
+states.
 
 #### Scenario: An escaped bit renders beside the named options
 
@@ -194,9 +196,10 @@ endpoint and connection state judged via `dprc_get_connection` from the
 issuing ancestor — and `dpaa2ctl intent status` SHALL render a row per
 standing `DeferredVisibility` obligation. Both SHALL be display-only: no
 field in them gates convergence, plans an action, or participates in
-drift. Where the connection or obligation observation is unavailable, the
-cell SHALL render as explicitly unknown (the honest-unknown idiom), never
-as empty, down, or zero.
+drift. Where the connection read of `object dpni show` fails, the command
+SHALL fail with the read's coded error and a non-zero exit. Where the
+obligation observation is unavailable, the cell SHALL render as explicitly
+unknown (the honest-unknown idiom), never as empty, down, or zero.
 
 #### Scenario: A converged link renders from dprc_get_connection
 - **WHEN** the operator runs `object dpni show` on an end of a converged
@@ -205,10 +208,10 @@ as empty, down, or zero.
   sourced from `dprc_get_connection`, and a repeated `intent status` run
   plans zero actions regardless of any value shown
 
-#### Scenario: An unobservable link state stays honest
+#### Scenario: An unreadable connection fails the show
 - **WHEN** the connection read for a link is unavailable
-- **THEN** the report renders the state as explicitly unknown and the
-  command exits successfully
+- **THEN** `object dpni show` fails with the read's coded error and a
+  non-zero exit, and renders no connection state
 
 #### Scenario: A standing obligation shows as a row
 - **WHEN** a `DeferredVisibility` obligation stands undischarged
@@ -398,3 +401,15 @@ words" in this spec, and the `mc-commands` spec for the board-wide reads.
 **Migration**: Link transitions are covered by "The plan states
 derivations in plain words", which keeps the disruption class, the source
 construct and the apply-equality guarantee.
+
+### Requirement: Status detail shows the crypto surface read-only
+**Reason**: The crypto view moves from `status --detail` to `object dpseci
+show`, and a read the board refuses no longer prints a report that marks
+the options and API version unavailable and exits 0: the command fails
+with its coded error and prints nothing, so a script never mistakes a
+partial view for the whole one. The scenario "Unprivileged status stays
+honest" is retired with it; its purpose, never showing a value that was
+not read, is kept by failing instead.
+**Migration**: Use "Object dpseci show renders the crypto surface
+read-only" in this spec; its scenario "A refused read fails the command"
+replaces "Unprivileged status stays honest".

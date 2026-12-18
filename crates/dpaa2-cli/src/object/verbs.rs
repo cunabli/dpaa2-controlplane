@@ -94,7 +94,7 @@ crate::report::report! {
 }
 
 /// Finds `id` in the root container `root`, then in each of the root's children: the holding
-/// container, the board's row of the object, and whether the root holds it.
+/// container, `None` for the root, and the board's row of the object.
 ///
 /// # Errors
 /// Propagates a backend read error, and refuses an object no container holds.
@@ -102,18 +102,18 @@ pub(crate) fn held<M: McControl>(
     mc: &M,
     id: Identity,
     root: &str,
-) -> Result<(String, ObservedPoolObject, bool), Failure> {
+) -> Result<(Option<DprcId>, ObservedPoolObject), Failure> {
     if let Some(row) = mc
         .observe_objects(None)?
         .into_iter()
         .find(|row| row.object == id.object)
     {
-        return Ok((root.to_owned(), row, true));
+        return Ok((None, row));
     }
     for child in mc.observe_containers()?.into_keys() {
         let rows = mc.observe_objects(Some(child))?;
         if let Some(row) = rows.into_iter().find(|row| row.object == id.object) {
-            return Ok((child.to_string(), row, false));
+            return Ok((Some(child), row));
         }
     }
     let absent = ObjectNotFound {
@@ -122,6 +122,11 @@ pub(crate) fn held<M: McControl>(
     };
     let reason = Reason::of(OBJECT_NOT_FOUND, &absent);
     Err(Failure::refused(ErrorReport::from(reason)))
+}
+
+/// The holder `held` found, as the report writes it: the root as `root` names it.
+pub(crate) fn container_text(holder: Option<DprcId>, root: &str) -> String {
+    holder.map_or_else(|| root.to_owned(), |child| child.to_string())
 }
 
 impl ListedObject {
@@ -168,14 +173,14 @@ impl PoolObject {
         root: &str,
         config: &Path,
     ) -> Result<Self, Failure> {
-        let (container, row, _) = held(mc, id, root)?;
+        let (holder, row) = held(mc, id, root)?;
         // An absent file leaves custody unknown.
         let declared =
             configuration::load_if_present(config)?.map(|intent| intent.declared_names());
         let label = row.label.as_str();
         Ok(Self {
             id,
-            container,
+            container: container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
             plugged: row.plugged,
             custody: declared.map(|names| Custody(label_membership(&row.label, &names))),
