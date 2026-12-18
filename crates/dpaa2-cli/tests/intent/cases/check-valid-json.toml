@@ -1,2 +1,2 @@
 bin.name = "dpaa2ctl"
-args = ["--format", "json", "intent", "check", "--intent", "tests/intent/fixtures/one-port.toml"]
+args = ["--format", "json", "intent", "check", "--config", "tests/intent/fixtures/one-port.toml"]

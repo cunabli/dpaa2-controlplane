@@ -68,18 +68,30 @@ SHALL be `-v` and `-q`.
 - **THEN** the tool reports a usage error and exits 2
 
 ### Requirement: The option set is fixed and each option has one meaning
-The global options SHALL be `--format`, `--color`, `-v`/`--verbose`,
-`-q`/`--quiet`, `--trace`, `--backend`, `--root` and `--explain`, accepted
-before or after the subcommand. `--intent <FILE>` SHALL exist on the
-`intent` commands and on `systemd service` only, defaulting to
-`/etc/dpaa2/topology.toml`. `--container <dprc>` SHALL exist on `object`
-verbs only and name the container an object is listed from, defaulting to
-the root. `--root <dprc>` SHALL name the root container the tool operates
-through, defaulting to `dprc.1`.
+The global options SHALL be `--config`, `--format`, `--color`,
+`-v`/`--verbose`, `-q`/`--quiet`, `--trace`, `--backend`, `--root` and
+`--explain`, accepted before or after the subcommand; no subcommand SHALL
+remove or replace a global option. `--config <CONFIG>` SHALL name the one
+configuration file, defaulting to `/etc/dpaa2/topology.toml`; the `intent`
+commands and `systemd service` read the intent from it.
+`--container <dprc>` SHALL exist on `object` verbs only and name the
+container an object is listed from, defaulting to the root. `--root <dprc>` SHALL name the root container the tool operates
+through, defaulting to `dprc.1`. An option name SHALL have one meaning and
+take one kind of value, with one value name, arity, set of values and
+default, on every command that carries it; a name MAY be local to some
+commands, but a file and an object SHALL never share one. No command SHALL
+define an option carrying a global option's name.
 
-#### Scenario: The intent file option is not global
-- **WHEN** the operator runs `dpaa2ctl mc version --intent /tmp/x.toml`
-- **THEN** the tool reports a usage error and exits 2
+#### Scenario: The configuration file option is accepted on every command
+- **WHEN** the operator runs `dpaa2ctl intent check --config /tmp/x.toml`
+  or `dpaa2ctl --config /tmp/x.toml intent check`
+- **THEN** both read the intent from `/tmp/x.toml`
+- **AND** `dpaa2ctl mc version --config /tmp/x.toml` is accepted
+
+#### Scenario: An option name reused for another kind of value is refused
+- **WHEN** a command defines `--to <FILE>` while another defines
+  `--to <OBJECT>`
+- **THEN** the command-tree test fails, naming both commands
 
 #### Scenario: A global option is accepted after the subcommand
 - **WHEN** the operator runs `dpaa2ctl mc version --format json`

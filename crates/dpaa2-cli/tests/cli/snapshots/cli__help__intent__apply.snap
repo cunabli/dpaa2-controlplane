@@ -8,31 +8,12 @@ Usage: dpaa2ctl intent apply [OPTIONS]
 
 Options:
       --config <CONFIG>
-          Path to the desired-topology file
-          
-          [default: /etc/dpaa2/topology.toml]
-
-      --intent <FILE>
-          Path to the intent file
+          Path to the configuration file
           
           [default: /etc/dpaa2/topology.toml]
 
       --prune
           Tear down declared-absent ports and, behind `--allow disruptive`, undeclared containers, the tool's most destructive act
-
-      --root <ROOT>
-          The root container to operate on
-          
-          [default: dprc.1]
-
-      --backend <BACKEND>
-          Which backend carries each family: `auto` (default) routes each family the way the tool's migration record states; `restool` sends every family through restool and never opens the portal
-
-          Possible values:
-          - auto:    Each family rides the backend the tool's migration record states (the default)
-          - restool: Every family rides restool and the portal is never opened
-          
-          [default: auto]
 
       --on-failure <ON_FAILURE>
           What a mid-run failure does: `rollback` (default) unwinds this run's recorded actuations in reverse order; `abort` leaves the executed prefix standing for the next run
@@ -43,6 +24,11 @@ Options:
           
           [default: rollback]
 
+      --root <ROOT>
+          The root container to operate on
+          
+          [default: dprc.1]
+
       --allow <ALLOW>
           Maximum disruption class the run may act on; a plan whose worst class is above it is refused, changing nothing. Disruptive is never implied
 
@@ -52,6 +38,20 @@ Options:
           - disruptive: Also creating, destroying, connecting and rewiring objects
           
           [default: hitless]
+
+      --backend <BACKEND>
+          Which backend carries each family: `auto` (default) routes each family the way the tool's migration record states; `restool` sends every family through restool and never opens the portal
+
+          Possible values:
+          - auto:    Each family rides the backend the tool's migration record states (the default)
+          - restool: Every family rides restool and the portal is never opened
+          
+          [default: auto]
+
+      --deadline <SECONDS>
+          Overall time budget for the ports to converge, in seconds
+          
+          [default: 30]
 
       --format <FORMAT>
           The form command output is written in
@@ -71,11 +71,6 @@ Options:
           - never:  Never color
           
           [default: auto]
-
-      --deadline <SECONDS>
-          Overall time budget for the ports to converge, in seconds
-          
-          [default: 30]
 
   -v, --verbose...
           Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail

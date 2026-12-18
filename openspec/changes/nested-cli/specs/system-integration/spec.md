@@ -3,7 +3,8 @@
 ### Requirement: The systemd parent composes convergence and the host step
 `dpaa2ctl systemd service apply` SHALL run the same convergence as
 `intent apply`, under the same options and the same safe defaults
-(`--intent`, `--allow`, `--on-failure`, `--deadline`, `--prune`), and
+(`--allow`, `--on-failure`, `--deadline`, `--prune`, and the file the
+global `--config` names), and
 then SHALL perform the host step: generate the `.link` files, reload
 udev, and trigger the rename of each misnamed interface. `dpaa2ctl
 systemd service plan` SHALL show the plan `intent plan` shows, followed

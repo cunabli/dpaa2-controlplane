@@ -2,7 +2,7 @@
 
 ### Requirement: The intent parent checks, plans, applies and reports status
 `dpaa2ctl intent` SHALL provide four commands over the intent file
-`--intent` names. `check` SHALL parse and validate the file alone, reading
+the global `--config` names. `check` SHALL parse and validate the file alone, reading
 nothing from the board, and report every refusal that needs no board.
 `plan` SHALL read the hardware inventory, compile the intent, reconcile,
 and print the derived plan, the transitions it would execute and the

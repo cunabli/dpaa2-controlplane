@@ -171,3 +171,20 @@ fn the_reach_scan_names_another_command() {
     );
     assert_eq!(reaches(&service, "crate::mc::version"), ["mc::version"]);
 }
+
+// The one configuration file has one default, on the global `--config`, so no command carries
+// a file option of its own (nested-cli task 4.1.2).
+#[test]
+fn the_configuration_default_is_written_once() {
+    let mut files = Vec::new();
+    command_files(&source(), &[], &mut files);
+    let places: Vec<String> = files
+        .iter()
+        .flat_map(|(path, _)| {
+            let text = fs::read_to_string(path).unwrap();
+            let count = text.matches("/etc/dpaa2/topology.toml").count();
+            std::iter::repeat_n(path.display().to_string(), count)
+        })
+        .collect();
+    assert_eq!(places, [source().join("cli.rs").display().to_string()]);
+}

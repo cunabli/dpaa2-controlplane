@@ -29,6 +29,7 @@
 
 - [x] 4.1 Add `mc version`, `mc objects`, `mc capacity`, `mc backend` and `mc wait-ready`; rename the options to `--backend auto|restool` and `--root` (design D14)
 - [x] 4.1.1 Add one library read that lists every object of a container, so `mc objects` and `mc capacity` read the root's listing once instead of once per family; an addition only, the per-family read keeps its meaning and the snapshots do not change (bead `dpaa2-controlplane-zkxr.47`)
+- [x] 4.1.2 Name the intent file by the one global `--config` on every command: the intent commands read it, their own `--intent` goes, and the spec text that kept the file option off the global set is amended in place (bead `dpaa2-controlplane-zkxr.48`)
 - [ ] 4.2 Add `systemd service plan` and `systemd service apply`: the shared convergence, then the existing link step; the exit code covers both halves (design D13)
 
 ## 5. Object read verbs and the cutover

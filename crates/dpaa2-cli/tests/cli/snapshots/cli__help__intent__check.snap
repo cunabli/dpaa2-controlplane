@@ -8,12 +8,7 @@ Usage: dpaa2ctl intent check [OPTIONS]
 
 Options:
       --config <CONFIG>
-          Path to the desired-topology file
-          
-          [default: /etc/dpaa2/topology.toml]
-
-      --intent <FILE>
-          Path to the intent file
+          Path to the configuration file
           
           [default: /etc/dpaa2/topology.toml]
 

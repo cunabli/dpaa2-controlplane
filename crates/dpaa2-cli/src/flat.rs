@@ -94,6 +94,7 @@ pub(crate) enum Command {
     Ensure {
         #[arg(
             long,
+            value_name = "SECONDS",
             default_value_t = 30,
             help = "Overall convergence budget, in seconds"
         )]

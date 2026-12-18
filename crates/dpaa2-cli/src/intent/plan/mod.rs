@@ -11,6 +11,7 @@ mod objects;
 mod wiring;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::ExitCode;
 
 use dpaa2_api::contract::{KernelControl, McControl};
@@ -25,7 +26,7 @@ use dpaa2_trace::CaptureSource;
 use self::budgets::{Budgets, Census, ContainerChange, Undeclared, UnknownCeiling};
 use self::objects::{NotPreviewed, Objects};
 use self::wiring::{Refused, Unchanged, Wiring};
-use super::{Execution, IntentFile};
+use super::{Execution, load_on_board};
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
 use crate::context::Context;
@@ -36,8 +37,6 @@ use crate::report::{IfAny, JsonOnly};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
-    #[command(flatten)]
-    file: IntentFile,
     #[command(flatten)]
     execution: Execution,
 }
@@ -93,6 +92,7 @@ pub(crate) fn run<P: BoardProvider>(
     let mut planned = None;
     let _ = context.seat(Planning {
         arguments,
+        file: &context.config,
         root: &context.root,
         backend: word(&context.backend),
         forced: context.backend == BackendChoice::Restool,
@@ -104,6 +104,7 @@ pub(crate) fn run<P: BoardProvider>(
 /// The plan, made once the board is seated; it leaves its result in `planned`.
 struct Planning<'a> {
     arguments: &'a Arguments,
+    file: &'a Path,
     root: &'a str,
     backend: String,
     forced: bool,
@@ -116,7 +117,7 @@ impl BoardVisitor for Planning<'_> {
         mc: M,
         kernel: K,
     ) -> Result<ExitCode, Error> {
-        let plan = plan(&mc, &kernel, self.arguments, self.root, self.backend, self.forced);
+        let plan = plan(&mc, &kernel, self.arguments, self.file, self.root, self.backend, self.forced);
         *self.planned = Some(plan);
         Ok(ExitCode::SUCCESS)
     }
@@ -126,11 +127,12 @@ fn plan<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     arguments: &Arguments,
+    file: &Path,
     root: &str,
     backend: String,
     forced: bool,
 ) -> Result<Plan, Failure> {
-    let (intent, compiled) = arguments.file.load_on_board(mc)?;
+    let (intent, compiled) = load_on_board(file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
     let observed = engine::observe(mc, kernel)?;
     let reconciled = reconcile_with(

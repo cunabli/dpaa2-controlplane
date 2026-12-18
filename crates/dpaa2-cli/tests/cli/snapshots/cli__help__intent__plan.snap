@@ -8,17 +8,21 @@ Usage: dpaa2ctl intent plan [OPTIONS]
 
 Options:
       --config <CONFIG>
-          Path to the desired-topology file
-          
-          [default: /etc/dpaa2/topology.toml]
-
-      --intent <FILE>
-          Path to the intent file
+          Path to the configuration file
           
           [default: /etc/dpaa2/topology.toml]
 
       --prune
           Tear down declared-absent ports and, behind `--allow disruptive`, undeclared containers, the tool's most destructive act
+
+      --on-failure <ON_FAILURE>
+          What a mid-run failure does: `rollback` (default) unwinds this run's recorded actuations in reverse order; `abort` leaves the executed prefix standing for the next run
+
+          Possible values:
+          - rollback: Unwind this run's recorded actuations in reverse order (the default)
+          - abort:    Stop the run and leave the executed prefix standing for the next run
+          
+          [default: rollback]
 
       --root <ROOT>
           The root container to operate on
@@ -33,15 +37,6 @@ Options:
           - restool: Every family rides restool and the portal is never opened
           
           [default: auto]
-
-      --on-failure <ON_FAILURE>
-          What a mid-run failure does: `rollback` (default) unwinds this run's recorded actuations in reverse order; `abort` leaves the executed prefix standing for the next run
-
-          Possible values:
-          - rollback: Unwind this run's recorded actuations in reverse order (the default)
-          - abort:    Stop the run and leave the executed prefix standing for the next run
-          
-          [default: rollback]
 
       --format <FORMAT>
           The form command output is written in

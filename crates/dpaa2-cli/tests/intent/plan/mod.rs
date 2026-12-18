@@ -164,7 +164,7 @@ pub fn plan_with(
     options: &[&str],
 ) -> (Exit, String, String) {
     let mut arguments = vec![
-        "dpaa2ctl", "--format", format, "intent", "plan", "--intent", file,
+        "dpaa2ctl", "--format", format, "intent", "plan", "--config", file,
     ];
     arguments.extend_from_slice(options);
     let (code, stdout, stderr) = run_on(&arguments, BoardOf(board));

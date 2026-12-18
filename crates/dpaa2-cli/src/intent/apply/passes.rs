@@ -6,6 +6,7 @@
 //! (nested-cli design D13).
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ use dpaa2_trace::CaptureSource;
 // command's refusals.
 use super::{
     refusals,
-    super::{Convergence, IntentFile, refused},
+    super::{Convergence, load, refused},
 };
 use crate::error::report::Failure;
 
@@ -81,7 +82,7 @@ enum Ending {
 pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     mc: M,
     kernel: K,
-    file: &IntentFile,
+    file: &Path,
     options: &Convergence,
 ) -> Run {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
@@ -117,7 +118,7 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
 fn passes<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
-    file: &IntentFile,
+    file: &Path,
     options: &Convergence,
 ) -> Result<Ending, Error> {
     // The test-only hold is parsed first, so a malformed value refuses before any command
@@ -126,7 +127,7 @@ fn passes<M: McControl, K: KernelControl>(
         Ok(hold) => hold,
         Err(refusal) => return Ok(Ending::Refused(refusals::unclassified(refusal))),
     };
-    let intent = match file.load() {
+    let intent = match load(file) {
         Ok(intent) => intent,
         Err(failure) => return Ok(Ending::Refused(failure)),
     };

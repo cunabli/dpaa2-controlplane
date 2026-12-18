@@ -8,11 +8,11 @@ Usage: dpaa2ctl ensure [OPTIONS]
 
 Options:
       --config <CONFIG>
-          Path to the desired-topology file
+          Path to the configuration file
           
           [default: /etc/dpaa2/topology.toml]
 
-      --deadline <DEADLINE>
+      --deadline <SECONDS>
           Overall convergence budget, in seconds
           
           [default: 30]

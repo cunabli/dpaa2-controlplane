@@ -30,12 +30,13 @@ second change, `object-mutations`, adds the mutating object verbs.
   `systemd service apply`.
 - **BREAKING** `intent status` judges the board against the intent only and
   loses `--detail`; per-object detail moves to `object <family> show`.
-- **BREAKING** Options are renamed: `--config` becomes `--intent` (on
-  `intent` and `systemd service` only), the global `--container` becomes
+- **BREAKING** Options are renamed: the global `--container` becomes
   `--root`, `--southbound ledger|restool` becomes `--backend auto|restool`,
   and `--no-link`/`--link-dir` leave the intent path.
 - New global options: `--format table|json`, `--color auto|always|never`,
-  `-v`/`-q`, `--trace <FILE>`, `--explain <CODE>`.
+  `-v`/`-q`, `--trace <FILE>`, `--explain <CODE>`. The global
+  `--config <CONFIG>` stays the one configuration file option, and the
+  `intent` commands read the intent from it.
 - Results are typed first and rendered second: an aligned table for people
   and one JSON document for programs. The JSON is a contract defined by a
   CUE schema under `api/` and vetted in the quality floor. stdout carries

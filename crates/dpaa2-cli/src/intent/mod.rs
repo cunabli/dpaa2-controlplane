@@ -1,7 +1,7 @@
 //! The `intent` commands: acting through the declared intent
 //! (nested-cli task 1.4; nested-cli design D17).
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use clap::ValueEnum;
 use dpaa2_api::contract::McControl;
@@ -31,36 +31,21 @@ crate::commands::commands!(parent:
     Status => status,
 );
 
-/// The intent file every intent command reads; it is not a global option.
-#[derive(clap::Args, Debug)]
-pub(crate) struct IntentFile {
-    #[arg(
-        long,
-        value_name = "FILE",
-        default_value = "/etc/dpaa2/topology.toml",
-        help = "Path to the intent file"
-    )]
-    intent: PathBuf,
+/// Reads and validates the configuration file every intent command reads, the global
+/// `--config` (nested-cli task 4.1.2); a file that cannot be read is the failure's object.
+fn load(file: &Path) -> Result<Intent, Failure> {
+    dpaa2_config::load(file).map_err(|error| match error {
+        Error::Io(_) => Failure::refused(Reason::from(&error).about(file.display()).into()),
+        other => other.into(),
+    })
 }
 
-impl IntentFile {
-    /// Reads and validates the file; a file that cannot be read is the failure's object.
-    fn load(&self) -> Result<Intent, Failure> {
-        dpaa2_config::load(&self.intent).map_err(|error| match error {
-            Error::Io(_) => {
-                Failure::refused(Reason::from(&error).about(self.intent.display()).into())
-            }
-            other => other.into(),
-        })
-    }
-
-    /// Reads the file and compiles it against the seated board's inventory; a refused
-    /// compile is one coded reason per refusal (nested-cli task 3.2).
-    fn load_on_board<M: McControl>(&self, mc: &M) -> Result<(Intent, Compiled), Failure> {
-        match dpaa2_tools::compile_on_board(mc, self.load()?)? {
-            Gate::Admitted(intent, compiled) => Ok((intent, compiled)),
-            Gate::Refused(refusal) => Err(refused(&refusal)),
-        }
+/// Reads the file and compiles it against the seated board's inventory; a refused
+/// compile is one coded reason per refusal (nested-cli task 3.2).
+fn load_on_board<M: McControl>(file: &Path, mc: &M) -> Result<(Intent, Compiled), Failure> {
+    match dpaa2_tools::compile_on_board(mc, load(file)?)? {
+        Gate::Admitted(intent, compiled) => Ok((intent, compiled)),
+        Gate::Refused(refusal) => Err(refused(&refusal)),
     }
 }
 
