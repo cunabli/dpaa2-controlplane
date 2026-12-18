@@ -1,5 +1,6 @@
-//! One trait per object verb, and what every family's `list` shares
-//! (nested-cli task 5.1; nested-cli design D4).
+//! One trait per object verb, what every family's `list` shares, the lookup every `show`
+//! shares, and the `show` of the pool families (nested-cli task 5.1; nested-cli design D4;
+//! nested-cli task 5.4).
 //!
 //! A family implements a verb by calling the library on the seated board; the generic code in
 //! `dispatch` does the rest.
@@ -10,12 +11,15 @@ use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
-use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, label_membership};
 
 use super::identity::{self, Identity};
-use crate::error::report::Failure;
+use crate::configuration;
+use crate::error::mapping::OBJECT_NOT_FOUND;
+use crate::error::refusal::ObjectNotFound;
+use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::Report;
-use crate::report::cell::{Label, Maybe};
+use crate::report::cell::{Custody, Label, Maybe};
 
 /// `object <family> list`: the family's objects in one container.
 pub(crate) trait List {
@@ -76,6 +80,48 @@ crate::report::report! {
     }
     /// The objects of one family a container holds, in the order the board lists them.
     list ObjectList("object_list", 1) of ListedObject;
+    /// One object of a pool family: where it is held, its label, whether it is plugged, and its
+    /// custody as the library judges the label against the names the intent declares; custody
+    /// is `unknown` when the configuration file is absent.
+    show PoolObject("pool_object", 1) {
+        #[serde(flatten)]
+        id: Identity,
+        container: String,
+        label: Maybe<Label>,
+        plugged: bool,
+        custody: Option<Custody>,
+    }
+}
+
+/// Finds `id` in the root container `root`, then in each of the root's children: the holding
+/// container, the board's row of the object, and whether the root holds it.
+///
+/// # Errors
+/// Propagates a backend read error, and refuses an object no container holds.
+pub(crate) fn held<M: McControl>(
+    mc: &M,
+    id: Identity,
+    root: &str,
+) -> Result<(String, ObservedPoolObject, bool), Failure> {
+    if let Some(row) = mc
+        .observe_objects(None)?
+        .into_iter()
+        .find(|row| row.object == id.object)
+    {
+        return Ok((root.to_owned(), row, true));
+    }
+    for child in mc.observe_containers()?.into_keys() {
+        let rows = mc.observe_objects(Some(child))?;
+        if let Some(row) = rows.into_iter().find(|row| row.object == id.object) {
+            return Ok((child.to_string(), row, false));
+        }
+    }
+    let absent = ObjectNotFound {
+        object: id.object,
+        container: root.to_owned(),
+    };
+    let reason = Reason::of(OBJECT_NOT_FOUND, &absent);
+    Err(Failure::refused(ErrorReport::from(reason)))
 }
 
 impl ListedObject {
@@ -107,5 +153,32 @@ impl ObjectList {
         let mut items = ListedObject::all(mc.observe_objects(container)?);
         items.retain(|item| item.object.object.family() == family);
         Ok(Self { items })
+    }
+}
+
+impl PoolObject {
+    /// The pool object `id`, read from `mc` under the root container `root`; `config` is the
+    /// configuration file whose declared names judge the object's custody.
+    ///
+    /// # Errors
+    /// Propagates a backend read error, and refuses an object no container holds.
+    pub(crate) fn read<M: McControl>(
+        mc: &M,
+        id: Identity,
+        root: &str,
+        config: &Path,
+    ) -> Result<Self, Failure> {
+        let (container, row, _) = held(mc, id, root)?;
+        // An absent file leaves custody unknown.
+        let declared =
+            configuration::load_if_present(config)?.map(|intent| intent.declared_names());
+        let label = row.label.as_str();
+        Ok(Self {
+            id,
+            container,
+            label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
+            plugged: row.plugged,
+            custody: declared.map(|names| Custody(label_membership(&row.label, &names))),
+        })
     }
 }

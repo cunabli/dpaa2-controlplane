@@ -43,7 +43,10 @@ family whose read the library cannot carry SHALL have no `show`.
 `list` and `show` SHALL issue reads only. No value they render SHALL gate
 convergence, and they SHALL consult no intent file, except that
 `object dpmac show` SHALL read the configuration file, when it exists,
-only to learn the MAC the intent declares for the port. A read the backend
+only to learn the MAC the intent declares for the port, and the pool
+families' `show` (`dpbp`, `dpio`, `dpcon`, `dpmcp`) SHALL read the
+configuration file, when it exists, only to learn the names the intent
+declares. A read the backend
 cannot serve SHALL render as unknown where it is one attribute, and as a
 coded failure where it is the whole object.
 
@@ -61,3 +64,9 @@ coded failure where it is the whole object.
   configuration file declares for the port
 - **THEN** the MAC relation reads `overridden`, and with no configuration
   file the same port is judged from the board alone
+
+#### Scenario: Custody reads managed for a declared label, and unknown with no configuration file
+- **WHEN** the operator shows a pool object whose label the configuration
+  file declares
+- **THEN** its custody reads `managed`, and with no configuration file the
+  same object reads custody `unknown` and the command still succeeds

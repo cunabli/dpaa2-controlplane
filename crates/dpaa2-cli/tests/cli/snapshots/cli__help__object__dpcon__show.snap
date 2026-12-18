@@ -1,0 +1,65 @@
+---
+source: crates/dpaa2-cli/tests/cli/help.rs
+expression: text
+---
+Show one dpcon object as the board reports it.
+
+Usage: dpaa2ctl object dpcon show [OPTIONS] <OBJECT>
+
+Arguments:
+  <OBJECT>
+          The concentrator to show, written dpcon.N
+
+Options:
+      --config <CONFIG>
+          Path to the configuration file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --root <ROOT>
+          The root container to operate on
+          
+          [default: dprc.1]
+
+      --backend <BACKEND>
+          Which backend carries each family: `auto` (default) routes each family the way the tool's migration record states; `restool` sends every family through restool and never opens the portal
+
+          Possible values:
+          - auto:    Each family rides the backend the tool's migration record states (the default)
+          - restool: Every family rides restool and the portal is never opened
+          
+          [default: auto]
+
+      --format <FORMAT>
+          The form command output is written in
+
+          Possible values:
+          - table: Text tables for a person to read
+          - json:  One JSON document for a program to read
+          
+          [default: table]
+
+      --color <COLOR>
+          When to color the output: `auto` (default) colors only a terminal that declares color support
+
+          Possible values:
+          - auto:   Color only on a terminal that declares color support
+          - always: Always color, even into a pipe or a file
+          - never:  Never color
+          
+          [default: auto]
+
+  -v, --verbose...
+          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
+
+  -q, --quiet
+          Print only errors on stderr
+
+      --explain <CODE>
+          Print what an error code, such as E0001, means and exit; it takes no command and needs no board
+
+      --trace <FILE>
+          Write the commands exchanged with the Management Complex during this invocation to FILE
+
+  -h, --help
+          Print help (see a summary with '-h')

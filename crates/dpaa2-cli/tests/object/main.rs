@@ -14,6 +14,9 @@ mod dpni;
 #[path = "families/dprc.rs"]
 mod dprc;
 mod identity;
+// Every pool family's show, one loop over the families.
+#[path = "families/pools.rs"]
+mod pools;
 // Every family's list but dprc's, one loop over the families.
 #[path = "families/lists.rs"]
 mod lists;

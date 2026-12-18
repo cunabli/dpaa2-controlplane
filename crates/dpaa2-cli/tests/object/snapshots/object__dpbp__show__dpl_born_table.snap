@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+id: dpbp.4
+container: dprc.1
+label: -
+plugged: no
+custody: dpl-born
