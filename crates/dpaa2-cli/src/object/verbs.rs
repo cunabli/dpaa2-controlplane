@@ -4,7 +4,7 @@
 //! A family implements a verb by calling the library on the seated board; the generic code in
 //! `dispatch` does the rest.
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
@@ -36,12 +36,14 @@ pub(crate) trait Show {
     /// What the verb reports.
     type Report: Report;
 
-    /// Reads the object on the seated board `mc`, whose root container is `root`.
+    /// Reads the object on the seated board `mc` and its host `kernel`, whose root container is
+    /// `root`.
     ///
     /// # Errors
     /// Says why the object could not be read, or that the board does not hold it.
-    fn show<M: McControl>(
+    fn show<M: McControl, K: KernelControl>(
         mc: &M,
+        kernel: &K,
         arguments: &Self::Arguments,
         root: &str,
     ) -> Result<Self::Report, Failure>;

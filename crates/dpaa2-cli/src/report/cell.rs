@@ -13,7 +13,9 @@ use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{Lifecycle, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
+use dpaa2_api::families::pool_lifecycle::RawDriver;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
 use serde::ser::{SerializeStruct, Serializer};
@@ -921,6 +923,122 @@ impl serde::Serialize for DprcState {
     }
 }
 
+/// Whether a dpni is connected to a peer, as its container reports.
+///
+/// `connection = "connected" / "disconnected"`
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Connection {
+    /// The dpni has a peer.
+    Connected,
+    /// The dpni has no peer.
+    Disconnected,
+}
+
+impl Value for Connection {
+    fn cell(&self) -> String {
+        match self {
+            Self::Connected => "connected",
+            Self::Disconnected => "disconnected",
+        }
+        .to_owned()
+    }
+}
+
+/// Whether a dpni's link is up.
+///
+/// `link = "up" / "down"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Link(pub LinkState);
+
+impl Value for Link {
+    fn cell(&self) -> String {
+        match self.0 {
+            LinkState::Up => "up",
+            LinkState::Down => "down",
+        }
+        .to_owned()
+    }
+
+    fn tone(&self) -> Tone {
+        match self.0 {
+            LinkState::Up => Tone::Good,
+            LinkState::Down => Tone::Bad,
+        }
+    }
+}
+
+impl serde::Serialize for Link {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// A dpni's options: each named option in lower snake case, then each raw bit by its value; in
+/// JSON a list of strings.
+///
+/// `dpni-options = option *( "," option ) / "-"`, where `option = 1*( LOWER / DIGIT / "_" ) /
+/// "0x" 1*HEXDIG`
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DpniOptions(pub OptionMask);
+
+impl DpniOptions {
+    /// The options, in the mask's order.
+    fn words(&self) -> Vec<String> {
+        let named = self.0.flags().iter().map(|flag| {
+            let mut word = String::new();
+            for (place, letter) in flag.name().chars().enumerate() {
+                if letter.is_ascii_uppercase() && place > 0 {
+                    word.push('_');
+                }
+                word.push(letter.to_ascii_lowercase());
+            }
+            word
+        });
+        let raw = self
+            .0
+            .escapes()
+            .iter()
+            .map(|escape| format!("{:#x}", escape.raw_value()));
+        named.chain(raw).collect()
+    }
+}
+
+impl Value for DpniOptions {
+    fn cell(&self) -> String {
+        let words = self.words();
+        if words.is_empty() {
+            "-".to_owned()
+        } else {
+            words.join(",")
+        }
+    }
+}
+
+impl serde::Serialize for DpniOptions {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.words())
+    }
+}
+
+/// The kernel driver bound to an object, verbatim.
+///
+/// `driver = 1*VCHAR`
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Driver(pub RawDriver);
+
+impl Value for Driver {
+    fn cell(&self) -> String {
+        self.0.as_str().to_owned()
+    }
+}
+
+impl serde::Serialize for Driver {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0.as_str())
+    }
+}
+
 /// One object a container holds, and whether it is plugged.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct HeldObject {
@@ -1107,14 +1225,15 @@ mod tests {
 
     use dpaa2_api::contract::McFirmwareVersion;
     use dpaa2_api::core::model::ObjectRef;
+    use dpaa2_api::families::dpni::{DpniOpt, LinkState, OptionMask, RawEscape};
     use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
 
     use super::{
-        Action, Admission, Amount, BoardStatus, CommandLine, ContainerBlock, ContainerName,
-        ConvergedHeadline, Disposition, Disruption, DprcState, FilePath, FirmwareVersion, FreeText,
-        Headline, HeldObject, Input, Inputs, InterfaceName, Label, MacAddress, Maybe, ObjectName,
-        PortState, PruneKind, Reading, RemainingState, Scope, Source, SourceKind, TenantHeading,
-        Verdict, qualify_on_clash,
+        Action, Admission, Amount, BoardStatus, CommandLine, Connection, ContainerBlock,
+        ContainerName, ConvergedHeadline, Disposition, Disruption, DpniOptions, DprcState, Driver,
+        FilePath, FirmwareVersion, FreeText, Headline, HeldObject, Input, Inputs, InterfaceName,
+        Label, Link, MacAddress, Maybe, ObjectName, PortState, PruneKind, Reading, RemainingState,
+        Scope, Source, SourceKind, TenantHeading, Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1160,6 +1279,35 @@ mod tests {
         let path = FilePath("/run/systemd/network/10-dpaa2-lan0.link".into());
         assert_eq!(path.cell(), "/run/systemd/network/10-dpaa2-lan0.link");
         assert_eq!(json(&path), "/run/systemd/network/10-dpaa2-lan0.link");
+    }
+
+    #[test]
+    fn a_dpni_reading_is_its_word() {
+        assert_eq!(Connection::Disconnected.cell(), "disconnected");
+        assert_eq!(json(&Connection::Connected), "connected");
+        assert_eq!(Link(LinkState::Up).cell(), "up");
+        assert_eq!(json(&Link(LinkState::Down)), "down");
+        let driver = Driver("fsl_dpaa2_eth".into());
+        assert_eq!(driver.cell(), "fsl_dpaa2_eth");
+        assert_eq!(json(&driver), "fsl_dpaa2_eth");
+    }
+
+    #[test]
+    fn dpni_options_are_snake_case_words_then_raw_bits_in_hex() {
+        let options = DpniOptions(
+            OptionMask::empty()
+                .with_flag(DpniOpt::TxFrmRelease)
+                .with_flag(DpniOpt::SingleSender)
+                .with_escape(RawEscape::PfdrInPeb),
+        );
+        assert_eq!(options.cell(), "single_sender,tx_frm_release,0x80000000");
+        assert_eq!(
+            json(&options),
+            serde_json::json!(["single_sender", "tx_frm_release", "0x80000000"])
+        );
+        let none = DpniOptions(OptionMask::empty());
+        assert_eq!(none.cell(), "-");
+        assert_eq!(json(&none), serde_json::json!([]));
     }
 
     #[test]

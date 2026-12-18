@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0003",
+      "name": "backend-failure",
+      "detail": "backend failure: link state unreadable",
+      "object": null,
+      "firmware_status": null
+    }
+  ]
+}

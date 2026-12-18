@@ -111,9 +111,9 @@ pub(crate) mod show {
         fn visit<M: McControl + CaptureSource, K: KernelControl>(
             self,
             mc: M,
-            _kernel: K,
+            kernel: K,
         ) -> Result<ExitCode, Error> {
-            *self.answer = Some(F::show(&mc, self.arguments, self.root));
+            *self.answer = Some(F::show(&mc, &kernel, self.arguments, self.root));
             Ok(ExitCode::SUCCESS)
         }
     }

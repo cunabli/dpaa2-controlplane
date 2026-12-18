@@ -124,6 +124,10 @@ struct FakeState {
     refuse_dprc_create: Option<Error>,
     /// When set, every [`McControl::observe`] fails with the error this builds.
     refuse_observe: Option<fn() -> Error>,
+    /// When set, every [`McControl::dpni_get_link_state`] fails with the error this builds.
+    refuse_link_state: Option<fn() -> Error>,
+    /// When set, every [`McControl::dprc_get_connection`] fails with the error this builds.
+    refuse_connection: Option<fn() -> Error>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -214,6 +218,8 @@ impl FakeBackend {
                 containers: BTreeMap::new(),
                 refuse_dprc_create: None,
                 refuse_observe: None,
+                refuse_link_state: None,
+                refuse_connection: None,
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -337,6 +343,22 @@ impl FakeBackend {
     #[must_use]
     pub fn with_observe_refusal(self, error: fn() -> Error) -> Self {
         self.state.borrow_mut().refuse_observe = Some(error);
+        self
+    }
+
+    /// Makes every [`McControl::dpni_get_link_state`] fail with the error `error` builds, so a
+    /// test drives a link that cannot be read (nested-cli task 5.2).
+    #[must_use]
+    pub fn with_link_state_refusal(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_link_state = Some(error);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_get_connection`] fail with the error `error` builds, so a
+    /// test drives a connection that cannot be read (nested-cli task 5.2).
+    #[must_use]
+    pub fn with_connection_refusal(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_connection = Some(error);
         self
     }
 
@@ -849,6 +871,9 @@ impl McControl for FakeBackend {
     // A recorded child-dpni edge, else a root dpni's `connected_to` as a dpmac ref, else None.
     fn dprc_get_connection(&self, dpni: DpniId) -> Result<Option<ObjectRef>, Error> {
         let st = self.state.borrow();
+        if let Some(error) = st.refuse_connection {
+            return Err(error());
+        }
         if let Some(&peer) = st.endpoints.get(&dpni) {
             return Ok(Some(peer));
         }
@@ -862,6 +887,9 @@ impl McControl for FakeBackend {
 
     // An unbound board never leaves link-down: link-up is the consumer's to grant (DPCI-I5 analog).
     fn dpni_get_link_state(&self, _dpni: DpniId) -> Result<LinkState, Error> {
+        if let Some(error) = self.state.borrow().refuse_link_state {
+            return Err(error());
+        }
         Ok(LinkState::Down)
     }
 
