@@ -254,6 +254,15 @@ pub struct BoardNotAccessible {
     pub reason: String,
 }
 
+/// A library error raised while one step of a run acted (nested-cli task 6.3.4).
+#[derive(Debug)]
+pub struct Halted {
+    /// What the run was doing, in the catalogue's words.
+    pub step: String,
+    /// The error's own sentence.
+    pub reason: String,
+}
+
 /// A failure whose detail fills its code's catalogue sentence from the failure's own values.
 pub trait Detailed {
     /// The row of the failure and its slot values, or none for a variant the table lacks.
@@ -463,6 +472,7 @@ struct NameKept { port, interface } object "port '{port}'";
 struct ObjectNotFound { object, container } object "{object}";
 struct BoardNotAccessible { object, reason } object "{object}";
 struct ReadNotSupported { family };
+struct Halted { step, reason };
 struct ReifyRefusal { label, family }
     unused { trigger: "it names a later change of the tool, not a fact of the board" }
     object "'{label}'";

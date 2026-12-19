@@ -33,6 +33,7 @@ use super::{
     super::{Convergence, refused},
 };
 use crate::configuration::load;
+use crate::error::catalogue;
 use crate::error::report::Failure;
 
 /// What a run comes to.
@@ -49,11 +50,87 @@ pub(crate) enum Run {
         failure: Failure,
         standing: Vec<ActuationRecord>,
     },
-    /// A command failed while acting, and the failure policy ran.
+    /// A command failed while acting, in `step`, and the failure policy ran.
     Failed {
+        step: Step,
         error: Error,
         disposition: FailureDisposition,
     },
+}
+
+/// The engine entry a run was in, in the order the passes take them (nested-cli task 6.3.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    PoolGrow,
+    Ports,
+    Containers,
+    Population,
+    Links,
+    Switches,
+    Demuxes,
+    ContainerPrune,
+    DemuxPrune,
+    SwitchPrune,
+    RootDpniPrune,
+    PoolShrink,
+    PoolRead,
+    PopulationRead,
+    Observe,
+}
+
+impl Step {
+    #[cfg(test)]
+    const ALL: [Self; 15] = [
+        Self::PoolGrow,
+        Self::Ports,
+        Self::Containers,
+        Self::Population,
+        Self::Links,
+        Self::Switches,
+        Self::Demuxes,
+        Self::ContainerPrune,
+        Self::DemuxPrune,
+        Self::SwitchPrune,
+        Self::RootDpniPrune,
+        Self::PoolShrink,
+        Self::PoolRead,
+        Self::PopulationRead,
+        Self::Observe,
+    ];
+
+    /// The step's key in the catalogue, permanent once shipped.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::PoolGrow => "pool-grow",
+            Self::Ports => "ports",
+            Self::Containers => "containers",
+            Self::Population => "population",
+            Self::Links => "links",
+            Self::Switches => "switches",
+            Self::Demuxes => "demuxes",
+            Self::ContainerPrune => "container-prune",
+            Self::DemuxPrune => "demux-prune",
+            Self::SwitchPrune => "switch-prune",
+            Self::RootDpniPrune => "root-dpni-prune",
+            Self::PoolShrink => "pool-shrink",
+            Self::PoolRead => "pool-read",
+            Self::PopulationRead => "population-read",
+            Self::Observe => "observe",
+        }
+    }
+
+    /// What the step does, in the catalogue's plain words.
+    ///
+    /// # Panics
+    /// Never: a unit test proves every step is catalogued.
+    pub(crate) fn words(self) -> &'static str {
+        catalogue::step(self.key()).expect("every step is catalogued")
+    }
+
+    /// Tags an engine error with this step.
+    fn tag(self) -> impl FnOnce(Error) -> (Self, Error) {
+        move |error| (self, error)
+    }
 }
 
 /// What a converged run did and reads after its passes.
@@ -129,10 +206,14 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
             failure,
             standing: standing(),
         },
-        Err(error) => {
+        Err((step, error)) => {
             let policy = options.execution.on_failure.into();
             let disposition = apply_failure_policy(policy, &recorded, &mc, &kernel);
-            Run::Failed { error, disposition }
+            Run::Failed {
+                step,
+                error,
+                disposition,
+            }
         }
     }
 }
@@ -144,7 +225,7 @@ fn passes<M: McControl, K: KernelControl>(
     kernel: &K,
     file: &Path,
     options: &Convergence,
-) -> Result<Ending, Error> {
+) -> Result<Ending, (Step, Error)> {
     // The test-only hold is parsed first, so a malformed value refuses before any command
     // (bead dpaa2-controlplane-lah.30).
     let hold = match engine::test_hold_from_env() {
@@ -175,15 +256,16 @@ fn passes<M: McControl, K: KernelControl>(
     let stop = |failure: Option<Failure>| failure.map(Ending::Refused);
 
     // Grow first: the kernel interface's bind draws its companions from the root pool.
-    let grown = engine::converge_pools(plan, mc, config, PoolPass::Grow)?;
+    let grown = engine::converge_pools(plan, mc, config, PoolPass::Grow)
+        .map_err(Step::PoolGrow.tag())?;
     if let Some(ending) = stop(refusals::pools(&grown)) {
         return Ok(ending);
     }
-    let outcome = engine::ensure(&desired, mc, kernel, config)?;
+    let outcome = engine::ensure(&desired, mc, kernel, config).map_err(Step::Ports.tag())?;
     if let Some(ending) = stop(refusals::ports(&outcome)) {
         return Ok(ending);
     }
-    let containers = engine::converge_containers(plan, mc, config)?;
+    let containers = engine::converge_containers(plan, mc, config).map_err(Step::Containers.tag())?;
     if let Some(ending) = stop(refusals::containers(&containers)) {
         return Ok(ending);
     }
@@ -192,23 +274,26 @@ fn passes<M: McControl, K: KernelControl>(
     if let Some(hold) = hold {
         engine::run_test_hold(hold);
     }
-    let population = engine::converge_population(plan, mc, kernel, config)?;
+    let population = engine::converge_population(plan, mc, kernel, config)
+        .map_err(Step::Population.tag())?;
     if let Some(ending) = stop(refusals::population(&population)) {
         return Ok(ending);
     }
-    let links = engine::converge_links(plan, mc, config)?;
+    let links = engine::converge_links(plan, mc, config).map_err(Step::Links.tag())?;
     if let Some(ending) = stop(refusals::links(&links)) {
         return Ok(ending);
     }
-    let switches = engine::converge_switches(plan, mc, kernel, config)?;
+    let switches = engine::converge_switches(plan, mc, kernel, config)
+        .map_err(Step::Switches.tag())?;
     if let Some(ending) = stop(refusals::switches(&switches)) {
         return Ok(ending);
     }
-    let demuxes = engine::converge_demuxes(plan, mc, kernel, config)?;
+    let demuxes = engine::converge_demuxes(plan, mc, kernel, config).map_err(Step::Demuxes.tag())?;
     if let Some(ending) = stop(refusals::demuxes(&demuxes)) {
         return Ok(ending);
     }
-    let pruned_containers = engine::prune_containers(plan, mc, kernel, config)?;
+    let pruned_containers = engine::prune_containers(plan, mc, kernel, config)
+        .map_err(Step::ContainerPrune.tag())?;
     if let Some(ending) = stop(refusals::pruned_containers(&pruned_containers)) {
         return Ok(ending);
     }
@@ -216,32 +301,36 @@ fn passes<M: McControl, K: KernelControl>(
     // (bead dpaa2-controlplane-17y.28).
     let demux_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpdmux, |mc, o| {
         mc.destroy_dpdmux(None, o)
-    })?;
+    })
+    .map_err(Step::DemuxPrune.tag())?;
     if let Some(ending) = stop(refusals::family(&demux_prune)) {
         return Ok(ending);
     }
     let switch_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpsw, |mc, o| {
         mc.destroy_dpsw(None, o)
-    })?;
+    })
+    .map_err(Step::SwitchPrune.tag())?;
     if let Some(ending) = stop(refusals::family(&switch_prune)) {
         return Ok(ending);
     }
-    let root_dpnis = engine::prune_root_dpnis(plan, mc, kernel, config)?;
+    let root_dpnis = engine::prune_root_dpnis(plan, mc, kernel, config)
+        .map_err(Step::RootDpniPrune.tag())?;
     if let Some(ending) = stop(refusals::root_dpnis(&root_dpnis)) {
         return Ok(ending);
     }
     // Shrink last, once every consumer that drew the pool is gone.
-    let shrunk = engine::converge_pools(plan, mc, config, PoolPass::Shrink)?;
+    let shrunk = engine::converge_pools(plan, mc, config, PoolPass::Shrink)
+        .map_err(Step::PoolShrink.tag())?;
     if let Some(ending) = stop(refusals::pools(&shrunk)) {
         return Ok(ending);
     }
     // Root capacity is grow-only: the surplus these reads find stays until a reboot (ADR-0020).
-    let pools = engine::plan_pools(plan, mc)?;
-    let population = engine::plan_population(plan, mc, kernel)?;
+    let pools = engine::plan_pools(plan, mc).map_err(Step::PoolRead.tag())?;
+    let population = engine::plan_population(plan, mc, kernel).map_err(Step::PopulationRead.tag())?;
     if let Outcome::DeadlineExceeded { .. } = outcome {
         return Ok(Ending::Late(refusals::late(&outcome)));
     }
-    let observed = engine::observe(mc, kernel)?;
+    let observed = engine::observe(mc, kernel).map_err(Step::Observe.tag())?;
     Ok(Ending::Converged(Box::new(Converged {
         warnings: compiled.warnings.clone(),
         journal: Vec::new(),
@@ -253,4 +342,21 @@ fn passes<M: McControl, K: KernelControl>(
         desired,
         observed,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::Step;
+    use crate::error::catalogue;
+
+    #[test]
+    fn every_step_has_catalogue_words_and_every_catalogue_step_is_a_step() {
+        for step in Step::ALL {
+            assert!(!step.words().is_empty(), "{step:?}");
+        }
+        let keys: BTreeSet<&str> = Step::ALL.iter().map(|step| step.key()).collect();
+        assert_eq!(keys, catalogue::steps().collect());
+    }
 }

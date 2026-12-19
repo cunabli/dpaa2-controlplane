@@ -20,12 +20,13 @@ use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal
 use dpaa2_api::plan::dpdmux::MuxRefusal;
 use dpaa2_api::plan::dprc::{Attribution, OptionBit};
 use dpaa2_api::plan::dpsw::PortOverflow;
+use dpaa2_api::plan::rollback_exec::FailureDisposition;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::error::mapping::{
     BOARD_NOT_ACCESSIBLE, Code, Coded, Codes, HOST_NAMING_FAILED, OBJECT_NOT_FOUND,
 };
 use dpaa2_cli::error::refusal::{
-    self, BoardNotAccessible, Detailed, NameKept, ObjectNotFound, ReadNotSupported, Row,
+    self, BoardNotAccessible, Detailed, Halted, NameKept, ObjectNotFound, ReadNotSupported, Row,
 };
 use dpaa2_cli::error::report::Failure;
 use dpaa2_cli::report::Format;
@@ -464,6 +465,12 @@ fn run_samples() -> Vec<RunSample> {
         source: std::io::Error::from_raw_os_error(2),
     };
     out.push(sample(bind.code(), &bind));
+    let halted = Halted {
+        step: "creating the containers".to_owned(),
+        reason: "the container lacks the spawn permission".to_owned(),
+    };
+    let aborted = FailureDisposition::Aborted { prefix: Vec::new() };
+    out.push(sample(aborted.code(), &halted));
     out.extend(library_samples());
     out.extend(wrapped_samples());
     out.extend(disruption_samples());
@@ -617,7 +624,7 @@ fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
     let expected = [
         "E0002", "E0003", "E0005", "E0100", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201",
         "E0202", "E0203", "E0204", "E0300", "E0301", "E0401", "E0402", "E0404", "E0410", "E0411",
-        "E0413", "E0414", "E0415", "E0416", "E0503", "E0504", "E0505",
+        "E0413", "E0414", "E0415", "E0416", "E0502", "E0503", "E0504", "E0505",
     ];
     assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
 }
@@ -644,6 +651,7 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "dprc.7 is not held by dprc.1",
             "dpseci.0 could not be read: opening /dev/dprc.1 failed: Permission denied",
             "the host refused the read or write: No such file or directory",
+            "while creating the containers: the container lacks the spawn permission",
             "the host refused the read or write: Permission denied",
             "the command failed: udevadm trigger for eth1 did not succeed",
             "port eth0 names tenant router, which is not declared",

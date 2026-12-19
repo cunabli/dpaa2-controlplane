@@ -16,4 +16,4 @@ package error
 }
 
 // Keyed by code, so a code cannot be written twice.
-[Code=_]: #Entry & {code: Code}
+[Code=(=~"^E")]: #Entry & {code: Code}

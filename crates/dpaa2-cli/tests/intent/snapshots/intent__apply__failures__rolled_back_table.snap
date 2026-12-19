@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/apply/failures.rs
 expression: stderr
 ---
-error[E0501]: run-rolled-back: the container lacks the spawn permission
+error[E0501]: run-rolled-back: while creating the containers: the container lacks the spawn permission
   object: router
 undone: 3
   ACTION   OBJECT  PEER     IN

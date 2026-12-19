@@ -523,22 +523,42 @@
         "detail": "{object} could not be read: {reason}",
         "explanation": "The tool reads the board through the device of the root container,\nand some facts of an object through the device of the container\nthat holds it, and that read did not happen. The device is\nmissing, the caller may not open it, or the kernel does not allow\nthat command.\n\nThe board gives those facts through that device only, so the tool\ncannot show the object in full, and cannot run a command at all\nwhen the root container's device does not open. It shows nothing\nrather than a report with facts left out.\n\nNothing was read and the board is unchanged. The message names the\nobject or the device and carries the reason the read did not\nhappen."
     },
+    "steps": {
+        "pool-grow": "growing the root container's object pools",
+        "ports": "setting up the ports",
+        "containers": "creating the containers",
+        "population": "creating the objects inside each container",
+        "links": "connecting the links",
+        "switches": "setting up the switches",
+        "demuxes": "setting up the demuxes of the shared uplinks",
+        "container-prune": "removing the containers the intent no longer declares",
+        "demux-prune": "removing the demuxes the intent no longer declares",
+        "switch-prune": "removing the switches the intent no longer declares",
+        "root-dpni-prune": "removing the root network interfaces the intent no longer declares",
+        "pool-shrink": "shrinking the root container's object pools",
+        "pool-read": "reading the root container's object pools",
+        "population-read": "reading the objects inside each container",
+        "observe": "reading the board after the run"
+    },
     "E0500": {
         "code": "E0500",
         "name": "mid-run-overcommit",
         "summary": "The board ran out of a resource during the run, after the budget check had passed.",
+        "detail": "while {step}: {reason}",
         "explanation": "While the run was acting, the firmware refused a command for lack of\nresources, although the budget check before the run had passed.\n\nThe budget check reads the board before the run acts. The firmware's\nstatus does not say which budget ran out, nor what took it. When the\ncommand portal carried the command, the no-resources status is\ninferred from the error number rather than read.\n\nThe run then applied its failure policy. After a rollback, applying\nagain is refused until headroom returns."
     },
     "E0501": {
         "code": "E0501",
         "name": "run-rolled-back",
         "summary": "A command failed while the run was acting, and the run undid what it had done.",
+        "detail": "while {step}: {reason}",
         "explanation": "A command failed part way through the run, and the run's failure\npolicy was to roll back, which is the default.\n\nThe run records each change as it makes it, and a rollback undoes\nthem in reverse order. Some changes cannot be undone without a\nreboot; an undo that fails is reported and not retried.\n\nThe board is left with every change undone except those listed as\nnot reversed and as needing a reboot; the next run judges the board\nafresh. The message carries the failure that started the rollback."
     },
     "E0502": {
         "code": "E0502",
         "name": "run-aborted",
         "summary": "A command failed while the run was acting, and the run stopped where it stood.",
+        "detail": "while {step}: {reason}",
         "explanation": "A command failed part way through the run, and the run's failure\npolicy was to stop.\n\nUnder that policy no undo is attempted.\n\nEvery change made before the failure stays on the board for the next\nrun to judge. The message carries the failure and lists the changes\nleft standing."
     },
     "E0503": {

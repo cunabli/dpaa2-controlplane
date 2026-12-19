@@ -25,9 +25,17 @@ pub struct Entry {
     pub explanation: String,
 }
 
-/// The catalogue keyed by code, parsed once. The file is the export the floor drift-checks;
-/// a unit test proves it parses, so the parse never fails at run time.
-static CATALOGUE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
+/// The entries keyed by code, and the plain words of each step of a run.
+#[derive(serde::Deserialize)]
+struct Catalogue {
+    steps: BTreeMap<String, String>,
+    #[serde(flatten)]
+    entries: BTreeMap<String, Entry>,
+}
+
+/// The catalogue, parsed once. The file is the export the floor drift-checks; a unit test
+/// proves it parses, so the parse never fails at run time.
+static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../api/gen/error.json"))
         .expect("the embedded error catalogue parses")
 });
@@ -35,12 +43,24 @@ static CATALOGUE: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
 /// The entry of `code`, if the catalogue holds it.
 #[must_use]
 pub fn lookup(code: &str) -> Option<&'static Entry> {
-    CATALOGUE.get(code)
+    CATALOGUE.entries.get(code)
 }
 
 /// Every entry, in code order.
 pub fn entries() -> impl Iterator<Item = &'static Entry> {
-    CATALOGUE.values()
+    CATALOGUE.entries.values()
+}
+
+/// The plain words of the run step `key`, if the catalogue holds it (nested-cli task 6.3.4).
+#[must_use]
+pub fn step(key: &str) -> Option<&'static str> {
+    CATALOGUE.steps.get(key).map(String::as_str)
+}
+
+/// Every run step's key, in order.
+#[cfg(test)]
+pub(crate) fn steps() -> impl Iterator<Item = &'static str> {
+    CATALOGUE.steps.keys().map(String::as_str)
 }
 
 /// The table form is the code and name, the summary, then the explanation.

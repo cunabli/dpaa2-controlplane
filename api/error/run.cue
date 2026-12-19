@@ -1,9 +1,31 @@
 // E05xx (E0500-E0599): mid-run failure and rollback.
 package error
 
+// What each step of a run does, in plain words, keyed by step; the {step} slot of a mid-run
+// failure's detail takes them.
+steps: [=~"^[a-z]+(-[a-z]+)*$"]: =~"^[ -~]+$"
+steps: {
+	"pool-grow":       "growing the root container's object pools"
+	"ports":           "setting up the ports"
+	"containers":      "creating the containers"
+	"population":      "creating the objects inside each container"
+	"links":           "connecting the links"
+	"switches":        "setting up the switches"
+	"demuxes":         "setting up the demuxes of the shared uplinks"
+	"container-prune": "removing the containers the intent no longer declares"
+	"demux-prune":     "removing the demuxes the intent no longer declares"
+	"switch-prune":    "removing the switches the intent no longer declares"
+	"root-dpni-prune": "removing the root network interfaces the intent no longer declares"
+	"pool-shrink":     "shrinking the root container's object pools"
+	"pool-read":       "reading the root container's object pools"
+	"population-read": "reading the objects inside each container"
+	"observe":         "reading the board after the run"
+}
+
 E0500: {
 	name:    "mid-run-overcommit"
 	summary: "The board ran out of a resource during the run, after the budget check had passed."
+	detail:  "while {step}: {reason}"
 	explanation: """
 		While the run was acting, the firmware refused a command for lack of
 		resources, although the budget check before the run had passed.
@@ -21,6 +43,7 @@ E0500: {
 E0501: {
 	name:    "run-rolled-back"
 	summary: "A command failed while the run was acting, and the run undid what it had done."
+	detail:  "while {step}: {reason}"
 	explanation: """
 		A command failed part way through the run, and the run's failure
 		policy was to roll back, which is the default.
@@ -38,6 +61,7 @@ E0501: {
 E0502: {
 	name:    "run-aborted"
 	summary: "A command failed while the run was acting, and the run stopped where it stood."
+	detail:  "while {step}: {reason}"
 	explanation: """
 		A command failed part way through the run, and the run's failure
 		policy was to stop.

@@ -36,7 +36,8 @@ fn a_rollback_names_what_it_undid_and_what_remains() {
     assert_eq!(stdout, "");
     assert!(
         stderr.starts_with(
-            "error[E0501]: run-rolled-back: the container lacks the spawn permission\n"
+            "error[E0501]: run-rolled-back: while creating the containers: the container lacks \
+             the spawn permission\n"
         ),
         "{stderr}"
     );
@@ -88,8 +89,9 @@ fn a_failed_child_bind_names_the_container_and_the_reason() {
     assert_eq!(code, Exit::Failed);
     assert!(
         stderr.starts_with(
-            "error[E0501]: run-rolled-back: the host refused the read or write: the device \
-             did not appear within 5 seconds\n  object: dprc.2\n"
+            "error[E0501]: run-rolled-back: while creating the objects inside each container: \
+             the host refused the read or write: the device did not appear within 5 seconds\n  \
+             object: dprc.2\n"
         ),
         "{stderr}"
     );
@@ -132,8 +134,8 @@ fn an_overcommit_is_named_apart_from_its_rollback() {
     assert_eq!(code, Exit::Failed);
     assert!(
         stderr.starts_with(
-            "error[E0500]: mid-run-overcommit: The board's Management Complex refused a command \
-             with a status.\n"
+            "error[E0500]: mid-run-overcommit: while growing the root container's object pools: \
+             the board's Management Complex refused a command with a status\n"
         ),
         "{stderr}"
     );
@@ -147,6 +149,27 @@ fn an_overcommit_is_named_apart_from_its_rollback() {
     let document = json(&stdout);
     assert_eq!(document["errors"][0]["firmware_status"], 8);
     assert_eq!(document["undone"], serde_json::json!([]));
+}
+
+/// The board refuses the second dpbp create: the report names the step the run was in, in plain
+/// words, in the table's detail and in the JSON's detail and step (nested-cli task 6.3.4).
+#[test]
+fn a_mid_run_failure_names_its_step() {
+    let failing = || Kept::new(fresh().with_global_pool(Family::Dpbp, 1));
+    let (code, _, stderr) = apply(&failing(), "table", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    let step = "growing the root container's object pools";
+    assert!(
+        stderr.starts_with(&format!("error[E0500]: mid-run-overcommit: while {step}: ")),
+        "{stderr}"
+    );
+    let (_, stdout, _) = apply(&failing(), "json", ONE_PORT, DISRUPTIVE);
+    let document = json(&stdout);
+    assert_eq!(document["errors"][0]["step"], "pool-grow");
+    assert_eq!(
+        document["errors"][0]["detail"],
+        format!("while {step}: the board's Management Complex refused a command with a status")
+    );
 }
 
 #[test]

@@ -47,6 +47,9 @@ import "cunabli.dev/dpaa2/api/error"
 	object: string | null
 	// The raw firmware status, when the firmware refused.
 	firmware_status: int & >=0 & <=255 | null
+	// The step the run was in when a command failed while acting: a key of the
+	// catalogue's steps, permanent once shipped.
+	step?: or([for key, _ in error.steps {key}])
 }
 
 // The commands exchanged with the Management Complex during one invocation, as

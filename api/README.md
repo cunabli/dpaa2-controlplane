@@ -129,6 +129,11 @@ the entry of a code.
 - `error/<class>.cue` — the entries, one file per class (see the table
   below), all in package `error`: `tool.cue`, `intent.cue`, `capacity.cue`,
   `consent.cue`, `board.cue`, `run.cue`.
+- `error/run.cue` also holds `steps`: each step of a run, keyed by lower-case
+  words joined by dashes, with what it does in plain words. A mid-run
+  failure's detail names its step with the words, and the JSON report
+  carries the key under `step`. A key, like a code's name, is permanent
+  once shipped; its words may be reworded.
 - `gen/error.json` — the export of the whole package; the binary embeds it.
   It is committed, and the check fails when it differs from a fresh export.
 - `error/published.txt` — every shipped code, one `CODE name` line each,

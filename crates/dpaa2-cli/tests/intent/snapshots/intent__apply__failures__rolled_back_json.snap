@@ -9,9 +9,10 @@ expression: stdout
     {
       "code": "E0501",
       "name": "run-rolled-back",
-      "detail": "the container lacks the spawn permission",
+      "detail": "while creating the containers: the container lacks the spawn permission",
       "object": "router",
-      "firmware_status": null
+      "firmware_status": null,
+      "step": "containers"
     }
   ],
   "undone": [

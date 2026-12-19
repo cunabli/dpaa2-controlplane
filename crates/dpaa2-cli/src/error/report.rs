@@ -10,7 +10,7 @@ use dpaa2_api::intent::refuse::Refusal;
 
 use super::exit::Exit;
 use super::mapping::{Code, Coded, UNCLASSIFIED};
-use super::refusal::{self, Detailed};
+use super::refusal::{self, Detailed, Halted};
 use crate::report::color::{self, Tone};
 use crate::report::journal::Unwind;
 use crate::report::table::{self, printable};
@@ -24,6 +24,9 @@ pub struct Reason {
     detail: String,
     object: Option<String>,
     firmware_status: Option<u8>,
+    /// What the run was doing when the failure happened, for a failure while acting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<String>,
 }
 
 impl Reason {
@@ -36,6 +39,7 @@ impl Reason {
             detail: detail.to_string(),
             object: None,
             firmware_status: None,
+            step: None,
         }
     }
 
@@ -46,6 +50,35 @@ impl Reason {
             code,
             name: code.entry().title.as_str(),
             ..self
+        }
+    }
+
+    /// The same reason under `code`, raised while the run was in the step `key`: the code's
+    /// detail names the step in its `words` and carries the reason's own sentence. A summary,
+    /// a whole sentence, is embedded with a lower-case first letter and no closing period.
+    #[must_use]
+    pub fn during(mut self, code: Code, key: &str, words: &str) -> Self {
+        let mut reason = std::mem::take(&mut self.detail);
+        if reason == self.code.entry().summary {
+            if reason.ends_with('.') {
+                reason.pop();
+            }
+            if let Some(first) = reason.get_mut(..1) {
+                first.make_ascii_lowercase();
+            }
+        }
+        let halted = Halted {
+            step: words.to_owned(),
+            reason,
+        };
+        let detail = match refusal::detailed(code, &halted) {
+            Some((detail, _)) => detail,
+            None => halted.reason,
+        };
+        Self {
+            detail,
+            step: Some(key.to_owned()),
+            ..self.coded(code)
         }
     }
 
@@ -255,6 +288,7 @@ mod tests {
     use dpaa2_api::families::{dpseci, dpsw};
     use dpaa2_api::plan::dprc::{Attribution, OptionBit};
     use dpaa2_api::plan::dpsw::PortOverflow;
+    use dpaa2_api::plan::rollback_exec::FailureDisposition;
 
     use super::{ErrorReport, Failure, Reason};
     use crate::error::exit::Exit;
@@ -439,6 +473,35 @@ mod tests {
             assert_eq!(reason.detail, expected, "{}", error.name());
             assert_ne!(reason.detail, error.to_string(), "{}", error.name());
         }
+    }
+
+    // A summary loses its capital and period inside the detail; a detail passes unchanged
+    // (nested-cli task 6.3.4).
+    #[test]
+    fn a_reason_during_a_step_embeds_its_sentence() {
+        let aborted = FailureDisposition::Aborted { prefix: Vec::new() }.code();
+        let summary = Reason::from(&Error::McStatus { status: 0x4 }).during(
+            aborted,
+            "pool-grow",
+            "growing the pools",
+        );
+        assert_eq!(
+            summary.detail,
+            "while growing the pools: the board's Management Complex refused a command with a \
+             status"
+        );
+        assert_eq!(summary.code, aborted);
+        assert_eq!(summary.step.as_deref(), Some("pool-grow"));
+        assert_eq!(summary.firmware_status, Some(4));
+        let detail = Reason::from(&Error::Backend("udevadm did not succeed".into())).during(
+            aborted,
+            "ports",
+            "setting up the ports",
+        );
+        assert_eq!(
+            detail.detail,
+            "while setting up the ports: the command failed: udevadm did not succeed"
+        );
     }
 
     #[test]

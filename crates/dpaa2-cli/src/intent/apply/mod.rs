@@ -21,7 +21,7 @@ use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome
 use dpaa2_trace::CaptureSource;
 
 pub(crate) use self::passes::{AfterConverged, Converged};
-use self::passes::Run;
+use self::passes::{Run, Step};
 use super::{
     CompileWarning, Convergence, PortFace, UnknownCeiling, compile_warning, unknown_ceilings,
 };
@@ -118,7 +118,11 @@ pub(crate) fn converge_with<P: BoardProvider>(
         Run::Refused { failure, standing } | Run::Late { failure, standing } => {
             Err(failure.acted(Unwind::standing(&standing, root)))
         }
-        Run::Failed { error, disposition } => Err(failed(&error, &disposition, root)),
+        Run::Failed {
+            step,
+            error,
+            disposition,
+        } => Err(failed(step, &error, &disposition, root)),
     }
 }
 
@@ -148,15 +152,17 @@ impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
 }
 
 /// The failure while acting: an overcommit by its own code, any other failure by the policy
-/// that ran; in the error's own words.
-fn failed(error: &Error, disposition: &FailureDisposition, root: &str) -> Failure {
+/// that ran; in the error's own words, after the step it happened in.
+fn failed(step: Step, error: &Error, disposition: &FailureDisposition, root: &str) -> Failure {
     let overcommit = code_while_acting(error);
     let code = if overcommit == error.code() {
         disposition.code()
     } else {
         overcommit
     };
-    Failure::while_acting(ErrorReport::from(Reason::from(error).coded(code)))
+    Failure::while_acting(ErrorReport::from(
+        Reason::from(error).during(code, step.key(), step.words()),
+    ))
         .acted(Unwind::of(disposition, root))
 }
 
