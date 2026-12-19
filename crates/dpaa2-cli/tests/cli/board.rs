@@ -7,7 +7,6 @@ use dpaa2_cli::error::exit::Exit;
 use crate::common::board::ONE_PORT;
 use crate::common::{intent_file, run_on};
 use crate::help::all_pages;
-use crate::layout::FLAT;
 
 /// The commands that never seat the board.
 const BOARD_FREE: [&str; 2] = ["intent check", "mc backend"];
@@ -15,12 +14,12 @@ const BOARD_FREE: [&str; 2] = ["intent check", "mc backend"];
 /// A root whose device no board carries, so nothing past the failed open can happen.
 const ROOT: &str = "dprc.4094";
 
-/// Every command in the tree that has no command below it, flat commands aside, as its words.
+/// Every command in the tree that has no command below it, as its words.
 fn leaves() -> Vec<String> {
     let paths: Vec<String> = all_pages().into_iter().map(|(path, _)| path).collect();
     paths
         .iter()
-        .filter(|path| *path != "root" && !FLAT.contains(&path.as_str()))
+        .filter(|path| *path != "root")
         .filter(|path| {
             let parent = format!("{path}__");
             !paths.iter().any(|other| other.starts_with(&parent))

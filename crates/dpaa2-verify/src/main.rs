@@ -34,8 +34,10 @@ enum ClassArg {
     TrafficBearing,
 }
 
-/// The `--southbound` forcing of a drive run (mc-portal-backend design D8, D16):
-/// the dpaa2-tools 5.5 spelling, plus `portal` for the campaign's forced leg.
+/// The harness's own `--southbound` forcing of a drive run
+/// (mc-portal-backend design D8, D16). The harness drives the backends in process and
+/// never hands it to dpaa2ctl; `ledger` and `restool` route as dpaa2ctl's `--backend auto`
+/// and `--backend restool` do, and `portal` is the harness-only forced leg.
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum SouthboundArg {
     /// Each family rides the backend the migration ledger defaults it to.
@@ -1699,7 +1701,7 @@ fn run_diff_plan(plan_path: &Path, args: &DiffArgs) -> Result<ExitCode, String> 
 /// The `diff --plan` arm for a read-only fit-check plan (design D12; ADR-0003):
 /// judge each step's captured exit against its declared shape, print the
 /// same per-step report the batch arm does, write `verdict.json` and
-/// upsert the index. An `any` step (the `status` drift report) prints as
+/// upsert the index. An `any` step (the `intent status` drift report) prints as
 /// unjudged — its nonzero exit is evidence for dispositioning, not a
 /// failure.
 fn run_diff_fit(plan_text: &str, results: &Path, args: &DiffArgs) -> Result<ExitCode, String> {

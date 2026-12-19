@@ -3,7 +3,7 @@
 //! The board milestone is one read-only sitting (design D12; ADR-0003): it re-runs
 //! the fit check against a live census — the container listing, the pool
 //! ceilings, a DPL reconstruction, `dpmac info` on the lifecycle-safe
-//! ports — and the shipped `dpaa2ctl dry-run`/`status` on the reference
+//! ports — and the shipped `dpaa2ctl intent plan`/`intent status` on the reference
 //! intent, and captures everything for offline diffing. No object is
 //! created, moved, destroyed or labelled.
 //!
@@ -57,7 +57,7 @@ pub struct FitStep {
     pub label: String,
     /// The prose expectation, kept beside the step for dispositioning.
     pub expect: String,
-    /// The exit shape the step is judged by (`judge_exit`); a `status`
+    /// The exit shape the step is judged by (`judge_exit`); an `intent status`
     /// step declares `any`, so a nonzero exit is drift evidence, never a
     /// failure.
     pub exit: ExitShape,
@@ -145,7 +145,7 @@ fn preamble(id: &str, probes_file: &str) -> String {
 # Read-only fit check (design D12; ADR-0003 §2): every command below only
 # reads the board — the container census, the pool ceilings, a DPL
 # reconstruction, dpmac info on the lifecycle-safe ports, and the shipped
-# dpaa2ctl dry-run/status on the reference intent. NOTHING is created,
+# dpaa2ctl intent plan/status on the reference intent. NOTHING is created,
 # moved, destroyed or labelled, so there is NO teardown trap: this sitting
 # is idempotent and safe to re-run as-is. Results are captured under the
 # results directory for offline diffing and dispositioning:
@@ -179,7 +179,7 @@ if [ -z "${{DPAA2CTL:-}}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -330,7 +330,7 @@ mod tests {
       "class": "lifecycle",
       "steps": [
         {"label":"census","expect":"the containers","cmd":["restool","dprc","list"],"exit":"zero"},
-        {"label":"drift","expect":"nonzero means drift, evidence not failure","cmd":["dpaa2ctl","status"],"exit":"any"}
+        {"label":"drift","expect":"nonzero means drift, evidence not failure","cmd":["dpaa2ctl","intent","status"],"exit":"any"}
       ]
     }"#;
 
@@ -363,7 +363,7 @@ mod tests {
         // with the exact build command when nothing is built (design D12; ADR-0003).
         assert!(s.contains("target/release/dpaa2ctl"), "{s}");
         assert!(s.contains("target/debug/dpaa2ctl"), "{s}");
-        assert!(s.contains("cargo build -p dpaa2-tools"), "{s}");
+        assert!(s.contains("cargo build -p dpaa2-cli"), "{s}");
         // The resolved binary's provenance is captured for the evidence.
         assert!(s.contains(r#"> "$RESULTS/dpaa2ctl-provenance.txt""#), "{s}");
         // PASS/FAIL rendering per step, keyed on the declared exit shape.
@@ -371,7 +371,7 @@ mod tests {
         assert!(s.contains("expect_any 1 \"drift\""), "{s}");
         // A dpaa2ctl step runs the resolved binary; a restool step stays
         // bare (the system tool, run as root).
-        assert!(s.contains(r#"run 1 "$DPAA2CTL" status"#), "{s}");
+        assert!(s.contains(r#"run 1 "$DPAA2CTL" intent status"#), "{s}");
         assert!(s.contains("run 0 restool dprc list"), "{s}");
         assert!(!s.contains("run 1 dpaa2ctl "), "{s}");
         // Nothing is created, so there is no teardown trap and no mutating

@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/converged.rs
+expression: stdout
+---
+apply: converged
+backend: auto
+allow: disruptive
+on_failure: rollback
+changes: none
+ports: none
+prune: 1
+  OBJECT  KIND       DISPOSITION
+  dprc.3  candidate  destroy
+clean_on_reboot: none

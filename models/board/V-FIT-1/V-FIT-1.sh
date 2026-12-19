@@ -5,7 +5,7 @@
 # Read-only fit check (design D12; ADR-0003 §2): every command below only
 # reads the board — the container census, the pool ceilings, a DPL
 # reconstruction, dpmac info on the lifecycle-safe ports, and the shipped
-# dpaa2ctl dry-run/status on the reference intent. NOTHING is created,
+# dpaa2ctl intent plan/status on the reference intent. NOTHING is created,
 # moved, destroyed or labelled, so there is NO teardown trap: this sitting
 # is idempotent and safe to re-run as-is. Results are captured under the
 # results directory for offline diffing and dispositioning:
@@ -39,7 +39,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -131,12 +131,12 @@ expect_zero 8 "dpmac.10 info"
 
 # step 9: shipped compiler dry-run on the reference intent
 # expect: zero exit; the shipped read then compile then reconcile path over the reference intent (design D12; ADR-0003 — the diff exercises the shipped code path). Capture the whole plan with its provenance trees and the plan-only report
-run 9 "$DPAA2CTL" --config models/intent/scenarios/reference.toml dry-run
+run 9 "$DPAA2CTL" --config models/intent/scenarios/reference.toml intent plan
 expect_zero 9 "shipped compiler dry-run on the reference intent"
 
 # step 10: shipped compiler status on the reference intent
 # expect: exit any; the machine drift report. A nonzero exit means the board diverges from intent and is EVIDENCE for 4.2's dispositioning (design D12; ADR-0003 open questions), never a script failure
-run 10 "$DPAA2CTL" --config models/intent/scenarios/reference.toml status
+run 10 "$DPAA2CTL" --config models/intent/scenarios/reference.toml intent status
 expect_any 10 "shipped compiler status on the reference intent"
 
 save_dmesg

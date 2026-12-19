@@ -1,9 +1,8 @@
 //! The passes of a run, in the order the engine takes them, and what the run comes to
 //! (nested-cli task 3.3).
 //!
-//! Each pass is the same engine entry, in the same order and under the same recording and
-//! failure policy, as the flat `ensure` it replaces; only the host `.link` step is left out
-//! (nested-cli design D13).
+//! Each pass is one engine entry, taken under the run's recording and failure policy; the host
+//! `.link` step is left to `systemd service apply` (nested-cli design D13).
 
 use std::cell::RefCell;
 use std::path::Path;

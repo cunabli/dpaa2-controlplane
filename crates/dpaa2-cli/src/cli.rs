@@ -9,7 +9,7 @@ use clap::{ArgAction, Args, Parser, ValueEnum};
 use crate::error::catalogue::{self, Entry};
 use crate::report::Format;
 use crate::report::color::ColorChoice;
-use crate::{flat, intent, mc, object, systemd};
+use crate::{intent, mc, object, systemd};
 
 // Declarative DPAA2 (DPNI↔DPMAC) provisioning for the LX2160A.
 #[derive(Parser, Debug)]
@@ -41,9 +41,6 @@ const STYLES: Styles = Styles::plain()
     .invalid(AnsiColor::Yellow.on_default());
 
 crate::commands::commands! {
-    // The flat commands; this row goes at nested-cli task 5.9.
-    #[command(flatten)]
-    Flat => flat,
     #[command(about = "Act through the declared intent.")]
     Intent => intent,
     #[command(about = "Act on one Management Complex object directly.")]

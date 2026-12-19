@@ -18,7 +18,7 @@ failed run self-heals on the next one and interface names never drift from inten
 
 - **Intent in, convergence out.** `topology.toml` declares network constructs — tenants
   (a dataplane with a core budget), ports keyed by their stable DPMAC anchor, links,
-  fabrics, crypto engines — never MC object counts; `dpaa2ctl ensure` compiles that
+  fabrics, crypto engines — never MC object counts; `dpaa2ctl intent apply` compiles that
   intent into the full object plan and drives the board toward it, safe to re-run.
 - **Identity by connection edge, not index.** A managed interface is matched by its
   DPMAC edge, so an MC-reassigned DPNI index across reboots still resolves correctly.
@@ -32,7 +32,7 @@ failed run self-heals on the next one and interface names never drift from inten
 
 A `topology.toml` states capacity and who consumes it — never a dpio, dpbp, dpcon,
 dpmcp, queue, or worker count. The compiler derives every MC object and size, and
-`dpaa2ctl dry-run` prints each one with the rule and construct it came from.
+`dpaa2ctl intent plan` prints each one with the rule and construct it came from.
 
 ```toml
 [intent]
@@ -88,7 +88,8 @@ vocabulary, its derived quantities, and its refusals are
 | `dpaa2-mc` | Southbound adapter over `restool` and the kernel primitives; owns all policy. |
 | `dpaa2-hal` | Typed, policy-free primitives for the kernel interfaces (fsl-mc sysfs today; VFIO, netlink, ioctl portal as they are consumed). |
 | `dpaa2-config` | Northbound `topology.toml` frontend. |
-| `dpaa2-tools` | The `dpaa2ctl` binary: the imperative shell and stable-naming stage. |
+| `dpaa2-tools` | The engine library: the imperative shell and stable-naming stage. |
+| `dpaa2-cli` | The `dpaa2ctl` binary: the command tree and its reports. |
 | `dpaa2-verify` | Model-based-test harness: board suites (`board/`) and offline trace oracles (`intent/`). |
 
 ## Documentation
@@ -117,7 +118,7 @@ DHCP-configured 25G interface). Interfaces and file formats may change before 1.
 The provisioning binary is `dpaa2ctl`. For an ad-hoc build:
 
 ```sh
-cargo install dpaa2-tools     # or: cargo build --release
+cargo install dpaa2-cli       # or: cargo build --release
 ```
 
 For a full on-board install (binary + systemd unit + udev trigger + example config),

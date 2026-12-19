@@ -170,3 +170,20 @@ fn the_backend_line_names_a_forced_backend() {
     let routes = document["routes"].as_array().unwrap();
     assert!(routes.iter().all(|route| route["backend"] == "restool"));
 }
+
+#[test]
+fn an_undeclared_container_is_destroyed_under_prune_and_the_disruptive_allowance() {
+    let options = options_from_permissions(&dprc_default_options());
+    let prune = ["--prune", "--allow", "disruptive"];
+    for format in ["table", "json"] {
+        let board =
+            Kept::new(fresh().with_container(DprcId::new(3), container_with("old", options)));
+        let (code, stdout, stderr) = apply(&board, format, "", &prune);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{stderr}");
+        assert!(board.0.observe_container(DprcId::new(3)).unwrap().is_none());
+        if format == "table" {
+            assert_eq!(row(&stdout, "dprc.3"), "dprc.3 candidate destroy");
+        }
+        snapshot!(format!("pruned_{format}"), stdout);
+    }
+}

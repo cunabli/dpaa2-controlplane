@@ -4,17 +4,12 @@
 use std::fs;
 use std::path::Path;
 
-// The flat commands' snapshots are not held to it; this exemption goes at nested-cli task 5.9.
-const EXEMPT: &str = "flat";
-
 /// The snapshot files under `directory`: `.snap`, `.stdout` and `.stderr`.
 fn snapshots(directory: &Path, out: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            if path.file_name().unwrap() != EXEMPT {
-                snapshots(&path, out);
-            }
+            snapshots(&path, out);
         } else if path.extension().is_some_and(|extension| {
             ["snap", "stdout", "stderr"].contains(&extension.to_str().unwrap())
         }) {

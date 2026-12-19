@@ -7,11 +7,13 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Ceiling;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::pool_lifecycle::RawDriver;
+use dpaa2_api::intent::compiled::dprc_default_options;
+use dpaa2_api::plan::dprc::options_from_permissions;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::engine;
 
-use super::super::plan::{compiled, disruptive};
+use super::super::plan::{compiled, container_with, disruptive};
 use super::board::Kept;
 use super::{ONE_PORT, ROUTER, apply, fresh, json, seed, with_ports};
 
@@ -131,4 +133,24 @@ fn a_pending_rebind_is_refused_without_the_disruptive_allowance() {
     ];
     let (_, stdout, _) = crate::common::run_on(&arguments, board.clone());
     assert_eq!(json(&stdout)["pending_rebind"], serde_json::json!([]));
+}
+
+#[test]
+fn prune_without_the_disruptive_allowance_is_refused_and_destroys_nothing() {
+    let options = options_from_permissions(&dprc_default_options());
+    let board = Kept::new(fresh().with_container(DprcId::new(3), container_with("old", options)));
+    let containers = board.0.observe_containers().unwrap();
+    let topology = board.0.observe().unwrap();
+    let (code, stdout, stderr) = apply(&board, "table", "", &["--prune"]);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""), "{stderr}");
+    assert!(!stderr.contains("undone"), "{stderr}");
+    // The engine's log line carries a timestamp, so the snapshot starts at the coded report.
+    let report = &stderr[stderr.find("error[").unwrap()..];
+    snapshot!("prune_refused_table", report);
+    let (code, stdout, _) = apply(&board, "json", "", &["--prune"]);
+    assert_eq!(code, Exit::Refused);
+    assert!(json(&stdout).get("undone").is_none(), "{stdout}");
+    snapshot!("prune_refused_json", stdout);
+    assert_eq!(board.0.observe_containers().unwrap(), containers);
+    assert_eq!(board.0.observe().unwrap(), topology);
 }

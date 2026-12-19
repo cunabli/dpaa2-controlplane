@@ -1,0 +1,24 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0136",
+      "name": "consumer-listed-twice",
+      "detail": "shared uplink 'up0': consumer 'kernel' is listed more than once.",
+      "object": "shared uplink 'up0'",
+      "firmware_status": null
+    },
+    {
+      "code": "E0137",
+      "name": "too-many-consumers",
+      "detail": "shared uplink 'up0': 65536 consumers, above the 65535 a demux can have.",
+      "object": "shared uplink 'up0'",
+      "firmware_status": null
+    }
+  ]
+}

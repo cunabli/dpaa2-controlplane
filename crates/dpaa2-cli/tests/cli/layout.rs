@@ -4,9 +4,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-// The flat commands have no module at their path; this list goes at nested-cli task 5.9.
-pub(crate) const FLAT: [&str; 5] = ["scan", "ensure", "wait-ready", "status", "dry-run"];
-
 const PARENTS: [&str; 4] = ["intent", "object", "mc", "systemd"];
 
 fn source() -> PathBuf {
@@ -18,9 +15,6 @@ fn missing_modules(command: &clap::Command, path: &[String], source: &Path) -> V
     let mut missing = Vec::new();
     for child in command.get_subcommands() {
         let name = child.get_name();
-        if path.is_empty() && FLAT.contains(&name) {
-            continue;
-        }
         // A family's verbs live in its one module under `object/families/` (nested-cli design D17).
         if path == ["object"] {
             if !source
@@ -160,7 +154,6 @@ fn commands_do_not_reach_into_each_other() {
 #[test]
 fn the_module_walk_names_a_command_without_a_module() {
     let tree = clap::Command::new("dpaa2ctl")
-        .subcommand(clap::Command::new("scan"))
         .subcommand(clap::Command::new("mc").subcommand(clap::Command::new("no-such-command")))
         .subcommand(
             clap::Command::new("object")

@@ -13,8 +13,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The lint's recorded reach, by suite name. A preflighted suite landing or leaving moves the
-/// discovered set; this pin is then bumped deliberately, never silently.
-const REACH: [&str; 4] = ["V-HAL-1", "V-ROLLBACK-1", "V-TIERC-S1-1", "V-TIERC-S2-1"];
+/// discovered set; this pin is then bumped deliberately, never silently. V-HAL-1 and V-ROLLBACK-1
+/// left it at nested-cli task 5.9: their committed scripts call dpaa2ctl commands that no longer
+/// exist, and they are rewritten at their next sitting.
+const REACH: [&str; 2] = ["V-TIERC-S1-1", "V-TIERC-S2-1"];
 
 /// The recorded vacuity ruling of each tier-C family, naming its non-vacuous observable
 /// (tier-c-families mbt-harness requirement "Tier-C vacuity rulings precede the sittings"). A
