@@ -1,6 +1,7 @@
 ## 1. Mutating dispatch
 
-- [ ] 1.1 Add the nine mutating verb traits, the generic call-then-read-back dispatch with the three exit outcomes, the mutating columns of the family table and their table-against-library test; settle the design's open questions from the code and record the answers (design D1, D2, D5)
+- [ ] 1.1 Add the nine mutating verb traits, the generic call-then-read-back dispatch with the three exit outcomes, the mutating columns of the family table and their table-against-library test; settle the design's open questions from the code and record the answers; a test fails when an attribute option of an object verb has no equally named report key (design D1, D2, D5)
+- [ ] 1.1.1 A failure partway through a run names the act and the object it was acting on: the library carries the attempted act on its error or on the recording of the run, so the frontend can say which create, connect or config failed (a stated library exception to presentation only)
 - [ ] 1.2 Add the `dprc` verbs: `create`, `destroy`, `assign`, `unassign`, `config` (label, locked), `bind --driver kernel|vfio`, `unbind`; the help sentence of `object` (design D3, D4)
 
 ## 2. Network interfaces
@@ -19,5 +20,6 @@
 
 ## 4. Close-out
 
-- [ ] 4.1 Bring the docs up to date: README plumbing examples as `trycmd` cases, the roadmap row status, the list of recorded gaps; file the scripted plumbing pass for the next board sitting as its own item; that sitting also re-sits V-DPSW-5 as rev 9 for the traffic and teardown checks (step 5b onward) the nested-cli sitting left unjudged when a kernel fault hung the board (docs/upstream/findings.md finding 52)
+- [ ] 4.1 Bring the docs up to date: README plumbing examples as `trycmd` cases, the roadmap row status, the list of recorded gaps; file the scripted plumbing pass for the next board sitting as its own item; that sitting also re-sits V-DPSW-5 as rev 9 for the traffic and teardown checks (step 5b onward) the nested-cli sitting left unjudged when a kernel fault hung the board (docs/upstream/findings.md finding 52); the rev 9 capture filter takes `dpaa2ctl` as well as `restool`, because on the portal backend `dpaa2ctl` issues the MC command itself and a restool-only filter sees nothing of it; a floor check pins the provisioning unit to its one `dpaa2ctl systemd service apply` command; the library's doc comments say plan and apply where they still say dry-run and ensure
+- [ ] 4.1.1 The scripted plumbing pass creates a `dpci`, a `dpdcei` and a `dpdmai` and reads each back with `object <family> show` on the board, banking the verdict: those reads ship unproven on hardware because no such object exists at boot
 - [ ] 4.2 Run the epic review for the change and resolve its findings as child tasks before archive; close the epic when the change is archived
