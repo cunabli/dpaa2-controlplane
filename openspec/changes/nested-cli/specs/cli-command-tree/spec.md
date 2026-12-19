@@ -178,3 +178,21 @@ written by hand.
 - **WHEN** the flat commands are removed at cutover
 - **THEN** no module holds the rendering or the dispatch of more than one
   command
+
+### Requirement: The binary reads its environment at one point and ships no test switch
+The binary SHALL read environment variables only in its entry point,
+which passes their values inward. A switch that exists only for a board
+test SHALL be compiled only under a non-default build feature; the
+default build SHALL neither read its variable nor carry its code. Such a
+switch SHALL refuse a malformed value through the catalogue and SHALL
+print through the tool's own diagnostics.
+
+#### Scenario: The default build has no test hold
+- **WHEN** the binary is built without the board-witness feature and the
+  hold variable is set
+- **THEN** the variable is ignored and no hold happens
+
+#### Scenario: The witness build refuses a malformed hold
+- **WHEN** the board-witness build runs with a hold value that is not a
+  whole number of seconds in range
+- **THEN** the command is refused before it sends anything to the board

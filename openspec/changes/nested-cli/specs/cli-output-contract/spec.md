@@ -124,3 +124,27 @@ the tree and fail on a match.
 #### Scenario: A reserved port is explained in plain words
 - **WHEN** a report explains why a port is reserved
 - **THEN** it says the port carries management traffic and cites no record
+
+### Requirement: Every sentence a person reads comes from the catalogue in one voice
+Every help text and every error sentence the binary prints SHALL come
+from the catalogue under `api/`, and no help text SHALL be written in the
+Rust source. One style rule, written once beside the catalogue, SHALL
+govern them: what a thing is for, in active voice and plain words, with
+no internal label and no markup. A command's or an option's `-h` line
+SHALL be one line of at most 60 characters; `--help` MAY add paragraphs.
+A library error SHALL print its catalogue sentence, never the library's
+own text; a firmware status SHALL travel only in the JSON report.
+
+#### Scenario: Help and catalogue match both ways
+- **WHEN** a test walks the command tree
+- **THEN** every command, option and positional has a catalogue entry,
+  and every entry names one that exists
+
+#### Scenario: A short help line stays short and plain
+- **WHEN** any `-h` line is longer than 60 characters or carries markup
+- **THEN** the help test fails naming the entry
+
+#### Scenario: A library error speaks in the catalogue's words
+- **WHEN** any library error is reported
+- **THEN** its sentence is the catalogue's, and no error number or
+  firmware status appears in it

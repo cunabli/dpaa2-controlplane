@@ -68,6 +68,11 @@ it failed while acting.
 - **WHEN** a run fails after acting and rolls back
 - **THEN** the exit code is 4 and the report lists the unwound actions
 
+#### Scenario: A mid-run failure names its step
+- **WHEN** `intent apply` fails partway through a run
+- **THEN** the error names the step the run was in, in plain words, and
+  the JSON report carries the step's key, which is permanent once shipped
+
 ### Requirement: A board the command cannot read fails the command
 Every command that needs the board SHALL fail before any act with the
 `board-not-accessible` code and exit 3 when the root container's device
