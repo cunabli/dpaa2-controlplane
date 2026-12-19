@@ -18,7 +18,7 @@ file_path=$(/usr/bin/jq -r '.tool_input.file_path // empty')
 [ -n "$file_path" ] || exit 0
 
 # Only paths inside this repo, and only crates/*.rs or models/*.qnt sources.
-repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+repo=$(sh "$(dirname "$0")/repo-root.sh")
 case "$file_path" in
   "$repo"/*) ;;
   *) exit 0 ;;

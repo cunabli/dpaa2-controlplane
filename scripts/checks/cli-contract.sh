@@ -21,7 +21,9 @@
 set -eu
 
 here=$(dirname "$0")
-root=$(git -C "$here" rev-parse --show-toplevel)
+root=$(sh "$here/repo-root.sh")
+# A hook or `rebase --exec` exports these; drop them so git finds the repo from the directory.
+unset GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_INDEX_FILE
 
 fail() {
   echo "FAIL: cli-contract: $*"

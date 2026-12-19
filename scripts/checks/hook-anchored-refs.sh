@@ -21,7 +21,7 @@ esac
 [ -f "$file_path" ] || exit 0
 
 # The Claude session also writes .md files outside this repo; never lint those.
-repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+repo=$(sh "$(dirname "$0")/repo-root.sh")
 case "$file_path" in
   "$repo"/*) ;;
   *) exit 0 ;;

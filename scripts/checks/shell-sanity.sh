@@ -17,7 +17,7 @@ max_pipes=3
 rc=0
 
 here=$(dirname "$0")
-root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || root=$(cd "$here/../.." && pwd)
+root=$(sh "$here/repo-root.sh")
 
 # The suite lints itself and the hooks. An absent glob expands to a missing
 # path, which the -f test drops.

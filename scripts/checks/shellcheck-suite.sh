@@ -11,7 +11,7 @@
 set -eu
 
 here=$(dirname "$0")
-root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || root=$(cd "$here/../.." && pwd)
+root=$(sh "$here/repo-root.sh")
 
 if command -v shellcheck >/dev/null 2>&1; then
   set -- shellcheck

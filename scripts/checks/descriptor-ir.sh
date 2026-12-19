@@ -29,7 +29,9 @@
 set -eu
 
 here=$(dirname "$0")
-root=$(git -C "$here" rev-parse --show-toplevel)
+root=$(sh "$here/repo-root.sh")
+# A hook or `rebase --exec` exports these; drop them so git finds the repo from the directory.
+unset GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_INDEX_FILE
 data="$root/data"
 
 fail() {
@@ -39,8 +41,11 @@ fail() {
 
 command -v python3 >/dev/null 2>&1 || fail "python3 not found"
 command -v cue >/dev/null 2>&1 || fail "cue not found on PATH"
-# RESTOOL_PATH names the restool source tree when the checkout is not its sibling (a git worktree).
-restool="${RESTOOL_PATH:-${root%/*/*}/src/restool}"
+# The restool tree sits beside the main checkout; a linked worktree finds that
+# checkout through the common git dir. RESTOOL_PATH overrides the default.
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$root/.git"
+main=${common%/.git}
+restool="${RESTOOL_PATH:-${main%/*/*}/src/restool}"
 [ -d "$restool/mc_v10" ] || fail "restool tree not found at $restool; set RESTOOL_PATH to the restool source tree (mc_census.py --evidence reads it)"
 
 cd "$data"

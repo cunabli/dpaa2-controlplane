@@ -22,8 +22,10 @@ comment-density.sh staged-diff lint, accepts --staged only
 leak-scan.sh staged-diff lint over the lines a commit adds (git diff --cached)
 test-lints.sh self-test of the source lints, run by hand when a lint changes
 test-commit-msg.sh self-test of commit-msg-check.sh, run by hand when it changes
+test-hook-env.sh self-test that the checks find their root under a git hook environment, run by hand when one changes
 hook-anchored-refs.sh Claude Code PostToolUse hook, reads the hook JSON on stdin
 hook-offload-tripwire.sh Claude Code hook, reads the hook JSON on stdin
+repo-root.sh helper that prints the checkout root for the other checks
 witness-mutations.sh mutation self-check over quint+cargo, run at review re-verdicts (bead dbl), too slow for the floor
 ALLOW
 )

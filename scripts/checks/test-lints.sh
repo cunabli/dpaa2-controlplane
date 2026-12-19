@@ -176,7 +176,7 @@ rm scripts/checks/quality-floor.sh scripts/checks/zz-orphan.sh
 # --- offload tripwire --------------------------------------------------------
 # The hook resolves the repo from its own location, so exercise it with paths
 # under the real repo (the files need not exist — the hook only inspects paths).
-repo=$(git -C "$checks" rev-parse --show-toplevel)
+repo=$(sh "$checks/repo-root.sh")
 
 out=$(printf '{"tool_input":{"file_path":"%s"}}' "$repo/crates/x/src/lib.rs" |
   sh "$checks/hook-offload-tripwire.sh" 2>&1) && rc=0 || rc=$?
