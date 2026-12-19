@@ -4,8 +4,8 @@
 //!
 //! `models/board/V-MVP-1/record/` holds the consumed, byte-identical subset of
 //! the sitting's record; the full record lives in the operator evidence
-//! archive. Each check the hand-authored
-//! `models/board/V-MVP-1/V-MVP-1.sh` judged is re-derived from that record,
+//! archive. Each check the hand-authored rev-7 suite, banked byte-identical as
+//! `models/board/V-MVP-1/record/V-MVP-1-rev7.sh`, judged is re-derived from that record,
 //! resolving dynamic object ids from the captures as the script did, and the
 //! count is compared against the banked `VERDICTS.json` entry.
 
@@ -287,14 +287,14 @@ fn the_sitting_record_rederives_the_banked_verdict() {
     assert!(lists("step-3-show-dprc1.txt", "dpni.1"));
 
     // Twin side: the banked entry agrees with the re-derived count and pins
-    // the committed suite text.
+    // the rev-7 suite text the record was judged by.
     let index = parse_index(&read_repo("models/board/VERDICTS.json")).expect("parse VERDICTS.json");
     let banked = &index["V-MVP-1"]["V-MVP-1-rev7"];
     assert!(banked.pass);
     assert_eq!(banked.steps, "41/41");
     assert_eq!(banked.revision, 7);
     assert_eq!(banked.date, "2026-11-28");
-    let script = read_repo("models/board/V-MVP-1/V-MVP-1.sh");
+    let script = read_repo("models/board/V-MVP-1/record/V-MVP-1-rev7.sh");
     assert_eq!(
         fnv1a64(&script).strip_prefix("fnv1a64:"),
         banked.source_hash.strip_prefix("fnv1a64:")

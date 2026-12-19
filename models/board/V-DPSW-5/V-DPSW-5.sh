@@ -2,8 +2,11 @@
 # suite: V-DPSW-5
 # class: traffic-bearing  (explicitly flagged run — the uplink takes wired dpmac.7)
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
-# invocations (dry-run -> ensure -> read-back hooks -> teardown), not model-trace
-# restool verbs, so there is no generator to regenerate from. Edit directly.
+# invocations (intent plan -> intent apply -> read-back hooks -> teardown), not
+# model-trace restool verbs, so there is no generator to regenerate from. Edit directly.
+# rev: 8 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply); the converged-plan check reads the plan's `changes: none`. The operands, the
+# capture tap, the restool read-backs, the bridge and the census are rev 7's, unchanged.
 #
 # The end-to-end switched-domain witness of dpsw-typestate (task 6.2, bead
 # dpaa2-controlplane-dbf.16; the system-integration delta "The switched domain is
@@ -47,7 +50,7 @@
 #     bindable shape (DPSW-I1), so that refusal surface is never re-exercised.
 #
 # OPERATOR, READ FIRST:
-#   - Run as root — the ensure legs issue MC creates/destroys and a VFIO bind that
+#   - Run as root — the apply legs issue MC creates/destroys and a VFIO bind that
 #     gate on CAP_NET_ADMIN (docs/baseline/mc-ioctl-policy.md).
 #   - dpmac.7 is a FLAGGED production-peer port (ADR-0003 §4): the peer facing it
 #     MUST be admin-up before the traffic leg, and the only peer action is a counted
@@ -56,7 +59,7 @@
 #     fire at an ordered teardown on a wired port (docs/upstream/phylink-dpni-churn-crash.md).
 #     If it fires, POWER-CYCLE after the sitting — the ADR-0003 §7 recovery guarantee
 #     is the backstop.
-#   - The ensure grows the kernel's root pool; dpio seats are grow-only (ADR-0003 §7)
+#   - The apply grows the kernel's root pool; dpio seats are grow-only (ADR-0003 §7)
 #     and this suite CANNOT reclaim them at teardown — run V-DPSW-5 LAST in a sitting
 #     and REBOOT after. The post-suite census shows the grow-only residue until then.
 set -u
@@ -81,7 +84,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -149,8 +152,6 @@ run() { n="$1"; shift; echo "+ $*"; cap_start "step-$n" || exit 1; "$@" >"$RESUL
 probe() { f="$1"; shift; echo "+ (probe) $*"; "$@" > "$RESULTS/$f" 2>/dev/null || true; }
 pool_capture() { restool dprc show mc.global --resources > "$RESULTS/$1" 2>/dev/null || true; }
 expect_zero() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" = 0 ]; then echo "PASS step $1: $2"; else echo "FAIL step $1: $2 (exit $rc)" >&2; fi; }
-# expect_out N needle label: PASS iff step N's captured output carries the needle.
-expect_out() { if grep -qF "$2" "$RESULTS/step-$1-out.txt" "$RESULTS/step-$1-err.txt" 2>/dev/null; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3 (missing '$2')" >&2; fi; }
 # dpni_frames DPNI KEY: the restool dpni-statistics counter (V-TRAF-0 oracle), or empty.
 dpni_frames() { restool dpni info "$1" 2>/dev/null | awk -v k="$2:" '$1 == k { print $2; exit }'; }
 
@@ -174,16 +175,16 @@ capture_preamble || exit 1
 
 # --- unconditional teardown (ADR-0003 §6/§7) — the backstop, idempotent with the teardown leg ---
 # Reconcile the switched domain back to baseline through the reconciler's own reverse
-# path: an empty intent derives zero, and `ensure --prune` destroys the dpsw, its
+# path: an empty intent derives zero, and `intent apply --prune` destroys the dpsw, its
 # companions and the member dpni's child DPRC (the dpsw-typestate design D9 signature-
 # multiset census delta); the dpsw edge kinds carry no teardown witness (dpsw-typestate design D5).
 # dpio seats are grow-only and NOT reclaimed here — the closing reboot restores them.
 teardown() {
-  # Drop the traffic bridge first so the ensure reconciles clean netdevs (bead dbf.19).
+  # Drop the traffic bridge first so the apply reconciles clean netdevs (bead dbf.19).
   ip link del vdpsw5br 2>/dev/null || true
   printf '[intent]\nschema = 1\n' > "$RESULTS/teardown-empty.toml"
-  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" ensure --prune --allow disruptive --no-link \
-    > "$RESULTS/teardown-ensure.txt" 2>>"$RESULTS/teardown.log" || true
+  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" intent apply --prune --allow disruptive \
+    > "$RESULTS/teardown-apply.txt" 2>>"$RESULTS/teardown.log" || true
   sleep 2
   pool_capture pool-teardown.txt
   save_dmesg
@@ -204,7 +205,7 @@ probe step-0-show-dprc1.txt restool dprc show dprc.1
 # step 1: converge the flat intent — the edge tenant's dpni faces dpmac.7 directly
 # (dpni <-> dpmac.7 port-edge), its OWN created dpni, no switch yet. This is the
 # pre-interposition state the switched convergence will sever.
-run 1 "$DPAA2CTL" --config "$INTENT_FLAT" ensure --no-link --allow disruptive
+run 1 "$DPAA2CTL" --config "$INTENT_FLAT" intent apply --allow disruptive
 expect_zero 1 "flat convergence: the edge dpni faces dpmac.7 directly (pre-interposition)"
 probe step-1-list.txt restool dprc list
 # Resolve the flat edge dpni from MC truth, not sysfs: an MC-created dpni sits in a
@@ -224,17 +225,17 @@ fi
 
 # ---- scenario (1) + (2) sever: converge the switched domain over the same dpmac.7 ----
 
-# step 2: dry-run the switched intent — headlines the plan, dispatches nothing. The
+# step 2: plan the switched intent — headlines the plan, dispatches nothing. The
 # plan severs the flat dpni<->dpmac.7 edge (the typed severed-witness, ADR-0008 §8)
 # before wiring the dpsw uplink and member (dpsw-typestate design D10).
-run 2 "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 2 "dry-run headlines the switched-domain plan"
+run 2 "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 2 "intent plan headlines the switched-domain plan"
 
 # step 3: converge the switched domain. CreateContainer / pool grow / dpsw create are
 # Class::Disruptive. The reconciler severs the flat edge, creates the dpsw with its own
 # companions (DPSW-I3), connects the uplink dpmac.7 and the member dpni, and plugs it.
-run 3 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 3 "ensure --allow disruptive converges the switched domain"
+run 3 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 3 "intent apply --allow disruptive converges the switched domain"
 probe step-3-list.txt restool dprc list
 probe step-3-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-after-converge.txt
@@ -296,12 +297,16 @@ fi
 
 # step 4 (scenario 1 read-back census): the board census equals the compiled plan. The
 # convergence is census + read-back only (DPSW-I7; dpsw-typestate design D6), so idempotence
-# is the proof: a re-run dry-run plans zero, a second ensure dispatches nothing.
-run 4 "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 4 "post-converge dry-run: the board is converged"
-expect_out 4 "0 planned transition(s)" "the converged dry-run plans zero transitions (read-back census == compiled plan)"
-run 5 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 5 "second ensure dispatches nothing (idempotent, census converged)"
+# is the proof: a re-run plan plans zero, a second apply dispatches nothing.
+run 4 "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 4 "post-converge intent plan: the board is converged"
+if grep -qE '^changes: none$' "$RESULTS/step-4-out.txt"; then
+  echo "PASS step 4: the converged plan plans zero transitions (read-back census == compiled plan)"
+else
+  echo "FAIL step 4: the converged plan plans transitions (step-4-out.txt)" >&2
+fi
+run 5 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 5 "second intent apply dispatches nothing (idempotent, census converged)"
 
 # ---- reachability traffic (V-TRAF-0 pattern) — counted burst, dpni statistics oracle ----
 # Resolve the member dpni (the switch interface facing a dpni, step 3c). The peer sends a
@@ -378,8 +383,8 @@ fi
 # step 6: the empty intent reconciles the switched domain down to zero through the typed
 # destroy path (the dpsw edge kinds carry no teardown witness, dpsw-typestate design D5).
 printf '[intent]\nschema = 1\n' > "$RESULTS/step-6-empty.toml"
-run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" ensure --prune --allow disruptive --no-link
-expect_zero 6 "empty-intent ensure tears the switched domain down"
+run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" intent apply --prune --allow disruptive
+expect_zero 6 "empty-intent apply tears the switched domain down"
 sleep 2
 if [ -n "$DPSW" ] && [ ! -e "/sys/bus/fsl-mc/devices/$DPSW" ]; then
   echo "PASS step 6: the dpsw $DPSW is gone (sysfs device absent)"

@@ -5,12 +5,16 @@
 # mutating verbs by design, and this suite's steps are `dpaa2ctl` invocations
 # (read -> compile -> reconcile -> dispatch), not model-trace restool verbs, so
 # there is no generator to regenerate from. Edit this file directly.
-# operator: run as root — the ensure legs issue MC creates/destroys the kernel
+# rev: 2 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply, intent status, intent plan --prune, intent apply --prune); every check is rev 1's
+# exit-code check, unchanged. The operands, the restool read-backs and the census are rev
+# 1's, unchanged.
+# operator: run as root — the apply legs issue MC creates/destroys the kernel
 # gates on CAP_NET_ADMIN (docs/baseline/mc-ioctl-policy.md).
 #
 # End-to-end consumer-container convergence (dprc-encapsulation task 5.3;
 # system-integration spec "End-to-end convergence diffs clean"): with one
-# declared consumer, the first `ensure` creates the child DPRC, a second run
+# declared consumer, the first `intent apply` creates the child DPRC, a second run
 # plans zero actions, and the read-back is captured for offline diff against
 # the derived model. A prune leg tears the container down through the
 # reconciler's own path (DPRC-I9 under plans), and the post-suite census must
@@ -43,7 +47,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -114,18 +118,20 @@ run 0 restool dprc list
 expect_zero 0 "pre-suite census: container list"
 probe step-0-show-dprc1.txt restool dprc show dprc.1
 
-# step 1: the shipped dry-run headlines the container create with provenance.
-# expect: zero exit; the plan headlines CreateContainer for `vdprc9` with
-# per-object provenance (dprc-encapsulation design D6). Captured, dispatches nothing.
-run 1 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml dry-run
-expect_zero 1 "dry-run headlines CreateContainer with provenance"
+# step 1: the shipped plan headlines the container create with provenance.
+# expect: zero exit; the plan's containers table carries the create of `vdprc9`
+# with its class, and its objects table the per-object provenance
+# (dprc-encapsulation design D6). Captured, dispatches nothing.
+run 1 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml intent plan
+expect_zero 1 "intent plan headlines the container create with provenance"
 
-# step 2: first ensure — creates the child DPRC.
-# expect: zero exit; CreateContainer headlines `disruptive`, so the gate must be
-# opened with --allow disruptive (never implied). --no-link: no port, no dpni,
-# no .link file. First run creates the container (DPRC-I4 default option mask).
-run 2 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml ensure --no-link --allow disruptive
-expect_zero 2 "first ensure creates the container"
+# step 2: first apply — creates the child DPRC.
+# expect: zero exit; the container create is `disruptive`, so the gate must be
+# opened with --allow disruptive (never implied). intent apply writes no host file:
+# no port, no dpni, no .link file. First run creates the container (DPRC-I4 default
+# option mask).
+run 2 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml intent apply --allow disruptive
+expect_zero 2 "first intent apply creates the container"
 
 # step 3: read-back probes for the offline diff against derivation. Judged by
 # re-observation, never a sync (DPRC-I6). Resolve the created child by its
@@ -137,45 +143,45 @@ child="$(vdprc9_child)"
 echo "vdprc9 child: ${child:-<none>}" > "$RESULTS/step-3-child.txt"
 if [ -n "$child" ]; then
   # expect: options mask decoded as the restool default SPAWN|ALLOC|OBJ_CREATE|
-  # IRQ_CFG (DPRC-I4), and `dprc show <child>` lists zero residents (the
-  # container-only charter — no companion/dpni populated).
+  # IRQ_CFG (DPRC-I4), and `dprc show <child>` lists the population the plan
+  # gives this tenant: 2 dpio, 1 dpmcp and 2 dpbp, no dpni. The child is bound
+  # to vfio-fsl-mc.
   probe step-3-info-child.txt restool dprc info "$child"
   probe step-3-show-child.txt restool dprc show "$child"
 else
   echo "FAIL step 3: no child labelled vdprc9 after create" >&2
 fi
 
-# step 4: repeat the exact ensure of step 2 — the plans-zero-actions face.
+# step 4: repeat the exact apply of step 2 — the plans-zero-actions face.
 # expect: zero exit; the container already converged, so the reconciler plans
 # and dispatches nothing (idempotent, level-triggered). The captured output is
 # the acceptance evidence.
-run 4 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml ensure --no-link --allow disruptive
-expect_zero 4 "second ensure plans zero actions"
+run 4 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml intent apply --allow disruptive
+expect_zero 4 "second intent apply plans zero actions"
 
 # step 5: status on the declared intent.
-# Container verdicts do NOT feed the status exit: the Status arm of
-# crates/dpaa2-cli/src/main.rs derives its exit solely from the port
-# StatusReport, and this portless intent has zero ports, so a converged board
-# reports zero divergence and exits 0. expect_zero — but the container's
-# converged state is evidenced by step 3's read-back and step 4's zero-action
-# ensure, not by this exit.
-run 5 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml status
-expect_zero 5 "status: portless intent reports zero port divergence"
+# Container verdicts do NOT feed the status exit: intent status
+# (crates/dpaa2-cli/src/intent/status.rs) judges the root's ports only, and this
+# portless intent has zero ports, so a converged board reports zero divergence and
+# exits 0. expect_zero — but the container's converged state is evidenced by step 3's
+# read-back and step 4's zero-action apply, not by this exit.
+run 5 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-a.toml intent status
+expect_zero 5 "intent status: portless intent reports zero port divergence"
 
-# step 6: prune dry-run — the buckets read BEFORE the destructive leg.
+# step 6: prune plan — the buckets read BEFORE the destructive leg.
 # expect: any exit; the prune report classifies `vdprc9` as a candidate by its
 # label fingerprint and the board's DPL-born containers as report-only
 # (DPRC-I12 buckets). The operator reads this before step 7 runs; dispatches
 # nothing.
-run 6 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-b.toml dry-run --prune
-expect_any 6 "prune dry-run: candidate vs report-only buckets"
+run 6 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-b.toml intent plan --prune
+expect_any 6 "prune plan: candidate vs report-only buckets"
 
-# step 7: prune ensure under the double gate — the reconciler-path teardown.
+# step 7: prune apply under the double gate — the reconciler-path teardown.
 # expect: zero exit; --prune --allow disruptive tears the `vdprc9` container
 # down through the reconciler's own plans (DPRC-I9 exercised under plans, not
 # hand restool verbs); unlabelled DPL-born containers stay untouched.
-run 7 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-b.toml ensure --prune --allow disruptive --no-link
-expect_zero 7 "prune ensure tears the container down through the reconciler"
+run 7 "$DPAA2CTL" --config models/board/V-DPRC-9/intent-b.toml intent apply --prune --allow disruptive
+expect_zero 7 "prune apply tears the container down through the reconciler"
 
 # step 8: post census — diffed offline against step 0's baseline.
 # expect: zero exit; the container list, the root listing and the pools must

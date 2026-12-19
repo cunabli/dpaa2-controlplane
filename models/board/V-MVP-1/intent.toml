@@ -1,7 +1,7 @@
 # The MVP operand of suite V-MVP-1 (pool-objects task 4.3, bead
 # dpaa2-controlplane-960.12; system-integration req 1): ONE intent file that
 # converges the MVP end to end — a reserved-kernel interface AND an isolated
-# userspace tenant, so a single `dpaa2ctl ensure` grows the root pool, attaches
+# userspace tenant, so a single `dpaa2ctl intent apply` grows the root pool, attaches
 # the kernel dpni, and populates the userspace child container in one pass.
 #
 # Lives in the suite dir, not models/intent/scenarios/, for the reason

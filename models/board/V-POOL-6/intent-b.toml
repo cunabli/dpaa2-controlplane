@@ -1,7 +1,7 @@
 # The shrink operand of suite V-POOL-6 (pool-objects task 4.1, bead
 # dpaa2-controlplane-960.10): the same reserved-kernel interface as intent-a
 # but WITHOUT the `[extra.kernel]` surplus, so the derived ROOT trio counts
-# sit below intent-a's by exactly those extras. Under `dpaa2ctl ensure --allow
+# sit below intent-a's by exactly those extras. Under `dpaa2ctl intent apply --allow
 # disruptive` the reconciler shrinks the surplus through a free-only shrink
 # (pool-objects design D3: destroy free managed individuals only, never a
 # drawn one) and prunes any undeclared non-DPL-born free root pool object; the

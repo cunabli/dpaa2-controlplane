@@ -10,7 +10,11 @@ mod common;
 mod admit;
 mod dpdmux;
 mod dpmac;
+mod dprc;
+mod dpsw;
 mod hal;
+mod mvp;
+mod pool;
 mod rollback;
 mod staging;
 
@@ -57,17 +61,46 @@ fn assert_step(suite: &str, greps: &[(u32, &str)], step: u32, text: &str) {
     assert_ne!(seen, 0, "step {step} has no preflighted grep");
 }
 
+/// Asserts that `suite` runs each live-only grep as `grep -qE` against its step's output.
+fn assert_live_only(suite: &str, live: &[(u32, &str, &str)]) {
+    for (step, pattern, _) in live {
+        let target = format!(" \"$RESULTS/step-{step}-");
+        assert!(
+            suite.contains(&format!("grep -qE '{pattern}'{target}"))
+                || suite.contains(&format!("grep -qE \"{pattern}\"{target}")),
+            "step {step}: the suite does not run grep -qE {pattern:?}"
+        );
+    }
+}
+
 /// The value the suite's assignment line `<name>="$(...)"`, at any indent, gives over a results
 /// directory holding `files`, run by `sh` as the suite runs it.
 fn shell_value(suite: &str, name: &str, files: &[(&str, &str)]) -> String {
-    // Two tests reading a same-named value run at once, so each call has a directory of its own.
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let prefix = format!("{name}=\"$(");
-    let line = suite
+    let line = suite_line(suite, &prefix);
+    run_sh(name, &format!("{line}\nprintf %s \"${name}\""), files)
+}
+
+/// What the suite's one-line function `<name>() { ... }` prints when `sh` runs `call` over a
+/// results directory holding `files`, as the suite runs it.
+fn shell_function(suite: &str, name: &str, call: &str, files: &[(&str, &str)]) -> String {
+    let line = suite_line(suite, &format!("{name}() {{ "));
+    run_sh(name, &format!("{line}\n{call}"), files)
+}
+
+/// The suite's line that starts with `prefix` at any indent, trimmed.
+fn suite_line<'a>(suite: &'a str, prefix: &str) -> &'a str {
+    suite
         .lines()
         .map(str::trim_start)
-        .find(|line| line.starts_with(&prefix))
-        .unwrap_or_else(|| panic!("the suite assigns {name}"));
+        .find(|line| line.starts_with(prefix))
+        .unwrap_or_else(|| panic!("the suite has a line starting {prefix:?}"))
+}
+
+/// What `sh -c script` prints over a results directory holding `files`.
+fn run_sh(name: &str, script: &str, files: &[(&str, &str)]) -> String {
+    // Two tests reading a same-named value run at once, so each call has a directory of its own.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let results = std::env::temp_dir().join(format!(
         "dpaa2ctl-suites-{}-{name}-{}",
         std::process::id(),
@@ -79,7 +112,7 @@ fn shell_value(suite: &str, name: &str, files: &[(&str, &str)]) -> String {
     }
     let output = Command::new("sh")
         .arg("-c")
-        .arg(format!("{line}\nprintf %s \"${name}\""))
+        .arg(script)
         .env("RESULTS", &results)
         .output()
         .expect("sh runs");

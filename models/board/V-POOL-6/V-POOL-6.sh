@@ -4,19 +4,29 @@
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
 # invocations (read -> compile -> converge_pools -> port loop), not model-trace
 # restool verbs, so there is no generator to regenerate from. Edit directly.
-# operator: run as root — the ensure legs issue MC creates/destroys the kernel
+# rev: 8 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply); the hitless refusal is exit 3 with its coded line on stderr, the grow reads the
+# plan's root pool change rows, the residue reads the root rows of the plan's JSON pool
+# census (`--format json`, the only form that lists it) and the apply's clean_on_reboot
+# rows, and the kept dpmcp the same census. The operands, the foreign dpbps, the restool
+# read-backs and the census are rev 7's, unchanged. The ledger row banks the harness-side
+# FAIL of revs 1-3; this revision retests every check of that walk under the new names:
+# the hitless refusal, the exact grow, idempotence, the labelled stray pruned beside the
+# bare survivor, the grow-only residue on the intent-a -> intent-b narrow (no dpcon
+# destroy), and the grown dpmcp kept at 20.
+# operator: run as root — the apply legs issue MC creates/destroys the kernel
 # gates on CAP_NET_ADMIN (docs/baseline/mc-ioctl-policy.md).
 #
 # Root-scope pool convergence through the shipped dpaa2ctl (pool-objects task
 # 3.4 + 3.14 + 4.1, bead dpaa2-controlplane-960.10/.27; mbt-harness spec "Suite
-# generation renders the pool walks"). ensure runs the pool walk grow-first /
-# shrink-last (pool-objects design D10, crates/dpaa2-cli/src/main.rs): the grow
+# generation renders the pool walks"). intent apply runs the pool walk grow-first /
+# shrink-last (pool-objects design D10, crates/dpaa2-cli/src/intent/apply/passes.rs): the grow
 # half runs BEFORE the port loop so a consumer has capacity to draw, and the
 # shrink half runs LAST, after the container and root-dpni teardown — consumers
 # before pools. A pool create/destroy/prune is Class::Disruptive: a default
-# (hitless) ensure refuses, changing nothing. The walk: dry-run the grow, refuse
+# (hitless) apply refuses, changing nothing. The walk: plan the grow, refuse
 # it hitless (a cheap refusal face), grow under --allow disruptive, prove
-# idempotence (a second ensure dispatches nothing), make two foreign restool pool
+# idempotence (a second apply dispatches nothing), make two foreign restool pool
 # objects, then intent-b NARROWS the requirement — but root capacity is grow-only
 # (ADR-0020 decisions 1-2), so the surplus renders as reboot-required residue, NOT
 # reclaimed, while the labeled foreign is pruned (born unplugged, ADR-0020 decision 4)
@@ -63,7 +73,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -89,13 +99,15 @@ run() { n="$1"; shift; echo "+ $*"; "$@" >"$RESULTS/step-$n-out.txt" 2>"$RESULTS
 probe() { f="$1"; shift; echo "+ (probe) $*"; "$@" > "$RESULTS/$f" 2>/dev/null || true; }
 pool_capture() { restool dprc show mc.global --resources > "$RESULTS/$1" 2>/dev/null || true; }
 expect_zero() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" = 0 ]; then echo "PASS step $1: $2"; else echo "FAIL step $1: $2 (exit $rc)" >&2; fi; }
-expect_nonzero() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" != 0 ]; then echo "PASS step $1: $2 (refused, exit $rc)"; else echo "FAIL step $1: $2 (exit 0 — the refusal did not fire)" >&2; fi; }
-# expect_out N needle label: PASS iff step N's captured output carries the needle.
-expect_out() { if grep -qF "$2" "$RESULTS/step-$1-out.txt" "$RESULTS/step-$1-err.txt" 2>/dev/null; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3 (missing '$2')" >&2; fi; }
-# expect_line N regex label: PASS iff a captured line of step N matches the regex.
-# The census regexes anchor the ROOT block by its 2-space indent (render.rs:261, capitalized
-# family), so a converged child family (4-space indent, render.rs:365) cannot false-PASS.
-expect_line() { if grep -qE "$2" "$RESULTS/step-$1-out.txt" "$RESULTS/step-$1-err.txt" 2>/dev/null; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3 (no line matching /$2/)" >&2; fi; }
+# expect_refused N label: PASS iff step N exited 3, refused before acting.
+expect_refused() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" = 3 ]; then echo "PASS step $1: $2 (refused, exit $rc)"; else echo "FAIL step $1: $2 (exit $rc, not the refusal's 3)" >&2; fi; }
+# check N STATUS label: PASS iff STATUS, the exit of the grep before it, is zero.
+check() { if [ "$2" = 0 ]; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3" >&2; fi; }
+# census N: the root rows of step N's JSON plan pool census, one per family:
+# `<family> required=R managed=M prune=P reboot=true|false`. The census is listed only in
+# the JSON form; the rows of a child container are skipped, so a child family cannot
+# false-PASS a root check.
+census() { awk '{ gsub(/[",]/, "") } $1 == "census:" { c = 1; next } c && /^  ]/ { c = 0 } c && $1 == "id:" { id = $2 } c && $1 == "family:" { f = $2 } c && $1 == "required:" { r = $2 } c && $1 == "managed:" { m = $2 } c && $1 == "prune:" { p = $2 } c && $1 == "reboot_required:" && id == "dprc.1" { print f, "required=" r, "managed=" m, "prune=" p, "reboot=" $2 }' "$RESULTS/step-$1-plan.json"; }
 
 # --- reference pair assertion (ADR-0003 §2) ---
 mc="$(restool -m 2>/dev/null || true)"
@@ -105,7 +117,7 @@ case "$kernel" in 6.6.52*) ;; *) echo "refusing: kernel is not 6.6.52: $kernel" 
 
 # --- unconditional teardown (ADR-0003 §6) ---
 # Reconcile the managed root pool and the kernel dpni back to nothing through the
-# reconciler's own reverse path. An empty intent derives zero, and ensure runs the
+# reconciler's own reverse path. An empty intent derives zero, and intent apply runs the
 # grow-first / shrink-last walk (pool-objects design D10): the port loop and the
 # root-dpni prune tear the kernel dpni down FIRST (consumers before pools), which
 # releases its draws, so the shrink half then reclaims every free-managed trio
@@ -115,8 +127,8 @@ case "$kernel" in 6.6.52*) ;; *) echo "refusing: kernel is not 6.6.52: $kernel" 
 # throwaway operand is committed.
 teardown() {
   printf '[intent]\nschema = 1\n' > "$RESULTS/teardown-empty.toml"
-  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" ensure --prune --allow disruptive --no-link \
-    > "$RESULTS/teardown-ensure.txt" 2>>"$RESULTS/teardown.log" || true
+  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" intent apply --prune --allow disruptive \
+    > "$RESULTS/teardown-apply.txt" 2>>"$RESULTS/teardown.log" || true
   sleep 2
   # Clear BOTH step-6 foreigns on every abort path (info-guarded: a stray already pruned is
   # skipped; the bare survivor is destroyed here — born unplugged, unlabeled).
@@ -138,32 +150,33 @@ run 0 restool dprc list
 expect_zero 0 "pre-suite census: container list"
 probe step-0-show-dprc1.txt restool dprc show dprc.1
 
-# step 1: dry-run the grow — the root pool drift block (grow deltas, headline
-# Disruptive), dispatching nothing.
-run 1 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml dry-run
-expect_zero 1 "dry-run headlines the root pool grow"
-expect_out 1 "root pool convergence" "dry-run prints the root pool convergence block"
+# step 1: plan the grow — the root pool's create rows (grow deltas, each disruptive),
+# dispatching nothing.
+run 1 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent plan
+expect_zero 1 "intent plan headlines the root pool grow"
+grep -qE '^  disruptive +create +(dpbp|dpcon|dpmcp)/kernel +[0-9]+ +- +dprc[.]1 +tenant/kernel$' "$RESULTS/step-1-out.txt"; check 1 $? "intent plan prints the root pool grow rows"
 
-# step 2: hitless-refusal leg — ensure the grow WITHOUT --allow. A pool create
-# is Class::Disruptive, so the run refuses and changes nothing (exit FAILURE).
-run 2 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml ensure --no-link
-expect_nonzero 2 "hitless ensure refuses the disruptive root pool grow"
-expect_out 2 "refused: root pool grow is" "the refusal names the root pool grow class"
+# step 2: hitless-refusal leg — apply the grow WITHOUT --allow. A pool create
+# is Class::Disruptive, so the run refuses before acting and changes nothing (exit 3).
+# The coded refusal names the class the plan needs; step 1's rows name the grow as it.
+run 2 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent apply
+expect_refused 2 "hitless apply refuses the disruptive root pool grow"
+grep -qE '^error\[E0300\]: disruption-not-allowed: the plan needs class disruptive, ' "$RESULTS/step-2-err.txt"; check 2 $? "the refusal names the disruptive class of the root pool grow"
 
 # step 3: grow under the disruptive gate — creates the managed root pool.
-run 3 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml ensure --no-link --allow disruptive
-expect_zero 3 "ensure --allow disruptive grows the root pool to the derived counts"
+run 3 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent apply --allow disruptive
+expect_zero 3 "intent apply --allow disruptive grows the root pool to the derived counts"
 probe step-3-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-after-grow.txt
 
-# step 4: idempotence read-back — a re-run dry-run of intent-a now plans zero
-# pool actions (every per-family create=0).
-run 4 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml dry-run
-expect_zero 4 "post-grow dry-run: the root pool is converged"
+# step 4: idempotence read-back — a re-run plan of intent-a now plans zero
+# pool actions (no pool create row).
+run 4 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent plan
+expect_zero 4 "post-grow intent plan: the root pool is converged"
 
-# step 5: idempotence actuation — a second ensure dispatches nothing (Converged).
-run 5 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml ensure --no-link --allow disruptive
-expect_zero 5 "second ensure plans zero pool actions (idempotent, level-triggered)"
+# step 5: idempotence actuation — a second apply dispatches nothing (Converged).
+run 5 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent apply --allow disruptive
+expect_zero 5 "second intent apply plans zero pool actions (idempotent, level-triggered)"
 
 # step 6: TWO foreign root dpbps exercise the one-label law under ADR-0020 decision 4.
 # (1) FOREIGN_STRAY carries an undeclared label 'stray' ⇒ Foreign, and a fresh create is
@@ -181,26 +194,29 @@ if [ -n "$FOREIGN" ]; then echo "PASS step 6: bare unlabeled foreign root dpbp c
 
 # step 7 (drift narrows to residue, ADR-0020 decisions 1-2): intent-b drops the +2 extra,
 # but root capacity is grow-only — the managed surplus is NOT destroyed, it renders as
-# reboot-required residue (4-space marker, PoolResidue Display). The labeled stray is still a
-# prune candidate (born unplugged; ADR-0020 decision 4). Read BEFORE the ensure (the V-DPRC-9
-# shape), dispatching nothing.
-run 7 "$DPAA2CTL" --config models/board/V-POOL-6/intent-b.toml dry-run
-expect_zero 7 "dry-run: the root surplus residue and the labeled foreign prune candidate"
-expect_out 7 "    reboot-required: Dpbp pool:" "dry-run reports the dpbp surplus as reboot-required residue (ADR-0020)"
-expect_out 7 "    reboot-required: Dpmcp pool:" "dry-run reports the dpmcp surplus as reboot-required residue (ADR-0020)"
-expect_out 7 "    reboot-required: Dpcon pool:" "dry-run reports the dpcon surplus as reboot-required residue (ADR-0020)"
-expect_line 7 '^  Dpcon observed managed=[0-9]+/[0-9]+ required=32 \[hitless\] create=0 destroy=0 prune=0' "root dpcon surplus is NOT reclaimed (destroy=0, grow-only)"
+# reboot-required residue (a `reboot=true` root row of the JSON pool census). The labeled
+# stray is still a prune candidate (born unplugged; ADR-0020 decision 4). Read BEFORE the
+# apply (the V-DPRC-9 shape), dispatching nothing; the JSON form of the same plan carries
+# the census.
+run 7 "$DPAA2CTL" --config models/board/V-POOL-6/intent-b.toml intent plan
+expect_zero 7 "intent plan: the root surplus residue and the labeled foreign prune candidate"
+"$DPAA2CTL" --config models/board/V-POOL-6/intent-b.toml --format json intent plan > "$RESULTS/step-7-plan.json" 2>>"$RESULTS/step-7-err.txt"
+census 7 > "$RESULTS/step-7-census.txt"
+grep -qE '^dpbp required=[0-9]+ managed=[0-9]+ prune=[0-9]+ reboot=true$' "$RESULTS/step-7-census.txt"; check 7 $? "intent plan reports the dpbp surplus as reboot-required residue (ADR-0020)"
+grep -qE '^dpmcp required=[0-9]+ managed=[0-9]+ prune=[0-9]+ reboot=true$' "$RESULTS/step-7-census.txt"; check 7 $? "intent plan reports the dpmcp surplus as reboot-required residue (ADR-0020)"
+grep -qE '^dpcon required=[0-9]+ managed=[0-9]+ prune=[0-9]+ reboot=true$' "$RESULTS/step-7-census.txt"; check 7 $? "intent plan reports the dpcon surplus as reboot-required residue (ADR-0020)"
+grep -qE '^dpcon required=32 managed=[0-9]+ prune=0 reboot=true$' "$RESULTS/step-7-census.txt" && ! grep -qE '^  [a-z]+ +destroy +dpcon/kernel ' "$RESULTS/step-7-out.txt"; check 7 $? "root dpcon surplus is NOT reclaimed (no dpcon destroy row, grow-only)"
 
-# step 8 (ensure intent-b, ADR-0020 decisions 1-2): the root managed surplus is REPORTED as
-# reboot-required residue (no-indent `residue:` marker, main.rs), NOT reclaimed (root
+# step 8 (apply intent-b, ADR-0020 decisions 1-2): the root managed surplus is REPORTED as
+# reboot-required residue (the apply's clean_on_reboot rows), NOT reclaimed (root
 # grow-only, no runtime destroy); the labeled stray foreign is pruned (born unplugged,
-# ADR-0020 decision 4). ensure exits zero — residue is a report, not a failure. The surplus
-# persists to the closing reboot (ADR-0003 §7).
-run 8 "$DPAA2CTL" --config models/board/V-POOL-6/intent-b.toml ensure --no-link --allow disruptive
-expect_zero 8 "ensure intent-b exits zero over the root surplus (residue is a report, not a failure)"
-expect_out 8 "residue: Dpbp pool:" "ensure reports the dpbp surplus as reboot-required residue (ADR-0020 decision 2)"
-expect_out 8 "residue: Dpmcp pool:" "ensure reports the dpmcp surplus as reboot-required residue (ADR-0020 decision 2)"
-expect_out 8 "residue: Dpcon pool:" "ensure reports the dpcon surplus as reboot-required residue (ADR-0020 decision 2)"
+# ADR-0020 decision 4). The apply exits zero — residue is a report, not a failure. The
+# surplus persists to the closing reboot (ADR-0003 §7).
+run 8 "$DPAA2CTL" --config models/board/V-POOL-6/intent-b.toml intent apply --allow disruptive
+expect_zero 8 "intent apply intent-b exits zero over the root surplus (residue is a report, not a failure)"
+grep -qE '^  dpbp +[0-9]+ +dprc[.]1$' "$RESULTS/step-8-out.txt"; check 8 $? "intent apply reports the dpbp surplus as reboot-required residue (ADR-0020 decision 2)"
+grep -qE '^  dpmcp +[0-9]+ +dprc[.]1$' "$RESULTS/step-8-out.txt"; check 8 $? "intent apply reports the dpmcp surplus as reboot-required residue (ADR-0020 decision 2)"
+grep -qE '^  dpcon +[0-9]+ +dprc[.]1$' "$RESULTS/step-8-out.txt"; check 8 $? "intent apply reports the dpcon surplus as reboot-required residue (ADR-0020 decision 2)"
 probe step-8-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-after-shrink.txt
 
@@ -221,11 +237,14 @@ if grep -qE '(^| )dpbp\.0( |$)' "$RESULTS/step-9-show-dprc1.txt" 2>/dev/null; th
 else
   echo "RECORD step 9: dpbp.0 not seen in the root listing — confirm the DPL-born boot pool from the census diff"
 fi
-# Managed census UNCHANGED — a dry-run of intent-a reads the grown counts as converged
-# (dpmcp still 20), proving the a->b narrowing reclaimed nothing at root (ADR-0020 decision 1).
-run 11 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml dry-run
-expect_zero 11 "post-shrink dry-run of intent-a reads the grown pool"
-expect_line 11 '^  Dpmcp observed managed=20/[0-9]+ required=20 \[hitless\] create=0 destroy=0 prune=0' "root dpmcp still at the grown 20 (grow-only: intent-b reclaimed nothing)"
+# Managed census UNCHANGED — a plan of intent-a reads the grown counts as converged
+# (dpmcp still 20, no surplus), proving the a->b narrowing reclaimed nothing at root
+# (ADR-0020 decision 1). The JSON form of the same plan carries the census.
+run 11 "$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml intent plan
+expect_zero 11 "post-shrink intent plan of intent-a reads the grown pool"
+"$DPAA2CTL" --config models/board/V-POOL-6/intent-a.toml --format json intent plan > "$RESULTS/step-11-plan.json" 2>>"$RESULTS/step-11-err.txt"
+census 11 > "$RESULTS/step-11-census.txt"
+grep -qE '^dpmcp required=20 managed=20 prune=0 reboot=false$' "$RESULTS/step-11-census.txt"; check 11 $? "root dpmcp still at the grown 20 (grow-only: intent-b reclaimed nothing)"
 pool_capture pool-post.txt
 
 echo "suite V-POOL-6 root pool convergence complete"

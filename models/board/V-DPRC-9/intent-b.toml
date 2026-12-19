@@ -1,5 +1,5 @@
 # The prune-leg operand of suite V-DPRC-9 (dprc-encapsulation task 5.3): a
-# declared-empty intent. Under `ensure --prune --allow disruptive` the
+# declared-empty intent. Under `intent apply --prune --allow disruptive` the
 # reconciler classifies the `vdprc9` container as a prune candidate by its
 # label fingerprint and tears it down through its own path (DPRC-I9);
 # unlabelled DPL-born containers are report-only and left untouched
