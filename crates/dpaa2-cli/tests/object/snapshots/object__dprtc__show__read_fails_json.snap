@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0005",
+      "name": "operation-not-carried",
+      "detail": "the portal backend does not carry `fake wire read` yet",
+      "object": null,
+      "firmware_status": null
+    }
+  ]
+}

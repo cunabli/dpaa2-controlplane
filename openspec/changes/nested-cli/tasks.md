@@ -43,7 +43,7 @@
 - [x] 5.5.1 State and hold the rule that a command which cannot reach or read the board fails: every command that needs the board exits 3 before any act when the device cannot be opened, under the `board-not-accessible` code for both backends, and no command turns a failed read into `unknown` or a warning (bead `dpaa2-controlplane-zkxr.50`)
 - [x] 5.6 Add `object dpsw show`: attributes and the per-interface sub-table moved from status
 - [x] 5.7 Add `object dpdmux show`: attributes and the per-interface block moved from status
-- [ ] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap
+- [x] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap
 - [ ] 5.9 Cut over: delete the flat commands and the old renderers; switch the provisioning unit, the packaging notes, the install script and the harness script generator to the new commands; turn the README examples into `trycmd` cases; dissolve what remains of the moved `main.rs` and `render.rs` so no module renders or dispatches more than one command (design D17)
 
 ## 6. Close-out

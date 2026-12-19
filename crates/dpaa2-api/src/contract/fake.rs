@@ -27,6 +27,9 @@ use crate::core::model::{
     ObservedTopology,
 };
 use crate::core::types::ConstructName;
+use crate::families::dpci::{DpciAttributes, DpciPeer};
+use crate::families::dpdcei::{DpdceiAttributes, Engine};
+use crate::families::dpdmai::DpdmaiAttributes;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpmac::{
@@ -1355,11 +1358,60 @@ impl CaptureSource for FakeBackend {
     }
 }
 
-/// The fake reads only the DPL-born dprtc.0, which every reference board holds (ruling
-/// R-7.1-4 on bead dpaa2-controlplane-lvt1.16); every other probe is not carried.
+/// The fake reads the DPL-born dprtc.0, which every reference board holds (ruling
+/// R-7.1-4 on bead dpaa2-controlplane-lvt1.16), and the tier-C objects the backend contract
+/// suite reads: dpci.0 and dpci.1 peered with the link up, dpci.3 with no peer and the link
+/// down, dpdcei.0 and dpdcei.1 with both engines, and dpdmai.0; dpci.5 answers every read as
+/// absent. Every other probe is not carried.
 impl WireRead for FakeBackend {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
         match probe {
+            Probe::DpciAttributes { dpci } if matches!(dpci.ordinal(), 0 | 1 | 3) => {
+                Ok(Readback::DpciAttributes(DpciAttributes {
+                    id: Some(dpci.ordinal()),
+                    num_priorities: Some(if dpci.ordinal() == 3 { 1 } else { 2 }),
+                }))
+            }
+            Probe::DpciPeer { dpci } if matches!(dpci.ordinal(), 0 | 1) => {
+                Ok(Readback::DpciPeer(Some(DpciPeer::Connected {
+                    id: 1 - dpci.ordinal(),
+                    num_priorities: Some(2),
+                })))
+            }
+            Probe::DpciPeer { dpci } if dpci.ordinal() == 3 => {
+                Ok(Readback::DpciPeer(Some(DpciPeer::NoPeer)))
+            }
+            Probe::DpciLinkState { dpci } if matches!(dpci.ordinal(), 0 | 1 | 3) => {
+                Ok(Readback::DpciLinkState(Some(dpci.ordinal() != 3)))
+            }
+            Probe::DpciAttributes { dpci } if dpci.ordinal() == 5 => {
+                Ok(Readback::DpciAttributes(DpciAttributes {
+                    id: Some(5),
+                    num_priorities: None,
+                }))
+            }
+            Probe::DpciPeer { dpci } if dpci.ordinal() == 5 => Ok(Readback::DpciPeer(None)),
+            Probe::DpciLinkState { dpci } if dpci.ordinal() == 5 => {
+                Ok(Readback::DpciLinkState(None))
+            }
+            Probe::DpdceiAttributes { dpdcei } if dpdcei.ordinal() <= 1 => {
+                Ok(Readback::DpdceiAttributes(DpdceiAttributes {
+                    id: Some(dpdcei.ordinal()),
+                    engine: Some(if dpdcei.ordinal() == 0 {
+                        Engine::Compression
+                    } else {
+                        Engine::Decompression
+                    }),
+                }))
+            }
+            Probe::DpdmaiAttributes { dpdmai } if dpdmai.ordinal() == 0 => {
+                Ok(Readback::DpdmaiAttributes(DpdmaiAttributes {
+                    id: Some(0),
+                    num_priorities: Some(2),
+                    num_queues: Some(4),
+                    options: Some(0x1),
+                }))
+            }
             Probe::DprtcAttributes { dprtc } if dprtc.ordinal() == 0 => {
                 Ok(Readback::DprtcAttributes(DprtcAttributes {
                     id: Some(0),

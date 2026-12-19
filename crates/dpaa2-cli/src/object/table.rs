@@ -81,9 +81,9 @@ families! {
     dpsw: [list, show],
     dpdmux: [list, show],
     dpaiop: [list],
-    dpci: [list],
-    dpdcei: [list],
-    dpdmai: [list],
-    dprtc: [list],
+    dpci: [list, show],
+    dpdcei: [list, show],
+    dpdmai: [list, show],
+    dprtc: [list, show],
     dpdbg: [list],
 }

@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
@@ -47,7 +47,7 @@ pub(crate) trait Show {
     ///
     /// # Errors
     /// Says why the object could not be read, or that the board does not hold it.
-    fn show<M: McControl, K: KernelControl>(
+    fn show<M: McControl + WireRead, K: KernelControl>(
         mc: &M,
         kernel: &K,
         arguments: &Self::Arguments,
@@ -140,6 +140,11 @@ pub(crate) fn container_text(holder: Option<DprcId>, root: &str) -> String {
     holder.map_or_else(|| root.to_owned(), |child| child.to_string())
 }
 
+/// The failure of a wire read that answered another probe than the one asked.
+pub(crate) fn another_probe() -> Failure {
+    Error::Backend("a read answered another probe".to_owned()).into()
+}
+
 impl ListedObject {
     /// Each object of `rows`, as the board lists them.
     pub(crate) fn all(rows: Vec<ObservedPoolObject>) -> Vec<Self> {
@@ -196,5 +201,19 @@ impl PoolObject {
             plugged: row.plugged,
             custody: declared.map(|names| Custody(label_membership(&row.label, &names))),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::exit::Exit;
+    use crate::report::Format;
+
+    #[test]
+    fn a_read_that_answered_another_probe_is_a_coded_refusal() {
+        let mut out = Vec::new();
+        let exit = super::another_probe().write(Format::Json, false, &mut out, &mut Vec::new());
+        assert_eq!(exit, Exit::Refused);
+        assert!(String::from_utf8(out).unwrap().contains("\"E0003\""));
     }
 }

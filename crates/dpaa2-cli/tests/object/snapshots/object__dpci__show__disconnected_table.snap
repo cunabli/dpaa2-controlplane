@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stdout
+---
+id: dpci.3
+container: dprc.1
+label: -
+plugged: no
+num_priorities: 1
+connection: disconnected
+peer: -
+peer_num_priorities: -
+link: down

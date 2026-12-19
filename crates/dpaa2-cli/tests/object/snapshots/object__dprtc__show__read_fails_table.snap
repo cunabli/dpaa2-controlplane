@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stderr
+---
+error[E0005]: operation-not-carried: the portal backend does not carry `fake wire read` yet

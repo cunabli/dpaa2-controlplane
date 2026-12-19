@@ -199,3 +199,63 @@ package output
 		}]
 	}]
 }
+
+// One communication interface as the board reports it; null where restool printed no line.
+// peer and peer_num_priorities are also null for an interface with no peer.
+#DpciObject: {
+	kind:                "dpci"
+	schema_version:      1
+	family:              "dpci"
+	id:                  =~"^dpci\\.[0-9]+$"
+	container:           #Dprc
+	label:               string | null
+	plugged:             bool
+	num_priorities:      int & >=0 | null
+	connection:          "connected" | "disconnected" | null
+	peer:                =~"^dpci\\.[0-9]+$" | null
+	peer_num_priorities: int & >=0 | null
+	link:                "up" | "down" | null
+}
+
+// One compression engine as the board reports it; engine is null where restool printed no
+// line.
+#DpdceiObject: {
+	kind:           "dpdcei"
+	schema_version: 1
+	family:         "dpdcei"
+	id:             =~"^dpdcei\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
+	engine:         =~"^[a-z0-9_]+$" | null
+}
+
+// One DMA interface as the board reports it; null where restool printed no line.
+#DpdmaiObject: {
+	kind:           "dpdmai"
+	schema_version: 1
+	family:         "dpdmai"
+	id:             =~"^dpdmai\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
+	num_priorities: int & >=0 | null
+	num_queues:     int & >=0 | null
+	// The raw options value as 0x and its hex value.
+	options: =~"^0x[0-9a-f]+$" | null
+}
+
+// One real-time clock as the board reports it; version is null where restool printed no line.
+#DprtcObject: {
+	kind:           "dprtc"
+	schema_version: 1
+	family:         "dprtc"
+	id:             =~"^dprtc\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
+	version: {
+		major: int & >=0
+		minor: int & >=0
+	} | null
+}

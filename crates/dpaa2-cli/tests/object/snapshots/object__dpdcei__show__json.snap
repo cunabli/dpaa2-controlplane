@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stdout
+---
+{
+  "kind": "dpdcei",
+  "schema_version": 1,
+  "family": "dpdcei",
+  "id": "dpdcei.0",
+  "container": "dprc.1",
+  "label": null,
+  "plugged": true,
+  "engine": "compression"
+}

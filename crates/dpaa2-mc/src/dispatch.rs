@@ -230,6 +230,17 @@ impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
     }
 }
 
+/// Each probe routes to the backend that owns its family, as the verbs do.
+impl<R: WireRead, P: WireRead> WireRead for DispatchMc<R, P> {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        if self.on_portal(probe.family()) {
+            self.portal.read(probe)
+        } else {
+            self.restool.read(probe)
+        }
+    }
+}
+
 /// Drains the gathered composite legs, then the restool leg, then the portal leg. The portal
 /// leg carries the frames (ADR-0027); restool's drain is empty today (mc-portal-backend task
 /// 5.5).
@@ -1272,6 +1283,23 @@ mod tests {
                 ("portal", Some(Family::Dpdmux)),
                 ("restool", Some(Family::Dprc)),
                 ("portal", Some(Family::Dpdmux)),
+            ]
+        );
+    }
+
+    // A wire read reaches the backend its family rides, and no other.
+    #[test]
+    fn a_wire_read_reaches_the_backend_that_owns_its_family() {
+        let mc = dispatch(&[(Family::Dpci, Backend::Portal)], false);
+        let dpci = ObjectRef::new(Family::Dpci, 0);
+        let dprtc = ObjectRef::new(Family::Dprtc, 0);
+        WireRead::read(&mc, &Probe::DpciPeer { dpci }).unwrap();
+        WireRead::read(&mc, &Probe::DprtcAttributes { dprtc }).unwrap();
+        assert_eq!(
+            drain(&mc),
+            [
+                ("portal", Some(Family::Dpci)),
+                ("restool", Some(Family::Dprtc)),
             ]
         );
     }
