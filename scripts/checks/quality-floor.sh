@@ -24,6 +24,7 @@ run sh "$here/gate-coverage.sh"
 run sh "$here/descriptor-ir.sh"
 run sh "$here/cli-contract.sh"
 run sh "$here/embedded-inputs.sh"
+run sh "$here/env-reads.sh"
 run sh "$here/process-refs.sh" snapshots
 run sh "$here/process-refs.sh" literals
 run sh "$here/test-process-refs.sh"
@@ -31,7 +32,10 @@ run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings
 run cargo clippy --workspace --tests -- -D warnings
+# The board witness build's code is off by default; the two --features steps lint and test it (R23).
+run cargo clippy -p dpaa2-cli --features board-witness --all-targets -- -D warnings
 run cargo test -q --workspace
+run cargo test -q -p dpaa2-cli --features board-witness
 run cargo doc --workspace --no-deps
 run sh "$here/suite-vacuity.sh"
 

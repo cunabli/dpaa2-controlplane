@@ -76,3 +76,20 @@ E0005: {
 		message names the kind of object read.
 		"""
 }
+
+E0006: {
+	name:    "test-hold-invalid"
+	summary: "DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION is not a whole number from 1 to 30."
+	explanation: """
+		A build of the tool made for board tests, with the board-witness
+		feature, can pause a run after it creates the containers and before it
+		fills them, so a test can act on the board at a known point. The
+		variable DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION sets that pause in
+		whole seconds, from 1 to 30. Only that build reads the variable; a
+		normal build ignores it and never reports this code.
+
+		The tool refuses any other value rather than ignore it, so a test
+		never runs without the pause it asked for. The command stops before
+		it sends anything to the board, so the board is unchanged.
+		"""
+}

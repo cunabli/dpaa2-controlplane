@@ -13,6 +13,8 @@ mod object;
 pub mod report;
 mod systemd;
 mod trace;
+#[cfg(feature = "board-witness")]
+mod witness;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -101,13 +103,27 @@ where
         terminal.stderr_is_terminal,
         terminal,
     );
+    // A malformed hold refuses before any command (R23; ADR-0024).
+    #[cfg(feature = "board-witness")]
+    let hold = match witness::hold(terminal.test_hold.as_deref()) {
+        Ok(hold) => hold,
+        Err(failure) => return failure.write(global.format, error_color, stdout, &mut stderr),
+    };
     let shared = SharedWriter(Arc::new(Mutex::new(Box::new(stderr))));
     let mut context_stderr = shared.clone();
     let mut context = Context::new(global, terminal, provider, stdout, &mut context_stderr);
+    #[cfg(feature = "board-witness")]
+    {
+        context.hold = hold;
+    }
     // `RUST_LOG`, when set, overrides the flags.
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::default().add_directive(level(context.verbose, context.quiet).into())
-    });
+    let filter = terminal
+        .rust_log
+        .as_deref()
+        .and_then(|directives| EnvFilter::try_new(directives).ok())
+        .unwrap_or_else(|| {
+            EnvFilter::default().add_directive(level(context.verbose, context.quiet).into())
+        });
     let subscriber = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)

@@ -9,7 +9,7 @@ use dpaa2_tools::engine::{
     PoolOutcome, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
 
-use crate::error::mapping::{Code, Coded, Codes, UNCLASSIFIED};
+use crate::error::mapping::{Code, Coded, Codes};
 use crate::error::report::{ErrorReport, Failure, Reason};
 
 /// The failure of a refusing outcome, one reason per code, each written by `reason`; none
@@ -40,11 +40,6 @@ pub(super) fn admission(refusal: &GateRefusal) -> Option<Failure> {
     };
     ErrorReport::new(refusals.iter().map(|refusal| Reason::of(refusal.code(), refusal)))
         .map(Failure::refused)
-}
-
-/// A failure no catalogue code names.
-pub(super) fn unclassified(detail: impl Display) -> Failure {
-    Failure::refused(Reason::new(UNCLASSIFIED, detail).into())
 }
 
 pub(super) fn pools(outcome: &PoolOutcome) -> Option<Failure> {

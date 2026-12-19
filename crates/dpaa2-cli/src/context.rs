@@ -2,6 +2,8 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+#[cfg(feature = "board-witness")]
+use std::time::Duration;
 
 use crate::board::BoardProvider;
 use crate::cli::{BackendChoice, GlobalOptions};
@@ -26,6 +28,10 @@ pub struct Context<'a, P> {
     pub quiet: bool,
     /// The file the exchanges with the board go to, when `--trace` was given.
     pub trace: Option<PathBuf>,
+    /// How long a run holds before child population, in the board witness build only
+    /// (R23; ADR-0024).
+    #[cfg(feature = "board-witness")]
+    pub hold: Option<Duration>,
     /// Seats the backends when a command needs the board.
     pub provider: P,
     /// Where command output goes.
@@ -66,6 +72,8 @@ impl<'a, P: BoardProvider> Context<'a, P> {
             verbose,
             quiet,
             trace,
+            #[cfg(feature = "board-witness")]
+            hold: None,
             provider,
             stdout,
             stderr,

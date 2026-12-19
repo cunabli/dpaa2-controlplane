@@ -26,12 +26,8 @@ use dpaa2_tools::engine::{
 };
 use dpaa2_trace::CaptureSource;
 
-// Grouped, as the layout scan reads a sibling module: the parent's shared intent items and this
-// command's refusals.
-use super::{
-    refusals,
-    super::{Convergence, refused},
-};
+use super::refusals;
+use super::super::{Convergence, refused};
 use crate::configuration::load;
 use crate::error::catalogue;
 use crate::error::report::Failure;
@@ -183,12 +179,20 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     kernel: K,
     file: &Path,
     options: &Convergence,
+    #[cfg(feature = "board-witness")] hold: Option<Duration>,
     after: &mut impl AfterConverged,
 ) -> Run {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
     let mc = Recording::new(mc, Rc::clone(&journal));
     let kernel = Recording::new(kernel, Rc::clone(&journal));
-    let ending = passes(&mc, &kernel, file, options);
+    let ending = passes(
+        &mc,
+        &kernel,
+        file,
+        options,
+        #[cfg(feature = "board-witness")]
+        hold,
+    );
     // A snapshot, so the undo dispatch never aliases the live journal.
     let recorded = journal.borrow().clone();
     let standing = || recorded.iter().copied().collect();
@@ -225,13 +229,8 @@ fn passes<M: McControl, K: KernelControl>(
     kernel: &K,
     file: &Path,
     options: &Convergence,
+    #[cfg(feature = "board-witness")] hold: Option<Duration>,
 ) -> Result<Ending, (Step, Error)> {
-    // The test-only hold is parsed first, so a malformed value refuses before any command
-    // (bead dpaa2-controlplane-lah.30).
-    let hold = match engine::test_hold_from_env() {
-        Ok(hold) => hold,
-        Err(refusal) => return Ok(Ending::Refused(refusals::unclassified(refusal))),
-    };
     let intent = match load(file) {
         Ok(intent) => intent,
         Err(failure) => return Ok(Ending::Refused(failure)),
@@ -269,10 +268,10 @@ fn passes<M: McControl, K: KernelControl>(
     if let Some(ending) = stop(refusals::containers(&containers)) {
         return Ok(ending);
     }
-    // The witness's ordering hook holds here, after the root grow and the kernel bind
-    // (bead dpaa2-controlplane-lah.30).
+    // The witness build holds here, after the root grow and the kernel bind (R23; ADR-0024).
+    #[cfg(feature = "board-witness")]
     if let Some(hold) = hold {
-        engine::run_test_hold(hold);
+        crate::witness::pause(hold);
     }
     let population = engine::converge_population(plan, mc, kernel, config)
         .map_err(Step::Population.tag())?;

@@ -14,6 +14,8 @@ macro_rules! snapshot {
 mod converged;
 mod failures;
 mod refusals;
+#[cfg(feature = "board-witness")]
+mod witness;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;

@@ -5,6 +5,7 @@ E0002 host-io
 E0003 backend-failure
 E0004 backend-output-unreadable
 E0005 operation-not-supported
+E0006 test-hold-invalid
 E0100 invalid-intent
 E0101 tenant-not-declared
 E0102 fabric-member-not-declared

@@ -98,14 +98,19 @@ pub const OBJECT_NOT_FOUND: Code = Code("E0415");
 /// command that read it (nested-cli task 5.5).
 pub const BOARD_NOT_ACCESSIBLE: Code = Code("E0416");
 
+/// The code of a hold value the board witness build refuses: raised where the value is read
+/// (R23; ADR-0024).
+pub const WITNESS_HOLD_INVALID: Code = Code("E0006");
+
 /// The codes no table row gives: the caller raises them from what it knows about the failure.
 #[cfg(test)]
-const RAISED_BY_CONTEXT: [Code; 5] = [
+const RAISED_BY_CONTEXT: [Code; 6] = [
     UNCLASSIFIED,
     MID_RUN_OVERCOMMIT,
     HOST_NAMING_FAILED,
     OBJECT_NOT_FOUND,
     BOARD_NOT_ACCESSIBLE,
+    WITNESS_HOLD_INVALID,
 ];
 
 /// `error_codes!` holds the whole mapping, in four kinds of section, in this order:

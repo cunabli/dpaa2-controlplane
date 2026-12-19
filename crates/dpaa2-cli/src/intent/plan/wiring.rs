@@ -18,7 +18,8 @@ use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_tools::engine::{DemuxVerdict, DemuxWork, LinkDryRun, SwitchVerdict, SwitchWork};
 
 // The plan's own helper modules, not other commands.
-use super::{changes::source_of, objects::container_name};
+use super::changes::source_of;
+use super::objects::container_name;
 use crate::report::reconcile::Change;
 use crate::error::mapping::{Code, Coded};
 use crate::report::JsonOnly;

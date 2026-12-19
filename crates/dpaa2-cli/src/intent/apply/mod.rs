@@ -101,6 +101,8 @@ pub(crate) fn converge_with<P: BoardProvider>(
     let _ = context.seat(Applying {
         options,
         file: &context.config,
+        #[cfg(feature = "board-witness")]
+        hold: context.hold,
         after,
         ran: &mut ran,
     })?;
@@ -130,6 +132,8 @@ pub(crate) fn converge_with<P: BoardProvider>(
 struct Applying<'a, A> {
     options: &'a Convergence,
     file: &'a Path,
+    #[cfg(feature = "board-witness")]
+    hold: Option<std::time::Duration>,
     after: &'a mut A,
     ran: &'a mut Option<Run>,
 }
@@ -145,6 +149,8 @@ impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
             kernel,
             self.file,
             self.options,
+            #[cfg(feature = "board-witness")]
+            self.hold,
             self.after,
         ));
         Ok(ExitCode::SUCCESS)

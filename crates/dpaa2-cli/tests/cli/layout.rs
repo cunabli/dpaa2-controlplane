@@ -38,12 +38,83 @@ fn missing_modules(command: &clap::Command, path: &[String], source: &Path) -> V
     missing
 }
 
-/// The module paths `text` names through `crate::` or `super::` that another command owns.
-/// Blind spots of this text scan: grouped imports (`crate::{…}`), glob imports and
-/// re-exports, and a lowercase item name read as a module.
+/// `text` with each grouped path `a::{b, c::{d}}` written out as `a::b a::c::d`.
+fn ungrouped(text: &str) -> String {
+    let is_path = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':';
+    let Some(open) = text.find("::{") else {
+        return text.to_owned();
+    };
+    let start = text[..open].rfind(|c| !is_path(c)).map_or(0, |i| i + 1);
+    let (mut depth, mut items, mut item_start) = (0, Vec::new(), open + 3);
+    for (index, c) in text
+        .char_indices()
+        .skip_while(|(index, _)| *index < open + 2)
+    {
+        match c {
+            '{' => depth += 1,
+            '}' | ',' if depth == 1 => {
+                items.push(text[item_start..index].trim());
+                item_start = index + 1;
+                if c == '}' {
+                    let prefix = &text[start..open];
+                    let written: Vec<String> = items
+                        .iter()
+                        .filter(|item| !item.is_empty())
+                        .map(|item| format!("{prefix}::{item}"))
+                        .collect();
+                    let after = &text[index + 1..];
+                    return ungrouped(&format!("{}{} {after}", &text[..start], written.join(" ")));
+                }
+            }
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    text.to_owned()
+}
+
+/// Every command below `command` as the module path its words name.
+fn command_paths(command: &clap::Command, path: &[String], paths: &mut Vec<Vec<String>>) {
+    for child in command.get_subcommands() {
+        let mut child_path = path.to_vec();
+        child_path.push(child.get_name().replace('-', "_"));
+        command_paths(child, &child_path, paths);
+        paths.push(child_path);
+    }
+}
+
+/// The command `path` falls in: its longest prefix that is a command. A module under
+/// `object/families/` is its family's command (nested-cli design D17).
+fn command_of<'a>(path: &[&'a str], commands: &[Vec<String>]) -> Vec<&'a str> {
+    let path = match path {
+        ["object", "families", rest @ ..] => [&["object"][..], rest].concat(),
+        _ => path.to_vec(),
+    };
+    let is_command = |prefix: &[&str]| {
+        commands.iter().any(|command| {
+            command
+                .iter()
+                .map(String::as_str)
+                .eq(prefix.iter().copied())
+        })
+    };
+    (0..=path.len())
+        .rev()
+        .map(|length| path[..length].to_vec())
+        .find(|prefix| is_command(prefix))
+        .unwrap_or_default()
+}
+
+/// The module paths `text` names through `crate::` or `super::` that fall in a command which
+/// is neither the module's own command nor a parent of it.
+/// Blind spots of this text scan: glob imports and re-exports.
 fn reaches(module: &[&str], text: &str) -> Vec<String> {
+    let mut commands = Vec::new();
+    command_paths(&dpaa2_cli::command(), &[], &mut commands);
+    let own = command_of(module, &commands);
     let mut found = Vec::new();
-    let mut rest = text;
+    let text = ungrouped(text);
+    let mut rest = text.as_str();
     while let Some(start) = rest.find(|c: char| c.is_ascii_lowercase()) {
         rest = &rest[start..];
         let end = rest
@@ -67,14 +138,8 @@ fn reaches(module: &[&str], text: &str) -> Vec<String> {
             }
         }
         let Some(top) = target.first() else { continue };
-        let own = target.iter().zip(module).all(|(a, b)| a == b);
-        // Under `object` a command is a family; the table, the verbs and the dispatch are the
-        // parent's own code, which every family uses (nested-cli design D17).
-        let in_family = |path: &[&str]| matches!(path, ["object", "families", _, ..]);
-        let other_family = in_family(module) && in_family(&target);
-        let allowed = (module.starts_with(&["systemd", "service"]) && *top == "intent")
-            || (module.starts_with(&["object"]) && *top == "object" && !other_family);
-        if PARENTS.contains(top) && !own && !allowed {
+        let allowed = module.starts_with(&["systemd", "service"]) && *top == "intent";
+        if PARENTS.contains(top) && !own.starts_with(&command_of(&target, &commands)) && !allowed {
             found.push(target.join("::"));
         }
     }
@@ -172,6 +237,10 @@ fn the_reach_scan_names_another_command() {
         ["intent::check"]
     );
     assert_eq!(
+        reaches(&module, "use crate::{intent::check};"),
+        ["intent::check"]
+    );
+    assert_eq!(
         reaches(&module, "super::objects::Arguments"),
         ["mc::objects"]
     );
@@ -198,6 +267,20 @@ fn the_reach_scan_names_another_command() {
         ["object::families::dpni"]
     );
     assert_eq!(reaches(&family, "crate::mc::objects"), ["mc::objects"]);
+    // A helper module of the same command and an item of the parent are the command's own.
+    let helper = ["intent", "plan", "wiring"];
+    assert_eq!(
+        reaches(&helper, "use super::{changes::source_of, objects::name};"),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        reaches(&helper, "use super::super::load_on_board;"),
+        [] as [String; 0]
+    );
+    assert_eq!(
+        reaches(&helper, "use crate::intent::{check::Arguments, refused};"),
+        ["intent::check"]
+    );
 }
 
 // The one configuration file has one default, on the global `--config`, so no command carries

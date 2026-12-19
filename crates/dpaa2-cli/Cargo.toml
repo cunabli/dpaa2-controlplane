@@ -15,6 +15,11 @@ path = "src/lib.rs"
 name = "dpaa2ctl"
 path = "src/main.rs"
 
+[features]
+# The board witness build: a run may hold before child population for the rollback witness;
+# never in the product build (R23; ADR-0024).
+board-witness = []
+
 [dependencies]
 dpaa2-api.workspace = true
 dpaa2-config.workspace = true

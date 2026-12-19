@@ -13,7 +13,7 @@ pub(crate) enum ColorChoice {
     Never,
 }
 
-/// What the invocation's environment says about its output streams; `main` collects it.
+/// What the invocation's environment says about its output and diagnostics; `main` collects it.
 #[derive(Clone, Debug, Default)]
 pub struct TerminalFacts {
     /// Whether stdout is a terminal.
@@ -28,6 +28,11 @@ pub struct TerminalFacts {
     pub term: Option<String>,
     /// The value of `COLORTERM`.
     pub colorterm: Option<String>,
+    /// The value of `RUST_LOG`, which overrides the diagnostics flags.
+    pub rust_log: Option<String>,
+    /// The value of the hold variable, in the board witness build only (R23; ADR-0024).
+    #[cfg(feature = "board-witness")]
+    pub test_hold: Option<String>,
 }
 
 /// Whether output in `format` is colored under `choice` and the environment `facts`, written to

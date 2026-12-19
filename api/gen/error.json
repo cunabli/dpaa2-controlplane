@@ -32,6 +32,12 @@
         "detail": "reading {family} attributes is not supported yet",
         "explanation": "The tool reaches the board's Management Complex through a backend\nchosen for each run. The backend in use does not support the\noperation this command needs.\n\nThe tool does not send an operation its backend does not support,\nso nothing was sent and nothing changed for it. For a read, the\nmessage names the kind of object read."
     },
+    "E0006": {
+        "code": "E0006",
+        "name": "test-hold-invalid",
+        "summary": "DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION is not a whole number from 1 to 30.",
+        "explanation": "A build of the tool made for board tests, with the board-witness\nfeature, can pause a run after it creates the containers and before it\nfills them, so a test can act on the board at a known point. The\nvariable DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION sets that pause in\nwhole seconds, from 1 to 30. Only that build reads the variable; a\nnormal build ignores it and never reports this code.\n\nThe tool refuses any other value rather than ignore it, so a test\nnever runs without the pause it asked for. The command stops before\nit sends anything to the board, so the board is unchanged."
+    },
     "E0100": {
         "code": "E0100",
         "name": "invalid-intent",
