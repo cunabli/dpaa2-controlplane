@@ -12,7 +12,7 @@ use dpaa2_api::core::model::{
     DesiredPort, DesiredTopology, DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef,
 };
 use dpaa2_api::families::dpmac::{
-    CarrierSource, CounterRead, CounterReadout, DPMAC_1039_COUNTER_ROWS,
+    CarrierSource, CounterRead, CounterReadout, CounterRow, DPMAC_1039_COUNTER_ROWS,
 };
 use dpaa2_api::families::dpsw::CounterReadout as DpswCounterReadout;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
@@ -85,14 +85,50 @@ fn named_counters() -> FakeBackend {
     backend
 }
 
-/// The converged board whose counter rows do not match the firmware's.
+/// A row the board printed, valued `value`, marked by whether the firmware lists it.
+fn printed(row: &str, value: u64, expected: bool) -> CounterRow {
+    CounterRow {
+        counter: row.to_owned(),
+        value: CounterRead::Known(value),
+        expected,
+    }
+}
+
+/// The converged board printing the 28 rows its firmware lists and two more.
 fn version_signal() -> FakeBackend {
     let backend = converged();
+    let mut rows: Vec<CounterRow> = (0..28u64)
+        .map(|i| printed(&format!("row-{i}"), i, true))
+        .collect();
+    rows.extend([printed("tx control", 7, false), printed("tx fcs", 3, false)]);
     backend.set_counters(
         DpmacId::new(7),
         CounterReadout::VersionSignal {
             expected: DPMAC_1039_COUNTER_ROWS,
             got: DPMAC_1039_COUNTER_ROWS + 2,
+            rows,
+        },
+    );
+    backend
+}
+
+/// The converged board printing 27 of the 28 rows its firmware lists: `row-0` does not come.
+fn short_counter_rows() -> FakeBackend {
+    let backend = converged();
+    let mut rows: Vec<CounterRow> = (1..28u64)
+        .map(|i| printed(&format!("row-{i}"), i, true))
+        .collect();
+    rows.push(CounterRow {
+        counter: "row-0".to_owned(),
+        value: CounterRead::NotRead,
+        expected: true,
+    });
+    backend.set_counters(
+        DpmacId::new(7),
+        CounterReadout::VersionSignal {
+            expected: DPMAC_1039_COUNTER_ROWS,
+            got: DPMAC_1039_COUNTER_ROWS - 1,
+            rows,
         },
     );
     backend
@@ -249,13 +285,35 @@ fn show_of_a_demux_fed_port_names_the_demux_and_no_mac_relation() {
 }
 
 #[test]
-fn a_counter_row_mismatch_reads_both_counts_and_unknown_counters() {
+fn a_counter_row_mismatch_lists_every_row_read_marked_by_the_expected_list() {
     let (code, stdout, stderr) = show(version_signal, "table", "dpmac.7", NO_FILE);
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     assert!(
-        stdout.ends_with("counter_rows:\n  read: 30\n  expected: 28\ncounters: unknown\n"),
+        stdout.contains("counter_rows:\n  read: 30\n  expected: 28\ncounters: 30\n"),
         "{stdout}"
     );
+    let rows: Vec<Vec<&str>> = stdout
+        .lines()
+        .skip_while(|line| !line.starts_with("counters:"))
+        .skip(1)
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    assert_eq!(rows[0], ["COUNTER", "VALUE", "EXPECTED"]);
+    assert_eq!(
+        rows[1..]
+            .iter()
+            .filter(|row| row.last() == Some(&"yes"))
+            .count(),
+        28
+    );
+    assert_eq!(
+        rows[1..]
+            .iter()
+            .filter(|row| row.last() == Some(&"no"))
+            .count(),
+        2
+    );
+    assert_eq!(rows[30], ["tx", "fcs", "3", "no"]);
     snapshot!("show__counter_row_mismatch_table", stdout);
     let (code, stdout, _) = show(version_signal, "json", "dpmac.7", NO_FILE);
     assert_eq!(code, Exit::Done);
@@ -264,8 +322,40 @@ fn a_counter_row_mismatch_reads_both_counts_and_unknown_counters() {
         document["counter_rows"],
         serde_json::json!({"read": 30, "expected": 28})
     );
-    assert_eq!(document["counters"], serde_json::Value::Null);
+    let counters = document["counters"].as_array().unwrap();
+    assert_eq!(counters.len(), 30);
+    assert_eq!(
+        counters
+            .iter()
+            .filter(|row| row["expected"] == true)
+            .count(),
+        28
+    );
+    assert_eq!(
+        counters[28],
+        serde_json::json!({"counter": "tx control", "value": 7, "expected": false})
+    );
     snapshot!("show__counter_row_mismatch_json", stdout);
+}
+
+#[test]
+fn an_expected_row_that_did_not_come_reads_unknown_never_zero() {
+    let (code, stdout, stderr) = show(short_counter_rows, "table", "dpmac.7", NO_FILE);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert!(
+        stdout.contains("counter_rows:\n  read: 27\n  expected: 28\ncounters: 28\n"),
+        "{stdout}"
+    );
+    let last: Vec<&str> = stdout.lines().last().unwrap().split_whitespace().collect();
+    assert_eq!(last, ["row-0", "unknown", "yes"]);
+    snapshot!("show__counter_row_missing_table", stdout);
+    let (code, stdout, _) = show(short_counter_rows, "json", "dpmac.7", NO_FILE);
+    assert_eq!(code, Exit::Done);
+    assert_eq!(
+        json(&stdout)["counters"][27],
+        serde_json::json!({"counter": "row-0", "value": null, "expected": true})
+    );
+    snapshot!("show__counter_row_missing_json", stdout);
 }
 
 #[test]

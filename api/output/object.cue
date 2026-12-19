@@ -64,9 +64,10 @@ package output
 	} | null
 }
 
-// One MAC port as the board reports it; peer is null for a port with no peer, mac_relation
-// null for a port a demux feeds, and counters null when the counter rows do not match the
-// firmware's.
+// One MAC port as the board reports it; peer is null for a port with no peer, and
+// mac_relation null for a port a demux feeds. When the counter rows do not match the
+// firmware's, each counter carries expected, whether the firmware lists it: every row read,
+// then every listed row that did not come, with value null.
 #DpmacObject: {
 	kind:           "dpmac"
 	schema_version: 1
@@ -86,9 +87,10 @@ package output
 		expected: int & >=0
 	}
 	counters: [...{
-		counter: string
-		value:   int & >=0 | null
-	}] | null
+		counter:   string
+		value:     int & >=0 | null
+		expected?: bool
+	}]
 }
 
 // One object of a pool family as the board reports it; custody is null without a

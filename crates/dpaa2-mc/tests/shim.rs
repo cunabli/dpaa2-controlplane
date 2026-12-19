@@ -550,26 +550,41 @@ fn observe_dpmac_usxgmii_maps_to_usxgmii() {
 fn observe_dpmac_short_count_is_a_version_signal() {
     // Drop the last counter row in memory: 27 rows ⇒ firmware-version signal (DPMAC-I7).
     let short = DPMAC_PHY.trim_end().rsplit_once('\n').expect("rows").0;
-    assert_eq!(
-        observe(short, 7).expect("observe").counters,
-        CounterReadout::VersionSignal {
-            expected: 28,
-            got: 27
-        }
-    );
+    let CounterReadout::VersionSignal {
+        expected: 28,
+        got: 27,
+        rows,
+    } = observe(short, 7).expect("observe").counters
+    else {
+        panic!("a short row set is a version signal");
+    };
+    // The dropped row comes back as the one the firmware refused, never as zero.
+    assert_eq!(rows.len(), 28);
+    assert_eq!(rows[27].value, dpmac::CounterRead::NotRead);
+    assert!(rows.iter().all(|row| row.expected));
 }
 
 #[test]
 fn observe_dpmac_over_count_is_a_version_signal() {
     // A 29th row (a 10.40-only counter restool would print on newer firmware) ⇒ signal.
     let over = format!("{DPMAC_PHY}tx control: 7\n");
+    let CounterReadout::VersionSignal {
+        expected: 28,
+        got: 29,
+        rows,
+    } = observe(&over, 7).expect("observe").counters
+    else {
+        panic!("an over row set is a version signal");
+    };
     assert_eq!(
-        observe(&over, 7).expect("observe").counters,
-        CounterReadout::VersionSignal {
-            expected: 28,
-            got: 29
+        rows[28],
+        dpmac::CounterRow {
+            counter: "tx control".to_owned(),
+            value: dpmac::CounterRead::Known(7),
+            expected: false,
         }
     );
+    assert_eq!(rows.iter().filter(|row| row.expected).count(), 28);
 }
 
 #[test]

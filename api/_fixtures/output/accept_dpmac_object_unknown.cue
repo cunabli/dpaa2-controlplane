@@ -1,5 +1,5 @@
 // Well-formed: a port with no peer and no MAC relation, whose counter rows do not match the
-// firmware's.
+// firmware's: one row outside the firmware's list, one listed row that did not come.
 package fixtures
 
 import "cunabli.dev/dpaa2/api/output"
@@ -19,8 +19,20 @@ document: output.#Document & {
 	mac_relation:   null
 	carrier:        "driverless"
 	counter_rows: {
-		read:     30
-		expected: 28
+		read:     2
+		expected: 2
 	}
-	counters: null
+	counters: [{
+		counter:  "rx pause"
+		value:    0
+		expected: true
+	}, {
+		counter:  "tx control"
+		value:    7
+		expected: false
+	}, {
+		counter:  "tx pause"
+		value:    null
+		expected: true
+	}]
 }

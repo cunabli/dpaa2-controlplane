@@ -1,0 +1,47 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpmac.rs
+expression: stdout
+---
+id: dpmac.7
+label: -
+link_type: phy
+eth_if: other_serdes_protocol
+max_rate: 10000
+mac: 02:00:00:00:00:07
+arbitration: kernel-owned
+peer: dpni.1
+mac_relation: inherited
+carrier: up
+counter_rows:
+  read: 27
+  expected: 28
+counters: 28
+  COUNTER  VALUE    EXPECTED
+  row-1    1        yes
+  row-2    2        yes
+  row-3    3        yes
+  row-4    4        yes
+  row-5    5        yes
+  row-6    6        yes
+  row-7    7        yes
+  row-8    8        yes
+  row-9    9        yes
+  row-10   10       yes
+  row-11   11       yes
+  row-12   12       yes
+  row-13   13       yes
+  row-14   14       yes
+  row-15   15       yes
+  row-16   16       yes
+  row-17   17       yes
+  row-18   18       yes
+  row-19   19       yes
+  row-20   20       yes
+  row-21   21       yes
+  row-22   22       yes
+  row-23   23       yes
+  row-24   24       yes
+  row-25   25       yes
+  row-26   26       yes
+  row-27   27       yes
+  row-0    unknown  yes
