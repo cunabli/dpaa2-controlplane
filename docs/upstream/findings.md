@@ -466,7 +466,22 @@ cites the suite and the design record that carry the numbers.
     into finding 49, until a recurrence or a kernel-side dig names the
     timer. Evidence: `phylink-dpni-churn-crash.md` (second-signature
     note), `~/dpaa2-board-evidence/V-DPMAC-3-rev1/dmesg.txt`, suite
-    V-DPMAC-3 rev 1. — candidate
+    V-DPMAC-3 rev 1. Recurrence (2026-12-19, suite V-DPSW-5 rev 8): a
+    dpsw interposition on the PHY-typed dpmac.7 (sever the bound dpni,
+    connect the dpsw uplink) logged the ping-pong (`phy_power_on was
+    called before phy_init`, mac7 link transitions while
+    unregistering); 7 s later the `fsl_dpaa2_eth` probes of two
+    runtime-created dpnis each failed with `qbman: wqchan config
+    failed, no response` (the finding-49 probe-failure line), and in
+    the same second the `timer.c:1738` `__run_timers` WARNING fired on
+    an idle CPU with `x23 = dead000000000122`, followed in the
+    `deferred_probe_work_func` worker by a `refcount_t: underflow;
+    use-after-free` WARNING in `device_link_drop_managed` and a NULL
+    dereference Oops in `__device_links_no_driver`. A following write
+    of the dpni name to `/sys/bus/fsl-mc/drivers_probe` never returned;
+    the board needed a forced power cycle. Evidence:
+    `~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz`
+    (`V-DPSW-5-rev8/dmesg-prevboot.txt`). — candidate
 
 ## From the cross-dprc-links sitting (task 7.3, 2026-10-05)
 

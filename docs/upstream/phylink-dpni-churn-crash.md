@@ -167,7 +167,13 @@ recovered. The owning timer is unidentified from the trace, so this
 is recorded as finding 52, a sibling signature of the same
 dpaa2-mac/phylink teardown lifetime family, not an amendment to the
 PCS mechanism above. Evidence:
-`~/dpaa2-board-evidence/V-DPMAC-3-rev1/dmesg.txt`.
+`~/dpaa2-board-evidence/V-DPMAC-3-rev1/dmesg.txt`. It recurred on
+2026-12-19 after a dpsw interposition on dpmac.7, next to failed
+dpaa2-eth probes (`qbman: wqchan config failed`), a refcount underflow
+and an Oops in the deferred-probe worker, and a following
+`drivers_probe` write hung the board (finding 52; evidence
+`~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz`,
+`V-DPSW-5-rev8/dmesg-prevboot.txt`).
 
 ## Pinned trigger window (2026-10-18, V-DPSW-5 rev 5)
 

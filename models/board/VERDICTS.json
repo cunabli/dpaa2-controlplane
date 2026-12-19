@@ -10,6 +10,17 @@
       "hook": null,
       "archive": null,
       "refusals": []
+    },
+    "V-ADMIT-1-rev2": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 2,
+      "steps": "6/6",
+      "source_hash": "fnv1a64:51dd89702e2f8de0",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-CEIL-1": {
@@ -278,6 +289,28 @@
       "hook": null,
       "archive": null,
       "refusals": []
+    },
+    "V-DPDMUX-4-rev2": {
+      "pass": false,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 2,
+      "steps": "7/9",
+      "source_hash": "fnv1a64:b489815c9742f500",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
+    },
+    "V-DPDMUX-4-rev3": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 3,
+      "steps": "19/19",
+      "source_hash": "fnv1a64:f7dae05c3e348162",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-DPIO-1": {
@@ -331,6 +364,28 @@
       "source_hash": "fnv1a64:77f042b24be20fe3",
       "hook": null,
       "archive": "~/dpaa2-board-evidence/V-DPMAC-3-rev1",
+      "refusals": []
+    },
+    "V-DPMAC-3-rev2": {
+      "pass": false,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 2,
+      "steps": "8/17",
+      "source_hash": "fnv1a64:7342711e7586931c",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
+    },
+    "V-DPMAC-3-rev3": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 3,
+      "steps": "18/18",
+      "source_hash": "fnv1a64:52f09eeac5b59f10",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
       "refusals": []
     }
   },
@@ -793,6 +848,17 @@
       "hook": null,
       "archive": "~/dpaa2-board-evidence/dprc-encapsulation-board-2026-09-14.tar.gz",
       "refusals": []
+    },
+    "V-DPRC-9-rev2": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 2,
+      "steps": "9/9",
+      "source_hash": "fnv1a64:8f7b812888175dc3",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-DPRTC-1": {
@@ -956,6 +1022,17 @@
       "hook": null,
       "archive": null,
       "refusals": []
+    },
+    "V-DPSW-5-rev8": {
+      "pass": false,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 8,
+      "steps": "12/12",
+      "source_hash": "fnv1a64:dbc0f06a619d9c08",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-FIT-1": {
@@ -979,6 +1056,17 @@
       "source_hash": "fnv1a64:9dd2af4e8258099c",
       "hook": null,
       "archive": "~/dpaa2-board-evidence/intent-layer-vfit1-2026-09-04.tar.gz",
+      "refusals": []
+    },
+    "V-FIT-1-rev3": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 3,
+      "steps": "11/11",
+      "source_hash": "fnv1a64:19e3a7aedee50ac6",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
       "refusals": []
     }
   },
@@ -1241,6 +1329,17 @@
       "hook": null,
       "archive": "~/dpaa2-board-evidence/tier-c-hal-2026-12-01.tar.gz",
       "refusals": []
+    },
+    "V-HAL-1-rev2": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 2,
+      "steps": "18/18",
+      "source_hash": "fnv1a64:af4d56bd0c644b48",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-GENDPL-1": {
@@ -1465,6 +1564,17 @@
       "hook": null,
       "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
       "refusals": []
+    },
+    "V-MVP-1-rev8": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 8,
+      "steps": "41/41",
+      "source_hash": "fnv1a64:9f3064153fa80d00",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
     }
   },
   "V-POOL-1": {
@@ -1587,6 +1697,19 @@
       "refusals": []
     }
   },
+  "V-POOL-6": {
+    "V-POOL-6-rev8": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 8,
+      "steps": "23/23",
+      "source_hash": "fnv1a64:1f1da239199ed697",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
+    }
+  },
   "V-POOL-7": {
     "V-POOL-7-rev1": {
       "pass": true,
@@ -1647,6 +1770,30 @@
       "source_hash": "fnv1a64:3a21267c06f94853",
       "hook": null,
       "archive": "~/dpaa2-board-evidence/mc-portal-campaign-2026-11-29.tar.gz",
+      "refusals": []
+    },
+    "V-ROLLBACK-1-rev12": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 12,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:68720f69a49ab5f7",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
+    }
+  },
+  "V-SHOW-1": {
+    "V-SHOW-1-rev1": {
+      "pass": true,
+      "date": "2026-12-19",
+      "kind": "batch",
+      "revision": 1,
+      "steps": "25/25",
+      "source_hash": "fnv1a64:93fcc8da93d47742",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
       "refusals": []
     }
   },

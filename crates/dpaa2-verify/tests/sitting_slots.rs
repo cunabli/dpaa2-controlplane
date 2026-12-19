@@ -2,7 +2,8 @@
 //! `models/board/V-CLI-S1-1/V-CLI-S1-1.sh` names only suites that exist and runs every suite of
 //! the sitting, each last at the revision its script declares. A suite re-run in a later slot
 //! after a failed slot keeps its earlier, lower revision in the earlier slot. A generated suite
-//! declares no revision, so its slot revision is the one after its last banked run.
+//! declares no revision, so its last slot names it. Each last slot revision is past the suite's
+//! highest banked revision before the sitting, or equal to it once this sitting banked it.
 
 use std::path::PathBuf;
 
@@ -64,43 +65,58 @@ fn declared_rev(script: &str) -> Option<u32> {
         .map(|n| n.parse().expect("a numeric declared rev"))
 }
 
+/// The campaign name the sitting hands `scripts/archive-board-evidence.sh`.
+fn campaign() -> &'static str {
+    SITTING
+        .split_once("archive-board-evidence.sh ")
+        .and_then(|(_, rest)| rest.split(['$', ' ', '"']).next())
+        .expect("the sitting names its archive campaign")
+}
+
 #[test]
 fn the_slot_table_runs_each_sitting_suite_last_at_its_declared_revision() {
     let rows = slot_rows();
     assert_eq!(rows.len(), 8, "eight slots");
     let index = parse_index(&std::fs::read_to_string(repo("models/board/VERDICTS.json")).unwrap())
         .expect("parse VERDICTS.json");
+    let archive = format!("/{}-", campaign());
 
-    // (suite, slot rev, declared rev) in run order.
-    let mut named: Vec<(&str, u32, u32)> = Vec::new();
+    // (suite, slot rev) in run order.
+    let mut named: Vec<(&str, u32)> = Vec::new();
     for (suites, intent) in &rows {
         if let Some(intent) = intent {
             assert!(repo(intent).is_file(), "staging intent {intent} exists");
         }
         for (suite, rev) in suites {
-            let path = repo(&format!("models/board/{suite}/{suite}.sh"));
-            let script = std::fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("{suite}: {}: {e}", path.display()));
-            let banked = index
-                .get(suite)
-                .and_then(|runs| runs.values().map(|run| run.revision).max())
-                .unwrap_or(0);
-            let want = declared_rev(&script).unwrap_or(banked + 1);
-            assert!(
-                *rev > banked,
-                "{suite}: rev {rev} is not past the banked rev {banked}"
-            );
-            if let Some((_, prev, _)) = named.iter().rev().find(|(s, _, _)| s == suite) {
+            if let Some((_, prev)) = named.iter().rev().find(|(s, _)| s == suite) {
                 assert!(rev > prev, "{suite}: a re-run takes a new revision");
             }
-            named.push((suite, *rev, want));
+            named.push((suite, *rev));
         }
     }
-    for (suite, _, _) in &named {
-        let (_, rev, want) = named.iter().rev().find(|(s, _, _)| s == suite).unwrap();
-        assert_eq!(rev, want, "{suite}: its last slot revision is its script's");
+    for (suite, _) in &named {
+        let (_, rev) = named.iter().rev().find(|(s, _)| s == suite).unwrap();
+        let path = repo(&format!("models/board/{suite}/{suite}.sh"));
+        let script = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{suite}: {}: {e}", path.display()));
+        let want = declared_rev(&script).unwrap_or(*rev);
+        assert_eq!(
+            *rev, want,
+            "{suite}: its last slot revision is its script's"
+        );
+        // Before the sitting the revision is new; after it, this sitting banked it.
+        let top = index
+            .get(*suite)
+            .and_then(|runs| runs.values().max_by_key(|run| run.revision));
+        let banked = top.map_or(0, |run| run.revision);
+        let ours =
+            top.is_some_and(|run| run.archive.as_deref().is_some_and(|a| a.contains(&archive)));
+        assert!(
+            *rev > banked || (*rev == banked && ours),
+            "{suite}: rev {rev} is neither past the banked rev {banked} nor banked by this sitting"
+        );
     }
-    let mut suites: Vec<&str> = named.iter().map(|(suite, _, _)| *suite).collect();
+    let mut suites: Vec<&str> = named.iter().map(|(suite, _)| *suite).collect();
     suites.sort_unstable();
     suites.dedup();
     assert_eq!(suites, SITTING_SUITES, "every sitting suite, none other");

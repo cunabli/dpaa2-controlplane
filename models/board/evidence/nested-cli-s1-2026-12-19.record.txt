@@ -1,0 +1,27 @@
+timestamp: 2026-12-19T18:59:17Z
+invocation: scripts/archive-board-evidence.sh nested-cli-s1 V-CLI-S1-1-rev1 V-FIT-1-rev3 V-SHOW-1-rev1 V-DPRC-9-rev2 V-ADMIT-1-rev2 V-HAL-1-rev2 V-ROLLBACK-1-rev12 stage-admission-vrollback1-rev12 V-DPDMUX-4-rev2 stage-admission-vdpdmux4-rev2 V-DPMAC-3-rev2 V-DPMAC-3-rev3 stage-admission-vdpmac3-rev3 V-POOL-6-rev8 stage-admission-vpool6-rev8 V-DPSW-5-rev8 stage-admission-vdpsw5-rev8 V-MVP-1-rev8 stage-admission-vmvp1-rev8 V-DPDMUX-4-rev3 stage-admission-vdpdmux4-rev3
+dirs:
+  V-CLI-S1-1-rev1 28 files
+  V-FIT-1-rev3 35 files
+  V-SHOW-1-rev1 21 files
+  V-DPRC-9-rev2 37 files
+  V-ADMIT-1-rev2 16 files
+  V-HAL-1-rev2 39 files
+  V-ROLLBACK-1-rev12 28 files
+  stage-admission-vrollback1-rev12 11 files
+  V-DPDMUX-4-rev2 59 files
+  stage-admission-vdpdmux4-rev2 5 files
+  V-DPMAC-3-rev2 54 files
+  V-DPMAC-3-rev3 58 files
+  stage-admission-vdpmac3-rev3 8 files
+  V-POOL-6-rev8 55 files
+  stage-admission-vpool6-rev8 8 files
+  V-DPSW-5-rev8 46 files
+  stage-admission-vdpsw5-rev8 5 files
+  V-MVP-1-rev8 77 files
+  stage-admission-vmvp1-rev8 8 files
+  V-DPDMUX-4-rev3 65 files
+  stage-admission-vdpdmux4-rev3 5 files
+tarball: /home/caguado/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz
+size: 96216 bytes
+sha256: d7383afff3bb2fcc33fd297c0aa8cc765d52dc1d1a64651ed0500032532ad1b2

@@ -19,5 +19,5 @@
 
 ## 4. Close-out
 
-- [ ] 4.1 Bring the docs up to date: README plumbing examples as `trycmd` cases, the roadmap row status, the list of recorded gaps; file the scripted plumbing pass for the next board sitting as its own item
+- [ ] 4.1 Bring the docs up to date: README plumbing examples as `trycmd` cases, the roadmap row status, the list of recorded gaps; file the scripted plumbing pass for the next board sitting as its own item; that sitting also re-sits V-DPSW-5 as rev 9 for the traffic and teardown checks (step 5b onward) the nested-cli sitting left unjudged when a kernel fault hung the board (docs/upstream/findings.md finding 52)
 - [ ] 4.2 Run the epic review for the change and resolve its findings as child tasks before archive; close the epic when the change is archived
