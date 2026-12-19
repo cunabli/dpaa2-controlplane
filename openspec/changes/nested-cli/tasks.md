@@ -52,3 +52,7 @@
 - [x] 6.1 Reword every operator-visible string the literal scan reports, across all crates, text only; update the assertions that match them in the same commit; flip both scans to enforcing
 - [x] 6.2 Bring the docs up to date: README usage, the crate list in `CLAUDE.md` and README, the roadmap row status, the packaging README; record the verified answers to the design's open questions
 - [ ] 6.3 Run the epic review for the change and resolve its findings as child tasks before archive
+  - [ ] 6.3.1 Every sentence a human reads, help included, comes from the error and help catalogue under `api/` in one professional style: library error text no longer reaches the human sentence, help moves out of the Rust attributes, `-h` is one short line and `--help` adds the detail, a test holds the size and no-markup rule, and a board-free command runs with stdin closed (bead `dpaa2-controlplane-zkxr.52`)
+  - [ ] 6.3.2 The child-population test hold builds only under a non-default feature for board sittings, reads its setting where the binary reads its environment, writes through the injected stderr; a floor step refuses environment reads outside that place; the layout test sees grouped imports (bead `dpaa2-controlplane-zkxr.53`)
+  - [ ] 6.3.3 `intent plan` shows the pool census in its table as it does in JSON (bead `dpaa2-controlplane-zkxr.54`)
+  - [ ] 6.3.4 A failure partway through `intent apply` names the step that failed (bead `dpaa2-controlplane-zkxr.55`, after 6.3.1)
