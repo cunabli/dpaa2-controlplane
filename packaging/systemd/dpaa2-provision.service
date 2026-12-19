@@ -18,20 +18,21 @@ StartLimitBurst=3
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# A transient restool/MC hiccup mid-`ensure` should retry in-boot, not fail the
+# A transient restool/MC hiccup mid-convergence should retry in-boot, not fail the
 # unit for the whole boot.
 Restart=on-failure
 RestartSec=5
-# Safety net over our own tools' internal deadlines (wait-ready/ensure below both
+# Safety net over our own tools' internal deadlines (both commands below
 # self-limit to 60s); this unit runs Before=network-pre.target, so a bug that lets
 # either hang past its own deadline must not stall boot indefinitely.
 TimeoutStartSec=90
-# Block until the Management Complex answers an MC command (issues `restool`).
-ExecStartPre=/usr/bin/dpaa2ctl wait-ready --timeout 60
-# Generate .link naming, reload udev, then converge MC state to the topology.
-ExecStart=/usr/bin/dpaa2ctl ensure --deadline 60 --allow disruptive
-# Report divergence without failing the boot; status is a diagnostic surface.
-ExecReload=/usr/bin/dpaa2ctl ensure --deadline 60 --allow disruptive
+# Block until the Management Complex answers an MC command.
+ExecStartPre=/usr/bin/dpaa2ctl mc wait-ready --timeout 60
+# Converge MC state to the topology, then generate .link naming, reload udev and
+# rename the interfaces.
+ExecStart=/usr/bin/dpaa2ctl systemd service apply --deadline 60 --allow disruptive
+# A reload converges again, as the start does.
+ExecReload=/usr/bin/dpaa2ctl systemd service apply --deadline 60 --allow disruptive
 
 [Install]
 WantedBy=multi-user.target

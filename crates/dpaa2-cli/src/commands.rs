@@ -42,8 +42,7 @@ impl<R: Report> Outcome for (R, Exit) {
     }
 }
 
-/// An exit alone: a parent, or a flat command that printed its own output; the flat commands'
-/// use goes at nested-cli task 5.9.
+/// An exit alone: a parent's, from the command it dispatched to.
 impl Outcome for Exit {
     fn conclude<P>(self, _context: &mut Context<'_, P>) -> Exit {
         self

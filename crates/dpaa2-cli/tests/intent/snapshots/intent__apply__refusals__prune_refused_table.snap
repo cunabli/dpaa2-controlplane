@@ -1,0 +1,5 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/refusals.rs
+expression: report
+---
+error[E0300]: disruption-not-allowed: the plan needs class disruptive, but the run allows only up to hitless; --allow=disruptive allows it

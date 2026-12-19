@@ -36,6 +36,30 @@ fn a_usage_error_goes_to_stderr_without_a_board() {
 }
 
 #[test]
+fn a_removed_flat_command_is_a_usage_error() {
+    for removed in ["scan", "ensure", "dry-run", "status", "wait-ready"] {
+        let (mut stdout, stderr) = (Vec::new(), Shared::default());
+        // The board panics if asked for, so a usage error reads nothing from it.
+        let code = dpaa2_cli::run(
+            ["dpaa2ctl", removed],
+            &TerminalFacts::default(),
+            NoBoard,
+            &mut stdout,
+            stderr.clone(),
+        );
+        assert_eq!(code, Exit::Usage, "{removed}");
+        assert_eq!(stdout, b"");
+        assert!(
+            stderr
+                .text()
+                .contains(&format!("unrecognized subcommand '{removed}'")),
+            "{removed}: {}",
+            stderr.text()
+        );
+    }
+}
+
+#[test]
 fn a_parent_without_a_command_prints_its_help_without_a_board() {
     for parent in ["intent", "object", "mc", "systemd"] {
         let (mut stdout, stderr) = (Vec::new(), Shared::default());

@@ -91,7 +91,7 @@ fn declared_mac(config: &Path, dpmac: DpmacId) -> Result<Option<MacAddr>, Failur
     }))
 }
 
-/// The dpmacs that sit on a demux uplink, read as `status --detail` reads them.
+/// The dpmacs that sit on a demux uplink, read from every demux on the board.
 fn uplinks<M: McControl>(mc: &M) -> Result<BTreeMap<DpmacId, ObjectRef>, Error> {
     let mut rows = status::dpdmux_details(mc, DprcId::ROOT)?;
     for child in mc.observe_containers()?.keys() {

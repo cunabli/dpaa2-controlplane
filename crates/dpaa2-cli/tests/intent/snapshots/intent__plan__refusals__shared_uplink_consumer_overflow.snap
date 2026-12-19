@@ -1,0 +1,8 @@
+---
+source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
+expression: stderr
+---
+error[E0136]: consumer-listed-twice: shared uplink 'up0': consumer 'kernel' is listed more than once.
+  object: shared uplink 'up0'
+error[E0137]: too-many-consumers: shared uplink 'up0': 65536 consumers, above the 65535 a demux can have.
+  object: shared uplink 'up0'

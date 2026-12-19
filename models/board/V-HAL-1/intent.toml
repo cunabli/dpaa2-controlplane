@@ -7,7 +7,7 @@
 #
 # Sizing: the 10G rate class gives T = 1 main + 2 workers = 3, so the child
 # derives 6 dpio, 3 dpcon, 2 dpbp and 1 dpmcp (pinned by
-# crates/dpaa2-cli/tests/flat/restool_absent_preflight.rs). The root derives
+# crates/dpaa2-verify/tests/restool_absent_preflight.rs). The root derives
 # nothing, so admission draws only the MC-global rows, far under the
 # reference board's free counts (bp 62, dpcon 96 in V-MVP-1 rev 7's
 # dry-run), and the suite needs no operator staging — staging spawns restool.

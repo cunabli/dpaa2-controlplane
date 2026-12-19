@@ -7,9 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-// The flat commands have no JSON snapshot at their path; this list goes at nested-cli task 5.9.
-const FLAT: [&str; 5] = ["scan", "ensure", "wait-ready", "status", "dry-run"];
-
 const PARENTS: [&str; 4] = ["intent", "object", "mc", "systemd"];
 
 fn tests() -> PathBuf {
@@ -22,9 +19,6 @@ fn missing_snapshots(command: &clap::Command, path: &[&str], tests: &Path) -> Ve
     let mut missing = Vec::new();
     for child in command.get_subcommands() {
         let name = child.get_name();
-        if path.is_empty() && FLAT.contains(&name) {
-            continue;
-        }
         let mut child_path = path.to_vec();
         child_path.push(name);
         if child.has_subcommands() || (path.is_empty() && PARENTS.contains(&name)) {
@@ -55,13 +49,11 @@ fn every_command_has_a_json_snapshot() {
 
 #[test]
 fn the_snapshot_walk_names_a_command_without_one() {
-    let tree = clap::Command::new("dpaa2ctl")
-        .subcommand(clap::Command::new("scan"))
-        .subcommand(
-            clap::Command::new("mc")
-                .subcommand(clap::Command::new("wait-ready"))
-                .subcommand(clap::Command::new("no-such-command")),
-        );
+    let tree = clap::Command::new("dpaa2ctl").subcommand(
+        clap::Command::new("mc")
+            .subcommand(clap::Command::new("wait-ready"))
+            .subcommand(clap::Command::new("no-such-command")),
+    );
     let missing = missing_snapshots(&tree, &[], &tests());
     assert_eq!(missing, ["mc no-such-command"]);
 }

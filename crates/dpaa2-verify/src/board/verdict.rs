@@ -437,7 +437,7 @@ pub fn from_batch(
 /// result directory — the same shape as [`from_batch`] — so it is
 /// [`Kind::Batch`]; it creates nothing, so there is no `created.txt` and
 /// no hook. Each step is judged on its captured exit against the declared
-/// shape ([`crate::board::fitcheck::fit_diff`]); an `any` step (the `status`
+/// shape ([`crate::board::fitcheck::fit_diff`]); an `any` step (the `intent status`
 /// drift report) judges nothing — its nonzero exit is evidence for
 /// dispositioning, never a failure — so it stays `conform: None`.
 pub fn from_fit(
@@ -856,7 +856,7 @@ mod tests {
           "class": "lifecycle",
           "steps": [
             {"label":"census","expect":"the containers","cmd":["restool","dprc","list"],"exit":"zero"},
-            {"label":"drift","expect":"nonzero is evidence","cmd":["dpaa2ctl","status"],"exit":"any"}
+            {"label":"drift","expect":"nonzero is evidence","cmd":["dpaa2ctl","intent","status"],"exit":"any"}
           ]
         }"#;
         let plan = crate::board::fitcheck::generate_fit(

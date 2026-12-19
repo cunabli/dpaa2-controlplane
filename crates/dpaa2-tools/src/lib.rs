@@ -87,7 +87,7 @@ pub fn compile_on_board<M: McControl>(mc: &M, mut intent: Intent) -> Result<Gate
     })
 }
 
-/// `ensure`'s pre-dispatch gate in CLI order: compile on the board, the completeness guard,
+/// The pre-dispatch gate `intent apply` runs, in order: compile on the board, the completeness guard,
 /// then admission (ADR-0023 design D5/D7). A refusal comes back typed before any verb runs.
 ///
 /// # Errors

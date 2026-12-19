@@ -149,3 +149,27 @@ fn an_intent_above_a_ceiling_is_refused_with_the_amounts() {
     assert!(!stderr.contains('{'), "{stderr}");
     snapshot!("infeasible", stderr);
 }
+
+#[test]
+fn a_shared_uplink_with_more_consumers_than_the_hardware_field_is_refused() {
+    // One consumer more than the 16-bit `num_ifs` field holds, all one tenant, so the only
+    // other refusal is the repeat.
+    let consumers = vec!["\"kernel\""; 65_536].join(", ");
+    let file = intent_file(&format!(
+        "{VPP}
+[shared_uplink.up0]
+steered_by = \"kernel\"
+uplink = \"p7\"
+consumers = [{consumers}]
+"
+    ));
+    let (stderr, entries) = refused(reference, &file);
+    let codes: Vec<&str> = entries
+        .iter()
+        .filter_map(|entry| entry["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"E0137"), "{stderr}");
+    snapshot!("shared_uplink_consumer_overflow", stderr);
+    let (_, stdout, _) = plan_with(reference, "json", &file, &[]);
+    snapshot!("shared_uplink_consumer_overflow_json", stdout);
+}

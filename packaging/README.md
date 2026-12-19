@@ -15,8 +15,8 @@ The DPAA2 control plane installs four kinds of artifact on the Debian target. Na
 
 ```
 dprc.1 add ──udev poke──▶ dpaa2-provision.service
-                              │ ExecStartPre: dpaa2ctl wait-ready   (probe MC command, retry)
-                              │ ExecStart:    dpaa2ctl ensure       (converge, then generate .link + retrigger udev rename)
+                              │ ExecStartPre: dpaa2ctl mc wait-ready            (probe MC command, retry)
+                              │ ExecStart:    dpaa2ctl systemd service apply    (converge, then generate .link + retrigger udev rename)
                               ▼
                          named ethX before network-pre.target
 ```
@@ -24,7 +24,7 @@ dprc.1 add ──udev poke──▶ dpaa2-provision.service
 udev does exactly one job here (a one-shot start); it performs **no** provisioning
 work and is never the reconciliation loop.
 
-Both `wait-ready` and `ensure` self-limit to 60s; systemd adds `TimeoutStartSec=90`
+Both `mc wait-ready` and `systemd service apply` self-limit to 60s; systemd adds `TimeoutStartSec=90`
 as a safety net in case either ever hangs past its own deadline (this unit runs
 `Before=network-pre.target`, so an unbounded hang would stall boot). If the unit
 still fails, `Restart=on-failure` retries it in-boot (5s backoff, capped at 3

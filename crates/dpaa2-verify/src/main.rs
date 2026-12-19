@@ -1694,7 +1694,7 @@ fn run_diff_plan(plan_path: &Path, args: &DiffArgs) -> Result<ExitCode, String> 
 /// The `diff --plan` arm for a read-only fit-check plan (design D12; ADR-0003):
 /// judge each step's captured exit against its declared shape, print the
 /// same per-step report the batch arm does, write `verdict.json` and
-/// upsert the index. An `any` step (the `status` drift report) prints as
+/// upsert the index. An `any` step (the `intent status` drift report) prints as
 /// unjudged — its nonzero exit is evidence for dispositioning, not a
 /// failure.
 fn run_diff_fit(plan_text: &str, results: &Path, args: &DiffArgs) -> Result<ExitCode, String> {

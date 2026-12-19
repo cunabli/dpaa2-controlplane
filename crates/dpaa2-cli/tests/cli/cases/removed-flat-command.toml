@@ -1,0 +1,3 @@
+bin.name = "dpaa2ctl"
+args = ["ensure"]
+status.code = 2

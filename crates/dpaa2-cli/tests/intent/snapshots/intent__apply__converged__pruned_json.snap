@@ -1,0 +1,94 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/converged.rs
+expression: stdout
+---
+{
+  "kind": "convergence",
+  "schema_version": 1,
+  "backend": "auto",
+  "allow": "disruptive",
+  "on_failure": "rollback",
+  "deadline": 30,
+  "changes": [],
+  "ports": [],
+  "prune": [
+    {
+      "object": {
+        "tenant": null,
+        "family": "dprc",
+        "label": null,
+        "interface": null,
+        "id": "dprc.3"
+      },
+      "kind": "candidate",
+      "disposition": "destroy"
+    }
+  ],
+  "clean_on_reboot": [],
+  "routes": [
+    {
+      "family": "dprc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpni",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmac",
+      "backend": "portal"
+    },
+    {
+      "family": "dpbp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpio",
+      "backend": "portal"
+    },
+    {
+      "family": "dpcon",
+      "backend": "portal"
+    },
+    {
+      "family": "dpmcp",
+      "backend": "portal"
+    },
+    {
+      "family": "dpseci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpsw",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmux",
+      "backend": "portal"
+    },
+    {
+      "family": "dpaiop",
+      "backend": "portal"
+    },
+    {
+      "family": "dpci",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdcei",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdmai",
+      "backend": "portal"
+    },
+    {
+      "family": "dprtc",
+      "backend": "portal"
+    },
+    {
+      "family": "dpdbg",
+      "backend": "portal"
+    }
+  ]
+}

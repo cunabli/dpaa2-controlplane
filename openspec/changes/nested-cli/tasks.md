@@ -44,7 +44,7 @@
 - [x] 5.6 Add `object dpsw show`: attributes and the per-interface sub-table moved from status
 - [x] 5.7 Add `object dpdmux show`: attributes and the per-interface block moved from status
 - [x] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap
-- [ ] 5.9 Cut over: delete the flat commands and the old renderers; switch the provisioning unit, the packaging notes, the install script and the harness script generator to the new commands; turn the README examples into `trycmd` cases; dissolve what remains of the moved `main.rs` and `render.rs` so no module renders or dispatches more than one command (design D17)
+- [x] 5.9 Cut over: delete the flat commands and the old renderers; switch the provisioning unit, the packaging notes, the install script and the harness script generator to the new commands; turn the README examples into `trycmd` cases; dissolve what remains of the moved `main.rs` and `render.rs` so no module renders or dispatches more than one command (design D17)
 
 ## 6. Close-out
 
