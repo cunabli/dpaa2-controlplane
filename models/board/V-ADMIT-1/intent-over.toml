@@ -14,7 +14,7 @@
 # runs, but the same raise on dpcon compiles clean (with the expected
 # `UnknownCeiling` warning) and reaches the ADR-0023 design D5/D8 admission
 # judgment. The refusal this suite witnesses is therefore admission's, in the
-# `refused: pool` voice — not compile's feasibility voice.
+# container-budget refusal (error code E0200) — not compile's feasibility voice.
 #
 # Decisive on any boot of the reference board. V-DPRC-10 (models/board/README.md
 # ledger) recorded the root dpcon pool locally dry at the reference boot — all 16

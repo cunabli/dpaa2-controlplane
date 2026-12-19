@@ -6,11 +6,15 @@
 # Admission staging for drawing intents on the tight reference board (mc-portal-backend
 # task 8.2, bead dpaa2-controlplane-lah.30). The reference board's census free headroom
 # sits below what the suite intents draw (V-MVP-1: dpbp draw=2 vs free=1, dpcon draw=32
-# vs free=16), so admission refuses them at planning time. The script reads the intent's
-# dry-run admission block and, for each refused row, creates exactly draw-headroom bare
-# unlabeled spares in the root container, then re-reads the dry-run to prove admission
-# now admits every drawn budget. It scripts the manual OPERATOR PREREQUISITE paragraph
-# in models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh's header, its predecessor.
+# vs free=16), so admission refuses them at planning time. The script reads the admission
+# table of the intent's `intent plan` and, for each refused row, creates exactly
+# draw-headroom bare unlabeled spares in the root container, then re-reads the plan to
+# prove admission now admits every drawn budget. The table's rows are
+# `<scope> <family> <needed> <free> <verdict>`: a root row (scope dprc.1) is the census, the
+# board row (scope board) the MC-global ledger; a row's needed is its draw and its free its
+# headroom. The plan captures keep their dry-run-<tag> file names. It scripts the manual
+# OPERATOR PREREQUISITE paragraph in models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh's header,
+# its predecessor.
 #
 # Under the one-label law a bare (unlabeled) root object is foreign, so prune never
 # touches these spares. The script mutates the root container only, issues creates only,
@@ -24,8 +28,8 @@
 #   dpbp  -> restool dpbp create
 #   dpcon -> restool dpcon create --num-priorities=2  (a bare dpcon create refuses; V-CEIL-1)
 #   dpmcp -> restool dpmcp create
-# Any other refused row (an mc-global row, an unknown family) stops the script before
-# any create.
+# Any other refused row (a board-wide row, a child container's row, an unknown family)
+# stops the script before any create.
 #
 # Margins (optional `family=+N` arguments) raise a stageable family's target from draw to
 # draw+N, refused row or not, because V-ROLLBACK-1's drain writer needs free headroom
@@ -36,9 +40,9 @@
 # NEEDED = global free - draw inside the run window, so that row has to sit only a
 # handful above the draw; rev 5 proved 34 drains coverable and 59 not
 # (results/V-ROLLBACK-1-rev5, bead dpaa2-controlplane-lah.30). After the census staging
-# and margins, a mid dry-run reads `mc-global dpbp draw=D headroom=H` and the script
+# and margins, a mid plan reads the board-wide dpbp row (draw D, headroom H) and the script
 # creates H-(D+N) more bare root dpbp spares; each draws one global bp unit (V-CEIL-1,
-# V-DPRC-7). The final dry-run must read the global headroom in draw+1..draw+N. These
+# V-DPRC-7). The final plan must read the global headroom in draw+1..draw+N. These
 # spares lift the census dpbp row far above its draw, which is harmless: admission
 # refuses a shortfall, never a surplus. Only `global-dpbp` is supported.
 #
@@ -54,7 +58,8 @@
 #     shortfall that survives staging, or a global row outside draw+1..draw+N.
 #   - Board-validated: it ran as the archived staging leg of the V-MVP-1 rev-7 sitting
 #     (2026-11-28, record results/stage-admission-vmvp1-rev7; verdict row in
-#     models/board/README.md V-MVP-1).
+#     models/board/README.md V-MVP-1). The nested-command rewrite (nested-cli task 5.10)
+#     is checked offline only (sh -n, shellcheck, crates/dpaa2-cli/tests/suites/staging.rs).
 set -eu
 USAGE="usage: $0 <results-dir> <intent.toml> [family=+N ...] [global-dpbp=~N]"
 RESULTS="${1:?$USAGE}"
@@ -103,42 +108,42 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
 { echo "$DPAA2CTL"; sha256sum "$DPAA2CTL" 2>/dev/null || ls -l "$DPAA2CTL"; } > "$RESULTS/dpaa2ctl-provenance.txt"
 
-# dry_run <tag>: save the dry-run's stdout, stderr, and exit code as dry-run-<tag>.*
+# dry_run <tag>: save the plan's stdout, stderr, and exit code as dry-run-<tag>.*
 dry_run() {
   rc=0
-  "$DPAA2CTL" --config "$INTENT" dry-run > "$RESULTS/dry-run-$1.out" 2> "$RESULTS/dry-run-$1.err" || rc=$?
+  "$DPAA2CTL" --config "$INTENT" intent plan > "$RESULTS/dry-run-$1.out" 2> "$RESULTS/dry-run-$1.err" || rc=$?
   echo "$rc" > "$RESULTS/dry-run-$1.exit"
 }
 
-# refused <file>: the `[refused]` rows of the `admission (` block, the awk of
-# models/board/V-MVP-1/V-MVP-1.sh's precondition gate (the header ends in `:`).
+# refused <file>: the refused rows of the plan's admission table (a row's last field is
+# its verdict), the precondition gate of models/board/V-HAL-1/V-HAL-1.sh.
 refused() {
-  awk '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && /\[refused\]$/' "$1"
+  awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $NF == "refused"' "$1"
 }
 
-# row_of <file> <family>: the family's admission row, any verdict (same block bounds).
+# row_of <file> <family>: the family's root census row, any verdict (same table bounds).
 row_of() {
-  awk -v f="$2" '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && $1 == f { print; exit }' "$1"
+  awk -v f="$2" '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $1 == "dprc.1" && $2 == f { print; exit }' "$1"
 }
 
-# global_row <file>: the `mc-global dpbp ...` admission row, its leading word dropped
-# so fields() parses it like a census row.
+# global_row <file>: the board-wide dpbp admission row.
 global_row() {
-  awk '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && $1 == "mc-global" && $2 == "dpbp" { $1 = ""; sub(/^ /, ""); print; exit }' "$1"
+  awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $1 == "board" && $2 == "dpbp" { print; exit }' "$1"
 }
 
-# fields <row>: set fam/draw/head from a `<family> draw=N headroom=M ...` row, or fail.
+# fields <row>: set fam/draw/head from a `<scope> <family> <needed> <free> <verdict>` row,
+# or fail when a count is not a number (an `unknown` free).
 fields() {
   # shellcheck disable=SC2086 # split the row into its fields
   set -- $1
-  case "${1:-} ${2:-} ${3:-}" in *" draw="*" headroom="*) ;; *) return 1 ;; esac
-  fam=$1; draw=${2#draw=}; head=${3#headroom=}
+  [ "$#" -eq 5 ] || return 1
+  fam=$2; draw=$3; head=$4
   case "$draw$head" in ''|*[!0-9]*) return 1 ;; esac
 }
 
@@ -151,7 +156,7 @@ while IFS= read -r row; do
   [ -n "$row" ] || continue
   # shellcheck disable=SC2086 # split the row into its fields
   set -- $row
-  case "$1" in dpbp|dpcon|dpmcp) fields "$row" && continue ;; esac
+  case "$1 $2" in "dprc.1 dpbp"|"dprc.1 dpcon"|"dprc.1 dpmcp") fields "$row" && continue ;; esac
   echo "cannot stage this row: $row" | tee -a "$LOG" >&2; BAD=1
 done <<EOF
 $REFUSED
@@ -163,7 +168,7 @@ PLAN=""
 for f in dpbp dpcon dpmcp; do
   m=$(margin "$f")
   is_refused=0
-  printf '%s\n' "$REFUSED" | awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' && is_refused=1
+  printf '%s\n' "$REFUSED" | awk -v f="$f" '$1 == "dprc.1" && $2 == f { found = 1 } END { exit !found }' && is_refused=1
   [ "$is_refused" = 1 ] || [ "$m" -gt 0 ] || continue
   row="$(row_of "$RESULTS/dry-run-before.out" "$f")"
   [ -n "$row" ] || { echo "refusing: margin family $f has no admission row in dry-run-before.out" | tee -a "$LOG" >&2; exit 1; }
@@ -201,7 +206,7 @@ done
 if [ -n "$TIGHT" ]; then
   dry_run mid
   row="$(global_row "$RESULTS/dry-run-mid.out")"
-  fields "$row" || { echo "refusing: no parsable mc-global dpbp row in dry-run-mid.out: $row" | tee -a "$LOG" >&2; exit 1; }
+  fields "$row" || { echo "refusing: no parsable board-wide dpbp row in dry-run-mid.out: $row" | tee -a "$LOG" >&2; exit 1; }
   MID_HEAD=$head
   need=$((head - draw - TIGHT))
   echo "tighten target: mc-global dpbp draw=$draw +$TIGHT -> $((draw + TIGHT)) (headroom=$head)" >> "$LOG"
@@ -232,7 +237,7 @@ done
 VERDICT="${SUMMARY:+staged: $SUMMARY}"
 if [ -n "$TIGHT" ]; then
   row="$(global_row "$RESULTS/dry-run-after.out")"
-  fields "$row" || { echo "refusing: no parsable mc-global dpbp row in dry-run-after.out: $row" | tee -a "$LOG" >&2; exit 1; }
+  fields "$row" || { echo "refusing: no parsable board-wide dpbp row in dry-run-after.out: $row" | tee -a "$LOG" >&2; exit 1; }
   # Strictly above the draw: the writer must still have something to take. Nothing is destroyed.
   [ "$head" -ge $((draw + 1)) ] || { echo "REFUSING: mc-global dpbp headroom=$head not above draw=$draw; the writer has nothing to take (spares left standing)" | tee -a "$LOG" >&2; exit 1; }
   [ "$head" -le $((draw + TIGHT)) ] || { echo "staging incomplete: mc-global dpbp headroom=$head above draw+$TIGHT=$((draw + TIGHT))" | tee -a "$LOG" >&2; exit 1; }

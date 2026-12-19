@@ -5,6 +5,9 @@
 # mutating verbs by design, and this suite's steps are `dpaa2ctl` invocations
 # (read -> compile -> admit), not model-trace restool verbs, so there is no
 # generator to regenerate from. Edit this file directly.
+# rev: 2 (nested-cli task 5.10): the two legs call the nested commands (intent plan,
+# intent apply); the checks read the plan's admission table and the coded refusal on
+# stderr. The operand, the census and the read-only envelope are rev 1's, unchanged.
 # operator: run as root — only for the census reads restool makes (the MC portal
 # /dev/dprc.1 is 0600 root:root, V-DPRC-4). The two `dpaa2ctl` legs dispatch
 # NOTHING: admission refuses the over-budget intent before any verb, so the whole
@@ -19,13 +22,14 @@
 # raised because its ceiling is Unknown to compile (ref_inventory / ADR-0011): a
 # raise on dpbp (ceiling Counted(63)) would be refused by compile as Infeasible
 # before admission ran, so the raise lands on dpcon to leave the over-budget draw
-# for admission to judge against the observed headroom. `dry-run` renders the
-# admission verdict beside the plan with the dpcon row refused, and `ensure`
+# for admission to judge against the observed headroom. `intent plan` shows the
+# admission verdict beside the plan with the dpcon row refused, and `intent apply`
 # exits refused naming the budget/draw/headroom. The board is provably
 # untouched — pre/post `dprc show dprc.1` and the MC-global pools are
 # byte-identical and the boot residents stay on their reference drivers. The
 # operand derivation and refusal are pinned offline by
-# crates/dpaa2-cli/tests/flat/vadmit1_intents.rs.
+# crates/dpaa2-verify/tests/vadmit1_intents.rs, and both legs' output by
+# crates/dpaa2-cli/tests/suites/admit.rs.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 # A relative results dir is anchored to the operator's cwd before the cd below.
@@ -60,7 +64,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -105,33 +109,32 @@ probe step-0-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-baseline.txt
 if residents_pre; then log "PASS step 0: residents baseline on their reference drivers"; else log "FAIL step 0: a boot resident is off its reference driver"; fi
 
-# step 1: dry-run renders the admission verdict beside the plan. The DryRun arm
-# always exits 0 (crates/dpaa2-cli/src/main.rs) — a dry-run dispatches nothing —
-# so the refusal lives in the rendered table (render_admission), NOT in the
-# `refused: pool` voice (that is the `ensure` leg, step 2): the overall verdict is
-# [refused] and the dpcon budget row carries draw/headroom and the per-row
-# [refused] (resource-aware-orchestration task 5.1; ADR-0023 design D5).
-run 1 "$DPAA2CTL" --config models/board/V-ADMIT-1/intent-over.toml dry-run
+# step 1: the plan shows the admission verdict beside the changes. A plan changes
+# nothing and exits 0 whatever admission says, so the refusal lives in the admission
+# table, NOT in the coded refusal (that is the apply leg, step 2): the overall verdict
+# is refused and the root container's dpcon row carries the need, the free headroom
+# and the row's own refused verdict (resource-aware-orchestration task 5.1;
+# ADR-0023 design D5).
+run 1 "$DPAA2CTL" --config models/board/V-ADMIT-1/intent-over.toml intent plan
 rc1="$(cat "$RESULTS/step-1-exit.txt")"
 if [ "$rc1" = 0 ] \
-  && grep -q 'admission (.*) \[refused\]:' "$RESULTS/step-1-out.txt" \
-  && grep -qE 'dpcon draw=[0-9]+ headroom=[0-9]+ \[refused\]' "$RESULTS/step-1-out.txt"; then
-  log "PASS step 1: dry-run exits 0 and renders the dpcon budget row refused"
+  && grep -qE '^admission: refused$' "$RESULTS/step-1-out.txt" \
+  && grep -qE '^  dprc[.]1 +dpcon +[0-9]+ +[0-9]+ +refused$' "$RESULTS/step-1-out.txt"; then
+  log "PASS step 1: intent plan exits 0 and shows the dpcon budget row refused"
 else
-  log "FAIL step 1: dry-run did not render the refused dpcon admission row (exit $rc1)"
+  log "FAIL step 1: intent plan did not show the refused dpcon admission row (exit $rc1)"
 fi
 
-# step 2: ensure refuses BEFORE any verb (ADR-0023 design D5/D7). Admission is
-# judged after the reify guard and before the port loop, so a refusal returns
-# ExitCode::FAILURE (nonzero) having dispatched nothing — --no-link is
-# unnecessary because no link work is reached. render_admission_refusal prints the
-# `refused: pool <family> draw <n> exceeds free headroom <m>` voice to stdout.
-run 2 "$DPAA2CTL" --config models/board/V-ADMIT-1/intent-over.toml ensure --allow disruptive
+# step 2: intent apply refuses BEFORE any verb (ADR-0023 design D5/D7). Admission is
+# judged after the reify guard and before the port loop, so a refusal exits 3 (refused
+# before acting) having dispatched nothing. The coded refusal on stderr names the
+# budget (the container's dpcon pool), its free headroom and the run's draw.
+run 2 "$DPAA2CTL" --config models/board/V-ADMIT-1/intent-over.toml intent apply --allow disruptive
 rc2="$(cat "$RESULTS/step-2-exit.txt")"
-if [ "$rc2" != 0 ] && grep -q 'refused: pool dpcon draw [0-9]* exceeds free headroom [0-9]*' "$RESULTS/step-2-out.txt"; then
-  log "PASS step 2: ensure exits refused ($rc2) naming the dpcon budget, draw and headroom"
+if [ "$rc2" = 3 ] && grep -qE '^error\[E0200\]: container-budget-exceeded: the dpcon pool of the container has [0-9]+ free, and the run needs [0-9]+$' "$RESULTS/step-2-err.txt"; then
+  log "PASS step 2: intent apply exits refused ($rc2) naming the dpcon budget, draw and headroom"
 else
-  log "FAIL step 2: ensure did not refuse naming the dpcon budget (exit $rc2)"
+  log "FAIL step 2: intent apply did not refuse naming the dpcon budget (exit $rc2)"
 fi
 
 # step 3: post census — the board must be byte-identical to step 0 (admission

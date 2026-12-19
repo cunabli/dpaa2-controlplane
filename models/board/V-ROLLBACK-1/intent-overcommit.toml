@@ -1,9 +1,9 @@
 # The operand of suite V-ROLLBACK-1 (plan-rollback task 7.1): ONE intent that
 # converges a reserved-kernel interface AND an isolated userspace tenant, so a
-# single `dpaa2ctl ensure` grows the root pool, binds the kernel dpni (the live
+# single `dpaa2ctl intent apply` grows the root pool, binds the kernel dpni (the live
 # kernel probe — DPSW-I9 race class), then populates the userspace child
-# container's dpni and its dpbp companion LAST (ensure phase order
-# crates/dpaa2-cli/src/main.rs: grow pool -> port loop -> child population).
+# container's dpni and its dpbp companion LAST (apply pass order
+# crates/dpaa2-cli/src/intent/apply/passes.rs: grow pool -> port loop -> child population).
 # That trailing child-population dpbp create is the verb the suite drains out
 # from under, so it refuses MC status 0x8 (No resources) WHILE the kernel dpni
 # is bound and probing — the mid-run overcommit the rollback policy unwinds

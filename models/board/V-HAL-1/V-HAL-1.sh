@@ -2,8 +2,12 @@
 # suite: V-HAL-1
 # class: object-lifecycle-only  (unwired dpmac.5 only; never asserted link-up)
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl` invocations
-# (dry-run -> ensure -> observe -> teardown), not model-trace restool verbs, so there is
-# no generator to regenerate from. Edit directly.
+# (intent plan -> intent apply -> observe -> teardown), not model-trace restool verbs, so
+# there is no generator to regenerate from. Edit directly.
+# rev: 2 (nested-cli task 5.10): the steps call the nested commands (mc objects, intent
+# plan, intent apply, intent status, object dpni show); the checks read the plan's
+# admission and container tables, the apply's change table and the dpni's show. The
+# operand, the hide, the tap and the census are rev 1's, unchanged.
 #
 # The restool-absent acceptance (tier-c-families task 8.3; mc-backend requirement "The
 # not-carried surface at campaign end is exactly the ruled classes", scenario "The engine
@@ -25,9 +29,8 @@
 #     budget skips the suite at step 2 (exit 2, a precondition skip, not a FAIL).
 #   - REBOOT after only if the closing census reports a RESIDUE line (grow-only objects
 #     the teardown hands back to the root, ADR-0020 decision 2; ADR-0003 §7).
-#   - Board validation is pending (tier-c-families task 8.3): the script was checked
-#     offline only (sh -n, shellcheck,
-#     crates/dpaa2-cli/tests/flat/restool_absent_preflight.rs).
+#   - Rev 2 is checked offline only (sh -n, shellcheck,
+#     crates/dpaa2-cli/tests/suites/hal.rs, crates/dpaa2-verify/tests/restool_absent_preflight.rs).
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac
@@ -62,7 +65,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -72,7 +75,7 @@ echo "git rev: $(git rev-parse HEAD 2>/dev/null || echo unknown)" > "$RESULTS/gi
 # --- preconditions: root, tools, reference kernel (ADR-0003 §2) ---
 # The firmware half of the reference pair rides dpaa2ctl itself: opening the portal runs
 # the GET_VERSION assertion, which refuses any firmware but 10.39.0
-# (crates/dpaa2-hal/src/core/firmware.rs), so the step-1 scan refuses on a wrong MC.
+# (crates/dpaa2-hal/src/core/firmware.rs), so the step-1 object listing refuses on a wrong MC.
 [ "$(id -u)" = 0 ] || { echo "refusing: run as root" >&2; exit 1; }
 BPFTRACE="${BPFTRACE:-bpftrace}"
 command -v "$BPFTRACE" >/dev/null 2>&1 || { echo "refusing: bpftrace ($BPFTRACE) not found; the execve tap is the no-spawn witness (ruling R-8.3-3)" >&2; exit 1; }
@@ -113,8 +116,8 @@ on_exit() {
   # The backstop teardown, only when a converge ran and the step-6 teardown did not.
   if [ "$CYCLE" = 1 ]; then
     printf '[intent]\nschema = 1\n' > "$RESULTS/teardown-empty.toml"
-    "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" ensure --prune --allow disruptive --no-link \
-      > "$RESULTS/teardown-ensure.txt" 2>>"$RESULTS/teardown.log" || true
+    "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" intent apply --prune --allow disruptive \
+      > "$RESULTS/teardown-apply.txt" 2>>"$RESULTS/teardown.log" || true
   fi
   save_dmesg
 }
@@ -123,9 +126,9 @@ trap on_exit EXIT
 # --- step 0: pre-suite census, read without restool: the closing census diffs against it ---
 run 0 env LC_ALL=C ls /sys/bus/fsl-mc/devices
 expect_zero 0 "pre-suite sysfs census"
-run 1 "$DPAA2CTL" scan
-[ "$(cat "$RESULTS/step-1-exit.txt")" = 0 ] || { echo "refusing: dpaa2ctl scan failed; the portal open or its firmware assertion refused (step-1-out.txt)" >&2; exit 1; }
-echo "PASS step 1: dpaa2ctl scans the board over the portal"
+run 1 "$DPAA2CTL" mc objects
+[ "$(cat "$RESULTS/step-1-exit.txt")" = 0 ] || { echo "refusing: dpaa2ctl mc objects failed; the portal open or its firmware assertion refused (step-1-err.txt)" >&2; exit 1; }
+echo "PASS step 1: dpaa2ctl lists the board's objects over the portal"
 
 # --- hide restool: the cycle runs with no restool on the filesystem path ---
 RESTOOL_BIN="$(command -v restool)" || RESTOOL_BIN=""  # restool-self-check
@@ -148,10 +151,12 @@ while [ "$i" -lt 10 ] && ! grep -q Attaching "$TAP" "$RESULTS/execve-tap.err" 2>
 grep -q Attaching "$TAP" "$RESULTS/execve-tap.err" 2>/dev/null || { echo "refusing: the execve tap did not attach" >&2; exit 1; }
 echo "PASS tap: the execve tap attached"
 
-# --- step 2: dry-run; any refused admission row is a precondition skip ---
-run 2 "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 2 "dry-run plans the cycle"
-REFUSED="$(awk '/^admission \(/ { a = 1; next } a && !/^  / { a = 0 } a && /\[refused\]$/' "$RESULTS/step-2-out.txt")"
+# --- step 2: the plan; any refused admission row is a precondition skip ---
+# The admission table's rows end in their verdict; a `refused` one is a drawn budget the
+# board cannot give.
+run 2 "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 2 "the plan shows the cycle"
+REFUSED="$(awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $NF == "refused"' "$RESULTS/step-2-out.txt")"
 if [ -n "$REFUSED" ]; then
   {
     echo "PRECONDITION NOT MET: admission refuses a drawn budget on this board:"
@@ -160,21 +165,30 @@ if [ -n "$REFUSED" ]; then
   } | tee "$RESULTS/step-2-precondition.txt"
   exit 2
 fi
-grep -qF 'root pool convergence (3 famil(ies) + dpio seats) [headline: hitless]:' "$RESULTS/step-2-out.txt"; verdict 2 $? "the root pool draws nothing"
-grep -qF '  hal [diverged: [Missing]] 1 step(s) [headline: disruptive]' "$RESULTS/step-2-out.txt"; verdict 2 $? "the hal child container is planned, a disruptive create"
+grep -qE '^changes: none$' "$RESULTS/step-2-out.txt"; verdict 2 $? "the root draws nothing"
+grep -qE '^  dprc/hal +hal +create +disruptive ' "$RESULTS/step-2-out.txt"; verdict 2 $? "the hal child container is planned, a disruptive create"
 
 # --- step 3: converge; the child create is disruptive, so the gate opens to it ---
 CYCLE=1
-run 3 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 3 "ensure converges the hal child"
+run 3 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 3 "intent apply converges the hal child"
+# The change table names what the run made: the child container and the dpni it connected.
+MADE_CHILD="$(awk '$1 == "create" && $2 ~ /^dprc[.]/ { print $2; exit }' "$RESULTS/step-3-out.txt")"
+DPNI="$(awk '$1 == "connect" && $3 == "dpmac.5" { print $2; exit }' "$RESULTS/step-3-out.txt")"
 
 # --- steps 4-5: observe ---
-run 4 "$DPAA2CTL" --config "$INTENT" status --detail
-expect_zero 4 "status reads the converged board"
-grep -qF ' converged [headline: hitless] bound=' "$RESULTS/step-4-out.txt"; verdict 4 $? "the hal child population reads converged"
-grep -qF '    dpni present=1/1 connected=1/1' "$RESULTS/step-4-out.txt"; verdict 4 $? "the child dpni is present and connected to dpmac.5"
+# The status judges the root; the plan of the converged board carries the child's population,
+# and the dpni's own show carries its container and connection.
+run 4 "$DPAA2CTL" --config "$INTENT" intent status
+expect_zero 4 "intent status reads the converged board"
+"$DPAA2CTL" --config "$INTENT" intent plan > "$RESULTS/step-4-plan.txt" 2>>"$RESULTS/step-4-err.txt"
+grep -qE '^plan: hitless$' "$RESULTS/step-4-plan.txt" && grep -qE '^changes: none$' "$RESULTS/step-4-plan.txt"; verdict 4 $? "the hal child population reads converged (nothing left to change)"
+"$DPAA2CTL" object dpni show "${DPNI:-dpni.none}" > "$RESULTS/step-4-dpni.txt" 2>>"$RESULTS/step-4-err.txt"
+home="$(sed -n 's/^container: //p' "$RESULTS/step-4-dpni.txt")"
+[ -n "$MADE_CHILD" ] && [ "$home" = "$MADE_CHILD" ] && grep -qE '^connection: connected$' "$RESULTS/step-4-dpni.txt" && grep -qE '^peer: dpmac[.]5$' "$RESULTS/step-4-dpni.txt"
+verdict 4 $? "the child dpni ${DPNI:-<none>} is present in ${MADE_CHILD:-<none>} and connected to dpmac.5"
 run 5 env LC_ALL=C ls /sys/bus/fsl-mc/devices
-"$DPAA2CTL" scan > "$RESULTS/step-5-scan.txt" 2>&1
+"$DPAA2CTL" mc objects > "$RESULTS/step-5-objects.txt" 2>&1
 CHILD="$(LC_ALL=C comm -13 "$RESULTS/step-0-out.txt" "$RESULTS/step-5-out.txt" | grep '^dprc[.]' | head -1)"
 echo "child dprc: ${CHILD:-<none>}" | tee "$RESULTS/step-5-child.txt"
 drv="$(readlink "/sys/bus/fsl-mc/devices/${CHILD:-none}/driver" 2>/dev/null)"
@@ -183,11 +197,11 @@ verdict 5 "$ok" "the new child ${CHILD:-<none>} is bound to vfio-fsl-mc (driver=
 
 # --- step 6: teardown over an empty intent (V-MVP-1 teardown pattern) ---
 printf '[intent]\nschema = 1\n' > "$RESULTS/step-6-empty.toml"
-run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" ensure --prune --allow disruptive --no-link
-expect_zero 6 "empty-intent ensure tears the hal child down"
+run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" intent apply --prune --allow disruptive
+expect_zero 6 "empty-intent apply tears the hal child down"
 CYCLE=0
-grep -qF 'prune (1 candidate(s), 0 report-only) [double gate: --prune --allow disruptive]:' "$RESULTS/step-6-out.txt"; verdict 6 $? "the prune names the one hal child"
-grep -qF '    [disruptive] Destroy' "$RESULTS/step-6-out.txt"; verdict 6 $? "the prune destroys the child container"
+grep -qE '^prune: 1$' "$RESULTS/step-6-out.txt"; verdict 6 $? "the prune names the one hal child"
+grep -qE '^  dprc[.][0-9]+ +candidate +destroy$' "$RESULTS/step-6-out.txt"; verdict 6 $? "the prune destroys the child container"
 
 # --- step 7: closing census against step 0 ---
 run 7 env LC_ALL=C ls /sys/bus/fsl-mc/devices

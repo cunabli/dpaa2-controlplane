@@ -143,7 +143,7 @@ intent before any verb reaches the board — so it rides any sitting; run it
 from the checkout root, like the sitting blocks below:
 
 ```sh
-sh models/board/V-ADMIT-1/V-ADMIT-1.sh results/V-ADMIT-1-rev1
+sh models/board/V-ADMIT-1/V-ADMIT-1.sh results/V-ADMIT-1-rev2
 ```
 
 V-ROLLBACK-1 is the opposite: it is MUTATING and binds a kernel dpni, so it
@@ -157,12 +157,12 @@ dpbp-tight (V-ADMIT-1 recorded dpbp free headroom 1), too tight to both pass
 admission and leave the writer drain room. The operator must stage admission to
 admit every drawn budget (dpcon was recorded dry at the reference boot) and the
 root free dpbp headroom strictly above the intent's gross dpbp draw (reported by
-the suite's own dry-run) before the sitting; the script reads the verdict and
-both numbers from the dry-run and skips loudly (exit 2, a prerequisite-unmet
+the suite's own `intent plan`) before the sitting; the script reads the verdict and
+both numbers from the plan and skips loudly (exit 2, a prerequisite-unmet
 skip, not a FAIL) when the board is too tight. Run it from the checkout root:
 
 ```sh
-sh models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh results/V-ROLLBACK-1-rev1
+sh models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh results/V-ROLLBACK-1-rev12
 ```
 
 V-DPCON-2 is object-lifecycle-only and does all its work in a scratch child
@@ -183,11 +183,12 @@ sh models/board/V-DPCON-2/V-DPCON-2.sh results/V-DPCON-2-rev1
 Board sittings are the scarce resource, so a sitting never spends a revision on
 something an offline run could have caught. Five rules hold for every suite:
 
-1. **Every deterministic step ships a pipeline preflight.** A dry-run, an
-   admission refusal or a plan render is replayed offline through the binary's
+1. **Every deterministic step ships a pipeline preflight.** A plan, an
+   admission refusal or a run report is replayed offline through the binary's
    own stage order (`dpaa2_tools::compile_on_board`, `dpaa2_tools::ensure_gate`)
-   against fixtures parsed verbatim from banked captures, and asserts the suite's
-   own grep strings. It is green before the commit-before-run record. Each suite
+   or through the suite's own `dpaa2ctl` command run in-process (`dpaa2_cli::run`,
+   `crates/dpaa2-cli/tests/suites/`) against fixtures parsed verbatim from banked
+   captures, and asserts the suite's own grep strings. It is green before the commit-before-run record. Each suite
    grep is either consumed by a preflight or named live-only with its reason.
    The lint `every_preflighted_suite_passes_the_vacuity_lint`
    (`crates/dpaa2-verify/tests/suite_vacuity.rs`) finds every preflighted suite

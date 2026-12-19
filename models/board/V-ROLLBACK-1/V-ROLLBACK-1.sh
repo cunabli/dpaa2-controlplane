@@ -1,6 +1,11 @@
 #!/bin/sh
 # suite: V-ROLLBACK-1
 # class: mutating
+# rev: 12 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply); the checks read the plan's admission table (the root container's dpbp row for D
+# and F, the board-wide dpbp row for G) and the coded report on stderr (the overcommit code,
+# the undone count, the clean-on-reboot rows, and the code's own explanation for the
+# re-apply guidance). Staging, writer, hold and grading are rev 11's, unchanged.
 # rev: 9 (mc-portal-backend task 8.2, bead dpaa2-controlplane-lah.30): revs 6/7/8
 # (2026-11-28) lost the writer-vs-engine race by 59-34, 1 and 2 units on a fair start;
 # rev 9 adds the deterministic pre-child-population hold
@@ -35,7 +40,7 @@
 # crates/dpaa2-verify/tests/rollback_overcommit.rs). Admission is lockless and
 # check-without-reservation (ADR-0023 design D5/D7/D8): it reads the observed
 # budgets ONCE at run start and never reserves. This suite makes a LATER create
-# of the SAME `ensure` run refuse MC status 0x8 (No resources) because a
+# of the SAME `intent apply` run refuse MC status 0x8 (No resources) because a
 # concurrent writer drained the budget after admission passed — the overcommit
 # (plan-rollback design D1), discovered at dispatch, which the default rollback
 # policy unwinds.
@@ -83,14 +88,14 @@
 # container's free dpbp headroom sits at least one above the intent's gross dpbp
 # draw D, so the writer has a handful to drain after the grow pass. Step 1 reads
 # the overall admission verdict, D, the observed census free F, and the MC-global
-# bp free G from the dry-run and REFUSES TO PROCEED (a PRECONDITION skip, exit 2,
+# bp free G from the plan and REFUSES TO PROCEED (a PRECONDITION skip, exit 2,
 # distinct from a witness FAIL) unless admission admits and both F > D and G > D.
 # Nothing in this script frees a dpbp
 # itself — that would mean tearing down a boot resident (ADR-0003 §4,
 # ADR-0008 §7), forbidden.
 #
-# THE RUN ORDER THAT PUTS THE OVERCOMMIT UNDER KERNEL PROBING. `ensure` phases
-# are, in order (crates/dpaa2-cli/src/main.rs): grow root pool -> port loop
+# THE RUN ORDER THAT PUTS THE OVERCOMMIT UNDER KERNEL PROBING. `intent apply`
+# passes are, in order (crates/dpaa2-cli/src/intent/apply/passes.rs): grow root pool -> port loop
 # (bind the kernel dpni) -> converge child containers -> populate child
 # (its dpni + dpbp companion) -> links -> switches -> prune. The grow pass
 # pre-creates the kernel interface's dpbp (the admitted draw D). The port loop
@@ -102,10 +107,10 @@
 #
 # RESIDUE IS REACHABLE AND GRADED. The grow pass creates and plugs the kernel
 # interface's root-pool dpbp before the overcommit, and a plugged root pool
-# object is grow-only reboot-named residue (ADR-0020; the render snapshot
-# crates/dpaa2-cli/tests/flat/snapshots/flat__rollback_cli__overcommit_rollback_report_is_actionable.snap
-# carries a `residue:` line for exactly this). So the rollback report's
-# `  residue: ` line is expected PRESENT here and is graded.
+# object is grow-only reboot-named residue (ADR-0020; the report snapshot
+# crates/dpaa2-cli/tests/intent/snapshots/intent__apply__failures__rolled_back_table.snap
+# lists such objects as `clean-on-reboot` rows under `remains:`). So a clean-on-reboot
+# row of the report is expected PRESENT here and is graded.
 #
 # SAFETY (ADR-0003 §4, ADR-0008 §7). The total-deny trio (macs 3 and 17, the
 # management dpni) is NEVER referenced in object syntax anywhere in this file —
@@ -118,8 +123,9 @@
 # left standing for the closing reboot, never torn down here.
 #
 # Operand derivation is pinned offline by the rollback_preflight pin test
-# (crates/dpaa2-cli/tests/flat/rollback_preflight.rs); this script never validates
-# the operand against /sys itself.
+# (crates/dpaa2-verify/tests/rollback_preflight.rs), and the step output the checks read by
+# crates/dpaa2-cli/tests/suites/rollback.rs; this script never validates the operand
+# against /sys itself.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 # A relative results dir is anchored to the operator's cwd before the cd below.
@@ -155,7 +161,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -332,42 +338,41 @@ ETH_BASE="$(eth_count)"
 echo "$ETH_BASE" > "$RESULTS/eth-baseline.txt"
 if residents_pre; then log "PASS step 0: residents baseline on their reference drivers"; else log "FAIL step 0: a boot resident is off its reference driver"; fi
 
-# step 1: dry-run reads the admission verdict, the dpbp census budget row, the
-# MC-global bp row, and previews the default (rollback) failure policy. The rows are
-# `dpbp draw=D headroom=F [...]` (census) and `mc-global dpbp draw=D headroom=G [...]`
-# (the MC-global ledger, plan-rollback design D7). The PRECONDITION gate: proceed
-# only if admission admits AND the census free F > D AND the MC-global free G > D
-# (drain room on both ledgers). Every count is runtime-derived from the dry-run,
-# never hardcoded. NEEDED = G - D is the writer's drain count — the post-grow
-# remainder it drains to zero, so the run's next (child-population) dpbp create
-# refuses at the empty pool. A missing mc-global row, or an
-# unmet gate, is an operator-prerequisite skip (exit 2), NOT a witness FAIL.
-run 1 "$DPAA2CTL" --config "$OPERAND" dry-run
+# step 1: the plan reads the admission verdict, the dpbp census budget row, the
+# MC-global bp row, and previews the default (rollback) failure policy. The admission
+# table's rows are `<scope> <family> <needed> <free> <verdict>`: the scope `dprc.1` row is
+# the census (D is its need, F its free) and the scope `board` row is the MC-global ledger
+# (G is its free, plan-rollback design D7). The PRECONDITION gate: proceed only if
+# admission admits AND the census free F > D AND the MC-global free G > D (drain room on
+# both ledgers). Every count is runtime-derived from the plan, never hardcoded.
+# NEEDED = G - D is the writer's drain count — the post-grow remainder it drains to zero,
+# so the run's next (child-population) dpbp create refuses at the empty pool. A missing
+# board-wide row, or an unmet gate, is an operator-prerequisite skip (exit 2), NOT a
+# witness FAIL.
+run 1 "$DPAA2CTL" --config "$OPERAND" intent plan
 rc1="$(cat "$RESULTS/step-1-exit.txt")"
-# The census row renders before the mc-global row (render_admission emits the pool
-# row then the global row), so head -1 on the bare `dpbp draw=` pattern keys on the
-# census row; G is read from the mc-global row explicitly.
-D="$(sed -n 's/.*dpbp draw=\([0-9]*\) headroom=\([0-9]*\).*/\1/p' "$RESULTS/step-1-out.txt" | head -1)"
-F="$(sed -n 's/.*dpbp draw=\([0-9]*\) headroom=\([0-9]*\).*/\2/p' "$RESULTS/step-1-out.txt" | head -1)"
-G="$(sed -n 's/.*mc-global dpbp draw=[0-9]* headroom=\([0-9]*\).*/\1/p' "$RESULTS/step-1-out.txt" | head -1)"
+# Each read keeps to the admission table and to a numeric cell, so an `unknown` free reads empty.
+D="$(awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $1 == "dprc.1" && $2 == "dpbp" && $3 ~ /^[0-9]+$/ { print $3; exit }' "$RESULTS/step-1-out.txt")"
+F="$(awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $1 == "dprc.1" && $2 == "dpbp" && $4 ~ /^[0-9]+$/ { print $4; exit }' "$RESULTS/step-1-out.txt")"
+G="$(awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $1 == "board" && $2 == "dpbp" && $4 ~ /^[0-9]+$/ { print $4; exit }' "$RESULTS/step-1-out.txt")"
 # A missing MC-global bp row cannot stage the global-ledger witness: the engine proves
-# that row from the live `dprc show mc.global --resources` listing, so its absence is an
-# operator prerequisite, not a witness FAIL.
+# that row from the live board-wide pool listing, so its absence is an operator
+# prerequisite, not a witness FAIL.
 if [ -z "$G" ]; then
-  echo "PRECONDITION NOT MET: the dry-run rendered no mc-global dpbp row; the engine proves the global"
-  echo "bp ledger from 'dprc show mc.global --resources' — stage a board whose MC-global bp pool is proven before this sitting (see the script header)."
+  echo "PRECONDITION NOT MET: the plan showed no board-wide dpbp admission row; the engine proves the global"
+  echo "bp ledger from the board-wide pool listing — stage a board whose MC-global bp pool is proven before this sitting (see the script header)."
   echo "suite V-ROLLBACK-1 not run: operator prerequisite unmet"
   exit 2
 fi
 NEEDED=$(( G - ${D:-0} ))
 [ "$NEEDED" -ge 1 ] || NEEDED=1
-if [ "$rc1" = 0 ] && grep -q 'on failure: rollback' "$RESULTS/step-1-out.txt" && [ -n "$D" ] && [ -n "$F" ]; then
-  log "PASS step 1: dry-run exits 0, previews the rollback policy, dpbp draw=$D headroom=$F, mc-global headroom=$G (writer drains NEEDED=$NEEDED)"
+if [ "$rc1" = 0 ] && grep -qE '^on_failure: rollback$' "$RESULTS/step-1-out.txt" && [ -n "$D" ] && [ -n "$F" ]; then
+  log "PASS step 1: intent plan exits 0, previews the rollback policy, dpbp need=$D free=$F, board-wide free=$G (writer drains NEEDED=$NEEDED)"
 else
-  log "FAIL step 1: dry-run did not render the rollback preview and the dpbp census+global budget rows (exit $rc1)"
+  log "FAIL step 1: intent plan did not show the rollback preview and the dpbp census+global budget rows (exit $rc1)"
 fi
 ADMITTED=0
-grep -q 'admission (.*) \[admitted\]:' "$RESULTS/step-1-out.txt" && ADMITTED=1
+grep -qE '^admission: admitted$' "$RESULTS/step-1-out.txt" && ADMITTED=1
 if [ "$ADMITTED" != 1 ] || [ -z "$D" ] || [ -z "$F" ] || [ "$F" -le "$D" ] || [ "$G" -le "$D" ]; then
   echo "PRECONDITION NOT MET: admission must admit every drawn budget (admitted=$ADMITTED); root free dpbp (F=${F:-?}) and MC-global bp free (G=${G:-?}) must both sit strictly above the gross dpbp draw (D=${D:-?})."
   echo "The reference board is pool-tight (dpbp near-dry, dpcon recorded dry at the reference boot); stage free headroom for every drawn family before this sitting (see the script header)."
@@ -375,26 +380,30 @@ if [ "$ADMITTED" != 1 ] || [ -z "$D" ] || [ -z "$F" ] || [ "$F" -le "$D" ] || [ 
   exit 2
 fi
 
-# step 2: the overcommit run. Launch the writer, then `ensure` under the DEFAULT
+# step 2: the overcommit run. Launch the writer, then `intent apply` under the DEFAULT
 # rollback policy (no --on-failure flag). The grow pass pre-creates the kernel
 # dpbp; the port loop binds the kernel dpni (writer's signal); the writer drains
 # the rest of the root dpbp pool; the child-population dpbp create then refuses
-# 0x8 mid-run and the default policy unwinds. The run exits nonzero and its
-# stdout carries the task-6.1 overcommit report.
+# 0x8 mid-run and the default policy unwinds. The run exits 4 (failed while acting)
+# and its stderr carries the coded overcommit report: the code line, the `undone:`
+# table and the `remains:` table. The re-apply guidance lives in the code's own
+# explanation, read back through --explain for the code the run printed.
 drain_writer &
 WRITER_PID=$!
-run 2 env DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=5 "$DPAA2CTL" --config "$OPERAND" ensure --allow disruptive
+run 2 env DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=5 "$DPAA2CTL" --config "$OPERAND" intent apply --allow disruptive
 rc2="$(cat "$RESULTS/step-2-exit.txt")"
 wait "$WRITER_PID" 2>/dev/null || true
 WRITER_PID=""
 DRAINED="$(cat "$RESULTS/writer-drained.txt" 2>/dev/null || echo 0)"
-if [ "$rc2" != 0 ] \
-  && grep -qF 'refused: overcommit — admission passed, but the resource budget was exhausted mid-run' "$RESULTS/step-2-out.txt" \
-  && grep -q '^  unwound: ' "$RESULTS/step-2-out.txt" \
-  && grep -qF 're-apply refuses until headroom returns.' "$RESULTS/step-2-out.txt"; then
-  log "PASS step 2: ensure overcommits mid-run ($rc2), unwinds the prefix, and names re-apply refusal"
+CODE="$(sed -n 's/^error\[\(E[0-9]*\)\].*/\1/p' "$RESULTS/step-2-err.txt" | head -1)"
+"$DPAA2CTL" --explain "${CODE:-E0000}" > "$RESULTS/step-2-explain.txt" 2>&1
+if [ "$rc2" = 4 ] \
+  && grep -qE '^error\[E0500\]: mid-run-overcommit: ' "$RESULTS/step-2-err.txt" \
+  && grep -qE '^undone: [1-9][0-9]*$' "$RESULTS/step-2-err.txt" \
+  && grep -qE 'is refused until headroom returns' "$RESULTS/step-2-explain.txt"; then
+  log "PASS step 2: intent apply overcommits mid-run ($rc2), unwinds the prefix, and its code names re-apply refusal"
 else
-  log "FAIL step 2: ensure did not report the mid-run overcommit rollback (exit $rc2)"
+  log "FAIL step 2: intent apply did not report the mid-run overcommit rollback (exit $rc2)"
 fi
 # The writer's drain is what starved the run; record its strength. Fewer than NEEDED
 # means the writer lost the kernel-bind window (or the pool shifted under it) — the
@@ -406,10 +415,10 @@ else
   log "FAIL step 2: the writer drained $DRAINED dpbp, short of NEEDED=$NEEDED — no decisive mid-run drain staged (precondition/timing)"
 fi
 # Residue is reachable here (a plugged grow-pass dpbp is grow-only residue); grade it.
-if grep -q '^  residue: ' "$RESULTS/step-2-out.txt"; then
+if grep -qE '^  clean-on-reboot ' "$RESULTS/step-2-err.txt"; then
   log "PASS step 2: the rollback report names typed reboot residue"
 else
-  log "FAIL step 2: no residue line — expected the grow-pass pool object as grow-only residue"
+  log "FAIL step 2: no clean-on-reboot row — expected the grow-pass pool object as grow-only residue"
 fi
 
 # step 3: post-run census — the unwind completed without wedging. residents_post
@@ -438,14 +447,15 @@ fi
 # "The re-run refuses in the global-budget voice" — one rollback per drain, no
 # oscillation). The writer's drained dpbp are still held OFF the MC-global bp
 # ledger, so a re-run refuses at ADMISSION on the MC-global row and dispatches
-# nothing (the V-ADMIT-1 step-2 proof that an admission refusal returns before any
-# verb).
-run 4 "$DPAA2CTL" --config "$OPERAND" ensure --allow disruptive
+# nothing: exit 3 (refused before acting) with the board-budget code naming the
+# dpbp pool, its free count and the draw (the V-ADMIT-1 step-2 proof that an
+# admission refusal returns before any verb).
+run 4 "$DPAA2CTL" --config "$OPERAND" intent apply --allow disruptive
 rc4="$(cat "$RESULTS/step-4-exit.txt")"
-if [ "$rc4" != 0 ] && grep -qE 'refused: mc-global pool dpbp draw [0-9]+ exceeds global free headroom [0-9]+' "$RESULTS/step-4-out.txt"; then
+if [ "$rc4" = 3 ] && grep -qE '^error\[E0201\]: board-budget-exceeded: the board-wide dpbp pool has [0-9]+ free, and the run needs [0-9]+$' "$RESULTS/step-4-err.txt"; then
   log "PASS step 4: the re-run refuses at admission on the MC-global dpbp row, dispatching nothing"
 else
-  log "FAIL step 4: the re-run did not refuse at admission in the MC-global dpbp voice (exit $rc4)"
+  log "FAIL step 4: the re-run did not refuse at admission on the MC-global dpbp row (exit $rc4)"
 fi
 
 # step 5: teardown + post-teardown census. Reclaim the writer's scratch child
