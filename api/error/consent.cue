@@ -10,7 +10,7 @@ E0300: {
 		given.
 
 		Every change the tool plans has a class: hitless, boundary or
-		disruptive. A run acts only up to the class given with `--allow`,
+		disruptive. A run acts only up to the class given with --allow,
 		which is hitless by default; disruptive is never implied. Creating or
 		destroying an object, tearing down undeclared objects, and connecting
 		or rewiring a link are disruptive.

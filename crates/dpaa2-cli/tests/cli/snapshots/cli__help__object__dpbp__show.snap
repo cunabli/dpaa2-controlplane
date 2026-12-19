@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Show one dpbp object as the board reports it.
+Show one buffer pool as the board reports it
 
 Usage: dpaa2ctl object dpbp show [OPTIONS] <OBJECT>
 
@@ -12,54 +12,61 @@ Arguments:
 
 Options:
       --config <CONFIG>
-          Path to the configuration file
+          Read the intent from this file
           
           [default: /etc/dpaa2/topology.toml]
 
       --root <ROOT>
-          The root container to operate on
+          Act within this root container
           
           [default: dprc.1]
 
       --backend <BACKEND>
-          Which backend carries each family: `auto` (default) routes each family the way the tool's migration record states; `restool` sends every family through restool and never opens the portal
-
-          Possible values:
-          - auto:    Each family rides the backend the tool's migration record states (the default)
-          - restool: Every family rides restool and the portal is never opened
+          Choose how commands reach the Management Complex
+          
+          With auto, each family takes the backend this build of the tool
+          assigns to it: the Management Complex portal or restool. With
+          restool, every family goes through restool and the portal is
+          never opened. mc backend shows the backend each family takes.
           
           [default: auto]
+          [possible values: auto, restool]
 
       --format <FORMAT>
-          The form command output is written in
-
-          Possible values:
-          - table: Text tables for a person to read
-          - json:  One JSON document for a program to read
+          Choose the form of the output
+          
+          Table prints text for a person to read. Json prints one JSON
+          document for a program to read.
           
           [default: table]
+          [possible values: table, json]
 
       --color <COLOR>
-          When to color the output: `auto` (default) colors only a terminal that declares color support
-
-          Possible values:
-          - auto:   Color only on a terminal that declares color support
-          - always: Always color, even into a pipe or a file
-          - never:  Never color
+          Choose when to color the output
+          
+          With auto, output is colored only on a terminal that declares
+          color support. Always colors even into a pipe or a file. Never
+          does not color.
           
           [default: auto]
+          [possible values: auto, always, never]
 
   -v, --verbose...
-          Print more diagnostics on stderr: once for progress, twice for debugging detail, three times for wire-level detail
+          Print more diagnostics on stderr; repeat for more
+          
+          Once prints progress, twice adds debugging detail, and three
+          times adds each exchange with the Management Complex.
 
   -q, --quiet
           Print only errors on stderr
 
       --explain <CODE>
-          Print what an error code, such as E0001, means and exit; it takes no command and needs no board
+          Explain an error code, such as E0001, and exit
+          
+          Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write the commands exchanged with the Management Complex during this invocation to FILE
+          Write each exchange with the Management Complex to FILE
 
   -h, --help
           Print help (see a summary with '-h')

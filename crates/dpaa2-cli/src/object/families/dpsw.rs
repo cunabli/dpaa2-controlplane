@@ -34,12 +34,7 @@ impl List for Objects {
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct ShowArguments {
-    /// The switch to show.
-    #[arg(
-        value_name = "OBJECT",
-        value_parser = identity::of(FAMILY),
-        help = "The switch to show, written dpsw.N"
-    )]
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
 

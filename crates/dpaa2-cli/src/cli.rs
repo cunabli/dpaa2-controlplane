@@ -17,7 +17,6 @@ use crate::{intent, mc, object, systemd};
 #[command(
     name = "dpaa2ctl",
     version,
-    about,
     styles = STYLES,
     arg_required_else_help = true,
     override_usage = "dpaa2ctl [OPTIONS] <COMMAND>\n       dpaa2ctl [OPTIONS] --explain <CODE>"
@@ -41,121 +40,64 @@ const STYLES: Styles = Styles::plain()
     .invalid(AnsiColor::Yellow.on_default());
 
 crate::commands::commands! {
-    #[command(about = "Act through the declared intent.")]
     Intent => intent,
-    #[command(about = "Act on one Management Complex object directly.")]
     Object => object,
-    #[command(about = "Read board-wide facts.")]
     Mc => mc,
-    #[command(about = "Integrate with the host through systemd, built on the intent commands.")]
     Systemd => systemd,
 }
 
-/// The options every command accepts; the context unpacks them once.
+// The options every command accepts; the context unpacks them once. Their help lives in
+// api/help/global.cue (ADR-0029).
 #[derive(Args, Debug)]
-pub struct GlobalOptions {
-    /// Path to the configuration file.
-    #[arg(
-        long,
-        default_value = "/etc/dpaa2/topology.toml",
-        global = true,
-        help = "Path to the configuration file"
-    )]
-    pub config: PathBuf,
+pub(crate) struct GlobalOptions {
+    #[arg(long, default_value = "/etc/dpaa2/topology.toml", global = true)]
+    pub(crate) config: PathBuf,
 
-    /// The root container to operate on.
-    #[arg(
-        long,
-        default_value = dpaa2_mc::DEFAULT_CONTAINER,
-        global = true,
-        help = "The root container to operate on"
-    )]
-    pub root: String,
+    #[arg(long, default_value = dpaa2_mc::DEFAULT_CONTAINER, global = true)]
+    pub(crate) root: String,
 
-    /// Which backend carries each family (mc-portal-backend design D6; nested-cli task 4.1).
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = BackendChoice::Auto,
-        global = true,
-        help = "Which backend carries each family: `auto` (default) routes each family the way \
-                the tool's migration record states; `restool` sends every family through \
-                restool and never opens the portal"
-    )]
-    pub backend: BackendChoice,
+    // mc-portal-backend design D6; nested-cli task 4.1.
+    #[arg(long, value_enum, default_value_t = BackendChoice::Auto, global = true)]
+    pub(crate) backend: BackendChoice,
 
-    /// The form command output is written in (nested-cli task 2.1; nested-cli design D3).
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = Format::Table,
-        global = true,
-        help = "The form command output is written in"
-    )]
-    pub format: Format,
+    #[arg(long, value_enum, default_value_t = Format::Table, global = true)]
+    pub(crate) format: Format,
 
-    /// When command output is colored (nested-cli task 2.2; nested-cli design D10).
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = ColorChoice::Auto,
-        global = true,
-        help = "When to color the output: `auto` (default) colors only a terminal that declares \
-                color support"
-    )]
-    pub color: ColorChoice,
+    #[arg(long, value_enum, default_value_t = ColorChoice::Auto, global = true)]
+    pub(crate) color: ColorChoice,
 
-    /// More diagnostics on stderr with each repeat (nested-cli task 2.1; nested-cli design D9).
-    #[arg(
-        short,
-        long,
-        action = ArgAction::Count,
-        global = true,
-        conflicts_with = "quiet",
-        help = "Print more diagnostics on stderr: once for progress, twice for debugging \
-                detail, three times for wire-level detail"
-    )]
-    pub verbose: u8,
+    #[arg(short, long, action = ArgAction::Count, global = true, conflicts_with = "quiet")]
+    pub(crate) verbose: u8,
 
-    /// Errors only on stderr (nested-cli task 2.1; nested-cli design D9).
-    #[arg(short, long, global = true, help = "Print only errors on stderr")]
-    pub quiet: bool,
+    #[arg(short, long, global = true)]
+    pub(crate) quiet: bool,
 
-    /// The catalogue entry to print instead of running a command (nested-cli task 2.4; nested-cli design D7).
+    // nested-cli task 2.4; nested-cli design D7.
     #[arg(
         long,
         value_name = "CODE",
         global = true,
         value_parser = |code: &str| catalogue::lookup(code)
-            .ok_or_else(|| format!("the error catalogue has no code {code}")),
-        help = "Print what an error code, such as E0001, means and exit; it takes no command and \
-                needs no board"
+            .ok_or_else(|| format!("the error catalogue has no code {code}"))
     )]
-    pub explain: Option<&'static Entry>,
+    pub(crate) explain: Option<&'static Entry>,
 
-    /// The file the invocation's exchanges with the board go to (nested-cli task 2.5; nested-cli design D11).
-    #[arg(
-        long,
-        value_name = "FILE",
-        global = true,
-        help = "Write the commands exchanged with the Management Complex during this invocation \
-                to FILE"
-    )]
-    pub trace: Option<PathBuf>,
+    // nested-cli task 2.5; nested-cli design D11.
+    #[arg(long, value_name = "FILE", global = true)]
+    pub(crate) trace: Option<PathBuf>,
 }
 
 /// The `--backend` choice (mc-portal-backend design D6; nested-cli task 4.1): chosen per
 /// invocation, never read from the intent. A CLI-side mirror so `dpaa2-api` stays free of the
-/// `clap` dependency.
+/// `clap` dependency. A variant's doc is for the code; its help is hidden from clap and lives
+/// in api/help/global.cue (ADR-0029).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum BackendChoice {
     /// Each family rides the backend the migration record states (the default).
     #[default]
-    #[value(
-        help = "Each family rides the backend the tool's migration record states (the default)"
-    )]
+    #[value(help = None)]
     Auto,
     /// Every family rides restool and the portal is never opened.
-    #[value(help = "Every family rides restool and the portal is never opened")]
+    #[value(help = None)]
     Restool,
 }

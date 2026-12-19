@@ -30,12 +30,7 @@ impl List for Objects {
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct ShowArguments {
-    /// The demultiplexer to show.
-    #[arg(
-        value_name = "OBJECT",
-        value_parser = identity::of(FAMILY),
-        help = "The demultiplexer to show, written dpdmux.N"
-    )]
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
 

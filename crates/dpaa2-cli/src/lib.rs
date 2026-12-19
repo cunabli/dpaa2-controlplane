@@ -6,6 +6,7 @@ mod commands;
 mod configuration;
 pub mod context;
 pub mod error;
+mod help;
 mod intent;
 mod mc;
 mod object;
@@ -19,7 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use clap::builder::StyledStr;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{CommandFactory, Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, ValueEnum};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 
@@ -49,7 +50,12 @@ where
     P: BoardProvider,
 {
     let arguments: Vec<OsString> = arguments.into_iter().map(Into::into).collect();
-    let cli = match Cli::try_parse_from(&arguments) {
+    let parsed = command()
+        .try_get_matches_from(&arguments)
+        .and_then(|matches| {
+            Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut command()))
+        });
+    let cli = match parsed {
         Ok(cli) => cli,
         Err(error) => return usage_error(&error, &arguments, terminal, stdout, &mut stderr),
     };
@@ -74,14 +80,14 @@ where
             };
         }
         (Some(_), Some(_)) => {
-            let error = Cli::command().error(
+            let error = crate::command().error(
                 ErrorKind::ArgumentConflict,
                 "--explain takes no command; give it alone",
             );
             return usage_error(&error, &arguments, terminal, stdout, &mut stderr);
         }
         (None, None) => {
-            let error = Cli::command().error(
+            let error = crate::command().error(
                 ErrorKind::MissingSubcommand,
                 "a command is required, unless --explain is given",
             );
@@ -201,7 +207,7 @@ fn parent_help(error: &clap::Error) -> Option<StyledStr> {
     let Some(ContextValue::String(name)) = error.get(ContextKind::InvalidSubcommand) else {
         return None;
     };
-    let mut root = Cli::command();
+    let mut root = command();
     root.build();
     let mut parent = &mut root;
     let mut words = name.split(' ').skip(1).peekable();
@@ -212,10 +218,11 @@ fn parent_help(error: &clap::Error) -> Option<StyledStr> {
     Some(parent.render_help())
 }
 
-/// The root parser's command tree, for tests that walk it (nested-cli task 1.4).
+/// The root parser's command tree with its help filled from the catalogue: what parsing, help
+/// and usage errors use, and what tests walk (nested-cli task 1.4; ADR-0029).
 #[must_use]
 pub fn command() -> clap::Command {
-    Cli::command()
+    help::fill(Cli::command())
 }
 
 /// The family table's rows: each family under `object` and the words of its verbs, for the test

@@ -9,7 +9,7 @@ expression: stdout
     {
       "code": "E0400",
       "name": "firmware-refused",
-      "detail": "MC command refused with status 0x04",
+      "detail": "The board's Management Complex refused a command with a status.",
       "object": null,
       "firmware_status": 4
     }

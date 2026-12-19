@@ -27,12 +27,7 @@ impl List for Objects {
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct ShowArguments {
-    /// The command portal to show.
-    #[arg(
-        value_name = "OBJECT",
-        value_parser = identity::of(FAMILY),
-        help = "The command portal to show, written dpmcp.N"
-    )]
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
 

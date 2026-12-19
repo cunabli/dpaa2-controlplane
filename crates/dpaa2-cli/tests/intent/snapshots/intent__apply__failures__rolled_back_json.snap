@@ -9,7 +9,7 @@ expression: stdout
     {
       "code": "E0501",
       "name": "run-rolled-back",
-      "detail": "backend failure: the child DPRC for `router` was denied: permission gap: the spawn option is withheld",
+      "detail": "the container lacks the spawn permission",
       "object": "router",
       "firmware_status": null
     }

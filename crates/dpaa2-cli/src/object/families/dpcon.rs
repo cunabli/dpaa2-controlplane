@@ -27,12 +27,7 @@ impl List for Objects {
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct ShowArguments {
-    /// The concentrator to show.
-    #[arg(
-        value_name = "OBJECT",
-        value_parser = identity::of(FAMILY),
-        help = "The concentrator to show, written dpcon.N"
-    )]
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
 

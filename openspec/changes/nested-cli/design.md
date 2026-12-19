@@ -261,7 +261,12 @@ Three checks hold it:
 Checks 2 and 3 land in the first task group in report-only mode and flip to
 enforcing in the last, when the tree is clean.
 
-Operator help is written in `help` and `long_help` attributes. Developer
+Operator help is written in the help catalogue under `api/help/`, keyed
+by command path and option name, and the CLI fills its command tree from
+the catalogue's export at start-up; no help text is written in Rust. A
+short line (at most 60 characters) is the `-h` text and optional
+paragraphs extend it under `--help`. Every help line and every error
+sentence follows one voice, written once in `api/README.md`. Developer
 comments keep their anchored references; they are not help text.
 
 The plan stops printing rule identifiers and evidence anchors. It keeps the

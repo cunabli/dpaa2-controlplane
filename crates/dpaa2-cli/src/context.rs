@@ -37,7 +37,7 @@ pub struct Context<'a, P> {
 impl<'a, P: BoardProvider> Context<'a, P> {
     /// Unpacks the global options beside the provider and the streams, and decides color from
     /// the options and the `terminal` facts; does no I/O.
-    pub fn new(
+    pub(crate) fn new(
         options: GlobalOptions,
         terminal: &TerminalFacts,
         provider: P,

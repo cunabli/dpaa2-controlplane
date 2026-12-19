@@ -1,0 +1,5 @@
+# Standard input closed: the same result as check-valid, within the timeout (nested-cli task 6.3.1).
+bin.name = "dpaa2ctl"
+args = ["intent", "check", "--config", "tests/intent/fixtures/one-port.toml"]
+stdin = ""
+timeout = "10s"

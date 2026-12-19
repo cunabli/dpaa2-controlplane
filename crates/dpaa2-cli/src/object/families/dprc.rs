@@ -30,12 +30,7 @@ impl List for Objects {
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct ShowArguments {
-    /// The container to show.
-    #[arg(
-        value_name = "OBJECT",
-        value_parser = identity::of(FAMILY),
-        help = "The container to show, written dprc.N"
-    )]
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
 

@@ -2,4 +2,4 @@
 source: crates/dpaa2-cli/tests/object/families/dpni.rs
 expression: stderr
 ---
-error[E0003]: backend-failure: backend failure: link state unreadable
+error[E0003]: backend-failure: the command failed: link state unreadable

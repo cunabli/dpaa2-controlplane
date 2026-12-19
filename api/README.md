@@ -18,11 +18,13 @@ program that reads dpaa2ctl output can rely on what it defines.
     trace is a file, not printed output, so `#Document` does not hold it; the
     check vets a snapshot named `*__trace.snap` against `#Trace`.
 - `error/` — package `error`: the error-code catalogue (see "Error codes").
+- `help/` — package `help`: the help catalogue (see "Help text").
 - `gen/` — what is exported from the CUE sources, never edited by hand:
-  `error.json`, the catalogue's export.
+  `error.json` and `help.json`, the catalogues' exports.
 - `_fixtures/` — hand-written vet fixtures, one folder per package:
   - `output/` — vetted against `#Document`, or `#Trace` for a trace file.
   - `error/` — vetted against the catalogue's `#Entry`.
+  - `help/` — vetted against the help catalogue's `#Command`.
 
   Each fixture is one `.cue` file in package `fixtures`, the form of
   `data/_fixtures/`: it imports the package under test and binds its value
@@ -67,6 +69,48 @@ program that reads dpaa2ctl output can rely on what it defines.
    in `scripts/checks/cli-contract.sh`.
 5. Run `sh scripts/checks/cli-contract.sh`: it vets the module, every JSON
    snapshot, and the fixtures. `cue` (0.17.1) is expected on PATH.
+
+## Voice
+
+One rule governs every sentence dpaa2ctl prints for a person: an error's
+summary, detail and explanation, and the help of a command or an option.
+
+- Purpose: say what happened and what it means for the operator, or what
+  a command or an option is for; not how the tool works inside.
+- Tone: active voice, present tense, plain words. No internal labels: no
+  decision record, task, change or test-suite id, no C macro or firmware
+  constant name, no Rust type or method name, no error number.
+- Size: an error detail is one line. A help line (`-h`) is one line of at
+  most 60 characters; `--help` may add paragraphs.
+- Form: no backticks or other markup in terminal text. Help never repeats
+  what clap prints itself: `[default: ...]` and `[possible values: ...]`.
+
+A detail slot may carry a value the tool does not write, such as a
+backend's own message; the sentence around it follows the rule. A firmware
+status travels in the JSON report's `firmware_status`, never in a sentence.
+
+## Help text
+
+Every help text dpaa2ctl prints comes from `help/`; the CLI fills its
+command tree from the export at start-up, and no help text is written in
+Rust. The text follows "Voice".
+
+- `help/entry.cue` — `#Command`, and the rule that entries are keyed by
+  command path: the words typed after `dpaa2ctl`, such as `intent plan`;
+  the root is `dpaa2ctl`. An entry holds `short`, the `-h` line, and may
+  hold `long`, the paragraphs `--help` adds. Under `options`, each option
+  of the command is keyed by its long name and each positional by its id,
+  with the same `short` and optional `long`.
+- `help/global.cue` — the root and the options every command accepts;
+  `intent.cue`, `object.cue`, `mc.cue`, `systemd.cue` — one file per
+  first-level command.
+- `gen/help.json` — the export of the whole package; the binary embeds it.
+  It is committed, and the check fails when it differs from a fresh export:
+  `cue export ./help --out json --force --outfile gen/help.json` from
+  `api/`.
+
+A test walks the command tree both ways: every command, option and
+positional has an entry, and every entry names one that exists.
 
 ## Error codes
 

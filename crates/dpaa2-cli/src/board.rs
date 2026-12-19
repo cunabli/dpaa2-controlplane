@@ -14,7 +14,7 @@ use dpaa2_trace::{CaptureSource, SharedExporter};
 
 use crate::cli::BackendChoice;
 use crate::error::mapping::BOARD_NOT_ACCESSIBLE;
-use crate::error::refusal::BoardNotAccessible;
+use crate::error::refusal::{BoardNotAccessible, system_reason};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::cell::{ContainerBlock, DprcState, HeldObject};
 
@@ -167,15 +167,10 @@ impl Holdings {
 /// seated; any other error, a collision that never cleared, is the library's own.
 fn unseated(device: &str, error: Error) -> SeatFailure {
     match error {
-        Error::Io(error) => {
-            // The system's words, without the errno suffix a detail cannot carry.
-            let reason = error.to_string();
-            let reason = reason.split(" (os error").next().unwrap_or_default();
-            SeatFailure::NotSeated(BoardNotAccessible {
-                object: device.to_owned(),
-                reason: reason.to_owned(),
-            })
-        }
+        Error::Io(error) => SeatFailure::NotSeated(BoardNotAccessible {
+            object: device.to_owned(),
+            reason: system_reason(&error),
+        }),
         other => SeatFailure::Command(other),
     }
 }

@@ -26,10 +26,7 @@ macro_rules! families {
         #[allow(non_camel_case_types)]
         #[derive(clap::Subcommand, Debug)]
         enum Command {
-            $(#[command(
-                name = families::$family::FAMILY.as_str(),
-                about = dispatch::about(families::$family::FAMILY)
-            )]
+            $(#[command(name = families::$family::FAMILY.as_str())]
             $family {
                 #[command(subcommand)]
                 verb: $family::Verb,
@@ -43,8 +40,7 @@ macro_rules! families {
             #[allow(non_camel_case_types)]
             #[derive(clap::Subcommand, Debug)]
             pub(super) enum Verb {
-                $(#[command(about = dispatch::$verb::about(families::$family::FAMILY))]
-                $verb(dispatch::$verb::Arguments<families::$family::Objects>),)*
+                $($verb(dispatch::$verb::Arguments<families::$family::Objects>),)*
             }
         })*
 

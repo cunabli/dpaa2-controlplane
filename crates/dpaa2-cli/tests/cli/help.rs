@@ -1,10 +1,13 @@
 //! Operator help: clap's self-check, a snapshot per command, and no process references
-//! (nested-cli task 1.4; nested-cli design D12).
+//! (nested-cli task 1.4; nested-cli design D12); every help text from the catalogue under
+//! api/help/, in the one voice (ADR-0029).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process;
 
 use clap::ColorChoice;
+use serde_json::Value;
 
 /// The root command, built and rendered at a fixed width without color.
 fn root() -> clap::Command {
@@ -153,6 +156,316 @@ fn the_option_walk_names_a_reused_name() {
         [
             "--to on `tool copy` differs from `tool move`",
             "--to on `tool move` differs from `tool copy`"
+        ]
+    );
+}
+
+/// The help catalogue's export, as the binary embeds it.
+fn catalogue() -> Value {
+    serde_json::from_str(include_str!("../../../../api/gen/help.json")).unwrap()
+}
+
+/// The arguments clap adds on its own, which the catalogue does not hold.
+const GENERATED: [&str; 2] = ["help", "version"];
+
+/// What the tree under `root` and the entries of `catalogue` disagree on: an item without an
+/// entry or whose help is not its entry's short line, and an entry naming no item. The root's
+/// key is `dpaa2ctl`.
+fn tree_findings(root: &clap::Command, catalogue: &Value) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut findings = Vec::new();
+    walk(root, "dpaa2ctl", true, catalogue, &mut seen, &mut findings);
+    for (path, entry) in catalogue.as_object().unwrap() {
+        if !seen.contains(&(path.clone(), None)) {
+            findings.push(format!("entry `{path}` names no command"));
+        }
+        for name in entry["options"]
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.keys())
+        {
+            if !seen.contains(&(path.clone(), Some(name.clone()))) {
+                findings.push(format!("entry `{path}` option `{name}` names no argument"));
+            }
+        }
+    }
+    findings
+}
+
+fn walk(
+    command: &clap::Command,
+    path: &str,
+    root: bool,
+    catalogue: &Value,
+    seen: &mut BTreeSet<(String, Option<String>)>,
+    findings: &mut Vec<String>,
+) {
+    seen.insert((path.to_owned(), None));
+    let entry = &catalogue[path];
+    let shown = command.get_about().map(ToString::to_string);
+    if entry["short"].as_str().is_none() || shown.as_deref() != entry["short"].as_str() {
+        findings.push(format!("command `{path}` shows {shown:?}, not its entry"));
+    }
+    for argument in command.get_arguments() {
+        let id = argument.get_id().as_str();
+        // A global option is held once, at the root; clap copies it into every command.
+        if GENERATED.contains(&id) || (!root && argument.is_global_set()) {
+            continue;
+        }
+        let name = argument.get_long().unwrap_or(id);
+        seen.insert((path.to_owned(), Some(name.to_owned())));
+        let text = &entry["options"][name]["short"];
+        let shown = argument.get_help().map(ToString::to_string);
+        if text.as_str().is_none() || shown.as_deref() != text.as_str() {
+            findings.push(format!(
+                "`{path}` argument `{name}` shows {shown:?}, not its entry"
+            ));
+        }
+    }
+    for child in command.get_subcommands() {
+        if child.get_name() == "help" {
+            continue;
+        }
+        let child_path = if root {
+            child.get_name().to_owned()
+        } else {
+            format!("{path} {}", child.get_name())
+        };
+        walk(child, &child_path, false, catalogue, seen, findings);
+    }
+}
+
+// Every command, option and positional has a catalogue entry, shows its short line, and every
+// entry names one that exists (ADR-0029).
+#[test]
+fn the_tree_and_the_help_catalogue_match() {
+    let mut root = dpaa2_cli::command();
+    root.build();
+    let findings = tree_findings(&root, &catalogue());
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn the_tree_walk_names_a_missing_and_a_stray_entry() {
+    use clap::{Arg, Command};
+    let mut tree = Command::new("dpaa2ctl")
+        .about("Root")
+        .arg(Arg::new("config").long("config").help("Wrong"))
+        .subcommand(Command::new("mc").about("Board facts"));
+    tree.build();
+    let catalogue = serde_json::json!({
+        "dpaa2ctl": {"short": "Root", "options": {
+            "config": {"short": "Read the intent"},
+            "gone": {"short": "Gone"}
+        }},
+        "ghost": {"short": "Ghost"}
+    });
+    assert_eq!(
+        tree_findings(&tree, &catalogue),
+        [
+            "`dpaa2ctl` argument `config` shows Some(\"Wrong\"), not its entry",
+            "command `mc` shows Some(\"Board facts\"), not its entry",
+            "entry `dpaa2ctl` option `gone` names no argument",
+            "entry `ghost` names no command",
+        ]
+    );
+}
+
+/// What clap prints itself, or terminal markup; help text never carries it.
+const MARKUP: [&str; 4] = ["`", "**", "[default", "[possible values"];
+
+/// Each text of `catalogue` whose short line is longer than 60 characters or not one line, or
+/// whose short or long text carries markup.
+fn text_findings(catalogue: &Value) -> Vec<String> {
+    let mut texts = Vec::new();
+    for (path, entry) in catalogue.as_object().unwrap() {
+        texts.push((path.clone(), entry));
+        for (name, text) in entry["options"].as_object().into_iter().flatten() {
+            texts.push((format!("{path} {name}"), text));
+        }
+    }
+    let mut findings = Vec::new();
+    for (place, text) in texts {
+        let short = text["short"].as_str().unwrap_or_default();
+        if short.is_empty() || short.chars().count() > 60 || short.contains('\n') {
+            findings.push(format!(
+                "`{place}`: the short line is not one line of 1 to 60"
+            ));
+        }
+        for body in [Some(short), text["long"].as_str()].into_iter().flatten() {
+            for mark in MARKUP {
+                if body.contains(mark) {
+                    findings.push(format!("`{place}` carries {mark}"));
+                }
+            }
+        }
+    }
+    findings
+}
+
+// The -h line is at most 60 characters and no help carries markup (ADR-0029).
+#[test]
+fn every_help_text_keeps_the_voice_form() {
+    let findings = text_findings(&catalogue());
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn the_form_check_names_a_long_line_and_markup() {
+    let catalogue = serde_json::json!({
+        "dpaa2ctl": {"short": "Read the intent", "options": {
+            "backend": {"short": "x".repeat(61), "long": "Use `auto`. [default: auto]"}
+        }}
+    });
+    assert_eq!(
+        text_findings(&catalogue),
+        [
+            "`dpaa2ctl backend`: the short line is not one line of 1 to 60",
+            "`dpaa2ctl backend` carries `",
+            "`dpaa2ctl backend` carries [default",
+        ]
+    );
+}
+
+/// The clap derives whose items turn a doc comment into help.
+const CLAP_DERIVES: [&str; 4] = ["Parser", "Args", "Subcommand", "ValueEnum"];
+
+/// The words a clap attribute or builder call sets help with.
+const HELP_WORDS: [&str; 4] = ["help", "about", "long_help", "long_about"];
+
+/// Each place in the source `text` of `file` that writes help: a help attribute other than
+/// `None`, a help call on a string literal, or a doc comment on a clap item. A `ValueEnum`'s own
+/// doc is not help; a variant's doc is allowed when the variant hides it with `help = None`.
+fn source_findings(file: &str, text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut findings = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        for word in HELP_WORDS {
+            for (start, _) in line.match_indices(word) {
+                let before = line[..start].chars().next_back();
+                if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let rest = &line[start + word.len()..];
+                let attribute = rest
+                    .strip_prefix(" = ")
+                    .is_some_and(|value| !value.starts_with("None"));
+                let literal_call = before == Some('.') && rest.starts_with("(\"");
+                if attribute || literal_call {
+                    findings.push(format!("{file}:{}: {word}", index + 1));
+                }
+            }
+        }
+    }
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains("derive(") || !CLAP_DERIVES.iter().any(|d| line.contains(d)) {
+            continue;
+        }
+        let doc = |at: usize| lines[at].trim_start().starts_with("///");
+        let value_enum = line.contains("ValueEnum");
+        let mut above = index;
+        while above > 0 && is_attribute_or_doc(lines[above - 1]) {
+            above -= 1;
+            if doc(above) && !value_enum {
+                findings.push(format!("{file}:{}: doc", above + 1));
+            }
+        }
+        let indent = &line[..line.len() - line.trim_start().len()];
+        let closing = format!("{indent}}}");
+        for at in index + 1..lines.len() {
+            let trimmed = lines[at].trim();
+            if doc(at) && !hidden(&lines[at..]) {
+                findings.push(format!("{file}:{}: doc", at + 1));
+            }
+            let header = trimmed.contains("struct ") || trimmed.contains("enum ");
+            if lines[at] == closing
+                || (header && (trimmed.ends_with("{}") || trimmed.ends_with(';')))
+            {
+                break;
+            }
+        }
+    }
+    findings
+}
+
+fn is_attribute_or_doc(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    trimmed.starts_with("///") || trimmed.starts_with("#[")
+}
+
+/// Whether the doc comment opening `lines` sits on an item that hides it from clap.
+fn hidden(lines: &[&str]) -> bool {
+    lines
+        .iter()
+        .take_while(|line| is_attribute_or_doc(line))
+        .any(|line| line.contains("help = None"))
+}
+
+/// Every `.rs` file below `directory`, with its path relative to `base`.
+fn sources(directory: &Path, base: &Path, out: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, base, out);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let name = path.strip_prefix(base).unwrap().display().to_string();
+            out.push((name, std::fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+
+// No help text is written in Rust: the catalogue is its only source (ADR-0029).
+#[test]
+fn no_help_text_is_written_in_the_source() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&source, &source, &mut files);
+    let findings: Vec<String> = files
+        .iter()
+        .flat_map(|(file, text)| source_findings(file, text))
+        .collect();
+    assert!(files.iter().any(|(file, _)| file == "cli.rs"));
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn the_source_scan_names_each_kind_of_help() {
+    let planted = r#"
+/// The options.
+#[derive(clap::Args, Debug)]
+pub(crate) struct Options {
+    /// The file to read.
+    #[arg(long, help = "The file")]
+    file: PathBuf,
+    #[arg(long_help = None)]
+    quiet: bool,
+}
+
+#[derive(clap::Subcommand, Debug)]
+#[command(mut_arg("file", |argument| argument.help("A file")))]
+enum Command {}
+
+/// The value.
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+pub enum Choice {
+    /// Kept for the code.
+    #[value(help = None)]
+    Kept,
+    /// Shown by clap.
+    Shown,
+}
+
+/// Not a clap item.
+struct Plain;
+"#;
+    assert_eq!(
+        source_findings("planted.rs", planted),
+        [
+            "planted.rs:6: help",
+            "planted.rs:13: help",
+            "planted.rs:2: doc",
+            "planted.rs:5: doc",
+            "planted.rs:22: doc",
         ]
     );
 }

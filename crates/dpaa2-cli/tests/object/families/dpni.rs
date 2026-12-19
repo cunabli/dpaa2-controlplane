@@ -167,7 +167,7 @@ fn show_of_a_child_dpni_whose_link_read_fails_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: link state unreadable\n"
+        "error[E0003]: backend-failure: the command failed: link state unreadable\n"
     );
     snapshot!("show__child_link_read_fails_table", stderr);
     let (code, stdout, stderr) = dpni(unreadable_links, "json", &["show", "dpni.4"]);
@@ -208,7 +208,7 @@ fn show_of_a_dpni_whose_connection_read_fails_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: connection unreadable\n"
+        "error[E0003]: backend-failure: the command failed: connection unreadable\n"
     );
     snapshot!("show__connection_read_fails_table", stderr);
     let (code, stdout, stderr) = dpni(unreadable_connections, "json", &["show", "dpni.3"]);
@@ -225,7 +225,7 @@ fn show_of_a_root_dpni_on_an_unobservable_board_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: topology unreadable\n"
+        "error[E0003]: backend-failure: the command failed: topology unreadable\n"
     );
     let (code, stdout, stderr) = dpni(unobservable, "json", &["show", "dpni.3"]);
     assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));

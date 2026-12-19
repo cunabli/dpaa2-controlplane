@@ -17,9 +17,6 @@ use crate::report::JsonOnly;
 use crate::report::cell::{FilePath, InterfaceName, Label, MacAddress, Maybe, ObjectName, Reading};
 
 #[derive(clap::Args, Debug)]
-#[command(mut_arg("link_dir", |argument| {
-    argument.help("Directory the generated `.link` files would be written into")
-}))]
 pub(crate) struct Arguments {
     #[command(flatten)]
     execution: Execution,

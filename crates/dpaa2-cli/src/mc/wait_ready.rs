@@ -16,11 +16,7 @@ use crate::error::report::Failure;
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
-    #[arg(
-        long,
-        default_value_t = 60,
-        help = "Maximum seconds to wait for the MC to become responsive"
-    )]
+    #[arg(long, default_value_t = 60)]
     timeout: u64,
 }
 

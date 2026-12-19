@@ -6,16 +6,10 @@ use super::Format;
 
 /// The `--color` choice.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ColorChoice {
-    /// Color only on a terminal that declares color support.
+pub(crate) enum ColorChoice {
     #[default]
-    #[value(help = "Color only on a terminal that declares color support")]
     Auto,
-    /// Always color.
-    #[value(help = "Always color, even into a pipe or a file")]
     Always,
-    /// Never color.
-    #[value(help = "Never color")]
     Never,
 }
 
@@ -39,7 +33,7 @@ pub struct TerminalFacts {
 /// Whether output in `format` is colored under `choice` and the environment `facts`, written to
 /// a stream that `is_terminal` says is a terminal or not.
 #[must_use]
-pub fn colored(
+pub(crate) fn colored(
     choice: ColorChoice,
     format: Format,
     is_terminal: bool,

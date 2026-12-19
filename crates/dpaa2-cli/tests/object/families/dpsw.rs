@@ -331,7 +331,7 @@ fn a_failing_switch_read_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: fake: no dpsw dpsw.9\n"
+        "error[E0003]: backend-failure: the command failed: fake: no dpsw dpsw.9\n"
     );
     let (code, stdout, stderr) = run("json", &["show", "dpsw.9"]);
     assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));

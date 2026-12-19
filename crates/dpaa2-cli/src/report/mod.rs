@@ -15,15 +15,16 @@ use std::io::{self, Write};
 
 use self::color::Tone;
 
-/// The form a report is written in.
+/// The form a report is written in. A variant's doc is for the code; its help is hidden from
+/// clap and lives in api/help/global.cue (ADR-0029).
 #[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
     /// Text for a person to read.
     #[default]
-    #[value(help = "Text tables for a person to read")]
+    #[value(help = None)]
     Table,
     /// One JSON document for a program to read.
-    #[value(help = "One JSON document for a program to read")]
+    #[value(help = None)]
     Json,
 }
 

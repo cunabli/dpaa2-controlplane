@@ -35,7 +35,9 @@ fn a_rollback_names_what_it_undid_and_what_remains() {
     assert_eq!(code, Exit::Failed);
     assert_eq!(stdout, "");
     assert!(
-        stderr.starts_with("error[E0501]: run-rolled-back: backend failure: "),
+        stderr.starts_with(
+            "error[E0501]: run-rolled-back: the container lacks the spawn permission\n"
+        ),
         "{stderr}"
     );
     assert_eq!(
@@ -73,7 +75,7 @@ fn a_rollback_names_what_it_undid_and_what_remains() {
 /// A child handoff whose device never appeared on the bus: the rollback names the failed bind,
 /// its container and the path, in the system's words (bead dpaa2-controlplane-zkxr.51).
 #[test]
-fn a_failed_child_bind_names_the_act_and_the_path() {
+fn a_failed_child_bind_names_the_container_and_the_reason() {
     let board = Kept::new(fresh().with_vfio_override_refusal(|| Error::KernelBind {
         dprc: DprcId::new(2),
         path: "/sys/bus/fsl-mc/devices/dprc.2".into(),
@@ -86,9 +88,8 @@ fn a_failed_child_bind_names_the_act_and_the_path() {
     assert_eq!(code, Exit::Failed);
     assert!(
         stderr.starts_with(
-            "error[E0501]: run-rolled-back: binding dprc.2 to its driver failed at \
-             /sys/bus/fsl-mc/devices/dprc.2: the device did not appear within 5 seconds\n  \
-             object: dprc.2\n"
+            "error[E0501]: run-rolled-back: the host refused the read or write: the device \
+             did not appear within 5 seconds\n  object: dprc.2\n"
         ),
         "{stderr}"
     );
@@ -130,8 +131,10 @@ fn an_overcommit_is_named_apart_from_its_rollback() {
     let (code, _, stderr) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
     assert_eq!(code, Exit::Failed);
     assert!(
-        stderr
-            .starts_with("error[E0500]: mid-run-overcommit: MC command refused with status 0x08\n"),
+        stderr.starts_with(
+            "error[E0500]: mid-run-overcommit: The board's Management Complex refused a command \
+             with a status.\n"
+        ),
         "{stderr}"
     );
     assert!(stderr.contains("\nundone: none\nremains: "), "{stderr}");

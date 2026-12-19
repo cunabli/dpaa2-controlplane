@@ -6,11 +6,11 @@ E0400: {
 	summary: "The board's Management Complex refused a command with a status."
 	explanation: """
 		The firmware of the board's Management Complex answered a command
-		with a status other than success. The raw status travels with this
-		code, written as 0x and two hex digits.
+		with a status other than success. The JSON report carries the raw
+		status as a number in firmware_status.
 
-		The status is the firmware's reason: for example 0x4 means no
-		privilege, 0x6 a configuration error and 0x8 no resources.
+		The status is the firmware's reason: for example 4 means no
+		privilege, 6 a configuration error and 8 no resources.
 
 		The firmware did not carry out the command.
 		"""
@@ -19,6 +19,7 @@ E0400: {
 E0401: {
 	name:    "refused-before-firmware"
 	summary: "The backend refused the operation by its own check, before the firmware saw it."
+	detail:  "the backend refused it by its own check: {reason}"
 	explanation: """
 		The backend that carries commands to the Management Complex refused
 		an operation by one of its own checks, so no command was sent.
@@ -44,6 +45,7 @@ E0401: {
 E0402: {
 	name:    "portal-busy"
 	summary: "The Management Complex portal stayed busy for the whole retry window."
+	detail:  "the portal was still busy after {attempts} attempts"
 	explanation: """
 		The command portal of the Management Complex answered busy on every
 		attempt within the tool's bounded retry window.
@@ -56,7 +58,7 @@ E0402: {
 		same command until the window ends.
 
 		Nothing ran on the firmware for this command. The message names the
-		number of attempts and the last busy reply.
+		number of attempts.
 		"""
 }
 
@@ -64,14 +66,13 @@ E0403: {
 	name:    "portal-refusal-ambiguous"
 	summary: "The portal refused, but no status came back to say whether the firmware or the kernel refused."
 	explanation: """
-		The command portal returned an error number and copied no firmware
-		status back.
+		The command portal returned an error and no firmware status.
 
 		In this case the kernel turns the firmware's answer into an error
-		number and returns nothing else, so whether the firmware or the
+		of its own and returns nothing else, so whether the firmware or the
 		kernel refused cannot be told. Where exactly one firmware status
-		matches the error number, the message names it as inferred, not
-		read.
+		matches that error, the JSON report carries it in firmware_status,
+		inferred and not read.
 
 		The command did not take effect.
 		"""
@@ -80,14 +81,15 @@ E0403: {
 E0404: {
 	name:    "container-permission-missing"
 	summary: "A container lacks the permission an operation needs."
+	detail:  "the container lacks the {permission} permission"
 	explanation: """
 		A container operation needs an option bit of the container that is
 		not set: spawn, allocation or topology-changes.
 
 		The firmware enables creating child containers, allocating objects
 		and changing connections only for a container created with the
-		matching bit; without it, it refuses with 0x6, 0x8 or 0x4. This is a
-		missing permission, not a lack of resources.
+		matching bit; without it, it refuses with status 6, 8 or 4. This is
+		a missing permission, not a lack of resources.
 
 		The operation did not happen. The message names the container and
 		the missing permission.

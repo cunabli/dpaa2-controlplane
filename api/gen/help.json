@@ -1,0 +1,446 @@
+{
+    "dpaa2ctl": {
+        "short": "Configure the DPAA2 data plane of the NXP LX2160",
+        "long": "Declare the board's network objects in one intent file. The intent\ncommands bring the board to it; the object and mc commands read what\nthe board holds.",
+        "options": {
+            "config": {
+                "short": "Read the intent from this file"
+            },
+            "root": {
+                "short": "Act within this root container"
+            },
+            "backend": {
+                "short": "Choose how commands reach the Management Complex",
+                "long": "With auto, each family takes the backend this build of the tool\nassigns to it: the Management Complex portal or restool. With\nrestool, every family goes through restool and the portal is\nnever opened. mc backend shows the backend each family takes."
+            },
+            "format": {
+                "short": "Choose the form of the output",
+                "long": "Table prints text for a person to read. Json prints one JSON\ndocument for a program to read."
+            },
+            "color": {
+                "short": "Choose when to color the output",
+                "long": "With auto, output is colored only on a terminal that declares\ncolor support. Always colors even into a pipe or a file. Never\ndoes not color."
+            },
+            "verbose": {
+                "short": "Print more diagnostics on stderr; repeat for more",
+                "long": "Once prints progress, twice adds debugging detail, and three\ntimes adds each exchange with the Management Complex."
+            },
+            "quiet": {
+                "short": "Print only errors on stderr"
+            },
+            "explain": {
+                "short": "Explain an error code, such as E0001, and exit",
+                "long": "Give it without a command; it needs no board."
+            },
+            "trace": {
+                "short": "Write each exchange with the Management Complex to FILE"
+            }
+        }
+    },
+    "intent": {
+        "short": "Act through the declared intent"
+    },
+    "intent check": {
+        "short": "Check the intent file alone, without a board"
+    },
+    "intent plan": {
+        "short": "Show what applying the intent would change",
+        "long": "Plan changes nothing on the board.",
+        "options": {
+            "prune": {
+                "short": "Also remove what the intent no longer declares",
+                "long": "Removes the ports the intent declares absent. With --allow\ndisruptive it also removes the containers the intent does not\ndeclare, the most destructive thing the tool does."
+            },
+            "on-failure": {
+                "short": "Choose what a failure partway through a run does",
+                "long": "With rollback, the run undoes what it changed, newest first. With\nabort, it stops and leaves what it changed for the next run."
+            }
+        }
+    },
+    "intent apply": {
+        "short": "Bring the board to the intent; write no host file",
+        "long": "The run makes only the changes --allow permits. It writes no file on\nthe host; systemd service apply does that.",
+        "options": {
+            "prune": {
+                "short": "Also remove what the intent no longer declares",
+                "long": "Removes the ports the intent declares absent. With --allow\ndisruptive it also removes the containers the intent does not\ndeclare, the most destructive thing the tool does."
+            },
+            "on-failure": {
+                "short": "Choose what a failure partway through a run does",
+                "long": "With rollback, the run undoes what it changed, newest first. With\nabort, it stops and leaves what it changed for the next run."
+            },
+            "allow": {
+                "short": "The most disruptive change the run may make",
+                "long": "Hitless allows only relabels and attribute settings. Boundary also\nallows a change that renames an interface the host holds.\nDisruptive also allows creating, destroying, connecting and\nrewiring objects.\n\nA plan whose worst change is above this is refused, and nothing\nchanges. Disruptive is never implied."
+            },
+            "deadline": {
+                "short": "Time the ports have to reach the intent, in seconds"
+            }
+        }
+    },
+    "intent status": {
+        "short": "Say whether the board matches the intent",
+        "long": "Status changes nothing. It exits 1 when the board differs from the intent."
+    },
+    "mc": {
+        "short": "Read facts about the whole board"
+    },
+    "mc version": {
+        "short": "Show the firmware version and the one this tool expects"
+    },
+    "mc objects": {
+        "short": "List every object by the container that holds it"
+    },
+    "mc capacity": {
+        "short": "Show each family's ceiling, existing and free objects"
+    },
+    "mc backend": {
+        "short": "Show which backend each family takes; needs no board"
+    },
+    "mc wait-ready": {
+        "short": "Wait until the Management Complex answers",
+        "options": {
+            "timeout": {
+                "short": "Give up after this many seconds"
+            }
+        }
+    },
+    "object": {
+        "short": "Act on one Management Complex object directly"
+    },
+    "object dprc": {
+        "short": "Read the containers of the board"
+    },
+    "object dprc list": {
+        "short": "List the containers a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dprc show": {
+        "short": "Show one container as the board reports it",
+        "options": {
+            "object": {
+                "short": "The container to show, written dprc.N"
+            }
+        }
+    },
+    "object dpni": {
+        "short": "Read the network interfaces of the board"
+    },
+    "object dpni list": {
+        "short": "List the network interfaces a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpni show": {
+        "short": "Show one network interface as the board reports it",
+        "options": {
+            "object": {
+                "short": "The network interface to show, written dpni.N"
+            }
+        }
+    },
+    "object dpmac": {
+        "short": "Read the MAC ports of the board"
+    },
+    "object dpmac list": {
+        "short": "List the MAC ports a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpmac show": {
+        "short": "Show one MAC port as the board reports it",
+        "options": {
+            "object": {
+                "short": "The MAC port to show, written dpmac.N"
+            }
+        }
+    },
+    "object dpbp": {
+        "short": "Read the buffer pools of the board"
+    },
+    "object dpbp list": {
+        "short": "List the buffer pools a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpbp show": {
+        "short": "Show one buffer pool as the board reports it",
+        "options": {
+            "object": {
+                "short": "The buffer pool to show, written dpbp.N"
+            }
+        }
+    },
+    "object dpio": {
+        "short": "Read the I/O portals of the board"
+    },
+    "object dpio list": {
+        "short": "List the I/O portals a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpio show": {
+        "short": "Show one I/O portal as the board reports it",
+        "options": {
+            "object": {
+                "short": "The I/O portal to show, written dpio.N"
+            }
+        }
+    },
+    "object dpcon": {
+        "short": "Read the concentrators of the board"
+    },
+    "object dpcon list": {
+        "short": "List the concentrators a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpcon show": {
+        "short": "Show one concentrator as the board reports it",
+        "options": {
+            "object": {
+                "short": "The concentrator to show, written dpcon.N"
+            }
+        }
+    },
+    "object dpmcp": {
+        "short": "Read the command portals of the board"
+    },
+    "object dpmcp list": {
+        "short": "List the command portals a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpmcp show": {
+        "short": "Show one command portal as the board reports it",
+        "options": {
+            "object": {
+                "short": "The command portal to show, written dpmcp.N"
+            }
+        }
+    },
+    "object dpseci": {
+        "short": "Read the crypto interfaces of the board"
+    },
+    "object dpseci list": {
+        "short": "List the crypto interfaces a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpseci show": {
+        "short": "Show one crypto interface as the board reports it",
+        "options": {
+            "object": {
+                "short": "The crypto interface to show, written dpseci.N"
+            }
+        }
+    },
+    "object dpsw": {
+        "short": "Read the switches of the board"
+    },
+    "object dpsw list": {
+        "short": "List the switches a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpsw show": {
+        "short": "Show one switch as the board reports it",
+        "options": {
+            "object": {
+                "short": "The switch to show, written dpsw.N"
+            }
+        }
+    },
+    "object dpdmux": {
+        "short": "Read the demultiplexers of the board"
+    },
+    "object dpdmux list": {
+        "short": "List the demultiplexers a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpdmux show": {
+        "short": "Show one demultiplexer as the board reports it",
+        "options": {
+            "object": {
+                "short": "The demultiplexer to show, written dpdmux.N"
+            }
+        }
+    },
+    "object dpaiop": {
+        "short": "Read the AIOP containers of the board"
+    },
+    "object dpaiop list": {
+        "short": "List the AIOP containers a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpci show": {
+        "short": "Show one communication interface as the board reports it",
+        "options": {
+            "object": {
+                "short": "The communication interface to show, written dpci.N"
+            }
+        }
+    },
+    "object dpci": {
+        "short": "Read the communication interfaces of the board"
+    },
+    "object dpci list": {
+        "short": "List the communication interfaces a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpdcei show": {
+        "short": "Show one compression engine as the board reports it",
+        "options": {
+            "object": {
+                "short": "The compression engine to show, written dpdcei.N"
+            }
+        }
+    },
+    "object dpdcei": {
+        "short": "Read the compression engines of the board"
+    },
+    "object dpdcei list": {
+        "short": "List the compression engines a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpdmai show": {
+        "short": "Show one DMA interface as the board reports it",
+        "options": {
+            "object": {
+                "short": "The DMA interface to show, written dpdmai.N"
+            }
+        }
+    },
+    "object dpdmai": {
+        "short": "Read the DMA interfaces of the board"
+    },
+    "object dpdmai list": {
+        "short": "List the DMA interfaces a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dprtc show": {
+        "short": "Show one real-time clock as the board reports it",
+        "options": {
+            "object": {
+                "short": "The real-time clock to show, written dprtc.N"
+            }
+        }
+    },
+    "object dprtc": {
+        "short": "Read the real-time clocks of the board"
+    },
+    "object dprtc list": {
+        "short": "List the real-time clocks a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpdbg": {
+        "short": "Read the debug objects of the board"
+    },
+    "object dpdbg list": {
+        "short": "List the debug objects a container holds",
+        "options": {
+            "container": {
+                "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "systemd": {
+        "short": "Integrate with the host through systemd"
+    },
+    "systemd service": {
+        "short": "Provision the board, then name its interfaces"
+    },
+    "systemd service plan": {
+        "short": "Show what the service would change; change nothing",
+        "long": "Lists the board changes as intent plan does, then the link files\nthe host step would write and the renames it would ask for.",
+        "options": {
+            "prune": {
+                "short": "Also remove what the intent no longer declares",
+                "long": "Removes the ports the intent declares absent. With --allow\ndisruptive it also removes the containers the intent does not\ndeclare, the most destructive thing the tool does."
+            },
+            "on-failure": {
+                "short": "Choose what a failure partway through a run does",
+                "long": "With rollback, the run undoes what it changed, newest first. With\nabort, it stops and leaves what it changed for the next run."
+            },
+            "link-dir": {
+                "short": "The directory the link files would go into"
+            }
+        }
+    },
+    "systemd service apply": {
+        "short": "Bring the board to the intent, then name its interfaces",
+        "long": "Runs intent apply, then writes a link file for each port and asks\nudev to rename its network interface.",
+        "options": {
+            "prune": {
+                "short": "Also remove what the intent no longer declares",
+                "long": "Removes the ports the intent declares absent. With --allow\ndisruptive it also removes the containers the intent does not\ndeclare, the most destructive thing the tool does."
+            },
+            "on-failure": {
+                "short": "Choose what a failure partway through a run does",
+                "long": "With rollback, the run undoes what it changed, newest first. With\nabort, it stops and leaves what it changed for the next run."
+            },
+            "allow": {
+                "short": "The most disruptive change the run may make",
+                "long": "Hitless allows only relabels and attribute settings. Boundary also\nallows a change that renames an interface the host holds.\nDisruptive also allows creating, destroying, connecting and\nrewiring objects.\n\nA plan whose worst change is above this is refused, and nothing\nchanges. Disruptive is never implied."
+            },
+            "deadline": {
+                "short": "Time the ports have to reach the intent, in seconds"
+            },
+            "link-dir": {
+                "short": "Write the link files into this directory"
+            }
+        }
+    }
+}

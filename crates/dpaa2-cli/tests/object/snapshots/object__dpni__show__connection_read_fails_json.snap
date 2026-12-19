@@ -9,7 +9,7 @@ expression: stdout
     {
       "code": "E0003",
       "name": "backend-failure",
-      "detail": "backend failure: connection unreadable",
+      "detail": "the command failed: connection unreadable",
       "object": null,
       "firmware_status": null
     }

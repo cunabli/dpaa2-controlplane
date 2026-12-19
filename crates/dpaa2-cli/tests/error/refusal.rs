@@ -18,6 +18,7 @@ use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
 use dpaa2_api::plan::dpdmux::MuxRefusal;
+use dpaa2_api::plan::dprc::{Attribution, OptionBit};
 use dpaa2_api::plan::dpsw::PortOverflow;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::error::mapping::{
@@ -463,8 +464,37 @@ fn run_samples() -> Vec<RunSample> {
         source: std::io::Error::from_raw_os_error(2),
     };
     out.push(sample(bind.code(), &bind));
+    out.extend(library_samples());
     out.extend(wrapped_samples());
     out.extend(disruption_samples());
+    out
+}
+
+/// One sample of each library error, and each container denial, whose code's detail carries
+/// its values (nested-cli task 6.3.1).
+fn library_samples() -> Vec<RunSample> {
+    let errors = [
+        Error::Io(std::io::Error::from_raw_os_error(13)),
+        Error::Backend("udevadm trigger for eth1 did not succeed".into()),
+        Error::Config("port eth0 names tenant router, which is not declared".into()),
+        Error::RestoolGuard {
+            detail: "dpni.3 does not exist".into(),
+        },
+        Error::PortalBusy {
+            attempts: 5,
+            detail: "open() failed : Invalid argument".into(),
+        },
+    ];
+    let denials = [
+        Attribution::PermissionGap {
+            bit: OptionBit::TopologyChanges,
+        },
+        Attribution::RestoolClientGuard {
+            detail: "dprc.2 cannot be moved while plugged".into(),
+        },
+    ];
+    let mut out: Vec<RunSample> = errors.iter().map(sample_of).collect();
+    out.extend(denials.iter().map(sample_of));
     out
 }
 
@@ -585,9 +615,9 @@ fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
         codes.insert(code.to_string());
     }
     let expected = [
-        "E0002", "E0005", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201", "E0202", "E0203",
-        "E0204", "E0300", "E0301", "E0410", "E0411", "E0413", "E0414", "E0415", "E0416", "E0503",
-        "E0504", "E0505",
+        "E0002", "E0003", "E0005", "E0100", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201",
+        "E0202", "E0203", "E0204", "E0300", "E0301", "E0401", "E0402", "E0404", "E0410", "E0411",
+        "E0413", "E0414", "E0415", "E0416", "E0503", "E0504", "E0505",
     ];
     assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
 }
@@ -613,8 +643,14 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "the interface of port 'lan0' is still named eth1",
             "dprc.7 is not held by dprc.1",
             "dpseci.0 could not be read: opening /dev/dprc.1 failed: Permission denied",
-            "binding dprc.2 to its driver failed at /sys/bus/fsl-mc/devices/dprc.2/driver_override: \
-             No such file or directory",
+            "the host refused the read or write: No such file or directory",
+            "the host refused the read or write: Permission denied",
+            "the command failed: udevadm trigger for eth1 did not succeed",
+            "port eth0 names tenant router, which is not declared",
+            "the backend refused it by its own check: dpni.3 does not exist",
+            "the portal was still busy after 5 attempts",
+            "the container lacks the topology-changes permission",
+            "the backend refused it by its own check: dprc.2 cannot be moved while plugged",
             "reading dprtc attributes is not supported yet",
             "'crypto': the tool cannot create a dpseci yet, and building the rest would leave it \
              out.",

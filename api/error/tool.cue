@@ -19,7 +19,7 @@ E0001: {
 E0002: {
 	name:    "host-io"
 	summary: "A read or a write on the host failed."
-	detail:  "binding {dprc} to its driver failed at {path}: {reason}"
+	detail:  "the host refused the read or write: {reason}"
 	explanation: """
 		The operating system refused or could not finish a read or a write
 		the tool asked for, on a file, a device node or a directory under
@@ -28,14 +28,16 @@ E0002: {
 		The tool reaches the board and its kernel drivers through these
 		files, so without them it cannot observe or act. The message carries
 		the system's own reason, such as "permission denied" or "no such file
-		or directory", and the path. The operation that needed the file did
-		not happen.
+		or directory". When a container could not be bound to its driver, the
+		report's object names the container. The operation that needed the
+		file did not happen.
 		"""
 }
 
 E0003: {
 	name:    "backend-failure"
 	summary: "A command to the board's Management Complex failed."
+	detail:  "the command failed: {output}"
 	explanation: """
 		The backend that carries commands to the board's Management Complex
 		reported a failure and described it only as text: no firmware status
@@ -56,8 +58,7 @@ E0004: {
 		expects, so the tool cannot tell what it said.
 
 		The tool assumes nothing from an answer it cannot read, so the
-		operation that needed the answer stops there. The message quotes
-		what could not be read.
+		operation that needed the answer stops there.
 		"""
 }
 
@@ -71,7 +72,7 @@ E0005: {
 		operation this command needs.
 
 		The tool does not send an operation its backend does not support,
-		so nothing was sent and nothing changed for it. The message names the
-		operation.
+		so nothing was sent and nothing changed for it. For a read, the
+		message names the kind of object read.
 		"""
 }

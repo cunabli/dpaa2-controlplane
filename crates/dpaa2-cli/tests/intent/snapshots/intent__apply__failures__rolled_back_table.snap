@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/intent/apply/failures.rs
 expression: stderr
 ---
-error[E0501]: run-rolled-back: backend failure: the child DPRC for `router` was denied: permission gap: the spawn option is withheld
+error[E0501]: run-rolled-back: the container lacks the spawn permission
   object: router
 undone: 3
   ACTION   OBJECT  PEER     IN

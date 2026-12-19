@@ -4,6 +4,7 @@ package error
 E0100: {
 	name:    "invalid-intent"
 	summary: "The intent, or a value derived from it, was refused as invalid."
+	detail:  "{reason}"
 	explanation: """
 		The tool could not accept a value as valid. Either the intent file
 		does not read as a valid intent document, or one of its values, or a

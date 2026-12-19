@@ -9,7 +9,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::intent::refuse::Refusal;
 
 use super::exit::Exit;
-use super::mapping::{Code, Coded};
+use super::mapping::{Code, Coded, UNCLASSIFIED};
 use super::refusal::{self, Detailed};
 use crate::report::color::{self, Tone};
 use crate::report::journal::Unwind;
@@ -59,8 +59,8 @@ impl Reason {
     }
 }
 
-/// A library error is one reason: a refusal it wraps in its catalogue detail, any other error
-/// in the library's own words.
+/// A library error is one reason in its catalogue words: the detail filled from its values, or
+/// its code's summary. Only a variant this build has no code for keeps the library's own words.
 impl From<&Error> for Reason {
     fn from(error: &Error) -> Self {
         let code = error.code();
@@ -69,11 +69,13 @@ impl From<&Error> for Reason {
             Error::ShrinkBelowDraw(refusal) => Self::of(code, refusal),
             Error::SwitchPortOverflow(overflow) => Self::of(code, overflow),
             Error::DeadOption(refusal) => Self::of(code, refusal),
-            Error::KernelBind { .. } => Self::of(code, error),
-            _ => Self::new(code, error),
+            Error::ContainerDenied { attribution, .. } => Self::of(code, attribution),
+            _ if code == UNCLASSIFIED => Self::new(code, error),
+            _ => Self::of(code, error),
         };
         match error {
             Error::ContainerDenied { label, .. } => reason.object = Some(label.to_string()),
+            Error::KernelBind { dprc, .. } => reason.object = Some(dprc.to_string()),
             Error::McStatus { status }
             | Error::PortalAmbiguous {
                 status: Some(status),
@@ -243,8 +245,16 @@ impl From<Error> for Failure {
 
 #[cfg(test)]
 mod tests {
-    use dpaa2_api::core::error::Error;
-    use dpaa2_api::plan::dprc::Attribution;
+    use std::collections::BTreeSet;
+
+    use dpaa2_api::core::error::{ERROR_VARIANTS, Error};
+    use dpaa2_api::core::model::DprcId;
+    use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
+    use dpaa2_api::families::dpni::Unrepresentable;
+    use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
+    use dpaa2_api::families::{dpseci, dpsw};
+    use dpaa2_api::plan::dprc::{Attribution, OptionBit};
+    use dpaa2_api::plan::dpsw::PortOverflow;
 
     use super::{ErrorReport, Failure, Reason};
     use crate::error::exit::Exit;
@@ -270,12 +280,10 @@ mod tests {
     #[test]
     fn each_reason_is_one_block_and_one_entry() {
         let report = two();
-        let expected = format!(
-            "error[E0406]: container-locked: backend failure: the child DPRC for `router` was \
-             denied: {}\n  object: router\n\
-             error[E0400]: firmware-refused: MC command refused with status 0x04\n",
-            Attribution::LockGate
-        );
+        let expected = "error[E0406]: container-locked: A container is locked, so creating, \
+             destroying and assigning objects in it are refused.\n  object: router\n\
+             error[E0400]: firmware-refused: The board's Management Complex refused a command \
+             with a status.\n";
         assert_eq!(written(&report, Format::Table, false), expected);
         let document: serde_json::Value =
             serde_json::from_str(&written(&report, Format::Json, false)).unwrap();
@@ -287,7 +295,7 @@ mod tests {
             serde_json::json!({
                 "code": "E0400",
                 "name": "firmware-refused",
-                "detail": "MC command refused with status 0x04",
+                "detail": "The board's Management Complex refused a command with a status.",
                 "object": null,
                 "firmware_status": 4,
             })
@@ -297,6 +305,140 @@ mod tests {
             document["errors"][0]["firmware_status"],
             serde_json::Value::Null
         );
+    }
+
+    /// One sample of every library error, with the sentence it reads as: a filled detail, or
+    /// none for its code's summary.
+    #[allow(clippy::too_many_lines)] // one literal per variant
+    fn library_samples() -> Vec<(Error, Option<&'static str>)> {
+        let denied = |attribution| Error::ContainerDenied {
+            label: "router".into(),
+            attribution,
+        };
+        vec![
+            (
+                Error::Backend("udevadm trigger for eth1 did not succeed".into()),
+                Some("the command failed: udevadm trigger for eth1 did not succeed"),
+            ),
+            (Error::Parse("no object id in `dpni`".into()), None),
+            (
+                Error::Config("port eth0 names tenant router, which is not declared".into()),
+                Some("port eth0 names tenant router, which is not declared"),
+            ),
+            (Error::McStatus { status: 0x4 }, None),
+            (
+                Error::RestoolGuard {
+                    detail: "dpni.3 cannot be destroyed because it is bound to driver x".into(),
+                },
+                Some(
+                    "the backend refused it by its own check: dpni.3 cannot be destroyed \
+                     because it is bound to driver x",
+                ),
+            ),
+            (
+                Error::PortalBusy {
+                    attempts: 5,
+                    detail: "open() failed : Invalid argument".into(),
+                },
+                Some("the portal was still busy after 5 attempts"),
+            ),
+            (
+                Error::PortalAmbiguous {
+                    errno: 119,
+                    status: Some(0x4),
+                },
+                None,
+            ),
+            (
+                Error::NotCarried {
+                    method: "wire destroy",
+                },
+                None,
+            ),
+            (
+                Error::Io(std::io::Error::from_raw_os_error(13)),
+                Some("the host refused the read or write: Permission denied"),
+            ),
+            (
+                Error::KernelBind {
+                    dprc: DprcId::new(2),
+                    path: "/sys/bus/fsl-mc/devices/dprc.2/driver_override".into(),
+                    source: std::io::Error::from_raw_os_error(2),
+                },
+                Some("the host refused the read or write: No such file or directory"),
+            ),
+            (Error::DpswRefusal(dpsw::Refusal::UnbindableCfg), None),
+            (
+                Error::DpseciRefusal(dpseci::Refusal::QueueCountOutOfRange),
+                None,
+            ),
+            (
+                Error::DeadOption(Unrepresentable::NumRxTcs.refuse()),
+                Some("option num_rx_tcs cannot be set when a network interface is created."),
+            ),
+            (
+                Error::SeatCeilingExceeded(SeatCeilingExceeded {
+                    regime: SeatRegime::KernelSeat,
+                    count: 8,
+                    ceiling: 8,
+                }),
+                Some(
+                    "the kernel dpio seats hold 8, at their ceiling of 8, so one more cannot \
+                     be created",
+                ),
+            ),
+            (
+                Error::ShrinkBelowDraw(ShrinkBelowDraw {
+                    family: PoolFamily::Dpbp,
+                    requirement: 2,
+                    drawn: 3,
+                }),
+                Some(
+                    "the intent needs 2 dpbp, but live consumers hold 3, and the tool removes \
+                     only free ones",
+                ),
+            ),
+            (
+                Error::SwitchPortOverflow(PortOverflow {
+                    num_ifs: 4,
+                    offending: [4, 5].into(),
+                }),
+                Some(
+                    "the plan wires switch interfaces 4, 5, but the switch was created with 4 \
+                     and that count cannot change.",
+                ),
+            ),
+            (
+                denied(Attribution::PermissionGap {
+                    bit: OptionBit::Spawn,
+                }),
+                Some("the container lacks the spawn permission"),
+            ),
+            (
+                denied(Attribution::RestoolClientGuard {
+                    detail: "dprc.2 cannot be moved while plugged".into(),
+                }),
+                Some(
+                    "the backend refused it by its own check: dprc.2 cannot be moved while plugged",
+                ),
+            ),
+            (denied(Attribution::LockGate), None),
+        ]
+    }
+
+    // Every library error reads in its catalogue words, never the library's (nested-cli task
+    // 6.3.1).
+    #[test]
+    fn every_library_error_reads_its_catalogue_sentence() {
+        let samples = library_samples();
+        let names: BTreeSet<&str> = samples.iter().map(|(error, _)| error.name()).collect();
+        assert_eq!(names, BTreeSet::from(ERROR_VARIANTS));
+        for (error, filled) in &samples {
+            let reason = Reason::from(error);
+            let expected = filled.unwrap_or(error.code().entry().summary.as_str());
+            assert_eq!(reason.detail, expected, "{}", error.name());
+            assert_ne!(reason.detail, error.to_string(), "{}", error.name());
+        }
     }
 
     #[test]

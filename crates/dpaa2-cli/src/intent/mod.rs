@@ -21,13 +21,9 @@ use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::cell::{CommandLine, InterfaceName, Maybe, ObjectName};
 
 crate::commands::commands!(parent:
-    #[command(about = "Check the intent file alone, without a board.")]
     Check => check,
-    #[command(about = "Show what applying the intent would change; change nothing.")]
     Plan => plan,
-    #[command(about = "Converge the board to the intent; write no host file.")]
     Apply => apply,
-    #[command(about = "Say whether the board matches the intent; change nothing.")]
     Status => status,
 );
 
@@ -65,23 +61,12 @@ fn refused(refusal: &GateRefusal) -> Failure {
     .expect("a refused gate holds at least one reason")
 }
 
-/// The options of a command that plans or runs a convergence.
+// The options of a command that plans or runs a convergence.
 #[derive(clap::Args, Debug)]
 pub(crate) struct Execution {
-    #[arg(
-        long,
-        help = "Tear down declared-absent ports and, behind `--allow disruptive`, undeclared \
-                containers, the tool's most destructive act"
-    )]
+    #[arg(long)]
     prune: bool,
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = OnFailure::Rollback,
-        help = "What a mid-run failure does: `rollback` (default) unwinds this run's recorded \
-                actuations in reverse order; `abort` leaves the executed prefix standing for \
-                the next run"
-    )]
+    #[arg(long, value_enum, default_value_t = OnFailure::Rollback)]
     on_failure: OnFailure,
 }
 
@@ -89,9 +74,7 @@ pub(crate) struct Execution {
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
 pub(crate) enum OnFailure {
     #[default]
-    #[value(help = "Unwind this run's recorded actuations in reverse order (the default)")]
     Rollback,
-    #[value(help = "Stop the run and leave the executed prefix standing for the next run")]
     Abort,
 }
 
@@ -104,25 +87,18 @@ impl From<OnFailure> for FailurePolicy {
     }
 }
 
-/// The options of a command that converges the board; `systemd service apply` takes the same
-/// (nested-cli design D13).
+// The options of a command that converges the board; `systemd service apply` takes the same
+// (nested-cli design D13).
 #[derive(clap::Args, Debug)]
 pub(crate) struct Convergence {
     #[command(flatten)]
     execution: Execution,
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = Allow::Hitless,
-        help = "Maximum disruption class the run may act on; a plan whose worst class is above \
-                it is refused, changing nothing. Disruptive is never implied"
-    )]
+    #[arg(long, value_enum, default_value_t = Allow::Hitless)]
     allow: Allow,
     #[arg(
         long,
         value_name = "SECONDS",
-        default_value_t = ConvergeConfig::default().deadline.as_secs(),
-        help = "Overall time budget for the ports to converge, in seconds"
+        default_value_t = ConvergeConfig::default().deadline.as_secs()
     )]
     deadline: u64,
 }
@@ -131,11 +107,8 @@ pub(crate) struct Convergence {
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
 pub(crate) enum Allow {
     #[default]
-    #[value(help = "Only relabels and attribute asserts (the default)")]
     Hitless,
-    #[value(help = "Also a change that renames a held interface")]
     Boundary,
-    #[value(help = "Also creating, destroying, connecting and rewiring objects")]
     Disruptive,
 }
 

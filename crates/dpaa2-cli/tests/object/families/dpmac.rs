@@ -379,7 +379,7 @@ fn an_invalid_configuration_file_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0100]: invalid-intent: invalid configuration: invalid type: string \"fast\", \
+        "error[E0100]: invalid-intent: invalid type: string \"fast\", \
          expected i64\n"
     );
     let (code, stdout, stderr) = show(converged, "json", "dpmac.7", &invalid);
@@ -395,7 +395,7 @@ fn a_failing_topology_read_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: topology unreadable\n"
+        "error[E0003]: backend-failure: the command failed: topology unreadable\n"
     );
     let (code, stdout, stderr) = show(unobservable, "json", "dpmac.7", NO_FILE);
     assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));

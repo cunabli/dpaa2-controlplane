@@ -9,7 +9,7 @@ expression: stdout
     {
       "code": "E0100",
       "name": "invalid-intent",
-      "detail": "invalid configuration: port `eth0` names tenant `router`, which is not declared",
+      "detail": "port `eth0` names tenant `router`, which is not declared",
       "object": null,
       "firmware_status": null
     }

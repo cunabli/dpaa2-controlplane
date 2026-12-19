@@ -10,13 +10,14 @@
 #      (nested-cli task 2.5). Zero such snapshots fails. The lane reads
 #      snapshots; it never runs the binary.
 #   3. Export + drift (nested-cli task 2.4; nested-cli design D7): the error
-#      catalogue re-exports to api/gen/error.json; a difference from the
-#      tracked file fails, and so does any untracked file under api/.
+#      catalogue re-exports to api/gen/error.json and the help catalogue to
+#      api/gen/help.json; a difference from a tracked file fails, and so does
+#      any untracked file under api/.
 #   4. Fixture sweeps, one folder per package (api/_fixtures/output/,
-#      api/_fixtures/error/): each fixture is one .cue file that binds its value
-#      to the package's definition. accept_*.cue vet green; every refuse_*.cue
-#      fails with its `// expect:` header substring in the vet output; the
-#      refuse set holds exactly the known count.
+#      api/_fixtures/error/, api/_fixtures/help/): each fixture is one .cue file
+#      that binds its value to the package's definition. accept_*.cue vet
+#      green; every refuse_*.cue fails with its `// expect:` header substring
+#      in the vet output; the refuse set holds exactly the known count.
 # cue is expected on PATH (however it got there); no cue is a FAIL, not a skip.
 set -eu
 
@@ -64,6 +65,10 @@ cue export ./error --out json --force --outfile gen/error.json ||
   fail "cue export ./error"
 git diff --exit-code -- gen/error.json ||
   fail "api/gen/error.json differs from a fresh export of the catalogue"
+cue export ./help --out json --force --outfile gen/help.json ||
+  fail "cue export ./help"
+git diff --exit-code -- gen/help.json ||
+  fail "api/gen/help.json differs from a fresh export of the help catalogue"
 untracked=$(git ls-files --others --exclude-standard --full-name -- .)
 if [ -n "$untracked" ]; then
   echo "$untracked" | sed 's/^/untracked: /'
@@ -102,5 +107,6 @@ sweep() {
 
 sweep output 36
 sweep error 6
+sweep help 1
 
 echo "PASS: cli-contract ($found JSON snapshots)"

@@ -9,32 +9,34 @@
         "code": "E0002",
         "name": "host-io",
         "summary": "A read or a write on the host failed.",
-        "detail": "binding {dprc} to its driver failed at {path}: {reason}",
-        "explanation": "The operating system refused or could not finish a read or a write\nthe tool asked for, on a file, a device node or a directory under\n/sys or /dev.\n\nThe tool reaches the board and its kernel drivers through these\nfiles, so without them it cannot observe or act. The message carries\nthe system's own reason, such as \"permission denied\" or \"no such file\nor directory\", and the path. The operation that needed the file did\nnot happen."
+        "detail": "the host refused the read or write: {reason}",
+        "explanation": "The operating system refused or could not finish a read or a write\nthe tool asked for, on a file, a device node or a directory under\n/sys or /dev.\n\nThe tool reaches the board and its kernel drivers through these\nfiles, so without them it cannot observe or act. The message carries\nthe system's own reason, such as \"permission denied\" or \"no such file\nor directory\". When a container could not be bound to its driver, the\nreport's object names the container. The operation that needed the\nfile did not happen."
     },
     "E0003": {
         "code": "E0003",
         "name": "backend-failure",
         "summary": "A command to the board's Management Complex failed.",
+        "detail": "the command failed: {output}",
         "explanation": "The backend that carries commands to the board's Management Complex\nreported a failure and described it only as text: no firmware status\nand no typed refusal came with it.\n\nBecause the failure carries no status, the tool cannot classify it\nfurther. The message holds the backend's own text, which names the\ncommand or object involved. The command that failed did not\ncomplete."
     },
     "E0004": {
         "code": "E0004",
         "name": "backend-output-unreadable",
         "summary": "The backend's answer could not be read.",
-        "explanation": "The backend answered, but its answer did not have the form the tool\nexpects, so the tool cannot tell what it said.\n\nThe tool assumes nothing from an answer it cannot read, so the\noperation that needed the answer stops there. The message quotes\nwhat could not be read."
+        "explanation": "The backend answered, but its answer did not have the form the tool\nexpects, so the tool cannot tell what it said.\n\nThe tool assumes nothing from an answer it cannot read, so the\noperation that needed the answer stops there."
     },
     "E0005": {
         "code": "E0005",
         "name": "operation-not-supported",
         "summary": "The selected backend cannot perform this operation.",
         "detail": "reading {family} attributes is not supported yet",
-        "explanation": "The tool reaches the board's Management Complex through a backend\nchosen for each run. The backend in use does not support the\noperation this command needs.\n\nThe tool does not send an operation its backend does not support,\nso nothing was sent and nothing changed for it. The message names the\noperation."
+        "explanation": "The tool reaches the board's Management Complex through a backend\nchosen for each run. The backend in use does not support the\noperation this command needs.\n\nThe tool does not send an operation its backend does not support,\nso nothing was sent and nothing changed for it. For a read, the\nmessage names the kind of object read."
     },
     "E0100": {
         "code": "E0100",
         "name": "invalid-intent",
         "summary": "The intent, or a value derived from it, was refused as invalid.",
+        "detail": "{reason}",
         "explanation": "The tool could not accept a value as valid. Either the intent file\ndoes not read as a valid intent document, or one of its values, or a\nvalue the tool derives from it, falls outside the range the board's\nManagement Complex accepts, or two objects on the board carry the same\nname in one container so the tool cannot tell which one is meant.\n\nThe tool reads every value through checks that hold what the firmware\nand the intent format accept; a value outside them is refused rather\nthan passed on. The message carries the reader's own words and names\nthe key, the construct or the board rows involved.\n\nThe tool stops at the refused value; it sends no command built from\nit."
     },
     "E0101": {
@@ -401,7 +403,7 @@
         "name": "disruption-not-allowed",
         "summary": "The run would disturb traffic more than the run allows, so nothing was changed.",
         "detail": "the plan needs class {needed}, but the run allows only up to {allowed}; --allow={needed} allows it",
-        "explanation": "Part of the plan needs a higher disruption class than the run was\ngiven.\n\nEvery change the tool plans has a class: hitless, boundary or\ndisruptive. A run acts only up to the class given with `--allow`,\nwhich is hitless by default; disruptive is never implied. Creating or\ndestroying an object, tearing down undeclared objects, and connecting\nor rewiring a link are disruptive.\n\nThe tool changed nothing for the refused part of the plan. The\nmessage names the class the plan needs and the class the run allows."
+        "explanation": "Part of the plan needs a higher disruption class than the run was\ngiven.\n\nEvery change the tool plans has a class: hitless, boundary or\ndisruptive. A run acts only up to the class given with --allow,\nwhich is hitless by default; disruptive is never implied. Creating or\ndestroying an object, tearing down undeclared objects, and connecting\nor rewiring a link are disruptive.\n\nThe tool changed nothing for the refused part of the plan. The\nmessage names the class the plan needs and the class the run allows."
     },
     "E0301": {
         "code": "E0301",
@@ -414,31 +416,34 @@
         "code": "E0400",
         "name": "firmware-refused",
         "summary": "The board's Management Complex refused a command with a status.",
-        "explanation": "The firmware of the board's Management Complex answered a command\nwith a status other than success. The raw status travels with this\ncode, written as 0x and two hex digits.\n\nThe status is the firmware's reason: for example 0x4 means no\nprivilege, 0x6 a configuration error and 0x8 no resources.\n\nThe firmware did not carry out the command."
+        "explanation": "The firmware of the board's Management Complex answered a command\nwith a status other than success. The JSON report carries the raw\nstatus as a number in firmware_status.\n\nThe status is the firmware's reason: for example 4 means no\nprivilege, 6 a configuration error and 8 no resources.\n\nThe firmware did not carry out the command."
     },
     "E0401": {
         "code": "E0401",
         "name": "refused-before-firmware",
         "summary": "The backend refused the operation by its own check, before the firmware saw it.",
+        "detail": "the backend refused it by its own check: {reason}",
         "explanation": "The backend that carries commands to the Management Complex refused\nan operation by one of its own checks, so no command was sent.\n\nThe backend checks some operations before it sends them. It refuses\nto destroy, move or change the plugged state of an object that a\nkernel driver is bound to. It refuses to act on an object that no\ncontainer on the board lists. It refuses to move a plugged object,\nbecause the firmware moves only unplugged objects between\ncontainers. It refuses a plugged-state change that does not say\nwhich state. It refuses to update the MAC address of a network\ninterface created without MAC filtering. When the restool backend\nfails without a firmware status, its failure also has this code.\nWhen the operation was on a container, the refusal is reported as\nthat container's cause.\n\nNo command reached the firmware, so the operation did not happen\nand the object is as it was. The message carries the backend's own\nsentence, which says which check refused."
     },
     "E0402": {
         "code": "E0402",
         "name": "portal-busy",
         "summary": "The Management Complex portal stayed busy for the whole retry window.",
-        "explanation": "The command portal of the Management Complex answered busy on every\nattempt within the tool's bounded retry window.\n\nThe kernel lets one program at a time open the command portal of\nthe root container, so the restool backend cannot open it while\nanother program holds it. On the direct portal path, the kernel or\nthe firmware answers busy while the portal is occupied. A busy\nanswer means nothing ran on the firmware, so the tool resends the\nsame command until the window ends.\n\nNothing ran on the firmware for this command. The message names the\nnumber of attempts and the last busy reply."
+        "detail": "the portal was still busy after {attempts} attempts",
+        "explanation": "The command portal of the Management Complex answered busy on every\nattempt within the tool's bounded retry window.\n\nThe kernel lets one program at a time open the command portal of\nthe root container, so the restool backend cannot open it while\nanother program holds it. On the direct portal path, the kernel or\nthe firmware answers busy while the portal is occupied. A busy\nanswer means nothing ran on the firmware, so the tool resends the\nsame command until the window ends.\n\nNothing ran on the firmware for this command. The message names the\nnumber of attempts."
     },
     "E0403": {
         "code": "E0403",
         "name": "portal-refusal-ambiguous",
         "summary": "The portal refused, but no status came back to say whether the firmware or the kernel refused.",
-        "explanation": "The command portal returned an error number and copied no firmware\nstatus back.\n\nIn this case the kernel turns the firmware's answer into an error\nnumber and returns nothing else, so whether the firmware or the\nkernel refused cannot be told. Where exactly one firmware status\nmatches the error number, the message names it as inferred, not\nread.\n\nThe command did not take effect."
+        "explanation": "The command portal returned an error and no firmware status.\n\nIn this case the kernel turns the firmware's answer into an error\nof its own and returns nothing else, so whether the firmware or the\nkernel refused cannot be told. Where exactly one firmware status\nmatches that error, the JSON report carries it in firmware_status,\ninferred and not read.\n\nThe command did not take effect."
     },
     "E0404": {
         "code": "E0404",
         "name": "container-permission-missing",
         "summary": "A container lacks the permission an operation needs.",
-        "explanation": "A container operation needs an option bit of the container that is\nnot set: spawn, allocation or topology-changes.\n\nThe firmware enables creating child containers, allocating objects\nand changing connections only for a container created with the\nmatching bit; without it, it refuses with 0x6, 0x8 or 0x4. This is a\nmissing permission, not a lack of resources.\n\nThe operation did not happen. The message names the container and\nthe missing permission."
+        "detail": "the container lacks the {permission} permission",
+        "explanation": "A container operation needs an option bit of the container that is\nnot set: spawn, allocation or topology-changes.\n\nThe firmware enables creating child containers, allocating objects\nand changing connections only for a container created with the\nmatching bit; without it, it refuses with status 6, 8 or 4. This is\na missing permission, not a lack of resources.\n\nThe operation did not happen. The message names the container and\nthe missing permission."
     },
     "E0405": {
         "code": "E0405",

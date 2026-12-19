@@ -18,6 +18,7 @@ use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
 use dpaa2_api::plan::dpdmux::MuxRefusal;
+use dpaa2_api::plan::dprc::{Attribution, OptionBit};
 use dpaa2_api::plan::dpsw::PortOverflow;
 use dpaa2_tools::engine::{
     ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome, PoolOutcome,
@@ -77,16 +78,22 @@ impl Slot for PathBuf {
     }
 }
 
-/// An io error is the system's words, without the errno suffix a detail cannot carry.
+/// An io error is the system's words.
 impl Slot for std::io::Error {
     fn slot(&self) -> String {
-        let reason = self.to_string();
-        reason
-            .split(" (os error")
-            .next()
-            .unwrap_or_default()
-            .to_owned()
+        system_reason(self)
     }
+}
+
+/// The system's words for `error`, without the errno suffix a detail cannot carry.
+#[must_use]
+pub fn system_reason(error: &std::io::Error) -> String {
+    let reason = error.to_string();
+    reason
+        .split(" (os error")
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// A link end is its dpni.
@@ -149,6 +156,18 @@ impl Slot for SeatRegime {
         match self {
             Self::KernelSeat => "kernel",
             Self::DpdkSeat => "userspace-poll",
+        }
+        .to_owned()
+    }
+}
+
+/// A container permission is its plain name.
+impl Slot for OptionBit {
+    fn slot(&self) -> String {
+        match self {
+            Self::Spawn => "spawn",
+            Self::Alloc => "allocation",
+            Self::TopologyChanges => "topology-changes",
         }
         .to_owned()
     }
@@ -247,13 +266,14 @@ pub trait Detailed {
 /// `Variant { field, field as slot } unused { field: "reason" } derived { slot = value }
 /// object "template";`
 ///
-/// A field fills the slot of its own name, or the slot named after `as`. The `unused`,
-/// `derived` and `object` parts are optional. The fields are matched without `..`, so a field
+/// A field fills the slot of its own name, or the slot named after `as`; a tuple field is
+/// named by its index and always takes `as`. The `unused`, `derived` and `object` parts are
+/// optional. The fields are matched without `..`, so a field
 /// the library adds fails the build until its row offers or leaves it.
 macro_rules! details {
     () => {};
     (enum $type:ident { $(
-        $variant:ident { $($field:ident $(as $slot:ident)?),* }
+        $variant:ident { $($field:tt $(as $slot:ident)?),* }
         $(unused { $($unused:ident: $reason:literal),* })?
         $(derived { $($derived:ident = $value:expr),* })?
         $(object $object:literal)?;
@@ -262,7 +282,9 @@ macro_rules! details {
             #[allow(unreachable_patterns)] // a table may cover every variant
             fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
                 match self {
-                    $(Self::$variant { $($field,)* $($($unused: _,)*)? } => details!(@row
+                    $(Self::$variant {
+                        $($field: details!(@bind $field $($slot)?),)* $($($unused: _,)*)?
+                    } => details!(@row
                         stringify!($variant),
                         [$($field $(as $slot)?),*],
                         [$($($unused: $reason),*)?],
@@ -283,7 +305,8 @@ macro_rules! details {
     ) => {
         impl Detailed for $type {
             fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
-                let Self { $($field,)* $($($unused: _,)*)? } = self;
+                let Self { $($field: details!(@bind $field $($slot)?),)* $($($unused: _,)*)? } =
+                    self;
                 details!(@row
                     stringify!($type),
                     [$($field $(as $slot)?),*],
@@ -296,7 +319,7 @@ macro_rules! details {
         details!($($rest)*);
     };
     (@row $variant:expr,
-        [$($field:ident $(as $slot:ident)?),*],
+        [$($field:tt $(as $slot:ident)?),*],
         [$($unused:ident: $reason:literal),*],
         [$($derived:ident = $value:expr),*],
         [$($object:literal)?]
@@ -308,13 +331,15 @@ macro_rules! details {
             object: details!(@object $($object)?),
         };
         let slots = vec![
-            $((details!(@slot $field $($slot)?), Slot::slot($field)),)*
+            $((details!(@slot $field $($slot)?), Slot::slot(details!(@bind $field $($slot)?))),)*
             $((stringify!($derived), ($value).to_string()),)*
         ];
         Some((&ROW, slots))
     }};
-    (@slot $field:ident) => { stringify!($field) };
-    (@slot $field:ident $slot:ident) => { stringify!($slot) };
+    (@slot $field:tt) => { stringify!($field) };
+    (@slot $field:tt $slot:ident) => { stringify!($slot) };
+    (@bind $field:ident) => { $field };
+    (@bind $field:tt $slot:ident) => { $slot };
     (@object) => { None };
     (@object $object:literal) => { Some($object) };
 }
@@ -364,7 +389,20 @@ enum Refusal {
         object "shared uplink '{shared_uplink}'";
 }
 enum Error {
-    KernelBind { dprc, path, source as reason } object "{dprc}";
+    Backend { 0 as output };
+    Config { 0 as reason };
+    RestoolGuard { detail as reason };
+    PortalBusy { attempts } unused { detail: "it is the system's raw text, not a sentence" };
+    Io { 0 as reason };
+    KernelBind { source as reason }
+        unused {
+            dprc: "the report's object names the container",
+            path: "the code is shared with every host read or write, which has no path"
+        };
+}
+enum Attribution {
+    PermissionGap { bit as permission };
+    RestoolClientGuard { detail as reason };
 }
 enum AdmissionRefusal {
     Pool { family, draw as needed, headroom as free };

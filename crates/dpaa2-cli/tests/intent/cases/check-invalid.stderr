@@ -1,1 +1,1 @@
-error[E0100]: invalid-intent: invalid configuration: port `eth0` names tenant `router`, which is not declared
+error[E0100]: invalid-intent: port `eth0` names tenant `router`, which is not declared

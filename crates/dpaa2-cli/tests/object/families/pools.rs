@@ -153,7 +153,7 @@ fn show_with_an_invalid_configuration_file_is_a_coded_failure() {
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     assert_eq!(
         stderr,
-        "error[E0100]: invalid-intent: invalid configuration: invalid type: string \"fast\", \
+        "error[E0100]: invalid-intent: invalid type: string \"fast\", \
          expected i64\n"
     );
     let (code, stdout, stderr) = show("json", Family::Dpbp, "dpbp.3", &invalid);

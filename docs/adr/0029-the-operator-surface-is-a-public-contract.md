@@ -124,8 +124,9 @@ quote.
   breaking-change surface. Renaming one is a decision, not a cleanup.
 - Operator-visible strings in every crate are bound by decision 8, so the
   library's error and reason text is written for operators.
-- Help text is authored as operator text, apart from the developer
-  comment on the same item.
+- Help text is authored as operator text in a catalogue beside the error
+  codes, apart from the developer comment on the same item, and follows
+  the same voice as every error sentence.
 - An operator who uses `intent apply` alone gets a converged board whose
   interfaces keep the kernel's names until `systemd service apply` runs.
 - An expert using `object` verbs can leave the board in a state only a

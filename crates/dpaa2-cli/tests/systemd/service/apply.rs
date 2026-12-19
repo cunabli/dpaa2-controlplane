@@ -153,7 +153,7 @@ fn a_udev_trigger_that_fails_fails_with_the_host_code() {
     assert_eq!((code, stdout.as_str()), (Exit::Failed, ""), "{stderr}");
     assert!(
         stderr.starts_with(
-            "error[E0505]: host-naming-failed: backend failure: udevadm trigger for eth1 \
+            "error[E0505]: host-naming-failed: the command failed: udevadm trigger for eth1 \
              did not succeed: exit status: 1\n"
         ),
         "{stderr}"

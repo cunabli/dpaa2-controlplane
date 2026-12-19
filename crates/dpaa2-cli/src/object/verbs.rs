@@ -56,17 +56,10 @@ pub(crate) trait Show {
     ) -> Result<Self::Report, Failure>;
 }
 
-/// The arguments of every family's `list`.
+// The arguments of every family's `list`; the root container when none is given.
 #[derive(clap::Args, Debug)]
 pub(crate) struct ListArguments {
-    /// The container whose objects are listed; the root when not given.
-    #[arg(
-        long,
-        value_name = "CONTAINER",
-        value_parser = identity::of(Family::Dprc),
-        help = "The container whose objects are listed, written dprc.N; the root container when \
-                not given"
-    )]
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
     pub container: Option<Identity>,
 }
 
