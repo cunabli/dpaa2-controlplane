@@ -3,7 +3,8 @@
 ### Requirement: The intent parent checks, plans, applies and reports status
 `dpaa2ctl intent` SHALL provide four commands over the intent file
 the global `--config` names. `check` SHALL parse and validate the file alone, reading
-nothing from the board, and report every refusal that needs no board.
+nothing from the board, and report the problem the file loader finds
+with its public error code.
 `plan` SHALL read the hardware inventory, compile the intent, reconcile,
 and print the derived plan, the transitions it would execute and the
 plan-only report, changing nothing; it SHALL be the exact plan `apply`
@@ -16,8 +17,8 @@ construct, exit 3, and change nothing.
 #### Scenario: Check needs no board
 - **WHEN** the operator runs `intent check` on a machine without the
   Management Complex
-- **THEN** a valid file exits 0, an invalid file reports each refusal
-  with its code and exits 3
+- **THEN** a valid file exits 0, and an invalid file reports the
+  loader's problem with its code and exits 3
 
 #### Scenario: Plan applies nothing
 - **WHEN** the operator runs `intent plan`
