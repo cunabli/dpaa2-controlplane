@@ -50,7 +50,9 @@ pub fn ref_inventory(cpus: u32) -> Inventory {
         offer(
             17,
             1_000,
-            Availability::Reserved("ADR-0003 §3: management plane (dpni.0)".to_owned()),
+            Availability::Reserved(
+                "it carries dpni.0, the board's management interface".to_owned(),
+            ),
         ),
     ]);
     let ceilings = BTreeMap::from([

@@ -452,12 +452,12 @@ impl fmt::Display for WireHeldRefusal {
         match self.planned_peer {
             Some(planned) => write!(
                 f,
-                "{} is connected to {} but the plan wires it to {}: disconnect it first (DPRC-I5)",
+                "{} is connected to {} but the plan wires it to {}: disconnect it first",
                 self.end.dpni, self.observed_peer, planned
             ),
             None => write!(
                 f,
-                "{} is connected to {} but the plan wires it to a peer not yet created: disconnect it first (DPRC-I5)",
+                "{} is connected to {} but the plan wires it to a peer not yet created: disconnect it first",
                 self.end.dpni, self.observed_peer
             ),
         }
@@ -912,7 +912,7 @@ impl fmt::Display for ChildDeferredVisibility {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "child `{}` ({}): post-bind residents are MC-accepted but kernel-invisible until a consented disruptive rebind cycle (ADR-0017)",
+            "child `{}` ({}): objects added after the bind stay hidden from the kernel until a disruptive rebind is allowed",
             self.label, self.child
         )
     }
@@ -1518,7 +1518,7 @@ mod tests {
                 .expect_err("a sub-Disruptive allow declines the child rebind");
             assert_eq!(residue.child(), DprcId::new(3));
             assert!(residue.to_string().contains("router"));
-            assert!(residue.to_string().contains("kernel-invisible"));
+            assert!(residue.to_string().contains("hidden from the kernel"));
         }
     }
 }

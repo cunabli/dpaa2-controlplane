@@ -16,7 +16,7 @@ use dpaa2_tools::engine::ConvergeConfig;
 use dpaa2_tools::{Gate, GateRefusal};
 
 use crate::configuration::load;
-use crate::error::mapping::Codes;
+use crate::error::mapping::{Coded, Codes};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::cell::{CommandLine, InterfaceName, Maybe, ObjectName};
 
@@ -34,6 +34,8 @@ crate::commands::commands!(parent:
 // What `systemd service` runs of these commands (nested-cli design D13).
 pub(crate) use self::apply::{AfterConverged, Applied, Converged, converge_with};
 pub(crate) use self::plan::{Plan, planned};
+// What apply shows of the compile warnings, as the plan shows them.
+pub(crate) use self::plan::{CompileWarning, UnknownCeiling, compile_warning, unknown_ceilings};
 
 /// Reads the file and compiles it against the seated board's inventory; a refused
 /// compile is one coded reason per refusal (nested-cli task 3.2).
@@ -44,12 +46,15 @@ fn load_on_board<M: McControl>(file: &Path, mc: &M) -> Result<(Intent, Compiled)
     }
 }
 
-/// The failure of a refused gate: a compile refusal in its catalogue detail, any other stage
-/// in the summaries of its codes.
+/// The failure of a refused gate: a compile or completeness refusal in its catalogue detail, an
+/// admission refusal in the summaries of its codes.
 fn refused(refusal: &GateRefusal) -> Failure {
     match refusal {
         GateRefusal::Compile(refusals) => Failure::from_refusals(refusals),
-        other => ErrorReport::new(
+        GateRefusal::Incomplete(refusal) => {
+            Some(Failure::refused(Reason::of(refusal.code(), refusal).into()))
+        }
+        other @ GateRefusal::Admission(_) => ErrorReport::new(
             other
                 .codes()
                 .into_iter()

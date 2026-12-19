@@ -8,8 +8,8 @@ expression: stdout
   "errors": [
     {
       "code": "E0005",
-      "name": "operation-not-carried",
-      "detail": "the portal backend does not carry `fake wire read` yet",
+      "name": "operation-not-supported",
+      "detail": "reading dprtc attributes is not supported yet",
       "object": null,
       "firmware_status": null
     }

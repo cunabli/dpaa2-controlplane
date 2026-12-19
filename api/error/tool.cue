@@ -61,15 +61,16 @@ E0004: {
 }
 
 E0005: {
-	name:    "operation-not-carried"
+	name:    "operation-not-supported"
 	summary: "The selected backend cannot perform this operation."
+	detail:  "reading {family} attributes is not supported yet"
 	explanation: """
 		The tool reaches the board's Management Complex through a backend
-		chosen for each run. The backend in use does not carry the operation
-		this command needs.
+		chosen for each run. The backend in use does not support the
+		operation this command needs.
 
-		The tool does not send an operation its backend cannot carry, so
-		nothing was sent and nothing changed for it. The message names the
+		The tool does not send an operation its backend does not support,
+		so nothing was sent and nothing changed for it. The message names the
 		operation.
 		"""
 }

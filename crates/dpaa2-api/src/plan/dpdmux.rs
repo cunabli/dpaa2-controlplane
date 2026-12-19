@@ -171,7 +171,7 @@ impl fmt::Display for MuxRefusal {
             Self::IllegalEdge { ifx, peer } => write!(
                 f,
                 "a demux cannot face {peer} on interface {ifx}: interface 0 takes a dpmac only, \
-                 the others a dpni only (ADR-0009)"
+                 the others a dpni only"
             ),
             Self::UplinkHeld { observed } => write!(
                 f,

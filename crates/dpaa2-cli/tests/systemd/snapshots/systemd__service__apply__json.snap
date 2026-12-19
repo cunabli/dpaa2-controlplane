@@ -10,6 +10,18 @@ expression: stdout
   "on_failure": "rollback",
   "deadline": 30,
   "changes": [],
+  "ceilings": [
+    {
+      "family": "dpio",
+      "needed": 16,
+      "ceiling": null
+    },
+    {
+      "family": "dpcon",
+      "needed": 32,
+      "ceiling": null
+    }
+  ],
   "ports": [
     {
       "port": "lan0",
@@ -90,6 +102,18 @@ expression: stdout
     {
       "family": "dpdbg",
       "backend": "portal"
+    }
+  ],
+  "warnings": [
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpio",
+      "needed": 16
+    },
+    {
+      "warning": "unknown_ceiling",
+      "family": "dpcon",
+      "needed": 32
     }
   ],
   "host": [

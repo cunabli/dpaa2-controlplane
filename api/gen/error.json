@@ -25,9 +25,10 @@
     },
     "E0005": {
         "code": "E0005",
-        "name": "operation-not-carried",
+        "name": "operation-not-supported",
         "summary": "The selected backend cannot perform this operation.",
-        "explanation": "The tool reaches the board's Management Complex through a backend\nchosen for each run. The backend in use does not carry the operation\nthis command needs.\n\nThe tool does not send an operation its backend cannot carry, so\nnothing was sent and nothing changed for it. The message names the\noperation."
+        "detail": "reading {family} attributes is not supported yet",
+        "explanation": "The tool reaches the board's Management Complex through a backend\nchosen for each run. The backend in use does not support the\noperation this command needs.\n\nThe tool does not send an operation its backend does not support,\nso nothing was sent and nothing changed for it. The message names the\noperation."
     },
     "E0100": {
         "code": "E0100",
@@ -74,7 +75,7 @@
         "code": "E0106",
         "name": "port-mac-reserved",
         "summary": "A port names a dpmac that is reserved for the management plane.",
-        "detail": "port '{port}': {dpmac} is reserved for the management plane.",
+        "detail": "port '{port}': {dpmac} is reserved for the management plane; {reason}.",
         "explanation": "The dpmac a port names is reserved for the board's management plane:\nit anchors the board's own management interface.\n\nThe tool never anchors a port on a reserved dpmac. The message carries\nthe reason recorded for the reservation.\n\nThe intent is refused as a whole before anything is changed on the\nboard; every broken rule of the intent is reported in the same pass."
     },
     "E0107": {
@@ -305,6 +306,7 @@
         "code": "E0139",
         "name": "construct-not-buildable",
         "summary": "The intent declares a construct this tool cannot build yet.",
+        "detail": "'{label}': the tool cannot create a {family} yet, and building the rest would leave it out.",
         "explanation": "The plan names an object of a family this build of the tool has no\nway to create.\n\nBuilding the rest of the plan and leaving that object out would drop\npart of the intent silently, so the tool refuses instead.\n\nThe refusal comes while planning, before any change; nothing on the\nboard changes. The message names the construct and its family."
     },
     "E0140": {
@@ -323,6 +325,7 @@
         "code": "E0142",
         "name": "switch-port-out-of-range",
         "summary": "A fabric wires a member to a switch port beyond the switch's interface count.",
+        "detail": "the plan wires switch interfaces {offending}, but the switch was created with {num_ifs} and that count cannot change.",
         "explanation": "The plan wires a fabric member to a switch interface at or beyond the\nswitch's interface count.\n\nA switch's interface count is fixed when it is created and cannot\nchange afterwards, so an interface beyond it does not exist.\n\nThe plan for that switch is refused before any step; nothing is sent\nfor it."
     },
     "E0143": {
@@ -347,12 +350,14 @@
         "code": "E0146",
         "name": "dead-interface-option",
         "summary": "A network interface create option was asked for that is not part of the firmware's create contract.",
+        "detail": "option {option} cannot be set when a network interface is created.",
         "explanation": "A network interface is asked for with a create option the tool cannot\nexpress: the create-time MAC address, one of the max_ sizing fields of\nan older firmware interface, or num_rx_tcs.\n\nThe restool backend lists the first group among its options but\nnever applies them: it creates the interface, then exits with an\nerror, which leaves an interface behind that the caller believes\nwas not made. num_rx_tcs\nhas a place in the firmware's create command, but no option of the\nrestool backend sets it.\n\nThe option is refused by name before any command is sent; no\ninterface is created."
     },
     "E0147": {
         "code": "E0147",
         "name": "demux-illegal-connection",
         "summary": "A demux interface would face an object it cannot connect to.",
+        "detail": "demux interface {ifx} would connect to {peer}, but interface 0 takes only a dpmac and the others only a dpni.",
         "explanation": "The plan offers an object of the wrong kind to one interface of a\ndemux.\n\nA demux connects its interface 0 to a dpmac only, and every other\ninterface to a network interface only.\n\nThe plan for that shared uplink is refused before any step; nothing\nis sent for it."
     },
     "E0200": {
@@ -380,12 +385,14 @@
         "code": "E0203",
         "name": "dpio-seat-ceiling",
         "summary": "One more dpio would exceed the ceiling of its kind of consumer.",
+        "detail": "the {regime} dpio seats hold {count}, at their ceiling of {ceiling}, so one more cannot be created",
         "explanation": "A dpio create would take its kind of consumer past that kind's\nceiling.\n\nA dpio is a seat for one consumer: the kernel binds one per online\nCPU, and a userspace-poll process takes two per worker thread. The\nkernel refuses a dpio beyond its online CPU count.\n\nThe create is refused before it is sent; no dpio is created. The\nmessage names the kind of seat, the current count and the ceiling."
     },
     "E0204": {
         "code": "E0204",
         "name": "pool-shrink-below-use",
         "summary": "The intent needs fewer pool objects than are already in use.",
+        "detail": "the intent needs {requirement} {family}, but live consumers hold {drawn}, and the tool removes only free ones",
         "explanation": "The intent now derives fewer pool objects of a family (dpbp, dpmcp or\ndpcon) than consumers have already drawn from the pool.\n\nThe tool shrinks a pool only by removing objects that are free. The\nobjects in use belong to live consumers, and the tool never tears\ndown a live consumer to reach them.\n\nNothing is removed, and the pool stays as it is. The message names\nthe family, the derived count and the count in use."
     },
     "E0300": {
@@ -473,6 +480,7 @@
         "code": "E0411",
         "name": "demux-uplink-held",
         "summary": "The demux uplink is connected to another dpmac than the planned one.",
+        "detail": "the demux uplink is connected to {observed}, not the dpmac the intent names, and an uplink cannot be disconnected",
         "explanation": "The existing demux of a shared uplink faces a different dpmac than\nthe one the intent names.\n\nA demux uplink cannot be disconnected, so the only way to move it is\nto destroy the demux and create it again, and the tool does not do\nthat by itself.\n\nNothing was sent for that shared uplink. The message names the dpmac\nthe uplink faces now."
     },
     "E0412": {
@@ -485,6 +493,7 @@
         "code": "E0413",
         "name": "kernel-container-vfio-bound",
         "summary": "A container meant for the kernel is bound to the userspace driver.",
+        "detail": "container {container} is bound to the userspace driver, so the kernel does not see its interfaces",
         "explanation": "A container whose objects the kernel should drive is bound to the\nVFIO driver for userspace instead.\n\nWhile VFIO holds the container, the kernel does not see its network\ninterfaces. The tool never moves a kernel container away from VFIO by\nitself.\n\nThe tool changed nothing for the container, and its interfaces stay\nhidden from the kernel. The message names the container."
     },
     "E0414": {
@@ -530,6 +539,7 @@
         "code": "E0503",
         "name": "deadline-exceeded",
         "summary": "The run did not converge before its deadline.",
+        "detail": "the port on {dpmac} still differed from the intent when the deadline passed",
         "explanation": "The run's time budget ran out while some ports were still not as the\nintent asks.\n\nA run repeats observe, plan and act until the board matches the\nintent, and stops when its deadline passes.\n\nChanges made in the passes before the deadline stay on the board.\nThe message names the dpmacs whose ports had not converged."
     },
     "E0504": {

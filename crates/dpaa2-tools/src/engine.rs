@@ -261,7 +261,7 @@ pub fn converge_containers<M: McControl>(
         .max()
         .unwrap_or(Class::Hitless);
     if headline > cfg.allow {
-        tracing::error!(%headline, allowed = %cfg.allow, "container plan exceeds allowed disruption class");
+        tracing::debug!(%headline, allowed = %cfg.allow, "container plan exceeds allowed disruption class");
         return Ok(ContainerOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -387,7 +387,7 @@ pub fn prune_containers<M: McControl, K: KernelControl>(
         .max()
         .unwrap_or(Class::Hitless);
     if headline > cfg.allow {
-        tracing::error!(%headline, allowed = %cfg.allow, "prune plan exceeds allowed disruption class");
+        tracing::debug!(%headline, allowed = %cfg.allow, "prune plan exceeds allowed disruption class");
         return Ok(PruneOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -540,7 +540,7 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
     }
     // Second gate (ADR-0015 decision 12): a dpni teardown is disruptive.
     if Class::Disruptive > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "root dpni prune exceeds allowed disruption class");
+        tracing::debug!(allowed = %cfg.allow, "root dpni prune exceeds allowed disruption class");
         return Ok(RootDpniPruneOutcome::DisruptionRefused {
             headline: Class::Disruptive,
             allowed: cfg.allow,
@@ -1045,7 +1045,7 @@ pub fn converge_switches<M: McControl, K: KernelControl>(
         return Ok(SwitchOutcome::Converged);
     }
     if headline > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "switched-domain convergence exceeds allowed disruption class");
+        tracing::debug!(allowed = %cfg.allow, "switched-domain convergence exceeds allowed disruption class");
         return Ok(SwitchOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -1364,7 +1364,7 @@ pub fn converge_demuxes<M: McControl, K: KernelControl>(
     }
     let headline = work.iter().map(|w| w.class).max().unwrap_or_default();
     if headline > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "shared-uplink convergence exceeds allowed disruption class");
+        tracing::debug!(allowed = %cfg.allow, "shared-uplink convergence exceeds allowed disruption class");
         return Ok(DemuxOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -1467,7 +1467,7 @@ pub fn prune_family<M: McControl, K: KernelControl>(
         return Ok(FamilyPruneOutcome::ReportOnly { family, candidates });
     }
     if Class::Disruptive > cfg.allow {
-        tracing::error!(allowed = %cfg.allow, "root {family} prune exceeds allowed disruption class");
+        tracing::debug!(allowed = %cfg.allow, "root {family} prune exceeds allowed disruption class");
         return Ok(FamilyPruneOutcome::DisruptionRefused {
             family,
             headline: Class::Disruptive,
@@ -1915,7 +1915,7 @@ pub fn converge_pools<M: McControl>(
     if pass == PoolPass::Shrink
         && let Some(refusal) = drift.shrink_refusal()
     {
-        tracing::error!(
+        tracing::debug!(
             family = refusal.family.name(),
             requirement = refusal.requirement,
             drawn = refusal.drawn,
@@ -1927,7 +1927,7 @@ pub fn converge_pools<M: McControl>(
     // Gate on the pass headline before touching the board (ADR-0015 decision 12).
     let headline = drift.headline_for(pass);
     if headline > cfg.allow {
-        tracing::error!(%headline, allowed = %cfg.allow, "root pool convergence exceeds allowed disruption class");
+        tracing::debug!(%headline, allowed = %cfg.allow, "root pool convergence exceeds allowed disruption class");
         return Ok(PoolOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -2181,7 +2181,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         .iter()
         .find_map(|cp| cp.shrink_refusal().map(|r| (cp.label.clone(), r)))
     {
-        tracing::error!(
+        tracing::debug!(
             %label,
             family = refusal.family.name(),
             requirement = refusal.requirement,
@@ -2197,7 +2197,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         .iter()
         .find(|c| c.regime == BindingRegime::KernelDriven && c.vfio_bound())
     {
-        tracing::error!(label = %cp.label, "a kernel-driven child is bound to vfio-fsl-mc; its dpni is hidden from the kernel scan (ADR-0013)");
+        tracing::debug!(label = %cp.label, "a kernel-driven child is bound to vfio-fsl-mc; its dpni is hidden from the kernel scan");
         return Ok(PopulationOutcome::DriftRefused {
             label: cp.label.clone(),
             cause: DriftCause::KernelChildBoundToVfio,
@@ -2215,7 +2215,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
     {
         let obligation = ChildDeferredVisibility::new(cp.label.clone(), cp.child);
         if let Err(residue) = discharge_child(obligation, cfg.allow) {
-            tracing::error!(label = %cp.label, "post-bind residents drift in a bound child; rebind consent declined (ADR-0017)");
+            tracing::debug!(label = %cp.label, "a bound child holds objects added after the bind; the run does not allow the rebind that shows them");
             return Ok(PopulationOutcome::DriftRefused {
                 label: cp.label.clone(),
                 cause: DriftCause::RebindDeclined,
@@ -2231,7 +2231,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         .max()
         .unwrap_or(Class::Hitless);
     if headline > cfg.allow {
-        tracing::error!(%headline, allowed = %cfg.allow, "child population exceeds allowed disruption class");
+        tracing::debug!(%headline, allowed = %cfg.allow, "child population exceeds allowed disruption class");
         return Ok(PopulationOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -2246,7 +2246,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
         if !cp.is_converged() {
             let pop = dispatch_child_population(mc, cp, &declared)?;
             if let Some(refusal) = pop.refusal {
-                tracing::error!(
+                tracing::debug!(
                     label = %cp.label,
                     family = refusal.family.name(),
                     requirement = refusal.requirement,
@@ -2292,7 +2292,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
                         cp.label
                     )));
                 }
-                tracing::info!(label = %cp.label, child = %cp.child, "post-bind rebind cycle applied; residents now visible (ADR-0017)");
+                tracing::info!(label = %cp.label, child = %cp.child, "child rebound; the objects added after the bind are now visible");
             }
         } else {
             // Populate, then bind (ADR-0017): the handoff fires only on a not-yet-bound child.
@@ -2744,12 +2744,12 @@ pub fn converge_links<M: McControl>(
     }
     if !held.is_empty() {
         for r in &held {
-            tracing::error!(refusal = %r, "link end held by a different peer; disconnect before reconnect (DPRC-I5)");
+            tracing::debug!(refusal = %r, "link end held by a different peer; disconnect before reconnect");
         }
         return Ok(LinkOutcome::RewireRefused { refusals: held });
     }
     if headline > cfg.allow {
-        tracing::error!(%headline, allowed = %cfg.allow, "link convergence exceeds allowed disruption class");
+        tracing::debug!(%headline, allowed = %cfg.allow, "link convergence exceeds allowed disruption class");
         return Ok(LinkOutcome::DisruptionRefused {
             headline,
             allowed: cfg.allow,
@@ -2994,7 +2994,7 @@ pub fn ensure<M: McControl, K: KernelControl>(
 
         // The loop-breaker exit, before the headline gate and deadline so a refusal never spins to the deadline (pool-objects design D12; ADR-0008 §9).
         if !plan.refusals.is_empty() {
-            tracing::error!(count = plan.refusals.len(), "same-run rebuild refused");
+            tracing::debug!(count = plan.refusals.len(), "same-run rebuild refused");
             return Ok(Outcome::RebuildRefused {
                 refusals: plan.refusals,
             });
@@ -3005,7 +3005,7 @@ pub fn ensure<M: McControl, K: KernelControl>(
         // class, and disruptive is never implied.
         let headline = plan.headline();
         if headline > cfg.allow {
-            tracing::error!(%headline, allowed = %cfg.allow, "plan exceeds allowed disruption class");
+            tracing::debug!(%headline, allowed = %cfg.allow, "plan exceeds allowed disruption class");
             return Ok(Outcome::DisruptionRefused {
                 headline,
                 allowed: cfg.allow,
@@ -3014,7 +3014,7 @@ pub fn ensure<M: McControl, K: KernelControl>(
 
         if start.elapsed() >= cfg.deadline {
             let unconverged = unconverged_anchors(&plan);
-            tracing::error!(?unconverged, "deadline exceeded before convergence");
+            tracing::debug!(?unconverged, "deadline exceeded before convergence");
             return Ok(Outcome::DeadlineExceeded { unconverged });
         }
 
@@ -3607,7 +3607,7 @@ mod tests {
                 } => {
                     assert_eq!(label.as_str(), "router");
                     assert_eq!(cause, DriftCause::RebindDeclined);
-                    assert!(residue.to_string().contains("kernel-invisible"));
+                    assert!(residue.to_string().contains("hidden from the kernel"));
                 }
                 other => panic!("expected a declined-consent drift refusal, got {other:?}"),
             }
@@ -4599,7 +4599,7 @@ mod tests {
                     assert_eq!(refusal.family, Family::Dpseci);
                     // The refusal names the dpseci dispatch row's retirement trigger verbatim
                     // (ADR-0023 design D10), the string the task 3.2 twin compares against the model.
-                    assert_eq!(refusal.trigger, "crypto-provisioning change (ADR-0023 D10)");
+                    assert_eq!(refusal.trigger, "crypto-provisioning change");
                     let message = refusal.to_string();
                     assert!(message.contains("cannot reify"));
                     assert!(message.contains(refusal.trigger));
@@ -6712,7 +6712,7 @@ mod tests {
         fn crypto_refused() {
             let refusal = refuses_twice(shapes::crypto_refused());
             assert_eq!(refusal.family, Family::Dpseci);
-            assert_eq!(refusal.trigger, "crypto-provisioning change (ADR-0023 D10)");
+            assert_eq!(refusal.trigger, "crypto-provisioning change");
         }
 
         // D5 row 8 on a board whose wires disagree with handle order (design D6; matcher-unification).

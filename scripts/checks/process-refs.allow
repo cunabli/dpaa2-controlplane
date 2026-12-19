@@ -1,2 +1,6 @@
-# process-refs.sh allowlist: `<path-prefix><TAB><reason>`, one row per exempt path.
+# process-refs.sh allowlist: `<path-prefix><TAB><reason>`, one row per exempt path, or
+# `<path>:<fragment><TAB><reason>` for the hits in one file whose line holds the fragment.
 # A row without a reason fails; a row that exempts no hit is stale.
+crates/dpaa2-verify/	test harness, not linked into dpaa2ctl
+crates/dpaa2-api/src/intent/derive.rs	provenance data the plan records for the harness; dpaa2ctl does not print it
+crates/dpaa2-mc/src/restool.rs:provenance:	provenance data of the board-verified ceilings; dpaa2ctl does not print it

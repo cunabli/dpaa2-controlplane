@@ -53,6 +53,7 @@ E0502: {
 E0503: {
 	name:    "deadline-exceeded"
 	summary: "The run did not converge before its deadline."
+	detail:  "the port on {dpmac} still differed from the intent when the deadline passed"
 	explanation: """
 		The run's time budget ran out while some ports were still not as the
 		intent asks.

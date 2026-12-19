@@ -26,8 +26,7 @@ macro_rules! snapshot {
 }
 
 /// Why the board refuses the read of dpseci.1, as the library words it.
-const REASON: &str =
-    "dpseci MC-portal unavailable (open /dev/dprc.1): Permission denied (os error 13)";
+const REASON: &str = "opening /dev/dprc.1 failed: Permission denied";
 
 fn row(id: u32, label: &str) -> ObservedPoolObject {
     ObservedPoolObject {

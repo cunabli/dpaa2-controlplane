@@ -79,6 +79,10 @@ changes: 71
   create   dpni.1     -        dprc.1
   connect  dpni.1     dpmac.4  dprc.1
   bind     dpni.1     -        -
+ceilings: 2
+  FAMILY  NEEDED  CEILING
+  dpio        16  unknown
+  dpcon       32  unknown
 ports: 1
   PORT  OBJECT  INTERFACE  RENAME_WITH
   lan0  dpni.1  eth1       dpaa2ctl systemd service apply

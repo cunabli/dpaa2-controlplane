@@ -24,7 +24,8 @@ use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_tools::engine;
 use dpaa2_trace::CaptureSource;
 
-use self::budgets::{Budgets, Census, ContainerChange, Undeclared, UnknownCeiling};
+use self::budgets::{Budgets, Census, ContainerChange, Undeclared};
+pub(crate) use self::budgets::{UnknownCeiling, unknown_ceilings};
 use self::objects::{NotPreviewed, Objects};
 use self::wiring::{Refused, Unchanged, Wiring};
 use super::{Execution, load_on_board};
@@ -224,7 +225,8 @@ fn plan<M: McControl, K: KernelControl>(
     Ok((plan, desired, observed))
 }
 
-fn compile_warning(warning: &Warning) -> CompileWarning {
+/// A compile warning as the JSON form lists it.
+pub(crate) fn compile_warning(warning: &Warning) -> CompileWarning {
     match warning {
         Warning::UnknownCeiling { family, needed } => CompileWarning::UnknownCeiling {
             family: family.as_str(),

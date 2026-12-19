@@ -419,7 +419,7 @@ fn refuse_reserved() {
         BTreeSet::from([Refusal::Reserved {
             port: "wan0".into(),
             dpmac: DpmacId::new(17),
-            why: "ADR-0003 §3: management plane (dpni.0)".to_owned(),
+            why: "it carries dpni.0, the board's management interface".to_owned(),
         }])
     );
 }

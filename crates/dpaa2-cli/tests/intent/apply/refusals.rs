@@ -144,9 +144,9 @@ fn prune_without_the_disruptive_allowance_is_refused_and_destroys_nothing() {
     let (code, stdout, stderr) = apply(&board, "table", "", &["--prune"]);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""), "{stderr}");
     assert!(!stderr.contains("undone"), "{stderr}");
-    // The engine's log line carries a timestamp, so the snapshot starts at the coded report.
-    let report = &stderr[stderr.find("error[").unwrap()..];
-    snapshot!("prune_refused_table", report);
+    // The engine logs the refusal at debug, so the default stderr is the coded report alone.
+    assert!(stderr.starts_with("error[E0300]"), "{stderr}");
+    snapshot!("prune_refused_table", stderr);
     let (code, stdout, _) = apply(&board, "json", "", &["--prune"]);
     assert_eq!(code, Exit::Refused);
     assert!(json(&stdout).get("undone").is_none(), "{stdout}");
