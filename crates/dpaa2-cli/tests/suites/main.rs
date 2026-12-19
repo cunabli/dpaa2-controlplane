@@ -16,6 +16,7 @@ mod hal;
 mod mvp;
 mod pool;
 mod rollback;
+mod show;
 mod staging;
 
 use std::io::Write;

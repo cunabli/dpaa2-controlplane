@@ -129,15 +129,15 @@ expect_zero 7 "dpmac.8 info"
 run 8 restool dpmac info dpmac.10
 expect_zero 8 "dpmac.10 info"
 
-# step 9: shipped compiler dry-run on the reference intent
+# step 9: shipped compiler intent plan on the reference intent
 # expect: zero exit; the shipped read then compile then reconcile path over the reference intent (design D12; ADR-0003 — the diff exercises the shipped code path). Capture the whole plan with its provenance trees and the plan-only report
 run 9 "$DPAA2CTL" --config models/intent/scenarios/reference.toml intent plan
-expect_zero 9 "shipped compiler dry-run on the reference intent"
+expect_zero 9 "shipped compiler intent plan on the reference intent"
 
-# step 10: shipped compiler status on the reference intent
+# step 10: shipped compiler intent status on the reference intent
 # expect: exit any; the machine drift report. A nonzero exit means the board diverges from intent and is EVIDENCE for 4.2's dispositioning (design D12; ADR-0003 open questions), never a script failure
 run 10 "$DPAA2CTL" --config models/intent/scenarios/reference.toml intent status
-expect_any 10 "shipped compiler status on the reference intent"
+expect_any 10 "shipped compiler intent status on the reference intent"
 
 save_dmesg
 echo "suite V-FIT-1 read-only fit check complete"

@@ -57,13 +57,13 @@
       "exit": "zero"
     },
     {
-      "label": "shipped compiler dry-run on the reference intent",
+      "label": "shipped compiler intent plan on the reference intent",
       "cmd": ["dpaa2ctl", "--config", "models/intent/scenarios/reference.toml", "intent", "plan"],
       "expect": "zero exit; the shipped read then compile then reconcile path over the reference intent (design D12; ADR-0003 — the diff exercises the shipped code path). Capture the whole plan with its provenance trees and the plan-only report",
       "exit": "zero"
     },
     {
-      "label": "shipped compiler status on the reference intent",
+      "label": "shipped compiler intent status on the reference intent",
       "cmd": ["dpaa2ctl", "--config", "models/intent/scenarios/reference.toml", "intent", "status"],
       "expect": "exit any; the machine drift report. A nonzero exit means the board diverges from intent and is EVIDENCE for 4.2's dispositioning (design D12; ADR-0003 open questions), never a script failure",
       "exit": "any"
