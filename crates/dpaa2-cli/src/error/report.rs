@@ -59,10 +59,18 @@ impl Reason {
     }
 }
 
-/// A library error is one reason, in the library's own words.
+/// A library error is one reason: a refusal it wraps in its catalogue detail, any other error
+/// in the library's own words.
 impl From<&Error> for Reason {
     fn from(error: &Error) -> Self {
-        let mut reason = Self::new(error.code(), error);
+        let code = error.code();
+        let mut reason = match error {
+            Error::SeatCeilingExceeded(refusal) => Self::of(code, refusal),
+            Error::ShrinkBelowDraw(refusal) => Self::of(code, refusal),
+            Error::SwitchPortOverflow(overflow) => Self::of(code, overflow),
+            Error::DeadOption(refusal) => Self::of(code, refusal),
+            _ => Self::new(code, error),
+        };
         match error {
             Error::ContainerDenied { label, .. } => reason.object = Some(label.to_string()),
             Error::McStatus { status }

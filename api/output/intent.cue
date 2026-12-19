@@ -277,6 +277,8 @@ package output
 	deadline: int & >=0
 	// One row per act the run recorded, in order.
 	changes: [...#Act]
+	// Each family whose board ceiling is unknown, with all the intent needs of it.
+	ceilings: [...{family: string, needed: int & >=0, ceiling: null}]
 	// Each declared port as observed after the run.
 	ports: [...#Port]
 	// What the prune passes found and did.
@@ -285,6 +287,8 @@ package output
 	clean_on_reboot: [...{object: #ObjectName, count: int & >0, in: #ContainerName}]
 	// The backend each family's commands take this run.
 	routes: [...#Route]
+	// The notes the compile attached to the accepted intent.
+	warnings: [...#CompileWarning]
 }
 
 // A declared port: its dpni, the kernel's current name for its interface, and the command

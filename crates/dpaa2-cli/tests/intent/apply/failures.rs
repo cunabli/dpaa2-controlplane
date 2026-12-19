@@ -139,7 +139,7 @@ fn a_late_run_names_the_ports_that_did_not_converge() {
     let (code, _, stderr) = apply(&board, "table", ONE_PORT, &options);
     assert_eq!(code, Exit::Failed);
     assert!(
-        stderr.contains("error[E0503]: deadline-exceeded: The run did not converge before its deadline.\n  object: dpmac.4\nundone: none\nremains: "),
+        stderr.contains("error[E0503]: deadline-exceeded: the port on dpmac.4 still differed from the intent when the deadline passed\n  object: dpmac.4\nundone: none\nremains: "),
         "{stderr}"
     );
     let (_, stdout, _) = apply(
@@ -159,7 +159,7 @@ fn a_refusal_after_acts_leaves_them_standing() {
     let (code, _, stderr) = apply(&board, "table", ONE_PORT, DISRUPTIVE);
     assert_eq!(code, Exit::Failed);
     assert!(
-        stderr.contains("error[E0504]: same-run-rebuild-refused: dpni.1 on dpmac.4 read back different from the plan in num_queues\n  object: dpni.1\nundone: none\n"),
+        stderr.contains("error[E0504]: same-run-rebuild-refused: dpni.1 on dpmac.4 read back different from the plan in num_queues: planned 16, read 1\n  object: dpni.1\nundone: none\n"),
         "{stderr}"
     );
     assert!(
@@ -210,4 +210,45 @@ fn an_unreadable_demux_is_named_by_its_shared_uplink() {
         ),
         "{stderr}"
     );
+}
+
+/// A failing run: a maker of the board it runs on, the intent, the options.
+type FailingRun = (fn() -> Kept, &'static str, &'static [&'static str]);
+
+#[test]
+fn every_apply_that_exits_non_zero_prints_its_coded_report() {
+    let late: &'static [&'static str] = &["--allow", "disruptive", "--deadline", "0"];
+    // Each run on a board of its own, as a run changes the board it acts on.
+    let runs: [FailingRun; 6] = [
+        (denied, WITH_ROUTER, DISRUPTIVE),
+        (
+            || Kept::new(fresh().with_global_pool(Family::Dpbp, 1)),
+            ONE_PORT,
+            DISRUPTIVE,
+        ),
+        (
+            || Kept::new(fresh().with_global_pool(Family::Dpmcp, 0)),
+            ONE_PORT,
+            DISRUPTIVE,
+        ),
+        (
+            || Kept::new(fresh().with_bind_latency(1000)),
+            ONE_PORT,
+            late,
+        ),
+        (
+            || Kept::new(fresh().with_readback_drift()),
+            ONE_PORT,
+            DISRUPTIVE,
+        ),
+        (|| Kept::new(fresh()), ONE_PORT, &[]),
+    ];
+    for (board, text, options) in runs {
+        let (code, stdout, stderr) = apply(&board(), "table", text, options);
+        assert_ne!(code, Exit::Done, "{stdout}");
+        assert!(stderr.starts_with("error[E"), "{stderr}");
+        let (code, stdout, _) = apply(&board(), "json", text, options);
+        assert_ne!(code, Exit::Done, "{stdout}");
+        assert_eq!(json(&stdout)["kind"], "error", "{stdout}");
+    }
 }

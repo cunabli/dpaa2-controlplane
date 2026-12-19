@@ -1,19 +1,25 @@
 //! A refusal in plain words: its catalogue detail with the `{field}` slots filled from the
 //! refusal's own values (nested-cli task 3.1.2; nested-cli task 3.3).
 
+use std::collections::BTreeSet;
+
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
-use dpaa2_api::families::dpni::ObservationDiff;
+use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
+use dpaa2_api::families::dpni::{DeadOptionRefusal, ObservationDiff};
+use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
 use dpaa2_api::intent::refuse::{Referrer, Refusal};
 use dpaa2_api::intent::{Dataplane, Member};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
+use dpaa2_api::plan::dpdmux::MuxRefusal;
+use dpaa2_api::plan::dpsw::PortOverflow;
 use dpaa2_tools::engine::{
     ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome, PoolOutcome,
-    PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+    PopulationOutcome, PruneOutcome, ReifyRefusal, RootDpniPruneOutcome, SwitchOutcome,
 };
 
 use super::mapping::{Code, Coded};
@@ -86,11 +92,18 @@ impl Slot for ChildDeferredVisibility {
     }
 }
 
-/// A read-back difference is the field that differs; the library writes its two values in a
-/// debug form.
-impl Slot for ObservationDiff {
+/// Read-back differences are each field with its planned and read value, joined with `; `.
+impl Slot for Vec<ObservationDiff> {
     fn slot(&self) -> String {
-        self.field.to_owned()
+        self.iter()
+            .map(|diff| {
+                format!(
+                    "{}: planned {}, read {}",
+                    diff.field, diff.desired, diff.observed
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 }
 
@@ -98,6 +111,31 @@ impl Slot for ObservationDiff {
 impl<T: Slot> Slot for Vec<T> {
     fn slot(&self) -> String {
         self.iter().map(Slot::slot).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// A set joins its items with `, `, in order.
+impl<T: Slot> Slot for BTreeSet<T> {
+    fn slot(&self) -> String {
+        self.iter().map(Slot::slot).collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// A seat regime is the kind of consumer the seats serve.
+impl Slot for SeatRegime {
+    fn slot(&self) -> String {
+        match self {
+            Self::KernelSeat => "kernel",
+            Self::DpdkSeat => "userspace-poll",
+        }
+        .to_owned()
+    }
+}
+
+/// A pool family is its object family's name.
+impl Slot for PoolFamily {
+    fn slot(&self) -> String {
+        self.name().to_ascii_lowercase()
     }
 }
 
@@ -155,6 +193,14 @@ pub struct ObjectNotFound {
     pub object: ObjectRef,
     /// The container it was looked up in.
     pub container: String,
+}
+
+/// A read of a family's attributes that the backend in use does not support yet
+/// (nested-cli task 6.1).
+#[derive(Debug)]
+pub struct ReadNotSupported {
+    /// The family whose attributes were read.
+    pub family: Family,
 }
 
 /// An object whose facts the board would not give through its container's device, or the
@@ -258,9 +304,7 @@ enum Refusal {
     SelfMember { fabric, member } object "fabric '{fabric}'";
     CoLocatedConstruct { construct, tenants } object "'{construct}'";
     Unanchored { port, dpmac } object "port '{port}'";
-    Reserved { port, dpmac }
-        unused { why: "the reservation reason can carry an internal reference" }
-        object "port '{port}'";
+    Reserved { port, dpmac, why as reason } object "port '{port}'";
     Foreign { port, dpmac, owner } object "port '{port}'";
     DoubleClaimed { dpmac, constructs } object "{dpmac}";
     OverRate { port, rate, max_rate } object "port '{port}'";
@@ -319,6 +363,11 @@ enum PoolOutcome {
 }
 enum Outcome {
     DisruptionRefused { headline as needed, allowed };
+    DeadlineExceeded { unconverged as dpmac } object "{dpmac}";
+}
+enum MuxRefusal {
+    IllegalEdge { ifx, peer };
+    UplinkHeld { observed };
 }
 enum ContainerOutcome {
     DisruptionRefused { headline as needed, allowed };
@@ -350,6 +399,21 @@ struct RebuildRefusal { port, dpni as object, diff as fields } object "{object}"
 struct NameKept { port, interface } object "port '{port}'";
 struct ObjectNotFound { object, container } object "{object}";
 struct BoardNotAccessible { object, reason } object "{object}";
+struct ReadNotSupported { family };
+struct ReifyRefusal { label, family }
+    unused { trigger: "it names a later change of the tool, not a fact of the board" }
+    object "'{label}'";
+struct PortOverflow { num_ifs, offending };
+struct SeatCeilingExceeded { regime, count, ceiling };
+struct ShrinkBelowDraw { family, requirement, drawn };
+}
+
+/// A dead option is its name in lower snake case.
+impl Detailed for DeadOptionRefusal {
+    fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
+        let option = &crate::report::cell::snake_case(self.option().name());
+        details!(@row "DeadOptionRefusal", [option], [], [], [])
+    }
 }
 
 /// The row of `failure`, or none for a variant the table lacks.

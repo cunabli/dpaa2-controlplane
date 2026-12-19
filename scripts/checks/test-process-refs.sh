@@ -80,13 +80,32 @@ allow=$tmp/stale.allow enforce=1
 check literals 1 "stale row"
 grep -q 'stale allowlist row: crates/gone/' "$tmp/out" || fail "stale row not named"
 
+# A fragment row exempts only the lines of its file that hold the fragment.
+printf 'fn f() -> &'\''static str { "ADR-0017" }\nfn g() -> &'\''static str { "keep: ADR-0018" }\n' > "$source_file"
+printf '%s:keep:\tfixture reason\n' "$source_file" > "$tmp/fragment.allow"
+allow=$tmp/fragment.allow
+check literals 1 "fragment row"
+grep -q "^$source_file:1: " "$tmp/out" || fail "fragment row hid a line without the fragment"
+! grep -q "^$source_file:2: " "$tmp/out" || fail "fragment row kept a line with the fragment"
+printf '%s:gone:\tfixture reason\n' "$source_file" > "$tmp/fragment-stale.allow"
+allow=$tmp/fragment-stale.allow
+check literals 1 "stale fragment row"
+grep -q "stale allowlist row: $source_file:gone:" "$tmp/out" || fail "stale fragment row not named"
+printf '%s:keep:\t\n' "$source_file" > "$tmp/fragment-bare.allow"
+allow=$tmp/fragment-bare.allow enforce=0
+check literals 1 "fragment row without a reason"
+printf 'fn f() -> &'\''static str { "ADR-0017" }\n' > "$source_file"
+enforce=1
+
 # Text mode ignores the allowlist and the report-only switch.
 printf '%s/\tfixture reason\n' "$tmp" > "$tmp/text.allow"
 allow=$tmp/text.allow enforce=0
 check text 1 "text under allowlist and report-only" "$tmp/help.txt"
 
-# Report-only: a dirty tree exits 0 and still prints the hit.
+# Enforcing by default; report-only exits 0 on a dirty tree and still prints the hit.
 allow='' enforce=''
+check literals 1 "default enforces"
+enforce=0
 check literals 0 "report-only"
 grep -q "^$source_file:1: decision-record: " "$tmp/out" || fail "report-only hid the hit"
 

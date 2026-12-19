@@ -2,5 +2,5 @@
 source: crates/dpaa2-cli/tests/intent/plan/refusals.rs
 expression: stderr
 ---
-error[E0106]: port-mac-reserved: port 'wan0': dpmac.17 is reserved for the management plane.
+error[E0106]: port-mac-reserved: port 'wan0': dpmac.17 is reserved for the management plane; it carries dpni.0, the board's management interface.
   object: port 'wan0'

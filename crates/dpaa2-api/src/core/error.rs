@@ -82,7 +82,7 @@ pub enum Error {
 
     /// The portal backend does not carry this method yet. Campaign-scoped: the variant
     /// retires when restool demotes (mc-portal-backend design D5).
-    #[error("the portal backend does not carry `{method}` yet")]
+    #[error("the portal backend does not support `{method}` yet")]
     NotCarried {
         /// The method or method shape that is not carried.
         method: &'static str,
@@ -200,7 +200,7 @@ mod tests {
     fn dpsw_refusal_text_is_unchanged() {
         assert_eq!(
             Error::from(dpsw::Refusal::UnbindableCfg).to_string(),
-            "invalid configuration: the switch is kernel-unbindable: the control interface must be enabled, flooding and broadcast must be PER_FDB, and max_fdbs must cover num_ifs (DPSW-I1)"
+            "invalid configuration: the switch is kernel-unbindable: the control interface must be enabled, flooding and broadcast must be PER_FDB, and max_fdbs must cover num_ifs"
         );
     }
 
@@ -255,7 +255,7 @@ mod tests {
         };
         assert_eq!(
             Error::SwitchPortOverflow(overflow).to_string(),
-            "invalid configuration: switch ports {5} are beyond the created num_ifs 4: raise num_ifs or drop the members (DPSW-I10)"
+            "invalid configuration: switch ports {5} are beyond the created num_ifs 4: raise num_ifs or drop the members"
         );
     }
 

@@ -9,7 +9,7 @@ expression: stdout
     {
       "code": "E0416",
       "name": "board-not-accessible",
-      "detail": "dpseci.1 could not be read: dpseci MC-portal unavailable (open /dev/dprc.1): Permission denied (os error 13)",
+      "detail": "dpseci.1 could not be read: opening /dev/dprc.1 failed: Permission denied",
       "object": "dpseci.1",
       "firmware_status": null
     }

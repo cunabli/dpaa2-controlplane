@@ -22,13 +22,15 @@ use dpaa2_trace::CaptureSource;
 
 pub(crate) use self::passes::{AfterConverged, Converged};
 use self::passes::Run;
-use super::{Convergence, PortFace};
+use super::{
+    CompileWarning, Convergence, PortFace, UnknownCeiling, compile_warning, unknown_ceilings,
+};
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
 use crate::context::Context;
 use crate::error::mapping::{Coded, code_while_acting};
 use crate::error::report::{ErrorReport, Failure, Reason};
-use crate::report::JsonOnly;
+use crate::report::{IfAny, JsonOnly};
 use crate::report::cell::{
     CommandLine, ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe,
     ObjectName, PruneKind,
@@ -70,10 +72,12 @@ crate::report::report! {
         on_failure: String,
         deadline: JsonOnly<u64>,
         changes: Vec<Act>,
+        ceilings: IfAny<UnknownCeiling>,
         ports: Vec<DeclaredPort>,
         prune: Vec<Pruned>,
         clean_on_reboot: Vec<Surplus>,
         routes: JsonOnly<Vec<Route>>,
+        warnings: JsonOnly<Vec<CompileWarning>>,
     }
 }
 
@@ -174,10 +178,12 @@ fn applied(
             .iter()
             .map(|record| act(record, root))
             .collect(),
+        ceilings: IfAny(unknown_ceilings(&converged.warnings)),
         ports: ports(converged),
         prune: pruned(converged),
         clean_on_reboot: surplus(converged, root),
         routes: JsonOnly(routes(forced)),
+        warnings: JsonOnly(converged.warnings.iter().map(compile_warning).collect()),
     }
 }
 

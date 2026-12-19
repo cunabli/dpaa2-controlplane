@@ -188,6 +188,7 @@ E0410: {
 E0411: {
 	name:    "demux-uplink-held"
 	summary: "The demux uplink is connected to another dpmac than the planned one."
+	detail:  "the demux uplink is connected to {observed}, not the dpmac the intent names, and an uplink cannot be disconnected"
 	explanation: """
 		The existing demux of a shared uplink faces a different dpmac than
 		the one the intent names.
@@ -219,6 +220,7 @@ E0412: {
 E0413: {
 	name:    "kernel-container-vfio-bound"
 	summary: "A container meant for the kernel is bound to the userspace driver."
+	detail:  "container {container} is bound to the userspace driver, so the kernel does not see its interfaces"
 	explanation: """
 		A container whose objects the kernel should drive is bound to the
 		VFIO driver for userspace instead.

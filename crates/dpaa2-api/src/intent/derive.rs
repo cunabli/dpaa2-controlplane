@@ -161,9 +161,8 @@ pub(crate) fn dpseci_cfg(num_queues: u32) -> DpseciCfg {
         vec![2u8; queues],
     )
     .expect(
-        "a post-refusal flows count clamped into 1..=16 with matching all-2 priorities is \
-         in-envelope by construction (intent::refuse CryptoFlowsOverDevice; \
-         dpseci-typestate design D3)",
+        "a flows count clamped into 1..=16 with one priority of 2 per queue is always a valid \
+         crypto interface",
     )
 }
 

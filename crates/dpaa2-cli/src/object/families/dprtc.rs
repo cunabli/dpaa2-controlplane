@@ -64,7 +64,7 @@ impl Show for Objects {
         let id = arguments.object;
         let (holder, row) = verbs::held(mc, id, root)?;
         let Readback::DprtcAttributes(attributes) =
-            mc.read(&Probe::DprtcAttributes { dprtc: id.object })?
+            verbs::read(mc, &Probe::DprtcAttributes { dprtc: id.object })?
         else {
             return Err(verbs::another_probe());
         };

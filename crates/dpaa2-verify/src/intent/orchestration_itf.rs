@@ -352,7 +352,7 @@ mod tests {
     Dpio   -> Execute(PoolDraw),
     Dpcon  -> Execute(PoolDraw),
     Dpmcp  -> Execute(PoolDraw),
-    Dpseci -> Unimplemented(\"crypto-provisioning change (ADR-0023 D10)\"),
+    Dpseci -> Unimplemented(\"crypto-provisioning change\"),
     Dpsw   -> Execute(FdbDraw),
     Dpdmux -> Execute(PlainCreate),
     Dpmac  -> Execute(NoCreate)
@@ -381,7 +381,7 @@ mod tests {
             rows[6],
             (
                 Family::Dpseci,
-                ModelDisp::Unimplemented("crypto-provisioning change (ADR-0023 D10)".to_owned())
+                ModelDisp::Unimplemented("crypto-provisioning change".to_owned())
             )
         );
     }
@@ -437,10 +437,7 @@ mod tests {
 
     #[test]
     fn twin_flags_a_divergent_unimplemented_trigger() {
-        let qnt_bad = TABLE_QNT.replace(
-            "crypto-provisioning change (ADR-0023 D10)",
-            "some other change",
-        );
+        let qnt_bad = TABLE_QNT.replace("crypto-provisioning change", "some other change");
         let out = row_set_findings(&qnt_bad, &rust_rows());
         assert!(
             out.iter()

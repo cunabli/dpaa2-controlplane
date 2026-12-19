@@ -87,7 +87,7 @@ const DPRC: Disposition = Disposition::Execute {
 };
 // dpseci is the first `Unimplemented` row (ADR-0023 design D10): crypto rides the VPP scripts.
 const DPSECI: Disposition = Disposition::Unimplemented {
-    trigger: "crypto-provisioning change (ADR-0023 D10)",
+    trigger: "crypto-provisioning change",
 };
 
 // dpdmux is a plain create; it joins DERIVED_FAMILIES and the model's TABLE by its row alone
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(
             row_for(Family::Dpseci),
             Some(Disposition::Unimplemented {
-                trigger: "crypto-provisioning change (ADR-0023 D10)"
+                trigger: "crypto-provisioning change"
             })
         );
     }

@@ -5,27 +5,33 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, process};
 
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
-use dpaa2_api::families::dpni::ObservationDiff;
+use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
+use dpaa2_api::families::dpni::{ObservationDiff, Unrepresentable};
+use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
 use dpaa2_api::intent::refuse::{REFUSAL_VARIANTS, Referrer, Refusal};
 use dpaa2_api::intent::{Dataplane, Member};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::RebuildRefusal;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal};
+use dpaa2_api::plan::dpdmux::MuxRefusal;
+use dpaa2_api::plan::dpsw::PortOverflow;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::error::mapping::{
     BOARD_NOT_ACCESSIBLE, Code, Coded, Codes, HOST_NAMING_FAILED, OBJECT_NOT_FOUND,
 };
 use dpaa2_cli::error::refusal::{
-    self, BoardNotAccessible, Detailed, NameKept, ObjectNotFound, Row,
+    self, BoardNotAccessible, Detailed, NameKept, ObjectNotFound, ReadNotSupported, Row,
 };
 use dpaa2_cli::error::report::Failure;
 use dpaa2_cli::report::Format;
 use dpaa2_tools::engine::{
     ContainerOutcome, DemuxOutcome, DriftCause, FamilyPruneOutcome, LinkOutcome, Outcome,
-    PoolOutcome, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
+    PoolOutcome, PopulationOutcome, PruneOutcome, ReifyRefusal, RootDpniPruneOutcome,
+    SwitchOutcome,
 };
 
 /// The slot names `template` holds, in order.
@@ -115,7 +121,7 @@ fn samples() -> Vec<Refusal> {
         Refusal::Reserved {
             port: port(),
             dpmac: DpmacId::from(1),
-            why: "the management plane holds it".into(),
+            why: "it carries dpni.0, the board's management interface".into(),
         },
         Refusal::Foreign {
             port: port(),
@@ -417,8 +423,8 @@ fn run_samples() -> Vec<RunSample> {
         dpni: DpniId::new(1),
         diff: vec![ObservationDiff {
             field: "num_queues",
-            desired: "NumQueues(16)".to_owned(),
-            observed: "NumQueues(1)".to_owned(),
+            desired: "16".to_owned(),
+            observed: "1".to_owned(),
         }],
     };
     let drift = PopulationOutcome::DriftRefused {
@@ -448,11 +454,73 @@ fn run_samples() -> Vec<RunSample> {
     out.push(sample(OBJECT_NOT_FOUND, &absent));
     let refused = BoardNotAccessible {
         object: ObjectRef::new(Family::Dpseci, 0).to_string(),
-        reason: "permission denied opening /dev/dprc.1".to_owned(),
+        reason: "opening /dev/dprc.1 failed: Permission denied".to_owned(),
     };
     out.push(sample(BOARD_NOT_ACCESSIBLE, &refused));
+    out.extend(wrapped_samples());
     out.extend(disruption_samples());
     out
+}
+
+/// One sample of each failure that gained its catalogue detail with the rewording.
+fn wrapped_samples() -> Vec<RunSample> {
+    fn sample(code: Code, failure: &impl Detailed) -> RunSample {
+        (
+            code,
+            refusal::row(failure),
+            refusal::detailed(code, failure),
+        )
+    }
+    let unsupported = ReadNotSupported {
+        family: Family::Dprtc,
+    };
+    let reify = ReifyRefusal {
+        label: "crypto".into(),
+        family: Family::Dpseci,
+        trigger: "a later change",
+    };
+    let overflow = PortOverflow {
+        num_ifs: 4,
+        offending: [4, 5].into(),
+    };
+    let dead = Unrepresentable::NumRxTcs.refuse();
+    let edge = MuxRefusal::IllegalEdge {
+        ifx: 0,
+        peer: ObjectRef::new(Family::Dpni, 3),
+    };
+    let uplink = MuxRefusal::UplinkHeld {
+        observed: ObjectRef::new(Family::Dpmac, 5),
+    };
+    let seats = SeatCeilingExceeded {
+        regime: SeatRegime::KernelSeat,
+        count: 8,
+        ceiling: 8,
+    };
+    let shrink = ShrinkBelowDraw {
+        family: PoolFamily::Dpbp,
+        requirement: 2,
+        drawn: 3,
+    };
+    let vfio = PopulationOutcome::DriftRefused {
+        label: "router".into(),
+        cause: DriftCause::KernelChildBoundToVfio,
+        residue: ChildDeferredVisibility::new("router".into(), DprcId::new(2)),
+    };
+    let late = Outcome::DeadlineExceeded {
+        unconverged: vec![DpmacId::new(4)],
+    };
+    vec![
+        sample(Error::NotCarried { method: "a read" }.code(), &unsupported),
+        sample(reify.code(), &reify),
+        sample(overflow.code(), &overflow),
+        sample(dead.code(), &dead),
+        sample(edge.code(), &edge),
+        sample(uplink.code(), &uplink),
+        sample(seats.code(), &seats),
+        sample(shrink.code(), &shrink),
+        sample_of(&vfio),
+        sample_of(&late),
+    ]
 }
 
 /// The disruption refusal of every pass, needing disruptive where the run allows hitless.
@@ -511,7 +579,8 @@ fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
         codes.insert(code.to_string());
     }
     let expected = [
-        "E0200", "E0201", "E0202", "E0300", "E0301", "E0410", "E0414", "E0415", "E0416", "E0504",
+        "E0005", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201", "E0202", "E0203", "E0204",
+        "E0300", "E0301", "E0410", "E0411", "E0413", "E0414", "E0415", "E0416", "E0503", "E0504",
         "E0505",
     ];
     assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
@@ -531,13 +600,29 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "the board has 3 switch forwarding tables free, and the run needs 4",
             "dpni.3 is connected to dpni.9, but the intent wires it to dpni.4",
             "dpni.3 is connected to dpni.9, but the intent wires it to a peer not yet created",
-            "dpni.1 on dpmac.4 read back different from the plan in num_queues",
+            "dpni.1 on dpmac.4 read back different from the plan in num_queues: planned 16, read 1",
             "container dprc.2 holds objects added after it was handed to its consumer; they \
              stay hidden until a rebind, which --allow=disruptive allows",
             "shared uplink up0 could not be read back, so the run judged nothing for it",
             "the interface of port 'lan0' is still named eth1",
             "dprc.7 is not held by dprc.1",
-            "dpseci.0 could not be read: permission denied opening /dev/dprc.1",
+            "dpseci.0 could not be read: opening /dev/dprc.1 failed: Permission denied",
+            "reading dprtc attributes is not supported yet",
+            "'crypto': the tool cannot create a dpseci yet, and building the rest would leave it \
+             out.",
+            "the plan wires switch interfaces 4, 5, but the switch was created with 4 and that \
+             count cannot change.",
+            "option num_rx_tcs cannot be set when a network interface is created.",
+            "demux interface 0 would connect to dpni.3, but interface 0 takes only a dpmac and the \
+             others only a dpni.",
+            "the demux uplink is connected to dpmac.5, not the dpmac the intent names, and an \
+             uplink cannot be disconnected",
+            "the kernel dpio seats hold 8, at their ceiling of 8, so one more cannot be created",
+            "the intent needs 2 dpbp, but live consumers hold 3, and the tool removes only free \
+             ones",
+            "container dprc.2 is bound to the userspace driver, so the kernel does not see its \
+             interfaces",
+            "the port on dpmac.4 still differed from the intent when the deadline passed",
         ]
         .into_iter()
         .chain(std::iter::repeat_n(

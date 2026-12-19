@@ -381,7 +381,7 @@ mod tests {
             refusal.reason,
             RefusalReason::Unimplemented {
                 fam: Family::Dpseci,
-                trigger: "crypto-provisioning change (ADR-0023 D10)",
+                trigger: "crypto-provisioning change",
             }
         );
     }

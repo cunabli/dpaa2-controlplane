@@ -76,7 +76,7 @@ const MC_GLOBAL: &str = "mc.global";
 /// [`RestoolMc::read_inventory`]).
 fn reserved_reason(id: DpmacId) -> Option<&'static str> {
     match id.into_inner() {
-        17 => Some("ADR-0003 §3: management plane (dpni.0), never touched"),
+        17 => Some("it carries dpni.0, the board's management interface"),
         _ => None,
     }
 }
@@ -468,8 +468,11 @@ fn map_dpseci_attributes(attr: DpseciAttributes, version: ApiVersion) -> DpseciO
 fn classify_portal_io(e: &io::Error, ctx: &str) -> Result<DpseciReadout, Error> {
     match e.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => {
+            // The system's words, without the errno suffix.
+            let system = e.to_string();
+            let system = system.split(" (os error").next().unwrap_or_default();
             Ok(DpseciReadout::Unobservable {
-                reason: format!("dpseci MC-portal unavailable ({ctx}): {e}"),
+                reason: format!("{ctx} failed: {system}"),
             })
         }
         _ => Err(Error::Backend(format!("dpseci MC-portal {ctx}: {e}"))),
@@ -483,8 +486,9 @@ fn classify_portal_io(e: &io::Error, ctx: &str) -> Result<DpseciReadout, Error> 
 fn classify_portal_refusal(refusal: TransportRefusal, ctx: &str) -> Result<DpseciReadout, Error> {
     match refusal {
         TransportRefusal::Io(e) => classify_portal_io(&e, ctx),
+        // The kernel answers a command it does not allow with EACCES.
         TransportRefusal::WhitelistDenied => Ok(DpseciReadout::Unobservable {
-            reason: format!("dpseci MC-portal unavailable ({ctx}): {refusal}"),
+            reason: format!("{ctx} failed: Permission denied"),
         }),
         TransportRefusal::Busy | TransportRefusal::TimedOut => {
             Err(Error::Backend(format!("dpseci MC-portal {ctx}: {refusal}")))
@@ -515,12 +519,12 @@ pub(crate) fn read_dpseci_over_portal(
     let path = path.as_ref();
     let mut portal = match McPortal::open(path) {
         Ok(p) => p,
-        Err(e) => return classify_portal_io(&e, &format!("open {}", path.display())),
+        Err(e) => return classify_portal_io(&e, &format!("opening {}", path.display())),
     };
     let mut handle = match Handle::<Dpseci>::open(&mut portal, dpseci_id) {
         Ok(Ok(handle)) => handle,
         Ok(Err(s)) => return Err(portal_mc_refusal(s)),
-        Err(refusal) => return classify_portal_refusal(refusal, "OPEN"),
+        Err(refusal) => return classify_portal_refusal(refusal, "sending dpseci OPEN"),
     };
     let attr = handle.send(&mut portal, DpseciGetAttributes);
     let version = Dpseci::api_version(&mut portal);
@@ -529,12 +533,14 @@ pub(crate) fn read_dpseci_over_portal(
     let attr = match attr {
         Ok(Ok(a)) => a,
         Ok(Err(s)) => return Err(portal_mc_refusal(s)),
-        Err(refusal) => return classify_portal_refusal(refusal, "GET_ATTR"),
+        Err(refusal) => return classify_portal_refusal(refusal, "sending dpseci GET_ATTR"),
     };
     let version = match version {
         Ok(Ok(v)) => v,
         Ok(Err(s)) => return Err(portal_mc_refusal(s)),
-        Err(refusal) => return classify_portal_refusal(refusal, "GET_API_VERSION"),
+        Err(refusal) => {
+            return classify_portal_refusal(refusal, "sending dpseci GET_API_VERSION");
+        }
     };
     Ok(DpseciReadout::Observed(map_dpseci_attributes(
         attr, version,
@@ -2436,8 +2442,8 @@ impl<R: Runner> McControl for RestoolMc<R> {
             .any(|r| r.family == Family::Dpdmux && r.num == dpdmux.ordinal());
         if survived {
             return Err(Error::Backend(format!(
-                "dpdmux destroy reported success but {dpdmux} is still present \
-                 (silent child-container destroy, DPDMUX-I7, docs/baseline/dpdmux.md)"
+                "dpdmux destroy reported success but {dpdmux} is still present: in a child \
+                 container a failed destroy can still report success"
             )));
         }
         Ok(())

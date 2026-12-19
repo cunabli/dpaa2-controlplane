@@ -7,6 +7,10 @@ backend: auto
 allow: hitless
 on_failure: rollback
 changes: none
+ceilings: 2
+  FAMILY  NEEDED  CEILING
+  dpio        16  unknown
+  dpcon       32  unknown
 ports: 1
   PORT  OBJECT  INTERFACE  RENAME_WITH
   lan0  dpni.1  lan0       -

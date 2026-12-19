@@ -5,6 +5,7 @@
 //! `.link` step is left to `systemd service apply` (nested-cli design D13).
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DesiredTopology, ObservedTopology};
+use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::pool::PoolDrift;
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
@@ -56,6 +58,8 @@ pub(crate) enum Run {
 
 /// What a converged run did and reads after its passes.
 pub(crate) struct Converged {
+    /// The notes the compile attached to the accepted intent.
+    pub(crate) warnings: BTreeSet<Warning>,
     /// The acts the run recorded, in order.
     pub(crate) journal: Vec<ActuationRecord>,
     pub(crate) containers: PruneOutcome,
@@ -239,6 +243,7 @@ fn passes<M: McControl, K: KernelControl>(
     }
     let observed = engine::observe(mc, kernel)?;
     Ok(Ending::Converged(Box::new(Converged {
+        warnings: compiled.warnings.clone(),
         journal: Vec::new(),
         containers: pruned_containers,
         families: [demux_prune, switch_prune],

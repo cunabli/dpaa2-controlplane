@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use dpaa2_api::contract::{KernelControl, McControl, WireRead};
+use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
@@ -15,8 +15,8 @@ use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, label_membership};
 
 use super::identity::{self, Identity};
 use crate::configuration;
-use crate::error::mapping::OBJECT_NOT_FOUND;
-use crate::error::refusal::ObjectNotFound;
+use crate::error::mapping::{Coded, OBJECT_NOT_FOUND};
+use crate::error::refusal::{ObjectNotFound, ReadNotSupported};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::Report;
 use crate::report::cell::{Custody, Label, Maybe};
@@ -138,6 +138,22 @@ pub(crate) fn held<M: McControl>(
 /// The holder `held` found, as the report writes it: the root as `root` names it.
 pub(crate) fn container_text(holder: Option<DprcId>, root: &str) -> String {
     holder.map_or_else(|| root.to_owned(), |child| child.to_string())
+}
+
+/// The board's answer to `probe`; a read the backend does not support yet names the family.
+///
+/// # Errors
+/// Propagates a backend read error.
+pub(crate) fn read<M: WireRead>(mc: &M, probe: &Probe) -> Result<Readback, Failure> {
+    mc.read(probe).map_err(|error| match error {
+        Error::NotCarried { .. } => {
+            let unsupported = ReadNotSupported {
+                family: probe.family(),
+            };
+            Failure::refused(Reason::of(error.code(), &unsupported).into())
+        }
+        other => other.into(),
+    })
 }
 
 /// The failure of a wire read that answered another probe than the one asked.

@@ -64,7 +64,7 @@ impl Show for Objects {
         let id = arguments.object;
         let (holder, row) = verbs::held(mc, id, root)?;
         let Readback::DpdceiAttributes(attributes) =
-            mc.read(&Probe::DpdceiAttributes { dpdcei: id.object })?
+            verbs::read(mc, &Probe::DpdceiAttributes { dpdcei: id.object })?
         else {
             return Err(verbs::another_probe());
         };

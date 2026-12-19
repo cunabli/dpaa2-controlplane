@@ -72,13 +72,15 @@ impl Show for Objects {
         let id = arguments.object;
         let dpci = id.object;
         let (holder, row) = verbs::held(mc, id, root)?;
-        let Readback::DpciAttributes(attributes) = mc.read(&Probe::DpciAttributes { dpci })? else {
+        let Readback::DpciAttributes(attributes) =
+            verbs::read(mc, &Probe::DpciAttributes { dpci })?
+        else {
             return Err(verbs::another_probe());
         };
-        let Readback::DpciPeer(peer) = mc.read(&Probe::DpciPeer { dpci })? else {
+        let Readback::DpciPeer(peer) = verbs::read(mc, &Probe::DpciPeer { dpci })? else {
             return Err(verbs::another_probe());
         };
-        let Readback::DpciLinkState(up) = mc.read(&Probe::DpciLinkState { dpci })? else {
+        let Readback::DpciLinkState(up) = verbs::read(mc, &Probe::DpciLinkState { dpci })? else {
             return Err(verbs::another_probe());
         };
         let (connection, peer, peer_num_priorities) = match peer {

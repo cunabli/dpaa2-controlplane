@@ -948,18 +948,53 @@ impl DpniObservation {
     #[must_use]
     pub fn diff(&self, other: &Self) -> Vec<ObservationDiff> {
         let mut out = Vec::new();
+        // Each value as plain text: a count as its number, the options as their names in lower
+        // snake case, the spelling `dpaa2ctl object dpni show` prints.
+        let snake = |variant: &str| {
+            let mut word = String::new();
+            for (place, letter) in variant.chars().enumerate() {
+                if letter.is_ascii_uppercase() && place > 0 {
+                    word.push('_');
+                }
+                word.push(letter.to_ascii_lowercase());
+            }
+            word
+        };
+        let options = |mask: &OptionMask| {
+            let names: Vec<String> = mask
+                .flags()
+                .iter()
+                .map(|flag| snake(flag.name()))
+                .chain(
+                    mask.escapes()
+                        .iter()
+                        .map(|escape| format!("{:#x}", escape.raw_value())),
+                )
+                .collect();
+            if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join(",")
+            }
+        };
+        if self.options != other.options {
+            out.push(ObservationDiff {
+                field: "options",
+                desired: options(&self.options),
+                observed: options(&other.options),
+            });
+        }
         macro_rules! cmp {
             ($f:ident, $name:literal) => {
                 if self.$f != other.$f {
                     out.push(ObservationDiff {
                         field: $name,
-                        desired: format!("{:?}", self.$f),
-                        observed: format!("{:?}", other.$f),
+                        desired: self.$f.get().to_string(),
+                        observed: other.$f.get().to_string(),
                     });
                 }
             };
         }
-        cmp!(options, "options");
         cmp!(num_queues, "num_queues");
         cmp!(num_tcs, "num_tcs");
         cmp!(mac_filter_entries, "mac_filter_entries");
@@ -1447,6 +1482,24 @@ mod tests {
             DpniObservation::project(&base),
             "the MC-cleared bits must not ride the observation"
         );
+    }
+
+    #[test]
+    fn a_diff_writes_plain_values_and_snake_case_options() {
+        let observed = DpniObservation::project(&DpniCfg::defaults());
+        let mut desired = observed.clone();
+        desired.options = OptionMask::empty().with_flag(DpniOpt::HasOpr);
+        desired.num_queues = NumQueues::new(8).unwrap();
+        let diff = desired.diff(&observed);
+        assert_eq!(
+            (
+                diff[0].field,
+                diff[0].desired.as_str(),
+                diff[0].observed.as_str()
+            ),
+            ("options", "has_opr", "none")
+        );
+        assert_eq!(diff[1].desired, "8");
     }
 
     #[test]

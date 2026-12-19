@@ -317,7 +317,7 @@ impl fmt::Display for PortOverflow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "switch ports {:?} are beyond the created num_ifs {}: raise num_ifs or drop the members (DPSW-I10)",
+            "switch ports {:?} are beyond the created num_ifs {}: raise num_ifs or drop the members",
             self.offending, self.num_ifs
         )
     }

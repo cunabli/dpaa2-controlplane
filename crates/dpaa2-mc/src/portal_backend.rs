@@ -2275,8 +2275,8 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 status,
             }) if status == Some(McStatus::NoResource.code()) => Ok(()),
             Ok(_) => Err(Error::Backend(format!(
-                "dpseci destroy reported success but {dpseci} is still present \
-                 (silent child-container destroy, DPSECI-I8, docs/baseline/dpseci.md)"
+                "dpseci destroy reported success but {dpseci} is still present: in a child \
+                 container a failed destroy can still report success"
             ))),
             Err(other) => Err(other),
         }
@@ -2381,8 +2381,8 @@ impl<C: Carrier> McControl for PortalMc<C> {
                 status,
             }) if status == Some(McStatus::NoResource.code()) => Ok(()),
             Ok(_) => Err(Error::Backend(format!(
-                "dpdmux destroy reported success but {dpdmux} is still present \
-                 (silent child-container destroy, DPDMUX-I7, docs/baseline/dpdmux.md)"
+                "dpdmux destroy reported success but {dpdmux} is still present: in a child \
+                 container a failed destroy can still report success"
             ))),
             Err(other) => Err(other),
         }

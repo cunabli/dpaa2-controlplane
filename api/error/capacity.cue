@@ -59,6 +59,7 @@ E0202: {
 E0203: {
 	name:    "dpio-seat-ceiling"
 	summary: "One more dpio would exceed the ceiling of its kind of consumer."
+	detail:  "the {regime} dpio seats hold {count}, at their ceiling of {ceiling}, so one more cannot be created"
 	explanation: """
 		A dpio create would take its kind of consumer past that kind's
 		ceiling.
@@ -75,6 +76,7 @@ E0203: {
 E0204: {
 	name:    "pool-shrink-below-use"
 	summary: "The intent needs fewer pool objects than are already in use."
+	detail:  "the intent needs {requirement} {family}, but live consumers hold {drawn}, and the tool removes only free ones"
 	explanation: """
 		The intent now derives fewer pool objects of a family (dpbp, dpmcp or
 		dpcon) than consumers have already drawn from the pool.

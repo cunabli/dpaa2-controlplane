@@ -109,7 +109,7 @@ E0105: {
 E0106: {
 	name:    "port-mac-reserved"
 	summary: "A port names a dpmac that is reserved for the management plane."
-	detail:  "port '{port}': {dpmac} is reserved for the management plane."
+	detail:  "port '{port}': {dpmac} is reserved for the management plane; {reason}."
 	explanation: """
 		The dpmac a port names is reserved for the board's management plane:
 		it anchors the board's own management interface.
@@ -647,6 +647,7 @@ E0138: {
 E0139: {
 	name:    "construct-not-buildable"
 	summary: "The intent declares a construct this tool cannot build yet."
+	detail:  "'{label}': the tool cannot create a {family} yet, and building the rest would leave it out."
 	explanation: """
 		The plan names an object of a family this build of the tool has no
 		way to create.
@@ -694,6 +695,7 @@ E0141: {
 E0142: {
 	name:    "switch-port-out-of-range"
 	summary: "A fabric wires a member to a switch port beyond the switch's interface count."
+	detail:  "the plan wires switch interfaces {offending}, but the switch was created with {num_ifs} and that count cannot change."
 	explanation: """
 		The plan wires a fabric member to a switch interface at or beyond the
 		switch's interface count.
@@ -755,6 +757,7 @@ E0145: {
 E0146: {
 	name:    "dead-interface-option"
 	summary: "A network interface create option was asked for that is not part of the firmware's create contract."
+	detail:  "option {option} cannot be set when a network interface is created."
 	explanation: """
 		A network interface is asked for with a create option the tool cannot
 		express: the create-time MAC address, one of the max_ sizing fields of
@@ -775,6 +778,7 @@ E0146: {
 E0147: {
 	name:    "demux-illegal-connection"
 	summary: "A demux interface would face an object it cannot connect to."
+	detail:  "demux interface {ifx} would connect to {peer}, but interface 0 takes only a dpmac and the others only a dpni."
 	explanation: """
 		The plan offers an object of the wrong kind to one interface of a
 		demux.

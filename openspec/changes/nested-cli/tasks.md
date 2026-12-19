@@ -45,9 +45,10 @@
 - [x] 5.7 Add `object dpdmux show`: attributes and the per-interface block moved from status
 - [x] 5.8 Add `show` for `dpci`, `dpaiop`, `dpdcei`, `dpdmai` and `dprtc` over the wire-read seam; a read the backend cannot carry leaves that family without `show` and records the gap
 - [x] 5.9 Cut over: delete the flat commands and the old renderers; switch the provisioning unit, the packaging notes, the install script and the harness script generator to the new commands; turn the README examples into `trycmd` cases; dissolve what remains of the moved `main.rs` and `render.rs` so no module renders or dispatches more than one command (design D17)
+- [ ] 5.10 Run one board sitting for everything this change built, before the archive: rewrite the committed suites that call the removed commands (V-HAL-1, V-ROLLBACK-1, V-ADMIT-1, V-DPDMUX-4, V-DPMAC-3, V-DPSECI-3) as new revisions, put V-HAL-1 and V-ROLLBACK-1 back in the vacuity reach, relabel the regenerated V-FIT-1, add `object <family> show` probes for the wire-read families; fix and review what it finds inside this change
 
 ## 6. Close-out
 
-- [ ] 6.1 Reword every operator-visible string the literal scan reports, across all crates, text only; update the assertions that match them in the same commit; flip both scans to enforcing
+- [x] 6.1 Reword every operator-visible string the literal scan reports, across all crates, text only; update the assertions that match them in the same commit; flip both scans to enforcing
 - [ ] 6.2 Bring the docs up to date: README usage, the crate list in `CLAUDE.md` and README, the roadmap row status, the packaging README; record the verified answers to the design's open questions
 - [ ] 6.3 Run the epic review for the change and resolve its findings as child tasks before archive

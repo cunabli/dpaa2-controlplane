@@ -148,9 +148,8 @@ impl core::fmt::Display for PoolResidue {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
             f,
-            "{} pool: observed {} exceed the required {} — root capacity is grow-only, so the \
-             surplus is reboot-required (a reboot restores the DPL baseline, ADR-0020); never a \
-             runtime reclaim",
+            "{} pool: observed {} exceed the required {}; root capacity only grows, so the \
+             surplus stays until a reboot restores the boot-time layout",
             self.family.name(),
             self.observed,
             self.required,
@@ -1558,7 +1557,7 @@ mod tests {
         }
         .to_string();
         assert!(
-            text.contains("observed 1") && text.contains("reboot-required"),
+            text.contains("observed 1") && text.contains("until a reboot"),
             "{text}"
         );
     }

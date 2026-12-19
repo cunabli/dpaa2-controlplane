@@ -164,7 +164,7 @@ pub(super) fn budgets(admission: &engine::Admission, root: &ContainerName) -> Bu
 }
 
 /// Each family whose board ceiling is unknown, with all the intent needs of it.
-pub(super) fn unknown_ceilings(warnings: &BTreeSet<Warning>) -> Vec<UnknownCeiling> {
+pub(crate) fn unknown_ceilings(warnings: &BTreeSet<Warning>) -> Vec<UnknownCeiling> {
     warnings
         .iter()
         .filter_map(|warning| match warning {

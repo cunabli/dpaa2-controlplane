@@ -350,13 +350,12 @@ impl fmt::Display for Refusal {
             Self::VendorRecipeShape => write!(
                 f,
                 "the ls-addsw default shape (PER_VLAN flooding + PER_OBJECT broadcast) is \
-                 kernel-unbindable and is not an oracle (DPSW-I2)"
+                 kernel-unbindable"
             ),
             Self::UnbindableCfg => write!(
                 f,
                 "the switch is kernel-unbindable: the control interface must be enabled, \
-                 flooding and broadcast must be PER_FDB, and max_fdbs must cover num_ifs \
-                 (DPSW-I1)"
+                 flooding and broadcast must be PER_FDB, and max_fdbs must cover num_ifs"
             ),
         }
     }

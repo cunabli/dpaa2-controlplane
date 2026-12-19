@@ -98,7 +98,7 @@ module orchestration {
     Dpio   -> Execute(PoolDraw),
     Dpcon  -> Execute(PoolDraw),
     Dpmcp  -> Execute(PoolDraw),
-    Dpseci -> Unimplemented("crypto-provisioning change (ADR-0023 D10)"),
+    Dpseci -> Unimplemented("crypto-provisioning change"),
     Dpsw   -> Execute(FdbDraw),
     Dpdmux -> Execute(PlainCreate),
     Dpmac  -> Execute(NoCreate)

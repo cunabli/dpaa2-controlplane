@@ -5,7 +5,7 @@ use std::fmt::Display;
 
 use dpaa2_tools::GateRefusal;
 use dpaa2_tools::engine::{
-    ContainerOutcome, DemuxOutcome, DriftCause, FamilyPruneOutcome, LinkOutcome, Outcome,
+    ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
 
@@ -50,7 +50,7 @@ pub(super) fn unclassified(detail: impl Display) -> Failure {
 pub(super) fn pools(outcome: &PoolOutcome) -> Option<Failure> {
     refusal(outcome, |code| match outcome {
         PoolOutcome::DisruptionRefused { .. } => Reason::of(code, outcome),
-        PoolOutcome::ShrinkRefused { refusal } => Reason::new(code, refusal),
+        PoolOutcome::ShrinkRefused { refusal } => Reason::of(code, refusal),
         PoolOutcome::Converged => summary(code),
     })
 }
@@ -76,7 +76,12 @@ pub(super) fn late(outcome: &Outcome) -> Failure {
         unreachable!("only a late run is reported late");
     };
     let code = outcome.codes()[0];
-    let reasons = unconverged.iter().map(|dpmac| summary(code).about(dpmac));
+    let reasons = unconverged.iter().map(|dpmac| {
+        let one = Outcome::DeadlineExceeded {
+            unconverged: vec![*dpmac],
+        };
+        Reason::of(code, &one)
+    });
     let report = ErrorReport::new(reasons).unwrap_or_else(|| summary(code).into());
     Failure::refused(report)
 }
@@ -91,14 +96,9 @@ pub(super) fn containers(outcome: &ContainerOutcome) -> Option<Failure> {
 pub(super) fn population(outcome: &PopulationOutcome) -> Option<Failure> {
     refusal(outcome, |code| match outcome {
         PopulationOutcome::DisruptionRefused { .. } => Reason::of(code, outcome),
-        PopulationOutcome::DriftRefused {
-            label,
-            cause: DriftCause::RebindDeclined,
-            ..
-        } => Reason::of(code, outcome).about(label),
-        PopulationOutcome::DriftRefused { label, .. } => summary(code).about(label),
+        PopulationOutcome::DriftRefused { label, .. } => Reason::of(code, outcome).about(label),
         PopulationOutcome::ShrinkRefused { label, refusal } => {
-            Reason::new(code, refusal).about(label)
+            Reason::of(code, refusal).about(label)
         }
         PopulationOutcome::Converged => summary(code),
     })
@@ -133,7 +133,7 @@ pub(super) fn demuxes(outcome: &DemuxOutcome) -> Option<Failure> {
     };
     refusal(outcome, |code| match outcome {
         DemuxOutcome::DisruptionRefused { .. } => Reason::of(code, outcome),
-        DemuxOutcome::Refused { label, .. } => summary(code).about(label),
+        DemuxOutcome::Refused { label, refusal } => Reason::of(code, refusal).about(label),
         DemuxOutcome::Unobservable { .. } => each.next().map_or_else(
             || summary(code),
             |label| {

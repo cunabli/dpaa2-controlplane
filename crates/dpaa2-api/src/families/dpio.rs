@@ -327,9 +327,8 @@ impl core::fmt::Display for SeatResidue {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
             f,
-            "{} dpio seats: observed {} exceed the required {} — grow-only (a live seat cannot be \
-             torn down, ADR-0008 §4 race), so the surplus is reboot-required (a reboot rebinds the \
-             seats, ADR-0003 §7 recovery); never a live destroy",
+            "{} dpio seats: observed {} exceed the required {}; a live seat cannot be torn \
+             down, so the surplus stays until a reboot rebinds the seats",
             self.regime.name(),
             self.observed,
             self.required,
@@ -671,8 +670,7 @@ mod tests {
         };
         let text = residue.to_string();
         assert!(text.contains("DpdkSeat"), "{text}");
-        assert!(text.contains("reboot-required"), "{text}");
-        assert!(text.contains("ADR-0003 §7"), "{text}");
+        assert!(text.contains("until a reboot"), "{text}");
     }
 
     // ---- noChannelReportsPrioritiesTest / DPIO_I3_modeDead (DPIO-I3, Breaking) ----

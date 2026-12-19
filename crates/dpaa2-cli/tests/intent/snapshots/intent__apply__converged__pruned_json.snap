@@ -10,6 +10,7 @@ expression: stdout
   "on_failure": "rollback",
   "deadline": 30,
   "changes": [],
+  "ceilings": [],
   "ports": [],
   "prune": [
     {
@@ -90,5 +91,6 @@ expression: stdout
       "family": "dpdbg",
       "backend": "portal"
     }
-  ]
+  ],
+  "warnings": []
 }

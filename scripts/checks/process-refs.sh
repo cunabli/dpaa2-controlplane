@@ -13,14 +13,14 @@
 # design D12). Prints `file:line: class: text` per hit and a count line.
 #
 # Allowlist rows (PROCESS_REFS_ALLOW=<file> overrides it for the self-test) are
-# `<path-prefix><TAB><reason>`; a row without a reason always fails. A row that
-# exempts nothing in a lane whose files it covers, or covers no scanned file at
-# all, is stale.
-# ponytail: path-prefix rows only; add a :fragment form if a file ever mixes exempt data with operator strings
+# `<path-prefix><TAB><reason>`, or `<path>:<fragment><TAB><reason>` to exempt
+# only the hits in that one file whose line contains the fragment; a row without
+# a reason always fails. A row that exempts nothing in a lane whose files it
+# covers, or covers no scanned file at all, is stale.
 set -eu
 
-# Report-only until the tree is clean; nested-cli task 6.1 flips the default to 1.
-enforce=${PROCESS_REFS_ENFORCE:-0}
+# Enforcing; PROCESS_REFS_ENFORCE=0 reports without failing.
+enforce=${PROCESS_REFS_ENFORCE:-1}
 
 lane=${1:-}
 case "$lane" in
@@ -122,22 +122,29 @@ fi
 
 awk -v lane="$lane" -v enforce="$enforce" \
     -v allow_file="$allow" -v lane_file="$tmp/$lane" -v all_file="$tmp/all" '
+  # A path-prefix row covers the files under it; a fragment row covers its one file.
+  function covers(k, f) { return fragment[k] == "" ? index(f, prefix[k]) == 1 : f == prefix[k] }
   FILENAME == allow_file {
     if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^#/) next
     t = index($0, "\t")
     if (t == 0 || substr($0, t + 1) ~ /^[[:space:]]*$/) { print "allowlist row without a reason: " $0; bad = 1; next }
-    rows++; prefix[rows] = substr($0, 1, t - 1); next
+    rows++; key[rows] = substr($0, 1, t - 1); prefix[rows] = key[rows]; fragment[rows] = ""
+    c = index(key[rows], ":")
+    if (c) { prefix[rows] = substr(key[rows], 1, c - 1); fragment[rows] = substr(key[rows], c + 1) }
+    next
   }
-  FILENAME == lane_file { for (k = 1; k <= rows; k++) if (index($0, prefix[k]) == 1) covers_lane[k] = 1; next }
-  FILENAME == all_file { for (k = 1; k <= rows; k++) if (index($0, prefix[k]) == 1) covers_any[k] = 1; next }
+  FILENAME == lane_file { for (k = 1; k <= rows; k++) if (covers(k, $0)) covers_lane[k] = 1; next }
+  FILENAME == all_file { for (k = 1; k <= rows; k++) if (covers(k, $0)) covers_any[k] = 1; next }
   {
     file = substr($0, 1, index($0, ":") - 1)
-    for (k = 1; k <= rows; k++) if (index(file, prefix[k]) == 1) { used[k]++; exempt++; next }
+    text = $0; sub(/^[^:]*:[0-9]+: [a-z-]+: /, "", text)
+    for (k = 1; k <= rows; k++)
+      if (covers(k, file) && (fragment[k] == "" || index(text, fragment[k]))) { used[k]++; exempt++; next }
     print; hits++
   }
   END {
     for (k = 1; k <= rows; k++)
-      if (!used[k] && (covers_lane[k] || !covers_any[k])) { print "stale allowlist row: " prefix[k]; stale++ }
+      if (!used[k] && (covers_lane[k] || !covers_any[k])) { print "stale allowlist row: " key[k]; stale++ }
     printf "process-refs %s: %d hits, %d allowlisted, %d stale rows (enforce=%s)\n", lane, hits, exempt, stale, enforce
     if (bad) exit 1
     exit (enforce == 1 && hits + stale > 0) ? 1 : 0
