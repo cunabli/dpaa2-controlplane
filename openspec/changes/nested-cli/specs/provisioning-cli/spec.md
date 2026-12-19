@@ -320,9 +320,10 @@ time.
 `dpaa2ctl object dpdmux show` SHALL render a read-only demux report per
 dpdmux: method, options, num_ifs, default_if, and the per-interface
 block (endpoint, link, counters). The report is display-only and SHALL
-never gate convergence; counter and link reads that fail or fall
-outside the decoded vocabulary render as typed unknowns, never zeros
-(the restool counter-discard gap is not inherited).
+never gate convergence; counter and link values the board leaves
+unread, absent or outside the decoded vocabulary render as typed
+unknowns, never zeros (the restool counter-discard gap is not
+inherited), and a read that fails fails the command.
 
 #### Scenario: The demux detail renders from observation only
 

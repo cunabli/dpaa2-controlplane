@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stderr
+---
+error[E0415]: object-not-found: dpdmux.4 is not held by dprc.1
+  object: dpdmux.4

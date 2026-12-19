@@ -10,7 +10,7 @@ use dpaa2_api::families::dpsw::{
 };
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
+use super::super::verbs::{self, Counter, InterfaceCounter, List, ListArguments, ObjectList, Show};
 use crate::error::report::Failure;
 use crate::report::JsonOnly;
 use crate::report::cell::{
@@ -44,11 +44,6 @@ pub(crate) struct ShowArguments {
 }
 
 crate::report::report! {
-    /// One counter of an interface, under the board's own name for it.
-    record Counter {
-        counter: String,
-        value: Option<u64>,
-    }
     /// One switch interface: its peer, link, taildrop, largest frame and counters; `unknown`
     /// where the board printed no line, `-` where nothing applies.
     record SwitchInterface {
@@ -63,12 +58,6 @@ crate::report::report! {
         taildrop_units: Option<String>,
         max_frame_length: Option<u32>,
         counters: JsonOnly<Vec<Counter>>,
-    }
-    /// One counter of one interface, a row of the table form only.
-    record InterfaceCounter {
-        interface: String,
-        counter: String,
-        value: Option<u64>,
     }
     /// One switch: where it is held, its label, whether it is plugged, its attributes, its
     /// interfaces and their counters; `unknown` where the board printed no line.

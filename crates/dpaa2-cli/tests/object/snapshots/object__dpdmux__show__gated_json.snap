@@ -1,0 +1,139 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+{
+  "kind": "dpdmux",
+  "schema_version": 1,
+  "family": "dpdmux",
+  "id": "dpdmux.0",
+  "container": "dprc.1",
+  "label": null,
+  "plugged": false,
+  "method": "c_vlan_mac",
+  "manip": "dpdmux_manip_none",
+  "num_ifs": 1,
+  "default_if": 0,
+  "mem_size": 1024,
+  "max_dmat_entries": null,
+  "max_mc_groups": null,
+  "max_vlan_ids": null,
+  "custom_key_size": null,
+  "options": [],
+  "interfaces": [
+    {
+      "interface": "dpdmux.0.0",
+      "connection": "connected",
+      "endpoint": "dpmac.4",
+      "link": "down",
+      "max_frame_length": 1536,
+      "counters": [
+        {
+          "counter": "ingress_all_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_all_bytes",
+          "value": 0
+        },
+        {
+          "counter": "ingress_filtered_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_discarded_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_multicast_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_multicast_bytes",
+          "value": 0
+        },
+        {
+          "counter": "ingress_broadcast_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_broadcast_bytes",
+          "value": 0
+        },
+        {
+          "counter": "egress_all_frames",
+          "value": 0
+        },
+        {
+          "counter": "egress_all_bytes",
+          "value": 0
+        },
+        {
+          "counter": "egress_discarded_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_nobuffer_discards",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "interface": "dpdmux.0.1",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": "n/a",
+      "max_frame_length": 1536,
+      "counters": [
+        {
+          "counter": "ingress_all_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_all_bytes",
+          "value": 0
+        },
+        {
+          "counter": "ingress_filtered_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_discarded_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_multicast_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_multicast_bytes",
+          "value": 0
+        },
+        {
+          "counter": "ingress_broadcast_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_broadcast_bytes",
+          "value": 0
+        },
+        {
+          "counter": "egress_all_frames",
+          "value": 0
+        },
+        {
+          "counter": "egress_all_bytes",
+          "value": 0
+        },
+        {
+          "counter": "egress_discarded_frames",
+          "value": 0
+        },
+        {
+          "counter": "ingress_nobuffer_discards",
+          "value": 0
+        }
+      ]
+    }
+  ]
+}

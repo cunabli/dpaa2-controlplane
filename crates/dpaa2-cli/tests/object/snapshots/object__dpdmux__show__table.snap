@@ -1,0 +1,48 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+id: dpdmux.2
+container: dprc.1
+label: -
+plugged: no
+method: custom
+manip: dpdmux_manip_none
+num_ifs: 1
+default_if: 0
+mem_size: 1024
+max_dmat_entries: 64
+max_mc_groups: 32
+max_vlan_ids: 16
+custom_key_size: 24
+options: bridge_en,0x10
+interfaces: 2
+  INTERFACE   ENDPOINT  LINK  MAX_FRAME_LENGTH
+  dpdmux.2.0  dpmac.4   up    1536
+  dpdmux.2.1  dpni.1    up    1536
+counters: 24
+  INTERFACE   COUNTER                    VALUE
+  dpdmux.2.0  ingress_all_frames         7
+  dpdmux.2.0  ingress_all_bytes          7
+  dpdmux.2.0  ingress_filtered_frames    7
+  dpdmux.2.0  ingress_discarded_frames   7
+  dpdmux.2.0  ingress_multicast_frames   7
+  dpdmux.2.0  ingress_multicast_bytes    7
+  dpdmux.2.0  ingress_broadcast_frames   7
+  dpdmux.2.0  ingress_broadcast_bytes    7
+  dpdmux.2.0  egress_all_frames          7
+  dpdmux.2.0  egress_all_bytes           7
+  dpdmux.2.0  egress_discarded_frames    7
+  dpdmux.2.0  ingress_nobuffer_discards  7
+  dpdmux.2.1  ingress_all_frames         9
+  dpdmux.2.1  ingress_all_bytes          9
+  dpdmux.2.1  ingress_filtered_frames    9
+  dpdmux.2.1  ingress_discarded_frames   unknown
+  dpdmux.2.1  ingress_multicast_frames   unknown
+  dpdmux.2.1  ingress_multicast_bytes    unknown
+  dpdmux.2.1  ingress_broadcast_frames   unknown
+  dpdmux.2.1  ingress_broadcast_bytes    unknown
+  dpdmux.2.1  egress_all_frames          unknown
+  dpdmux.2.1  egress_all_bytes           unknown
+  dpdmux.2.1  egress_discarded_frames    unknown
+  dpdmux.2.1  ingress_nobuffer_discards  unknown
