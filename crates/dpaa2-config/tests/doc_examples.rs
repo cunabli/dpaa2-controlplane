@@ -1,9 +1,9 @@
-//! Every published TOML example parses with the shipped parser (topology-config
+//! Every TOML example ADR-0013 publishes parses with the shipped parser (topology-config
 //! spec; task 3.3 F).
 //!
-//! The README and ADR-0013 are the operator's reference; a fence that drifts from the
-//! schema the parser accepts is a documentation bug. This harness extracts every
-//! ```` ```toml ```` fence from both and feeds it to the shipped parser:
+//! ADR-0013 is the operator's reference; a fence that drifts from the schema the parser
+//! accepts is a documentation bug. This harness extracts every ```` ```toml ```` fence
+//! from it and feeds it to the shipped parser:
 //!
 //! - A **full example** — a fence that already carries an `[intent]` table — must
 //!   parse verbatim through [`dpaa2_config::parse_str`], the full validate-and-convert
@@ -16,7 +16,6 @@
 //! If a fence turns out invalid, fix the document — not this test — unless the fence
 //! is a deliberate negative example (there are none today).
 
-const README: &str = include_str!("../../../README.md");
 const ADR_0013: &str = include_str!("../../../docs/adr/0013-accepted-intent-vocabulary.md");
 
 /// Extracts the body of every ```` ```toml ```` fenced block from Markdown `md`.
@@ -55,15 +54,6 @@ fn check_fence(source: &str, fence: &str) {
         dpaa2_config::parse_schema(&wrapped).unwrap_or_else(|e| {
             panic!("{source}: fragment must parse structurally: {e}\n{wrapped}")
         });
-    }
-}
-
-#[test]
-fn readme_toml_examples_parse() {
-    let fences = toml_fences(README);
-    assert!(!fences.is_empty(), "README has at least one ```toml fence");
-    for fence in &fences {
-        check_fence("README.md", fence);
     }
 }
 

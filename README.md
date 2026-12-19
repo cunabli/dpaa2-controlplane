@@ -32,45 +32,13 @@ failed run self-heals on the next one and interface names never drift from inten
 
 A `topology.toml` states capacity and who consumes it — never a dpio, dpbp, dpcon,
 dpmcp, queue, or worker count. The compiler derives every MC object and size, and
-`dpaa2ctl intent plan` prints each one with the rule and construct it came from.
+`dpaa2ctl intent plan` prints each one with the declared construct it serves and the
+declared values that sized it.
 
-```toml
-[intent]
-schema = 1                 # the version hook; the only document-level property today
-
-# A userspace poll-mode dataplane (VPP/DPDK) in its own isolated container.
-[tenant.router]
-dataplane = "userspace-poll"   # kernel-netlink | userspace-poll | userspace-event
-max_cores = 16                 # a budget the derived thread count must fit under
-isolation = "isolated"         # public | restricted | isolated (default isolated)
-# dpcon_priority = 0           # optional dpcon work-queue priority 0..=7 (default: today's 0)
-
-# Two 10G ports the router terminates, each anchored on a stable DPMAC. The interface
-# name lives in the table key (ADR-0015 decision 1); its dpni ordinal is minted by name.
-[port.wan0]
-dpmac = "dpmac.9"
-rate = 10000                   # Mbps, the unit `dpmac info` reports maxima in
-tenant = "router"
-
-[port.wan1]
-dpmac = "dpmac.10"
-rate = 10000
-tenant = "router"
-
-# A management port with no tenant: the kernel's own driver terminates it.
-[port.mgmt]
-dpmac = "dpmac.7"
-rate = 10000
-
-# One crypto accelerator for the router; `flows` is a demand, not a queue count.
-[[crypto]]
-tenant = "router"
-flows = 2
-
-# The raise-only escape hatch: add companions on top of the derived request.
-[extra.router]
-dpio = 2
-```
+[`crates/dpaa2-cli/tests/intent/fixtures/readme-example.toml`](crates/dpaa2-cli/tests/intent/fixtures/readme-example.toml)
+is such a file: a poll-mode router tenant with two 10G ports, a kernel-terminated
+management port, one crypto accelerator, and a raise-only request for extra
+companions; `dpaa2ctl intent check` validates it.
 
 From this the compiler derives the router's child DPRC, its dpni per port, its
 companion pool (dpio, dpbp, dpcon, dpmcp) sized by the poll-mode dataplane's
@@ -80,6 +48,31 @@ request cannot fit the board, the complete list of refusals naming each one. The
 vocabulary, its derived quantities, and its refusals are
 [ADR-0013](docs/adr/0013-accepted-intent-vocabulary.md).
 
+## Usage
+
+`dpaa2ctl` groups its commands under four parents:
+
+| Command | What it does |
+|---------|--------------|
+| `dpaa2ctl intent check` | Checks the intent file alone, without a board. |
+| `dpaa2ctl intent plan` | Shows what applying the intent would change; changes nothing. |
+| `dpaa2ctl intent apply` | Converges the board to the intent; writes no host file. |
+| `dpaa2ctl intent status` | Says whether the board matches the intent; changes nothing. |
+| `dpaa2ctl object <family> list` | Lists the objects of one family a container holds, for all sixteen families. |
+| `dpaa2ctl object <family> show <object>` | Shows one object as the board reports it, for every family but dpaiop and dpdbg. |
+| `dpaa2ctl mc version`, `objects`, `capacity`, `backend`, `wait-ready` | Reads board-wide facts: firmware version, every object by container, family capacity, the backend per family, readiness. |
+| `dpaa2ctl systemd service plan`, `apply` | The provisioning service: converges the board, then names its network interfaces. |
+
+The intent file is `/etc/dpaa2/topology.toml` unless `--config` names another.
+`--format json` writes one JSON document instead of tables; `--explain <CODE>`
+says what an error code means. Checking an intent file:
+
+```console
+$ dpaa2ctl intent check --config topology.toml
+file: topology.toml
+valid: yes
+```
+
 ## Workspace
 
 | Crate | Role |
@@ -88,8 +81,8 @@ vocabulary, its derived quantities, and its refusals are
 | `dpaa2-mc` | Southbound adapter over `restool` and the kernel primitives; owns all policy. |
 | `dpaa2-hal` | Typed, policy-free primitives for the kernel interfaces (fsl-mc sysfs today; VFIO, netlink, ioctl portal as they are consumed). |
 | `dpaa2-config` | Northbound `topology.toml` frontend. |
-| `dpaa2-tools` | The engine library: the imperative shell and stable-naming stage. |
-| `dpaa2-cli` | The `dpaa2ctl` binary: the command tree and its reports. |
+| `dpaa2-tools` | The engine library: the imperative shell that drives convergence, and the stable-naming stage. |
+| `dpaa2-cli` | Owns the `dpaa2ctl` binary: the command tree, the table and JSON views, the mapping onto the public error catalogue, and color. |
 | `dpaa2-verify` | Model-based-test harness: board suites (`board/`) and offline trace oracles (`intent/`). |
 
 ## Documentation

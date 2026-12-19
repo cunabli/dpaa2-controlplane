@@ -21,10 +21,16 @@ dprc.1 add ──udev poke──▶ dpaa2-provision.service
                          named ethX before network-pre.target
 ```
 
+`dpaa2ctl systemd service apply` reads the intent from `/etc/dpaa2/topology.toml`,
+the default of `--config`, so the unit names no path; `ConditionPathExists=` skips the
+start when that file is absent. `ExecReload` runs the same apply. `dpaa2ctl systemd
+service plan` shows what the service would change on board and host without changing
+anything.
+
 udev does exactly one job here (a one-shot start); it performs **no** provisioning
 work and is never the reconciliation loop.
 
-Both `mc wait-ready` and `systemd service apply` self-limit to 60s; systemd adds `TimeoutStartSec=90`
+Both `mc wait-ready` (`--timeout 60`) and `systemd service apply` (`--deadline 60`) self-limit to 60s; systemd adds `TimeoutStartSec=90`
 as a safety net in case either ever hangs past its own deadline (this unit runs
 `Before=network-pre.target`, so an unbounded hang would stall boot). If the unit
 still fails, `Restart=on-failure` retries it in-boot (5s backoff, capped at 3
