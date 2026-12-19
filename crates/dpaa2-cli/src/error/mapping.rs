@@ -217,6 +217,7 @@ error_codes! {
         PortalAmbiguous { .. } => E0403,
         NotCarried { .. } => E0005,
         Io(_) => E0002,
+        KernelBind { .. } => E0002,
         DpswRefusal(refusal) => from refusal,
         DpseciRefusal(refusal) => from refusal,
         DeadOption(refusal) => from refusal,

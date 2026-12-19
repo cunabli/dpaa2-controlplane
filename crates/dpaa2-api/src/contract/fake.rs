@@ -131,6 +131,8 @@ struct FakeState {
     refuse_link_state: Option<fn() -> Error>,
     /// When set, every [`McControl::dprc_get_connection`] fails with the error this builds.
     refuse_connection: Option<fn() -> Error>,
+    /// When set, every [`KernelControl::vfio_set_override`] fails with the error this builds.
+    refuse_vfio_override: Option<fn() -> Error>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -223,6 +225,7 @@ impl FakeBackend {
                 refuse_observe: None,
                 refuse_link_state: None,
                 refuse_connection: None,
+                refuse_vfio_override: None,
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -362,6 +365,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_connection_refusal(self, error: fn() -> Error) -> Self {
         self.state.borrow_mut().refuse_connection = Some(error);
+        self
+    }
+
+    /// Makes every [`KernelControl::vfio_set_override`] fail with the error `error` builds, so a
+    /// test drives a child handoff that fails (bead dpaa2-controlplane-zkxr.51).
+    #[must_use]
+    pub fn with_vfio_override_refusal(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_vfio_override = Some(error);
         self
     }
 
@@ -1467,6 +1478,9 @@ impl KernelControl for FakeBackend {
     // D6; ADR-0004), so the fake reports an unbound, group-less, override-clear child and accepts
     // the actuations as no-ops, audited so a test asserts a kernel child is never VFIO-grabbed (bead dpaa2-controlplane-dbf.19).
     fn vfio_set_override(&self, dprc: DprcId) -> Result<(), Error> {
+        if let Some(error) = self.state.borrow().refuse_vfio_override {
+            return Err(error());
+        }
         self.state
             .borrow_mut()
             .audit

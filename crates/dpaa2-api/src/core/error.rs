@@ -1,7 +1,10 @@
 //! The shared error type for backend and config operations.
 
+use std::path::PathBuf;
+
 use thiserror::Error;
 
+use crate::core::model::DprcId;
 use crate::core::types::ConstructName;
 use crate::families::{dpio, dpni, dpseci, dpsw, pool_lifecycle};
 use crate::plan::dprc::Attribution;
@@ -92,6 +95,19 @@ pub enum Error {
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// A child container's kernel bind failed at a sysfs path: the system refused the read or
+    /// the write, or the container's device never appeared on the bus, so `path` names the
+    /// device node (bead dpaa2-controlplane-zkxr.51).
+    #[error("binding {dprc} to its driver failed at {}: {source}", path.display())]
+    KernelBind {
+        /// The child container being bound.
+        dprc: DprcId,
+        /// The sysfs path the failed act read or wrote.
+        path: PathBuf,
+        /// The system's reason.
+        source: std::io::Error,
+    },
+
     /// A dpsw create shape the kernel cannot bind, kept typed (nested-cli task 2.3.1; ADR-0014).
     #[error("invalid configuration: {0}")]
     DpswRefusal(dpsw::Refusal),
@@ -129,7 +145,7 @@ pub enum Error {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 16] = [
+pub const ERROR_VARIANTS: [&str; 17] = [
     "Backend",
     "Parse",
     "Config",
@@ -139,6 +155,7 @@ pub const ERROR_VARIANTS: [&str; 16] = [
     "PortalAmbiguous",
     "NotCarried",
     "Io",
+    "KernelBind",
     "DpswRefusal",
     "DpseciRefusal",
     "DeadOption",
@@ -164,6 +181,7 @@ impl Error {
             Self::PortalAmbiguous { .. } => "PortalAmbiguous",
             Self::NotCarried { .. } => "NotCarried",
             Self::Io(_) => "Io",
+            Self::KernelBind { .. } => "KernelBind",
             Self::DpswRefusal(_) => "DpswRefusal",
             Self::DpseciRefusal(_) => "DpseciRefusal",
             Self::DeadOption(_) => "DeadOption",

@@ -69,6 +69,7 @@ impl From<&Error> for Reason {
             Error::ShrinkBelowDraw(refusal) => Self::of(code, refusal),
             Error::SwitchPortOverflow(overflow) => Self::of(code, overflow),
             Error::DeadOption(refusal) => Self::of(code, refusal),
+            Error::KernelBind { .. } => Self::of(code, error),
             _ => Self::new(code, error),
         };
         match error {

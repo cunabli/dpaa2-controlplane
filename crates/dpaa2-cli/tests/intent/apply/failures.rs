@@ -4,6 +4,7 @@
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::DprcId;
 use dpaa2_cli::error::exit::Exit;
 
 use super::super::plan::wiring::{SHARED_UPLINK, unreadable_demux};
@@ -67,6 +68,30 @@ fn a_rollback_names_what_it_undid_and_what_remains() {
     assert_eq!(document["undone"].as_array().unwrap().len(), 3);
     assert_eq!(document["undone"][0]["action"], "bind");
     assert_eq!(document["remains"][0]["state"], "clean-on-reboot");
+}
+
+/// A child handoff whose device never appeared on the bus: the rollback names the failed bind,
+/// its container and the path, in the system's words (bead dpaa2-controlplane-zkxr.51).
+#[test]
+fn a_failed_child_bind_names_the_act_and_the_path() {
+    let board = Kept::new(fresh().with_vfio_override_refusal(|| Error::KernelBind {
+        dprc: DprcId::new(2),
+        path: "/sys/bus/fsl-mc/devices/dprc.2".into(),
+        source: std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "the device did not appear within 5 seconds",
+        ),
+    }));
+    let (code, _, stderr) = apply(&board, "table", WITH_ROUTER, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    assert!(
+        stderr.starts_with(
+            "error[E0501]: run-rolled-back: binding dprc.2 to its driver failed at \
+             /sys/bus/fsl-mc/devices/dprc.2: the device did not appear within 5 seconds\n  \
+             object: dprc.2\n"
+        ),
+        "{stderr}"
+    );
 }
 
 #[test]

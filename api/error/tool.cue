@@ -19,6 +19,7 @@ E0001: {
 E0002: {
 	name:    "host-io"
 	summary: "A read or a write on the host failed."
+	detail:  "binding {dprc} to its driver failed at {path}: {reason}"
 	explanation: """
 		The operating system refused or could not finish a read or a write
 		the tool asked for, on a file, a device node or a directory under

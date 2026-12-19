@@ -457,6 +457,12 @@ fn run_samples() -> Vec<RunSample> {
         reason: "opening /dev/dprc.1 failed: Permission denied".to_owned(),
     };
     out.push(sample(BOARD_NOT_ACCESSIBLE, &refused));
+    let bind = Error::KernelBind {
+        dprc: DprcId::new(2),
+        path: "/sys/bus/fsl-mc/devices/dprc.2/driver_override".into(),
+        source: std::io::Error::from_raw_os_error(2),
+    };
+    out.push(sample(bind.code(), &bind));
     out.extend(wrapped_samples());
     out.extend(disruption_samples());
     out
@@ -579,9 +585,9 @@ fn every_run_refusal_detail_names_only_its_slots_in_plain_words() {
         codes.insert(code.to_string());
     }
     let expected = [
-        "E0005", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201", "E0202", "E0203", "E0204",
-        "E0300", "E0301", "E0410", "E0411", "E0413", "E0414", "E0415", "E0416", "E0503", "E0504",
-        "E0505",
+        "E0002", "E0005", "E0139", "E0142", "E0146", "E0147", "E0200", "E0201", "E0202", "E0203",
+        "E0204", "E0300", "E0301", "E0410", "E0411", "E0413", "E0414", "E0415", "E0416", "E0503",
+        "E0504", "E0505",
     ];
     assert_eq!(codes, BTreeSet::from(expected.map(String::from)));
 }
@@ -607,6 +613,8 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "the interface of port 'lan0' is still named eth1",
             "dprc.7 is not held by dprc.1",
             "dpseci.0 could not be read: opening /dev/dprc.1 failed: Permission denied",
+            "binding dprc.2 to its driver failed at /sys/bus/fsl-mc/devices/dprc.2/driver_override: \
+             No such file or directory",
             "reading dprtc attributes is not supported yet",
             "'crypto': the tool cannot create a dpseci yet, and building the rest would leave it \
              out.",

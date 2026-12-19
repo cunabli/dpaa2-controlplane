@@ -2,9 +2,11 @@
 //! refusal's own values (nested-cli task 3.1.2; nested-cli task 3.3).
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
 use dpaa2_api::families::dpni::{DeadOptionRefusal, ObservationDiff};
@@ -59,6 +61,7 @@ displayed!(
     String,
     DpmacId,
     DpniId,
+    DprcId,
     ObjectRef,
     Class,
     Family,
@@ -66,6 +69,25 @@ displayed!(
     u32,
     u16
 );
+
+/// A path is its text.
+impl Slot for PathBuf {
+    fn slot(&self) -> String {
+        self.display().to_string()
+    }
+}
+
+/// An io error is the system's words, without the errno suffix a detail cannot carry.
+impl Slot for std::io::Error {
+    fn slot(&self) -> String {
+        let reason = self.to_string();
+        reason
+            .split(" (os error")
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
 
 /// A link end is its dpni.
 impl Slot for WireEnd {
@@ -340,6 +362,9 @@ enum Refusal {
     ConsumerOverflow { shared_uplink, num_ifs, bound } object "shared uplink '{shared_uplink}'";
     UplinkTenantMismatch { shared_uplink, port, tenant, steered_by }
         object "shared uplink '{shared_uplink}'";
+}
+enum Error {
+    KernelBind { dprc, path, source as reason } object "{dprc}";
 }
 enum AdmissionRefusal {
     Pool { family, draw as needed, headroom as free };

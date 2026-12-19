@@ -19,34 +19,46 @@ pub(crate) const PORTAL_OPEN_ATTEMPTS: u32 = 5;
 pub(crate) const PORTAL_OPEN_BACKOFF: Duration = Duration::from_millis(20);
 
 /// Runs an operation within the shared bound (portal-evidence-hardening D1). The loop
-/// lives in [`Self::run`] alone; an implementation chooses only how it pauses.
+/// lives in [`Self::run_within`] alone; an implementation chooses only how it pauses.
 pub(crate) trait RetryPolicy {
-    /// Waits between two attempts.
-    fn pause(&self);
+    /// Waits `backoff` between two attempts.
+    fn pause(&self, backoff: Duration);
 
     /// Runs `op` until `retryable` rejects its outcome or [`PORTAL_OPEN_ATTEMPTS`]
     /// attempts ran, returning the last outcome and the attempts made.
-    fn run<T>(&self, mut op: impl FnMut() -> T, retryable: impl Fn(&T) -> bool) -> (T, u32) {
+    fn run<T>(&self, op: impl FnMut() -> T, retryable: impl Fn(&T) -> bool) -> (T, u32) {
+        self.run_within(PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF, op, retryable)
+    }
+
+    /// Runs `op` until `retryable` rejects its outcome or `bound` attempts ran, pausing
+    /// `backoff` between two, and returns the last outcome and the attempts made.
+    fn run_within<T>(
+        &self,
+        bound: u32,
+        backoff: Duration,
+        mut op: impl FnMut() -> T,
+        retryable: impl Fn(&T) -> bool,
+    ) -> (T, u32) {
         let mut attempts = 1;
         loop {
             let outcome = op();
-            if attempts == PORTAL_OPEN_ATTEMPTS || !retryable(&outcome) {
+            if attempts >= bound || !retryable(&outcome) {
                 return (outcome, attempts);
             }
-            self.pause();
+            self.pause(backoff);
             attempts += 1;
         }
     }
 }
 
-/// The production pace: [`PORTAL_OPEN_BACKOFF`] between attempts, fixed, as restool's
-/// shim paces them (mc-portal-backend design D9).
+/// The production pace: the caller's backoff between attempts, fixed; [`PORTAL_OPEN_BACKOFF`]
+/// for the portal, as restool's shim paces them (mc-portal-backend design D9).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SharedBounds;
 
 impl RetryPolicy for SharedBounds {
-    fn pause(&self) {
-        std::thread::sleep(PORTAL_OPEN_BACKOFF);
+    fn pause(&self, backoff: Duration) {
+        std::thread::sleep(backoff);
     }
 }
 
@@ -57,7 +69,7 @@ pub(crate) struct NoSleep;
 
 #[cfg(test)]
 impl RetryPolicy for NoSleep {
-    fn pause(&self) {}
+    fn pause(&self, _: Duration) {}
 }
 
 #[cfg(test)]

@@ -205,8 +205,25 @@ impl FslMcSysfs {
     /// # Errors
     /// Propagates the write error verbatim.
     pub fn set_driver_override(&self, dprc: &str, value: &str) -> io::Result<()> {
-        let path = self.devices_root.join(dprc).join("driver_override");
-        std::fs::write(path, value.as_bytes())
+        std::fs::write(self.driver_override_path(dprc), value.as_bytes())
+    }
+
+    /// The device node `<devices_root>/<device>`; it exists once the bus registered the device.
+    #[must_use]
+    pub fn device_path(&self, device: &str) -> PathBuf {
+        self.devices_root.join(device)
+    }
+
+    /// The `driver_override` attribute of `<dprc>`.
+    #[must_use]
+    pub fn driver_override_path(&self, dprc: &str) -> PathBuf {
+        self.device_path(dprc).join("driver_override")
+    }
+
+    /// The `bind` attribute of `<driver>`.
+    #[must_use]
+    pub fn bind_path(&self, driver: &str) -> PathBuf {
+        self.drivers_root.join(driver).join("bind")
     }
 
     /// The current `driver_override` value of `<dprc>`, trimmed; an empty or absent
@@ -231,8 +248,7 @@ impl FslMcSysfs {
     /// # Errors
     /// Propagates the write error verbatim.
     pub fn bind_driver(&self, driver: &str, dprc: &str) -> io::Result<()> {
-        let path = self.drivers_root.join(driver).join("bind");
-        std::fs::write(path, dprc.as_bytes())
+        std::fs::write(self.bind_path(driver), dprc.as_bytes())
     }
 
     /// Writes `dprc` to `<drivers_root>/<driver>/unbind`.

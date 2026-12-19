@@ -8,6 +8,7 @@
 //! (mc-backend spec).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use dpaa2_api::contract::KernelControl;
 use dpaa2_api::core::error::Error;
@@ -16,6 +17,17 @@ use dpaa2_api::families::dpmac::CarrierSource;
 use dpaa2_api::families::dprc;
 use dpaa2_api::families::pool_lifecycle::RawDriver;
 use dpaa2_hal::{ETH_DRIVER, FslMcSysfs};
+
+use crate::retry::{RetryPolicy, SharedBounds};
+
+/// The pause between two looks for a child's device node; the engine polls the kernel bind at
+/// the same pace.
+const DEVICE_NODE_POLL: Duration = Duration::from_millis(250);
+
+/// How many looks a child's device node gets after the rescan: 20 pauses, so 5 seconds. The
+/// kernel registers a child the run just created asynchronously, well within that on the board
+/// (bead dpaa2-controlplane-zkxr.51).
+const DEVICE_NODE_LOOKS: u32 = 21;
 
 /// Reads DPAA2 netdev state from sysfs under a given root container.
 pub struct SysfsKernel {
@@ -134,15 +146,17 @@ impl KernelControl for SysfsKernel {
     // transition (DPRC-I7).
 
     fn vfio_set_override(&self, dprc: DprcId) -> Result<(), Error> {
-        self.bus
-            .set_driver_override(&dprc.to_string(), dprc::VFIO_FSL_MC_DRIVER)
-            .map_err(Error::Io)
+        set_vfio_override(&self.bus, dprc, &SharedBounds)
     }
 
     fn vfio_bind(&self, dprc: DprcId) -> Result<(), Error> {
         self.bus
             .bind_driver(dprc::VFIO_FSL_MC_DRIVER, &dprc.to_string())
-            .map_err(Error::Io)
+            .map_err(|source| Error::KernelBind {
+                dprc,
+                path: self.bus.bind_path(dprc::VFIO_FSL_MC_DRIVER),
+                source,
+            })
     }
 
     /// Writes `driver_override = fsl_mc_dprc` on the child dprc, then binds it to that driver —
@@ -220,6 +234,49 @@ impl KernelControl for SysfsKernel {
     }
 }
 
+/// Writes the `vfio-fsl-mc` override once the child's device node is on the bus. The kernel
+/// registers a child the run just created asynchronously, so an absent node gets a bus rescan and
+/// a bounded wait under `policy`; a node that never appears fails naming its path, and a failed
+/// write names the override's (bead dpaa2-controlplane-zkxr.51).
+fn set_vfio_override(
+    bus: &FslMcSysfs,
+    dprc: DprcId,
+    policy: &impl RetryPolicy,
+) -> Result<(), Error> {
+    let name = dprc.to_string();
+    let node = bus.device_path(&name);
+    if !node.exists() {
+        // A nudge only: the kernel's own scan may still register the node, so the wait decides.
+        let _ = bus.rescan();
+        let (present, looks) = policy.run_within(
+            DEVICE_NODE_LOOKS,
+            DEVICE_NODE_POLL,
+            || node.exists(),
+            |present| !present,
+        );
+        if !present {
+            let waited = DEVICE_NODE_POLL * (looks - 1);
+            return Err(Error::KernelBind {
+                dprc,
+                path: node,
+                source: std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "the device did not appear within {} seconds",
+                        waited.as_secs()
+                    ),
+                ),
+            });
+        }
+    }
+    bus.set_driver_override(&name, dprc::VFIO_FSL_MC_DRIVER)
+        .map_err(|source| Error::KernelBind {
+            dprc,
+            path: bus.driver_override_path(&name),
+            source,
+        })
+}
+
 /// Maps a `fsl_mc_dprc` bind write's outcome: `ENODEV` (os error 19) is the lost race against the
 /// post-`sync` bus scan — deferral, the next ensure pass re-kicks — so it reads as success; every
 /// other error propagates (V-DPSW-5 rev 4, bead dpaa2-controlplane-dbf.19).
@@ -255,9 +312,12 @@ mod tests {
             std::fs::create_dir_all(devices.join("dprc.2")).unwrap();
             std::fs::create_dir_all(drivers.join(VFIO_FSL_MC_DRIVER)).unwrap();
             std::fs::create_dir_all(base.join("iommu_groups/11")).unwrap();
-            let kernel = SysfsKernel::new("dprc.1")
-                .with_devices_root(&devices)
-                .with_drivers_root(&drivers);
+            let kernel = SysfsKernel {
+                bus: FslMcSysfs::new("dprc.1")
+                    .with_devices_root(&devices)
+                    .with_drivers_root(&drivers)
+                    .with_bus_root(&base),
+            };
             Self {
                 base,
                 devices,
@@ -586,5 +646,105 @@ mod tests {
             tolerate_unscanned_dprc(Err(std::io::Error::from_raw_os_error(13))),
             Err(Error::Io(_))
         ));
+    }
+    /// A test pace that counts its pauses and, when given a device node, registers it at the
+    /// first pause, as the kernel's scan does after the rescan.
+    struct Looks {
+        appears: Option<PathBuf>,
+        pauses: std::cell::Cell<u32>,
+    }
+
+    impl Looks {
+        fn new(appears: Option<PathBuf>) -> Self {
+            Self {
+                appears,
+                pauses: std::cell::Cell::new(0),
+            }
+        }
+    }
+
+    impl RetryPolicy for Looks {
+        fn pause(&self, backoff: Duration) {
+            assert_eq!(backoff, DEVICE_NODE_POLL);
+            self.pauses.set(self.pauses.get() + 1);
+            if let Some(node) = &self.appears {
+                std::fs::create_dir_all(node).unwrap();
+            }
+        }
+    }
+
+    /// A child the run just created whose node the bus has not registered yet: the override
+    /// rescans, waits for the node, then writes as it would on a present node (bead
+    /// dpaa2-controlplane-zkxr.51).
+    #[test]
+    fn vfio_override_rescans_and_waits_for_an_unregistered_child() {
+        let fx = Fixture::new("override-late-node");
+        let node = fx.devices.join("dprc.9");
+        let looks = Looks::new(Some(node.clone()));
+
+        set_vfio_override(&fx.kernel.bus, DprcId::new(9), &looks).expect("override");
+
+        assert_eq!(
+            std::fs::read_to_string(fx.base.join("rescan")).unwrap(),
+            "1"
+        );
+        assert_eq!(looks.pauses.get(), 1);
+        assert_eq!(
+            std::fs::read_to_string(node.join("driver_override")).unwrap(),
+            VFIO_FSL_MC_DRIVER
+        );
+    }
+
+    /// A present node is written at once: no rescan, no wait.
+    #[test]
+    fn vfio_override_on_a_present_node_neither_rescans_nor_waits() {
+        let fx = Fixture::new("override-present-node");
+        let looks = Looks::new(None);
+
+        set_vfio_override(&fx.kernel.bus, DprcId::new(2), &looks).expect("override");
+
+        assert!(!fx.base.join("rescan").exists());
+        assert_eq!(looks.pauses.get(), 0);
+    }
+
+    /// A node that never appears fails after the bounded looks, naming the node's path, never a
+    /// bare io error and never an override write.
+    #[test]
+    fn vfio_override_names_the_node_that_never_appeared() {
+        let fx = Fixture::new("override-no-node");
+        let looks = Looks::new(None);
+
+        let error = set_vfio_override(&fx.kernel.bus, DprcId::new(9), &looks).unwrap_err();
+
+        assert_eq!(looks.pauses.get(), DEVICE_NODE_LOOKS - 1);
+        let Error::KernelBind { dprc, path, source } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(*dprc, DprcId::new(9));
+        assert_eq!(*path, fx.devices.join("dprc.9"));
+        assert_eq!(source.kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "binding dprc.9 to its driver failed at {}: the device did not appear within 5 \
+                 seconds",
+                path.display()
+            )
+        );
+    }
+
+    /// A failed bind write names the driver's `bind` attribute it wrote.
+    #[test]
+    fn vfio_bind_names_the_attribute_it_failed_to_write() {
+        let fx = Fixture::new("bind-no-driver");
+        std::fs::remove_dir_all(fx.drivers.join(VFIO_FSL_MC_DRIVER)).unwrap();
+
+        let error = fx.kernel.vfio_bind(DprcId::new(2)).unwrap_err();
+
+        assert!(
+            matches!(&error, Error::KernelBind { path, .. }
+                if *path == fx.drivers.join(VFIO_FSL_MC_DRIVER).join("bind")),
+            "{error:?}"
+        );
     }
 }
