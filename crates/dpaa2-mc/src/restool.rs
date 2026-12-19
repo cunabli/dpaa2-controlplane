@@ -1283,7 +1283,7 @@ pub(crate) fn map_dpmac_eth_if(token: &str) -> EthIf {
 /// `Known(0)`, never absent. Any deviation — short, over, reordered, or an unknown name —
 /// is a typed [`CounterReadout::VersionSignal`] carrying expected-vs-got and every rendered
 /// row marked by vocabulary membership, then each vocabulary row that did not come as
-/// [`CounterRead::NotRead`] (`dpmac.qnt` `classifyCounters`), never a parse
+/// [`CounterRead::NotRead`] (`dpmac_lifecycle.qnt` `classifyCounters`), never a parse
 /// error and never a zero-fill: restool silently skips refused counters, so the row set is
 /// the only honest signal (`docs/baseline/dpmac.md` "Silent-failure notes"). A match carries
 /// each verbatim restool row name beside its value, so the display labels rows by name rather
@@ -5030,7 +5030,7 @@ mod tests {
         assert!(matches!(mc.read(&other), Err(Error::NotCarried { .. })));
     }
 
-    // ---- DPMAC-I7: a deviating counter row set keeps its rows (dpmac.qnt readoutKeepsRows) ----
+    // ---- DPMAC-I7: a deviating counter row set keeps its rows (dpmac_lifecycle.qnt readoutKeepsRows) ----
 
     /// The vocabulary rows rendered in `names` order, each valued at its position.
     fn rendered(names: &[&str]) -> Vec<(String, u64)> {
