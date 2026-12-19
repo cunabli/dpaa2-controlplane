@@ -17,6 +17,7 @@ use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, M
 use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::dpseci;
+use dpaa2_api::families::dpsw::{IfLinkState, ObservedOpts};
 use dpaa2_api::families::pool_lifecycle::{PoolMembership, RawDriver};
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::PruneBucket;
@@ -1003,20 +1004,37 @@ impl ObjectOptions {
         )
     }
 
+    /// A dpsw's options, in the observation's order.
+    #[must_use]
+    pub fn dpsw(observed: &ObservedOpts) -> Self {
+        Self::of(
+            observed.named().iter().map(|flag| flag.name()),
+            observed.escapes().iter().map(|escape| escape.raw_value()),
+        )
+    }
+
     /// The `named` options, from the library's variant names, then the `raw` bits.
     fn of(named: impl Iterator<Item = &'static str>, raw: impl Iterator<Item = u32>) -> Self {
-        let named = named.map(|name| {
-            let mut word = String::new();
-            for (place, letter) in name.chars().enumerate() {
-                if letter.is_ascii_uppercase() && place > 0 {
-                    word.push('_');
-                }
-                word.push(letter.to_ascii_lowercase());
-            }
-            word
-        });
-        Self(named.chain(raw.map(|bits| format!("{bits:#x}"))).collect())
+        Self(
+            named
+                .map(snake_case)
+                .chain(raw.map(|bits| format!("{bits:#x}")))
+                .collect(),
+        )
     }
+}
+
+/// A library variant name, such as `PerFdb`, in lower snake case, such as `per_fdb`.
+#[must_use]
+pub fn snake_case(variant: &str) -> String {
+    let mut word = String::new();
+    for (place, letter) in variant.chars().enumerate() {
+        if letter.is_ascii_uppercase() && place > 0 {
+            word.push('_');
+        }
+        word.push(letter.to_ascii_lowercase());
+    }
+    word
 }
 
 impl Value for ObjectOptions {
@@ -1032,6 +1050,57 @@ impl Value for ObjectOptions {
 impl serde::Serialize for ObjectOptions {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(&self.0)
+    }
+}
+
+/// The link state of a switch interface, as the library types it.
+///
+/// `switch-link = "up" / "down" / "n/a"`
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SwitchLink(pub IfLinkState);
+
+impl Value for SwitchLink {
+    fn cell(&self) -> String {
+        match self.0 {
+            IfLinkState::Up => "up",
+            IfLinkState::Down => "down",
+            IfLinkState::NotApplicable => "n/a",
+        }
+        .to_owned()
+    }
+
+    fn tone(&self) -> Tone {
+        match self.0 {
+            IfLinkState::Up => Tone::Good,
+            IfLinkState::Down => Tone::Bad,
+            IfLinkState::NotApplicable => Tone::Plain,
+        }
+    }
+}
+
+impl serde::Serialize for SwitchLink {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.cell())
+    }
+}
+
+/// Whether a switch interface drops frames past a threshold; in JSON its three parts, the
+/// units in lower case.
+///
+/// `taildrop = "enabled" / "disabled"`
+#[derive(serde::Serialize, Clone, PartialEq, Eq, Debug)]
+pub struct Taildrop {
+    /// Whether taildrop is on.
+    pub enabled: bool,
+    /// The threshold, in `units`.
+    pub threshold: u32,
+    /// The units of the threshold, in lower case.
+    pub units: String,
+}
+
+impl Value for Taildrop {
+    fn cell(&self) -> String {
+        if self.enabled { "enabled" } else { "disabled" }.to_owned()
     }
 }
 
@@ -1427,6 +1496,7 @@ mod tests {
     use dpaa2_api::families::dpni::{DpniOpt, LinkState, OptionMask, RawEscape};
     use dpaa2_api::families::dprc::{ContainerState, Options, VfioBind};
     use dpaa2_api::families::dpseci;
+    use dpaa2_api::families::dpsw::IfLinkState;
     use dpaa2_api::families::pool_lifecycle::PoolMembership;
 
     use super::{
@@ -1435,8 +1505,8 @@ mod tests {
         DpmacLinkType, DprcState, Driver, EthernetInterface, FilePath, FirmwareVersion, FreeText,
         Headline, HeldObject, Input, Inputs, InterfaceName, Label, Link, MacAddress, Maybe,
         ObjectName, ObjectOptions, PortArbitration, PortMacRelation, PortState, Priorities,
-        PruneKind, Reading, RemainingState, Scope, Source, SourceKind, TenantHeading, Verdict,
-        qualify_on_clash,
+        PruneKind, Reading, RemainingState, Scope, Source, SourceKind, SwitchLink, Taildrop,
+        TenantHeading, Verdict, qualify_on_clash,
     };
     use crate::report::Value;
 
@@ -1493,6 +1563,22 @@ mod tests {
         let driver = Driver("fsl_dpaa2_eth".into());
         assert_eq!(driver.cell(), "fsl_dpaa2_eth");
         assert_eq!(json(&driver), "fsl_dpaa2_eth");
+    }
+
+    #[test]
+    fn a_switch_reading_is_its_word() {
+        assert_eq!(SwitchLink(IfLinkState::Down).cell(), "down");
+        assert_eq!(json(&SwitchLink(IfLinkState::Down)), "down");
+        let disabled = Taildrop {
+            enabled: false,
+            threshold: 0,
+            units: "frames".to_owned(),
+        };
+        assert_eq!(disabled.cell(), "disabled");
+        assert_eq!(
+            json(&disabled),
+            serde_json::json!({"enabled": false, "threshold": 0, "units": "frames"})
+        );
     }
 
     #[test]

@@ -1,0 +1,27 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+id: dpsw.3
+container: dprc.1
+label: -
+plugged: yes
+num_ifs: 2
+max_vlans: 16
+max_fdbs: 8
+max_fdb_entries: 1024
+fdb_aging_time: 300
+max_fdb_mc_groups: 32
+component_type: c_vlan
+flooding_cfg: per_fdb
+broadcast_cfg: per_fdb
+mem_size: 4096
+options: ctrl_if_dis,0x200
+interfaces: 2
+  INTERFACE  ENDPOINT  LINK  TAILDROP  TAILDROP_THRESHOLD  TAILDROP_UNITS  MAX_FRAME_LENGTH
+  dpsw.3.0   dpni.11   up    enabled   100                 buffers         1522
+  dpsw.3.1   -         n/a   unknown   unknown             unknown         1522
+counters: 2
+  INTERFACE  COUNTER    VALUE
+  dpsw.3.0   tx_frames  42
+  dpsw.3.0   rx_frames  unknown
