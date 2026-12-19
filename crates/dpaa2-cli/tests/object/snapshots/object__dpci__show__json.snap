@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stdout
+---
+{
+  "kind": "dpci",
+  "schema_version": 1,
+  "family": "dpci",
+  "id": "dpci.0",
+  "container": "dprc.1",
+  "label": null,
+  "plugged": false,
+  "num_priorities": 2,
+  "connection": "connected",
+  "peer": "dpci.1",
+  "peer_num_priorities": 2,
+  "link": "up"
+}

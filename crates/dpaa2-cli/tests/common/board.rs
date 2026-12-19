@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{
-    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion,
+    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion, Probe,
+    Readback, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -306,6 +307,12 @@ impl KernelControl for Shared {
     }
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
         self.0.unbind_current(object)
+    }
+}
+
+impl WireRead for Shared {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        self.0.read(probe)
     }
 }
 

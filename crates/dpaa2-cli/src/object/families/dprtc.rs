@@ -1,10 +1,15 @@
-//! `dpaa2ctl object dprtc`: the real-time clocks of the board (nested-cli task 5.1).
+//! `dpaa2ctl object dprtc`: the real-time clocks of the board (nested-cli task 5.1;
+//! nested-cli task 5.8).
 
-use dpaa2_api::contract::McControl;
+use std::path::Path;
+
+use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::family::Family;
 
-use super::super::verbs::{List, ListArguments, ObjectList};
+use super::super::identity::{self, Identity};
+use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
 use crate::error::report::Failure;
+use crate::report::cell::{ApiVersion, Label, Maybe};
 
 /// The family this module reads.
 pub(crate) const FAMILY: Family = Family::Dprtc;
@@ -18,5 +23,60 @@ impl List for Objects {
 
     fn list<M: McControl>(mc: &M, arguments: &ListArguments) -> Result<ObjectList, Failure> {
         Ok(ObjectList::read(mc, FAMILY, arguments)?)
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub(crate) struct ShowArguments {
+    /// The real-time clock to show.
+    #[arg(
+        value_name = "OBJECT",
+        value_parser = identity::of(FAMILY),
+        help = "The real-time clock to show, written dprtc.N"
+    )]
+    object: Identity,
+}
+
+crate::report::report! {
+    /// One real-time clock: where it is held, its label, whether it is plugged and its API
+    /// version; `unknown` where the board reports no version.
+    show RealTimeClock("dprtc", 1) {
+        #[serde(flatten)]
+        id: Identity,
+        container: String,
+        label: Maybe<Label>,
+        plugged: bool,
+        version: Option<ApiVersion>,
+    }
+}
+
+impl Show for Objects {
+    type Arguments = ShowArguments;
+    type Report = RealTimeClock;
+
+    fn show<M: McControl + WireRead, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        arguments: &ShowArguments,
+        root: &str,
+        _config: &Path,
+    ) -> Result<RealTimeClock, Failure> {
+        let id = arguments.object;
+        let (holder, row) = verbs::held(mc, id, root)?;
+        let Readback::DprtcAttributes(attributes) =
+            mc.read(&Probe::DprtcAttributes { dprtc: id.object })?
+        else {
+            return Err(verbs::another_probe());
+        };
+        let label = row.label.as_str();
+        Ok(RealTimeClock {
+            id,
+            container: verbs::container_text(holder, root),
+            label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
+            plugged: row.plugged,
+            version: attributes
+                .version
+                .map(|(major, minor)| ApiVersion { major, minor }),
+        })
     }
 }

@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::process::ExitCode;
 
 use clap::ValueEnum;
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
 use dpaa2_tools::link::{SystemUdev, Udev};
@@ -46,7 +46,7 @@ pub trait BoardVisitor {
     ///
     /// # Errors
     /// Propagates a backend read or dispatch error.
-    fn visit<M: McControl + CaptureSource, K: KernelControl>(
+    fn visit<M: McControl + WireRead + CaptureSource, K: KernelControl>(
         self,
         mc: M,
         kernel: K,

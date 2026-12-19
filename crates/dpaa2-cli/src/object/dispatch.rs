@@ -69,7 +69,7 @@ pub(crate) mod show {
     use std::path::Path;
     use std::process::ExitCode;
 
-    use dpaa2_api::contract::{KernelControl, McControl};
+    use dpaa2_api::contract::{KernelControl, McControl, WireRead};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
     use dpaa2_trace::CaptureSource;
@@ -111,7 +111,7 @@ pub(crate) mod show {
     }
 
     impl<F: Show> BoardVisitor for Reading<'_, F> {
-        fn visit<M: McControl + CaptureSource, K: KernelControl>(
+        fn visit<M: McControl + WireRead + CaptureSource, K: KernelControl>(
             self,
             mc: M,
             kernel: K,

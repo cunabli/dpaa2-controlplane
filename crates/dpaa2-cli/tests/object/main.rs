@@ -30,3 +30,6 @@ mod pools;
 #[path = "families/lists.rs"]
 mod lists;
 mod table;
+// Every family read over the wire, one file for the four.
+#[path = "families/wire_reads.rs"]
+mod wire_reads;

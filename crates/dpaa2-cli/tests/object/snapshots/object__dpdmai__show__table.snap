@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_reads.rs
+expression: stdout
+---
+id: dpdmai.0
+container: dprc.1
+label: dma0
+plugged: yes
+num_priorities: 2
+num_queues: 4
+options: 0x1
