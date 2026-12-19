@@ -15,8 +15,8 @@ restructure the crate.
 
 The library exposes reads for every family through two seams: `McControl`
 (observe, inventory, per-family observations) and `WireRead` (one family's
-read per probe, including the attribute reads of dpci, dpaiop, dpdcei,
-dpdmai and dprtc). A backend that cannot carry a probe answers
+read per probe, including the attribute reads of dpci, dpdcei, dpdmai and
+dprtc; dpaiop and dpdbg have no probe). A backend that cannot carry a probe answers
 `Error::NotCarried`.
 
 Constraints, from the rulings on epic `dpaa2-controlplane-zkxr`:
@@ -404,13 +404,23 @@ Committed board suite scripts are records of what ran and are not edited.
 
 ## Open Questions
 
-- Which family reads the kernel permits from userspace on the board for
-  dpci, dpaiop, dpdcei, dpdmai and dprtc. A `show` that proves unreachable
-  is left out and recorded as a gap, never stubbed.
-- Whether a DPNI statistics read is exposed above the hardware layer. If
-  not, `object dpni show` carries no counters in this change and the gap is
-  recorded.
-- The file form of `--trace`: it follows the journal emission that
-  `trace-consolidation` (roadmap row 18) settles; task 2.5 states the
-  dependency when it starts.
-- The `TERM` value of the board's serial login.
+Each question carries its answer.
+
+- Which family reads reach the board for the tier-C families. dpci,
+  dpdcei, dpdmai and dprtc have a `WireRead` probe, so each has `show`.
+  dpaiop and dpdbg have no probe: both are list-only, and no `show` is
+  stubbed.
+- Whether a DPNI statistics read is exposed above the hardware layer. It
+  is not: the statistics read exists only in `dpaa2-hal`. `object dpni
+  show` carries no counters in this change; the gap is owed to the
+  follow-up change (bead `dpaa2-controlplane-flx` records it).
+- The file form of `--trace`. It is a JSON document in the CLI's
+  snake_case (kind `trace`, `schema_version`, an `attempts` list, each
+  attempt with its seq, family, verb, provenance, command and outcome,
+  frames as lowercase hex), written by an exporter in `dpaa2-trace` behind
+  a cargo feature and attached to the portal backend's capture log
+  (ADR-0027, D11). It holds every portal frame of the invocation; the
+  harness's journal witness keeps its own form.
+- The `TERM` value of the board's serial login. The USB serial console
+  reads `vt220`, so `--color auto` prints no color there; an ssh login
+  reads `xterm-256color` and gets color.

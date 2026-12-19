@@ -50,5 +50,5 @@
 ## 6. Close-out
 
 - [x] 6.1 Reword every operator-visible string the literal scan reports, across all crates, text only; update the assertions that match them in the same commit; flip both scans to enforcing
-- [ ] 6.2 Bring the docs up to date: README usage, the crate list in `CLAUDE.md` and README, the roadmap row status, the packaging README; record the verified answers to the design's open questions
+- [x] 6.2 Bring the docs up to date: README usage, the crate list in `CLAUDE.md` and README, the roadmap row status, the packaging README; record the verified answers to the design's open questions
 - [ ] 6.3 Run the epic review for the change and resolve its findings as child tasks before archive
