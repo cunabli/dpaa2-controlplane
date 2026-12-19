@@ -278,7 +278,8 @@ pub const fn counter_vocabulary(fw: FirmwareVersion) -> &'static [Counter] {
     }
 }
 
-/// A counter read — `Known(value)` or `NotInVocabulary` (`dpmac.qnt` `type CounterRead`).
+/// A counter read — `Known(value)`, `NotInVocabulary` or `NotRead` (`dpmac.qnt` `type
+/// CounterRead`).
 /// These are distinct constructors: a present-but-zero counter is `Known(0)`, an absent
 /// counter is `NotInVocabulary`, so **absence ≠ zero is unrepresentable** (DPMAC-I7;
 /// `docs/baseline/dpmac.md` "Silent-failure notes": restool prints whatever succeeds and
@@ -290,6 +291,9 @@ pub enum CounterRead {
     Known(u64),
     /// The counter is outside the firmware's vocabulary — distinct from `Known(0)`.
     NotInVocabulary,
+    /// An expected row the firmware did not answer — distinct from `NotInVocabulary` and
+    /// from `Known(0)`. Only a deviating readout carries it; [`read_counter`] never yields it.
+    NotRead,
 }
 
 /// Reads a counter against a firmware version's vocabulary — the `dpmac.qnt` `readCounter`,
@@ -347,14 +351,32 @@ pub enum CounterReadout {
     /// labels each row by its own name rather than a positional guess (dpmac-hardening design D2).
     Vocabulary(Vec<(String, CounterRead)>),
     /// The rendered row set deviated from the vocabulary (short, over, reordered, or an
-    /// unknown name) — a firmware-version signal carrying the expected and observed row
-    /// counts, never a parse error and never a zero-fill (dpmac-typestate design D4).
+    /// unknown name) — a firmware-version signal, never a parse error and never a zero-fill
+    /// (dpmac-typestate design D4). It keeps every rendered row in render order, each marked
+    /// by whether the vocabulary names it, then each vocabulary row that did not come, read
+    /// [`CounterRead::NotRead`] (`dpmac.qnt` `VersionSignal`, `readoutKeepsRows`).
     VersionSignal {
         /// The pinned firmware's vocabulary row count.
         expected: usize,
         /// The rendered row count actually observed.
         got: usize,
+        /// The rendered rows, then the vocabulary rows that did not come.
+        rows: Vec<CounterRow>,
     },
+}
+
+/// One row of a deviating counter readout (`dpmac.qnt` `type CounterRow`): the board's name
+/// for it, its value, and whether the firmware vocabulary names it. A rendered row reads
+/// [`CounterRead::Known`]; a vocabulary row the board did not render reads
+/// [`CounterRead::NotRead`], never `NotInVocabulary` or `Known(0)` (DPMAC-I7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CounterRow {
+    /// The board's name for the row.
+    pub counter: String,
+    /// The value read, or `NotRead` for a vocabulary row that did not come.
+    pub value: CounterRead,
+    /// Whether the firmware vocabulary names the row.
+    pub expected: bool,
 }
 
 /// The reference board's 10.39 counter row count — how many verbatim rows restool renders

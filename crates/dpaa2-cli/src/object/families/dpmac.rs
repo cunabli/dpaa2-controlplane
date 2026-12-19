@@ -17,6 +17,7 @@ use crate::configuration;
 use crate::error::mapping::OBJECT_NOT_FOUND;
 use crate::error::refusal::ObjectNotFound;
 use crate::error::report::{ErrorReport, Failure, Reason};
+use crate::report::Value;
 use crate::report::cell::{
     Carrier, DpmacLinkType, EthernetInterface, Label, MacAddress, Maybe, PortArbitration,
     PortMacRelation,
@@ -59,9 +60,17 @@ crate::report::report! {
         counter: String,
         value: Option<u64>,
     }
+    /// One counter of rows that do not match the firmware's, under the board's own name for
+    /// it, marked by whether the firmware lists it; `unknown` for a listed row that did not
+    /// come.
+    record MarkedCounter {
+        counter: String,
+        value: Option<u64>,
+        expected: bool,
+    }
     /// One MAC port: its attributes, who owns it, its peer, the MAC relation, the carrier and
-    /// the counters; `unknown` where the board's counter rows do not match its firmware's, `-`
-    /// where nothing applies.
+    /// the counters, each marked by whether the firmware lists it where the board's counter
+    /// rows do not match its firmware's; `-` where nothing applies.
     show Port("dpmac", 1) {
         #[serde(flatten)]
         id: Identity,
@@ -75,7 +84,43 @@ crate::report::report! {
         mac_relation: Maybe<PortMacRelation>,
         carrier: Carrier,
         counter_rows: CounterRows,
-        counters: Option<Vec<Counter>>,
+        counters: Counters,
+    }
+}
+
+/// The counters of a port: as its firmware lists them, or, where the rows do not match, every
+/// row read then every listed row that did not come, each marked by whether the firmware
+/// lists it.
+#[derive(serde::Serialize, Debug)]
+#[serde(untagged)]
+pub enum Counters {
+    /// The rows match the firmware's.
+    Listed(Vec<Counter>),
+    /// The rows do not match the firmware's.
+    Marked(Vec<MarkedCounter>),
+}
+
+impl Value for Counters {
+    fn cell(&self) -> String {
+        match self {
+            Self::Listed(rows) => rows.cell(),
+            Self::Marked(rows) => rows.cell(),
+        }
+    }
+
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
+        match self {
+            Self::Listed(rows) => rows.show(key, depth, color, out),
+            Self::Marked(rows) => rows.show(key, depth, color, out),
+        }
+    }
+}
+
+/// A counter's value; `None` for one the firmware did not answer.
+const fn value_of(read: CounterRead) -> Option<u64> {
+    match read {
+        CounterRead::Known(value) => Some(value),
+        CounterRead::NotInVocabulary | CounterRead::NotRead => None,
     }
 }
 
@@ -144,24 +189,33 @@ impl Show for Objects {
                     read: rows.len(),
                     expected: rows.len(),
                 },
-                Some(
+                Counters::Listed(
                     rows.into_iter()
                         .map(|(counter, read)| Counter {
                             counter,
-                            value: match read {
-                                CounterRead::Known(value) => Some(value),
-                                CounterRead::NotInVocabulary => None,
-                            },
+                            value: value_of(read),
                         })
                         .collect(),
                 ),
             ),
-            CounterReadout::VersionSignal { expected, got } => (
+            CounterReadout::VersionSignal {
+                expected,
+                got,
+                rows,
+            } => (
                 CounterRows {
                     read: got,
                     expected,
                 },
-                None,
+                Counters::Marked(
+                    rows.into_iter()
+                        .map(|row| MarkedCounter {
+                            counter: row.counter,
+                            value: value_of(row.value),
+                            expected: row.expected,
+                        })
+                        .collect(),
+                ),
             ),
         };
         let label = row.label.as_str();

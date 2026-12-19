@@ -355,6 +355,9 @@ proptest! {
             CounterRead::NotInVocabulary => {
                 prop_assert!(!in_vocab, "a NotInVocabulary read is outside the vocabulary");
             }
+            CounterRead::NotRead => {
+                prop_assert!(false, "read_counter never yields NotRead");
+            }
         }
         if !in_vocab {
             prop_assert_ne!(

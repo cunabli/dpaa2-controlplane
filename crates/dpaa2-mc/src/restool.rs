@@ -28,7 +28,9 @@ use dpaa2_api::families::dpdmux::{
     DpdmuxCfg, DpdmuxOpt, Method, ObservedOpts as DpdmuxOpts, RawEscape as DpdmuxRawEscape,
 };
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
-use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, DpmacObservation, EthIf};
+use dpaa2_api::families::dpmac::{
+    CounterRead, CounterReadout, CounterRow, DpmacObservation, EthIf,
+};
 use dpaa2_api::families::dpni::{
     DpniCfg, DpniObservation, DpniOpt, FsEntries, LinkState, MacFilterEntries, NumCeetmCh, NumCgs,
     NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
@@ -1279,7 +1281,9 @@ pub(crate) fn map_dpmac_eth_if(token: &str) -> EthIf {
 /// dpmac-typestate design D4). An exact sequence match (count and names, in render order)
 /// reads each row as a [`CounterRead::Known`] value — a present-but-zero counter is
 /// `Known(0)`, never absent. Any deviation — short, over, reordered, or an unknown name —
-/// is a typed [`CounterReadout::VersionSignal`] carrying expected-vs-got, never a parse
+/// is a typed [`CounterReadout::VersionSignal`] carrying expected-vs-got and every rendered
+/// row marked by vocabulary membership, then each vocabulary row that did not come as
+/// [`CounterRead::NotRead`] (`dpmac.qnt` `classifyCounters`), never a parse
 /// error and never a zero-fill: restool silently skips refused counters, so the row set is
 /// the only honest signal (`docs/baseline/dpmac.md` "Silent-failure notes"). A match carries
 /// each verbatim restool row name beside its value, so the display labels rows by name rather
@@ -1297,9 +1301,24 @@ pub(crate) fn classify_dpmac_counters(rows: &[(String, u64)]) -> CounterReadout 
                 .collect(),
         )
     } else {
+        let came = |expected: &&str| rows.iter().any(|(rendered, _)| rendered == expected);
+        let read = rows.iter().map(|(rendered, value)| CounterRow {
+            counter: rendered.clone(),
+            value: CounterRead::Known(*value),
+            expected: DPMAC_COUNTERS_1039.contains(&rendered.as_str()),
+        });
+        let missing = DPMAC_COUNTERS_1039
+            .iter()
+            .filter(|expected| !came(expected))
+            .map(|expected| CounterRow {
+                counter: (*expected).to_owned(),
+                value: CounterRead::NotRead,
+                expected: true,
+            });
         CounterReadout::VersionSignal {
             expected: DPMAC_COUNTERS_1039.len(),
             got: rows.len(),
+            rows: read.chain(missing).collect(),
         }
     }
 }
@@ -5009,5 +5028,104 @@ mod tests {
             interfaces: 1,
         };
         assert!(matches!(mc.read(&other), Err(Error::NotCarried { .. })));
+    }
+
+    // ---- DPMAC-I7: a deviating counter row set keeps its rows (dpmac.qnt readoutKeepsRows) ----
+
+    /// The vocabulary rows rendered in `names` order, each valued at its position.
+    fn rendered(names: &[&str]) -> Vec<(String, u64)> {
+        names
+            .iter()
+            .zip(0u64..)
+            .map(|(row, value)| ((*row).to_owned(), value))
+            .collect()
+    }
+
+    /// The rows of a deviating readout; panics on a match.
+    fn signal_rows(readout: CounterReadout) -> (usize, usize, Vec<CounterRow>) {
+        let CounterReadout::VersionSignal {
+            expected,
+            got,
+            rows,
+        } = readout
+        else {
+            panic!("a deviating row set is a version signal: {readout:?}");
+        };
+        (expected, got, rows)
+    }
+
+    #[test]
+    fn an_exact_counter_row_set_reads_the_vocabulary() {
+        let readout = classify_dpmac_counters(&rendered(&DPMAC_COUNTERS_1039));
+        let CounterReadout::Vocabulary(values) = readout else {
+            panic!("an exact match reads the vocabulary: {readout:?}");
+        };
+        assert_eq!(values.len(), 28);
+        assert_eq!(
+            values[27],
+            (DPMAC_COUNTERS_1039[27].to_owned(), CounterRead::Known(27))
+        );
+    }
+
+    #[test]
+    fn an_over_counter_row_set_keeps_every_row_marked_by_membership() {
+        let mut names = DPMAC_COUNTERS_1039.to_vec();
+        names.extend(["tx control", "tx fcs errors"]);
+        let (expected, got, rows) = signal_rows(classify_dpmac_counters(&rendered(&names)));
+        assert_eq!((expected, got, rows.len()), (28, 30, 30));
+        assert_eq!(rows.iter().filter(|row| row.expected).count(), 28);
+        assert_eq!(
+            rows[29],
+            CounterRow {
+                counter: "tx fcs errors".to_owned(),
+                value: CounterRead::Known(29),
+                expected: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_short_counter_row_set_reads_the_missing_row_not_read() {
+        let (expected, got, rows) = signal_rows(classify_dpmac_counters(&rendered(
+            &DPMAC_COUNTERS_1039[1..],
+        )));
+        assert_eq!((expected, got, rows.len()), (28, 27, 28));
+        assert_eq!(rows[0].value, CounterRead::Known(0));
+        assert_eq!(
+            rows[27],
+            CounterRow {
+                counter: DPMAC_COUNTERS_1039[0].to_owned(),
+                value: CounterRead::NotRead,
+                expected: true,
+            }
+        );
+    }
+
+    #[test]
+    fn a_reordered_counter_row_set_deviates_with_every_row_expected() {
+        let mut names = DPMAC_COUNTERS_1039.to_vec();
+        names.swap(0, 1);
+        let (_, got, rows) = signal_rows(classify_dpmac_counters(&rendered(&names)));
+        assert_eq!((got, rows.len()), (28, 28));
+        assert!(rows.iter().all(|row| row.expected));
+        assert_eq!(rows[0].counter, DPMAC_COUNTERS_1039[1]);
+    }
+
+    #[test]
+    fn an_unknown_counter_name_is_kept_and_the_displaced_row_reads_not_read() {
+        let mut names = DPMAC_COUNTERS_1039.to_vec();
+        names[0] = "rx bogus";
+        let (_, got, rows) = signal_rows(classify_dpmac_counters(&rendered(&names)));
+        assert_eq!((got, rows.len()), (28, 29));
+        assert_eq!(
+            rows[0],
+            CounterRow {
+                counter: "rx bogus".to_owned(),
+                value: CounterRead::Known(0),
+                expected: false,
+            }
+        );
+        assert_eq!(rows[28].counter, DPMAC_COUNTERS_1039[0]);
+        assert_eq!(rows[28].value, CounterRead::NotRead);
     }
 }

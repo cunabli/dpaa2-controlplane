@@ -60,7 +60,10 @@ module dpmac {
 //             zero-defaulted — a read of a counter outside the firmware's
 //             vocabulary is NotInVocabulary, a constructor distinct from
 //             Known(0): absence ≠ zero is unrepresentable (dpmac.md "MC API
-//             notes", V-DPMAC-1).
+//             notes", V-DPMAC-1). A rendered row set that deviates from the
+//             expected list keeps every row read, marked by membership, plus
+//             each expected row that did not come as NotRead
+//             (readoutKeepsRows and the counterReadout runs).
 //   DPMAC_SeverOrder  the dpni↔dpmac teardown ordering law: the kernel-face
 //             is released only after the edge is severed, so the ADR-0008 §8
 //             hazard order (unbind before sever, stranding the port) is
@@ -194,16 +197,81 @@ module dpmac_lifecycle {
       | Mc1040 => COUNTERS_1039.union(COUNTERS_1040_EXT)
     }
 
-  // A counter read is Known(value) or NotInVocabulary. These are distinct
-  // constructors: a present-but-zero counter is Known(0), an absent counter
-  // is NotInVocabulary — so absence ≠ zero is unrepresentable (DPMAC-I7).
+  // A counter read is Known(value), NotInVocabulary or NotRead. These are
+  // distinct constructors: a present-but-zero counter is Known(0), an absent
+  // counter is NotInVocabulary — so absence ≠ zero is unrepresentable
+  // (DPMAC-I7). NotRead is an expected row the firmware did not answer; only
+  // classifyCounters yields it, readCounter never does.
   // restool prints whatever succeeds and silently skips refusals, so the
   // vocabulary — not a zero-fill — is the only honest shape (dpmac.md
   // "Silent-failure notes").
-  type CounterRead = Known(int) | NotInVocabulary
+  type CounterRead = Known(int) | NotInVocabulary | NotRead
 
   pure def readCounter(fw: FirmwareVersion, c: Counter): CounterRead =
     if (counterVocabulary(fw).contains(c)) Known(0) else NotInVocabulary
+
+  // ---- the counter readout: rendered rows against the expected list (DPMAC-I7) ----
+
+  // One row of a readout whose rendered rows deviate from the expected list:
+  // the board's name for it, its value, and whether the expected list holds
+  // that name. A rendered row reads Known(value); an expected row the board
+  // did not render reads NotRead: the firmware did not answer it, which is
+  // neither NotInVocabulary nor Known(0) (dpmac.md "Counter skew").
+  type CounterRow = { counter: str, value: CounterRead, expected: bool }
+
+  // Reading the rendered rows (board name, value) against the expected list:
+  // an exact match in order is Vocabulary, every row Known. Any deviation —
+  // short, over, reordered, an unknown name — is VersionSignal, which keeps
+  // every rendered row in render order, marked by name membership, then each
+  // expected row that did not come.
+  type CounterReadout =
+    | Vocabulary(List[(str, CounterRead)])
+    | VersionSignal({ expected: int, got: int, rows: List[CounterRow] })
+
+  pure def listHolds(names: List[str], wanted: str): bool =
+    names.foldl(false, (found, each) => found or each == wanted)
+
+  pure def classifyCounters(expectedRows: List[str], rendered: List[(str, int)]): CounterReadout =
+    val renderedNames = rendered.foldl([], (acc, row) => acc.append(row._1))
+    if (renderedNames == expectedRows)
+      Vocabulary(rendered.foldl([], (acc, row) => acc.append((row._1, Known(row._2)))))
+    else
+      VersionSignal({
+        expected: expectedRows.length(),
+        got: rendered.length(),
+        rows: rendered
+          .foldl([], (acc, row) => acc.append(
+            { counter: row._1, value: Known(row._2), expected: listHolds(expectedRows, row._1) }))
+          .concat(expectedRows
+            .select(each => not(listHolds(renderedNames, each)))
+            .foldl([], (acc, each) => acc.append(
+              { counter: each, value: NotRead, expected: true }))),
+      })
+
+  // The readout law (DPMAC-I7): a deviating readout keeps each rendered row at
+  // its position with its value and its membership mark, follows it with only
+  // expected rows that did not come, each NotRead, and leaves no
+  // expected row out; its counts are the list's and the board's.
+  pure def readoutKeepsRows(expectedRows: List[str], rendered: List[(str, int)]): bool =
+    match classifyCounters(expectedRows, rendered) {
+      | Vocabulary(rows) => rows.length() == rendered.length()
+      | VersionSignal(signal) => and {
+          signal.expected == expectedRows.length(),
+          signal.got == rendered.length(),
+          rendered.indices().forall(i => signal.rows[i] == {
+            counter: rendered[i]._1,
+            value: Known(rendered[i]._2),
+            expected: listHolds(expectedRows, rendered[i]._1),
+          }),
+          signal.rows.indices().forall(i => i >= rendered.length() implies and {
+            signal.rows[i].expected,
+            signal.rows[i].value == NotRead,
+            not(rendered.indices().exists(j => rendered[j]._1 == signal.rows[i].counter)),
+          }),
+          expectedRows.indices().forall(j =>
+            signal.rows.indices().exists(i => signal.rows[i].counter == expectedRows[j])),
+        }
+    }
 
   // ---- the driver-arbitration phase (DPMAC-I6) ----
 
@@ -583,6 +651,10 @@ module dpmac_lifecycle {
       readCounter(Mc1039, EgressByteCount) == NotInVocabulary,
       readCounter(Mc1039, EgressByteCount) != Known(0),
       readCounter(Mc1039, IngressByteCount) == Known(0),
+      ALL_COUNTERS.forall(c => and {
+        readCounter(Mc1039, c) != NotRead,
+        readCounter(Mc1040, c) != NotRead,
+      }),
     }))
 
   // The 10.40 extension is readable only on 10.40 firmware — the vocabulary
@@ -591,6 +663,73 @@ module dpmac_lifecycle {
     init.then(check(and {
       readCounter(Mc1040, EgressByteCount) == Known(0),
       readCounter(Mc1040, PfcPriority0Received) == Known(0),
+    }))
+
+  // A placeholder expected list of the board's 28 rows, and two rows outside
+  // it, for the readout runs below.
+  pure val EXPECTED_ROWS: List[str] = [
+    "r00", "r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09",
+    "r10", "r11", "r12", "r13", "r14", "r15", "r16", "r17", "r18", "r19",
+    "r20", "r21", "r22", "r23", "r24", "r25", "r26", "r27",
+  ]
+  pure def renderedAs(names: List[str]): List[(str, int)] =
+    names.foldl([], (acc, each) => acc.append((each, acc.length())))
+  pure def rowsOf(readout: CounterReadout): List[CounterRow] =
+    match readout {
+      | Vocabulary(_) => []
+      | VersionSignal(signal) => signal.rows
+    }
+  pure def countWhere(rows: List[CounterRow], marked: bool): int =
+    rows.select(row => row.expected == marked).length()
+
+  // DPMAC-I7: an exact match reads Vocabulary, every row Known.
+  run counterReadoutMatchTest =
+    init.then(check(and {
+      classifyCounters(EXPECTED_ROWS, renderedAs(EXPECTED_ROWS)) ==
+        Vocabulary(EXPECTED_ROWS.foldl([], (acc, each) => acc.append((each, Known(acc.length()))))),
+      readoutKeepsRows(EXPECTED_ROWS, renderedAs(EXPECTED_ROWS)),
+    }))
+
+  // DPMAC-I7: 30 rendered rows over 28 expected keep all 30 — 28 marked
+  // expected, 2 not — with their values, and add no missing row.
+  run counterReadoutOverTest =
+    val rendered = renderedAs(EXPECTED_ROWS.concat(["tx control", "tx fcs"]))
+    val rows = rowsOf(classifyCounters(EXPECTED_ROWS, rendered))
+    init.then(check(and {
+      readoutKeepsRows(EXPECTED_ROWS, rendered),
+      rows.length() == 30,
+      countWhere(rows, true) == 28,
+      countWhere(rows, false) == 2,
+      rows[29] == { counter: "tx fcs", value: Known(29), expected: false },
+    }))
+
+  // DPMAC-I7: a missing expected row reads NotRead, never NotInVocabulary or Known(0).
+  run counterReadoutShortTest =
+    val rendered = renderedAs(EXPECTED_ROWS.slice(1, 28))
+    val rows = rowsOf(classifyCounters(EXPECTED_ROWS, rendered))
+    init.then(check(and {
+      readoutKeepsRows(EXPECTED_ROWS, rendered),
+      rows.length() == 28,
+      rows[27] == { counter: "r00", value: NotRead, expected: true },
+      rows[27].value != NotInVocabulary,
+      rows[27].value != Known(0),
+    }))
+
+  // DPMAC-I7: reordered rows with the same names deviate, each still marked
+  // expected by name; an unknown name in place of an expected one is kept,
+  // marked not expected, and the displaced row reads NotRead.
+  run counterReadoutReorderedAndUnknownTest =
+    val reordered = renderedAs(["r01", "r00"].concat(EXPECTED_ROWS.slice(2, 28)))
+    val renamed = renderedAs(["rx bogus"].concat(EXPECTED_ROWS.slice(1, 28)))
+    init.then(check(and {
+      readoutKeepsRows(EXPECTED_ROWS, reordered),
+      rowsOf(classifyCounters(EXPECTED_ROWS, reordered)).length() == 28,
+      countWhere(rowsOf(classifyCounters(EXPECTED_ROWS, reordered)), true) == 28,
+      readoutKeepsRows(EXPECTED_ROWS, renamed),
+      rowsOf(classifyCounters(EXPECTED_ROWS, renamed))[0] ==
+        { counter: "rx bogus", value: Known(0), expected: false },
+      rowsOf(classifyCounters(EXPECTED_ROWS, renamed))[28] ==
+        { counter: "r00", value: NotRead, expected: true },
     }))
 
   // DPMAC-I4: the state-up channel is readable — a PHY link-up observation

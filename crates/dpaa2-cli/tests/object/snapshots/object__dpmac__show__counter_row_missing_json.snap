@@ -1,0 +1,165 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpmac.rs
+expression: stdout
+---
+{
+  "kind": "dpmac",
+  "schema_version": 1,
+  "family": "dpmac",
+  "id": "dpmac.7",
+  "label": null,
+  "link_type": "phy",
+  "eth_if": "other_serdes_protocol",
+  "max_rate": 10000,
+  "mac": "02:00:00:00:00:07",
+  "arbitration": "kernel-owned",
+  "peer": "dpni.1",
+  "mac_relation": "inherited",
+  "carrier": "up",
+  "counter_rows": {
+    "read": 27,
+    "expected": 28
+  },
+  "counters": [
+    {
+      "counter": "row-1",
+      "value": 1,
+      "expected": true
+    },
+    {
+      "counter": "row-2",
+      "value": 2,
+      "expected": true
+    },
+    {
+      "counter": "row-3",
+      "value": 3,
+      "expected": true
+    },
+    {
+      "counter": "row-4",
+      "value": 4,
+      "expected": true
+    },
+    {
+      "counter": "row-5",
+      "value": 5,
+      "expected": true
+    },
+    {
+      "counter": "row-6",
+      "value": 6,
+      "expected": true
+    },
+    {
+      "counter": "row-7",
+      "value": 7,
+      "expected": true
+    },
+    {
+      "counter": "row-8",
+      "value": 8,
+      "expected": true
+    },
+    {
+      "counter": "row-9",
+      "value": 9,
+      "expected": true
+    },
+    {
+      "counter": "row-10",
+      "value": 10,
+      "expected": true
+    },
+    {
+      "counter": "row-11",
+      "value": 11,
+      "expected": true
+    },
+    {
+      "counter": "row-12",
+      "value": 12,
+      "expected": true
+    },
+    {
+      "counter": "row-13",
+      "value": 13,
+      "expected": true
+    },
+    {
+      "counter": "row-14",
+      "value": 14,
+      "expected": true
+    },
+    {
+      "counter": "row-15",
+      "value": 15,
+      "expected": true
+    },
+    {
+      "counter": "row-16",
+      "value": 16,
+      "expected": true
+    },
+    {
+      "counter": "row-17",
+      "value": 17,
+      "expected": true
+    },
+    {
+      "counter": "row-18",
+      "value": 18,
+      "expected": true
+    },
+    {
+      "counter": "row-19",
+      "value": 19,
+      "expected": true
+    },
+    {
+      "counter": "row-20",
+      "value": 20,
+      "expected": true
+    },
+    {
+      "counter": "row-21",
+      "value": 21,
+      "expected": true
+    },
+    {
+      "counter": "row-22",
+      "value": 22,
+      "expected": true
+    },
+    {
+      "counter": "row-23",
+      "value": 23,
+      "expected": true
+    },
+    {
+      "counter": "row-24",
+      "value": 24,
+      "expected": true
+    },
+    {
+      "counter": "row-25",
+      "value": 25,
+      "expected": true
+    },
+    {
+      "counter": "row-26",
+      "value": 26,
+      "expected": true
+    },
+    {
+      "counter": "row-27",
+      "value": 27,
+      "expected": true
+    },
+    {
+      "counter": "row-0",
+      "value": null,
+      "expected": true
+    }
+  ]
+}
