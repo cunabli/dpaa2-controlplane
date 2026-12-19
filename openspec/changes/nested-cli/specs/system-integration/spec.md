@@ -11,7 +11,9 @@ systemd service plan` SHALL show the plan `intent plan` shows, followed
 by the files it would write and the renames it would trigger, and SHALL
 change nothing. The dependency SHALL point one way: no `intent` command
 performs or knows the host step (ADR-0029). The exit code of a `systemd
-service` command SHALL reflect both the board and the host step.
+service` command SHALL reflect both the board and the host step. A udev
+trigger that does not succeed SHALL fail `systemd service apply` with the
+`host-naming-failed` code and exit 4.
 
 #### Scenario: The unit runs one command
 - **WHEN** the provisioning unit starts after the readiness wait
@@ -35,6 +37,11 @@ service` command SHALL reflect both the board and the host step.
 - **WHEN** `systemd service apply` is refused for lack of consent
 - **THEN** no `.link` file is written, no udev action is triggered, and
   the exit code is 3
+
+#### Scenario: A failed udev trigger fails the host step
+- **WHEN** `systemd service apply` triggers the rename of a misnamed
+  interface and the udev trigger does not succeed
+- **THEN** the command fails with `host-naming-failed` and exit 4
 
 ## MODIFIED Requirements
 

@@ -31,7 +31,7 @@ fn pages(command: &mut clap::Command, path: &str, out: &mut Vec<(String, String)
     }
 }
 
-fn all_pages() -> Vec<(String, String)> {
+pub(crate) fn all_pages() -> Vec<(String, String)> {
     let mut out = Vec::new();
     pages(&mut root(), "root", &mut out);
     out

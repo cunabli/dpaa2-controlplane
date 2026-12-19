@@ -198,8 +198,8 @@ standing `DeferredVisibility` obligation. Both SHALL be display-only: no
 field in them gates convergence, plans an action, or participates in
 drift. Where the connection read of `object dpni show` fails, the command
 SHALL fail with the read's coded error and a non-zero exit. Where the
-obligation observation is unavailable, the cell SHALL render as explicitly
-unknown (the honest-unknown idiom), never as empty, down, or zero.
+obligation observation fails, `intent status` SHALL fail with the read's
+coded error and a non-zero exit, and SHALL render no obligation rows.
 
 #### Scenario: A converged link renders from dprc_get_connection
 - **WHEN** the operator runs `object dpni show` on an end of a converged

@@ -143,3 +143,23 @@ fn a_udev_that_cannot_reload_fails_with_the_host_code() {
     assert_eq!(links.files(), ["10-dpaa2-lan0.link"]);
     assert_eq!(board.1.calls(), ["reload"]);
 }
+
+#[test]
+fn a_udev_trigger_that_fails_fails_with_the_host_code() {
+    let board = Kept(Kept::new(fresh()).0, RecordingUdev::failing());
+    converge(&board, ONE_PORT);
+    let links = Links::new("apply-trigger-failed");
+    let (code, stdout, stderr) = service(&board, "table", "apply", ONE_PORT, &links, &[]);
+    assert_eq!((code, stdout.as_str()), (Exit::Failed, ""), "{stderr}");
+    assert!(
+        stderr.starts_with(
+            "error[E0505]: host-naming-failed: backend failure: udevadm trigger for eth1 \
+             did not succeed: exit status: 1\n"
+        ),
+        "{stderr}"
+    );
+    assert_eq!(board.1.calls(), ["reload", "trigger eth1 lan0"]);
+    let (code, stdout, _) = service(&board, "json", "apply", ONE_PORT, &links, &[]);
+    assert_eq!(code, Exit::Failed);
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0505");
+}

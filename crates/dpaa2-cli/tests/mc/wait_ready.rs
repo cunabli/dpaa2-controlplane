@@ -130,14 +130,14 @@ fn an_error_without_a_firmware_status_has_a_null_one() {
 
 #[test]
 fn an_unseated_board_is_a_coded_failure_with_a_clean_stdout() {
-    let board = || UnseatedBoard("opening /dev/dprc.1 failed");
+    let board = || UnseatedBoard("No such file or directory");
     let (code, stdout, stderr) = run_on(&["dpaa2ctl", "mc", "wait-ready"], board());
     assert_eq!(code, Exit::Refused);
     assert_eq!(stdout, "");
     assert_eq!(
         stderr,
-        "error[E0003]: backend-failure: backend failure: the MC portal could not be opened: \
-         opening /dev/dprc.1 failed\n"
+        "error[E0416]: board-not-accessible: /dev/dprc.1 could not be read: \
+         No such file or directory\n  object: /dev/dprc.1\n"
     );
     let (code, stdout, stderr) = run_on(
         &["dpaa2ctl", "--format", "json", "mc", "wait-ready"],
@@ -147,7 +147,7 @@ fn an_unseated_board_is_a_coded_failure_with_a_clean_stdout() {
     assert_eq!(stderr, "");
     let document: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(document["kind"], "error");
-    assert_eq!(document["errors"][0]["code"], "E0003");
+    assert_eq!(document["errors"][0]["code"], "E0416");
 }
 
 #[test]

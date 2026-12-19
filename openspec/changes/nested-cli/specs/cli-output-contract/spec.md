@@ -49,13 +49,15 @@ tree. The table form SHALL offer no column selection.
 The JSON form SHALL be exactly one document per invocation, carrying
 `kind` and `schema_version`. Keys SHALL be snake_case. Values SHALL be
 raw: numbers as numbers, identities as `family.N` strings, no unit folded
-into a string. A reading the board could not give SHALL be `null`, and
-`unknown` in the table, never zero or empty. A CUE schema under `api/`
+into a string. A fact the library does not read, or itself answers as
+absent, SHALL be `null`, and `unknown` in the table, never zero or empty;
+a read that fails is a failure of the command, not an unknown. A CUE schema under `api/`
 SHALL define every document kind with closed definitions. The table
 layout is not a contract.
 
 #### Scenario: An unknown reading is not a zero
-- **WHEN** a counter read is unavailable
+- **WHEN** the board's counter rows do not match the firmware's expected
+  list
 - **THEN** the JSON value is `null` and the table cell reads `unknown`
 
 #### Scenario: An undeclared field fails the schema

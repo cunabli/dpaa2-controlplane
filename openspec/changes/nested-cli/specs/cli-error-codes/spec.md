@@ -67,3 +67,22 @@ it failed while acting.
 #### Scenario: A mid-run failure is distinguishable
 - **WHEN** a run fails after acting and rolls back
 - **THEN** the exit code is 4 and the report lists the unwound actions
+
+### Requirement: A board the command cannot read fails the command
+Every command that needs the board SHALL fail before any act with the
+`board-not-accessible` code and exit 3 when the root container's device
+cannot be opened, under either backend. No command SHALL turn a failed
+board read into `unknown` or a warning: a failed read SHALL fail the
+command with the library's code. `unknown` SHALL appear only for a fact
+the library does not read or itself answers as absent.
+
+#### Scenario: A device that cannot be opened refuses every board command
+- **WHEN** any command that needs the board runs with `--backend auto` or
+  `--backend restool` and the root container's device cannot be opened
+- **THEN** the exit code is 3, the error carries `board-not-accessible`
+  and names the device, and nothing else ran
+
+#### Scenario: An unreadable pending rebind fails intent status
+- **WHEN** `intent status` cannot read the pending rebinds
+- **THEN** the command fails with the library's code and exit 3, and no
+  status report is written

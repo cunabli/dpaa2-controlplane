@@ -4,6 +4,7 @@
 mod common;
 
 mod ascii;
+mod board;
 mod cases;
 mod contract;
 mod explain;

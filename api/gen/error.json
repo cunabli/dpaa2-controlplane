@@ -504,9 +504,9 @@
     "E0416": {
         "code": "E0416",
         "name": "board-not-accessible",
-        "summary": "A read of an object did not happen because its container's device could not be used.",
+        "summary": "A read of the board did not happen because a container's device could not be used.",
         "detail": "{object} could not be read: {reason}",
-        "explanation": "The tool reads some facts of an object through the device of the\ncontainer that holds it, and that read did not happen. The device\nis missing, the caller may not open it, or the kernel does not\nallow that command.\n\nThe board gives those facts through that device only, so the tool\ncannot show the object in full. It shows nothing rather than a\nreport with facts left out.\n\nNothing was read for the object and the board is unchanged. The\nmessage names the object and carries the reason the read did not\nhappen."
+        "explanation": "The tool reads the board through the device of the root container,\nand some facts of an object through the device of the container\nthat holds it, and that read did not happen. The device is\nmissing, the caller may not open it, or the kernel does not allow\nthat command.\n\nThe board gives those facts through that device only, so the tool\ncannot show the object in full, and cannot run a command at all\nwhen the root container's device does not open. It shows nothing\nrather than a report with facts left out.\n\nNothing was read and the board is unchanged. The message names the\nobject or the device and carries the reason the read did not\nhappen."
     },
     "E0500": {
         "code": "E0500",

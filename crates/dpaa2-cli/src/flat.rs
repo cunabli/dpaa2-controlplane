@@ -213,7 +213,8 @@ pub(crate) fn run<P: BoardProvider>(
     };
     let code = match seated {
         Ok(code) => code,
-        Err(SeatFailure::NotSeated(why)) => {
+        Err(SeatFailure::NotSeated(refused)) => {
+            let why = refused.reason;
             // A closed stdout is ignored; the exit still says it.
             let _ = writeln!(
                 context.stdout,

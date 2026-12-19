@@ -447,7 +447,7 @@ fn run_samples() -> Vec<RunSample> {
     };
     out.push(sample(OBJECT_NOT_FOUND, &absent));
     let refused = BoardNotAccessible {
-        object: ObjectRef::new(Family::Dpseci, 0),
+        object: ObjectRef::new(Family::Dpseci, 0).to_string(),
         reason: "permission denied opening /dev/dprc.1".to_owned(),
     };
     out.push(sample(BOARD_NOT_ACCESSIBLE, &refused));

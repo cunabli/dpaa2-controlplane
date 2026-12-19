@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 // The flat commands have no module at their path; this list goes at nested-cli task 5.9.
-const FLAT: [&str; 5] = ["scan", "ensure", "wait-ready", "status", "dry-run"];
+pub(crate) const FLAT: [&str; 5] = ["scan", "ensure", "wait-ready", "status", "dry-run"];
 
 const PARENTS: [&str; 4] = ["intent", "object", "mc", "systemd"];
 
@@ -222,4 +222,65 @@ fn the_configuration_default_is_written_once() {
         })
         .collect();
     assert_eq!(places, [source().join("cli.rs").display().to_string()]);
+}
+
+/// The lines a command may keep that look like a swallowed read, each with its reason.
+const SWALLOW_ALLOWLIST: [(&str, &str, &str); 2] = [
+    (
+        "intent/plan/changes.rs",
+        "pool.disposition.ok()",
+        "the library's judgment of a pool, not a read of the board",
+    ),
+    (
+        "object/identity.rs",
+        "digits.parse::<u32>().ok()",
+        "a number typed by the operator, not a read of the board",
+    ),
+];
+
+/// Each line of `text` that drops an error or turns it into a warning, as `file:number: line`,
+/// unless the allowlist names it.
+fn swallowed(file: &str, text: &str) -> Vec<String> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(".ok()") || line.contains("warn!("))
+        .filter(|(_, line)| {
+            !SWALLOW_ALLOWLIST
+                .iter()
+                .any(|(path, fragment, _)| file.ends_with(path) && line.contains(fragment))
+        })
+        .map(|(index, line)| format!("{file}:{}: {}", index + 1, line.trim()))
+        .collect()
+}
+
+// A command fails on a failed board read; it never turns one into a warning or a value it
+// drops (nested-cli task 5.5.1).
+#[test]
+fn no_command_swallows_a_read() {
+    let mut files = Vec::new();
+    for parent in PARENTS {
+        command_files(&source().join(parent), &[parent.to_owned()], &mut files);
+    }
+    let found: Vec<String> = files
+        .iter()
+        .flat_map(|(path, _)| {
+            let file = path.display().to_string();
+            swallowed(&file, &fs::read_to_string(path).unwrap())
+        })
+        .collect();
+    assert!(found.is_empty(), "swallowed reads: {found:#?}");
+}
+
+#[test]
+fn the_swallow_scan_names_a_dropped_read_and_a_warning() {
+    let text = "let a = read().ok();\ntracing::warn!(\"x\");\nlet b = digits.parse::<u32>().ok();";
+    assert_eq!(
+        swallowed("src/mc/version.rs", text),
+        [
+            "src/mc/version.rs:1: let a = read().ok();",
+            "src/mc/version.rs:2: tracing::warn!(\"x\");",
+            "src/mc/version.rs:3: let b = digits.parse::<u32>().ok();"
+        ]
+    );
+    assert_eq!(swallowed("src/object/identity.rs", text).len(), 2);
 }

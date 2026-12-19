@@ -18,6 +18,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
+use dpaa2_cli::error::refusal::BoardNotAccessible;
 use dpaa2_cli::report::color::TerminalFacts;
 use dpaa2_tools::link::Udev;
 use dpaa2_trace::SharedExporter;
@@ -26,13 +27,15 @@ use dpaa2_trace::SharedExporter;
 pub type Renamed = Rc<RefCell<BTreeMap<String, String>>>;
 
 /// A udev that keeps each call the host step makes and renames nothing; a renaming one makes
-/// each trigger land, and a refusing one fails every reload (nested-cli task 4.2).
+/// each trigger land, a refusing one fails every reload (nested-cli task 4.2), and a failing
+/// one fails every trigger.
 #[derive(Clone, Default)]
 pub struct RecordingUdev {
     calls: Rc<RefCell<Vec<String>>>,
     renamed: Renamed,
     renames: bool,
     refuses: bool,
+    fails: bool,
 }
 
 impl RecordingUdev {
@@ -53,6 +56,14 @@ impl RecordingUdev {
     pub fn refusing() -> Self {
         Self {
             refuses: true,
+            ..Self::default()
+        }
+    }
+
+    /// A udev whose every trigger fails.
+    pub fn failing() -> Self {
+        Self {
+            fails: true,
             ..Self::default()
         }
     }
@@ -78,6 +89,11 @@ impl Udev for RecordingUdev {
         self.calls
             .borrow_mut()
             .push(format!("trigger {interface} {target}"));
+        if self.fails {
+            return Err(Error::Backend(format!(
+                "udevadm trigger for {interface} did not succeed: exit status: 1"
+            )));
+        }
         if self.renames {
             self.renamed
                 .borrow_mut()
@@ -176,7 +192,7 @@ impl BoardProvider for FailingBoard {
     }
 }
 
-/// A board whose portal does not open, for the reason given.
+/// A board whose root container's device does not open, for the reason given.
 pub struct UnseatedBoard(pub &'static str);
 
 impl BoardProvider for UnseatedBoard {
@@ -188,12 +204,15 @@ impl BoardProvider for UnseatedBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        root: &str,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
-        Err(SeatFailure::NotSeated(self.0.to_owned()))
+        Err(SeatFailure::NotSeated(BoardNotAccessible {
+            object: format!("/dev/{root}"),
+            reason: self.0.to_owned(),
+        }))
     }
 }
 

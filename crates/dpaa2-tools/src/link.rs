@@ -103,8 +103,7 @@ impl Udev for SystemUdev {
     }
 
     /// Re-emits an `add` uevent for `interface` so udevd re-runs `net_setup_link` and
-    /// applies the matching `.link` `Name=`, renaming it to `target`. Best-effort and
-    /// idempotent.
+    /// applies the matching `.link` `Name=`, renaming it to `target`. Idempotent.
     fn trigger(&self, interface: &str, target: &str) -> Result<(), Error> {
         let dev = format!("/sys/class/net/{interface}");
         tracing::info!(from = %interface, to = %target, "applying stable name via udev");
@@ -113,7 +112,9 @@ impl Udev for SystemUdev {
             .status()
             .map_err(|e| Error::Backend(format!("failed to spawn udevadm: {e}")))?;
         if !status.success() {
-            tracing::warn!(from = %interface, to = %target, %status, "udevadm trigger did not succeed");
+            return Err(Error::Backend(format!(
+                "udevadm trigger for {interface} did not succeed: {status}"
+            )));
         }
         Ok(())
     }
