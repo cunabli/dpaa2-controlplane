@@ -37,7 +37,7 @@
 #     HAS_CG) — the portal options column in `status --detail`;
 #   - the boot dpseci driver-link read (sysfs, read-only).
 # Hooks observe; they never gate convergence (the engine proof is
-# crates/dpaa2-cli/tests/flat/dpseci_detail.rs). An Unobservable portal read on an
+# crates/dpaa2-cli/tests/object/families/dpseci.rs). An Unobservable portal read on an
 # unprivileged path is a RECORDED shape, not a failure (absence of evidence is
 # never drift, dpseci-typestate design D5 and design D9).
 #

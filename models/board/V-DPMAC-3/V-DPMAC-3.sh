@@ -2,19 +2,28 @@
 # suite: V-DPMAC-3
 # class: link-signaling  (explicitly flagged run — the kernel port takes wired dpmac.7)
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
-# invocations (dry-run -> ensure -> status --detail hooks -> teardown), not
-# model-trace restool verbs, so there is no generator to regenerate from. Edit
+# invocations (intent plan -> intent apply -> object dpmac show hooks -> teardown),
+# not model-trace restool verbs, so there is no generator to regenerate from. Edit
 # directly.
+# rev: 3 (nested-cli task 5.10): rev 2 (slot 4 of the nested-CLI sitting) was refused at
+# admission (E0200: dpbp 1 free vs 2 drawn, dpcon 16 free vs 32 drawn) because the board was
+# not staged; rev 3 runs after models/board/stage-admission.sh stages intent-a.toml. The
+# script is rev 2's, unchanged.
+# rev 2 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply, intent status, object dpmac show); the hooks read dpmac.7's own show (its
+# arbitration, MAC relation, counter row count and carrier lines) and dpmac.5's show for the
+# RemoteOwned leg, and the idempotence check reads the converged plan's headline and change
+# count. The operand, the restool oracles and the census are rev 1's, unchanged.
 #
 # Suite A of dpmac-typestate (task 5.1, bead dpaa2-controlplane-0xu.10;
 # mbt-harness spec "The board program renders Suite A and Suite B inside the
 # envelope" / scenario "Suite A witnesses the typed teardown";
 # dpmac-typestate design D7). The full product path for the port surface: one
-# `dpaa2ctl ensure` over models/board/V-DPMAC-3/intent-a.toml converges the kernel
+# `dpaa2ctl intent apply` over models/board/V-DPMAC-3/intent-a.toml converges the kernel
 # regime on dpmac.7 (KernelOwned) and a cross-container VFIO child on dpmac.5
 # (RemoteOwned). Between converge and teardown the read-only hooks witness, each
 # citing its docs/baseline/dpmac.md observable:
-#   (a) arbitration state (DPMAC-I6) via `dpaa2ctl status --detail`;
+#   (a) arbitration state (DPMAC-I6) via `dpaa2ctl object dpmac show`;
 #   (b) MAC immutability + the inheritance positive face (DPMAC-I2 / DPNI-I3):
 #       the dpni primary MAC equals the dpmac burned-in MAC after bind;
 #   (c) attribute constancy across the cycle (DPMAC-I3 observe-only face);
@@ -31,7 +40,7 @@
 # crates/dpaa2-verify/tests/vdpmac3_intents.rs.
 #
 # Hooks observe; they never gate convergence (dpmac-typestate task 4.1
-# display-only rule; the engine proof is crates/dpaa2-cli/tests/flat/port_detail.rs).
+# display-only rule; the engine proof is crates/dpaa2-tools/tests/status/port.rs).
 #
 # Banked verdicts are CITED, never re-run: V-LINK-2 rev 3 (the kernel `up` bit is
 # effective with state_valid=0, with propagation lag; cable pull the only
@@ -40,7 +49,7 @@
 # vocabulary is firmware-wide, refusals silent).
 #
 # OPERATOR, READ FIRST:
-#   - Run as root — the ensure legs issue MC creates/destroys and a VFIO bind
+#   - Run as root — the apply legs issue MC creates/destroys and a VFIO bind
 #     that gate on CAP_NET_ADMIN (docs/baseline/mc-ioctl-policy.md).
 #   - dpmac.7 is a FLAGGED production-peer port (ADR-0003 §4): the peer facing it
 #     MUST be admin-up before you start, or the carrier hook reads down/timed-out
@@ -51,7 +60,7 @@
 #     Oops; the board keeps serving, a kworker dies). Recorded in
 #     docs/upstream/phylink-dpni-churn-crash.md. If it fires, POWER-CYCLE the board
 #     after the sitting — the ADR-0003 §7 recovery guarantee is the backstop.
-#   - The ensure grows the kernel's root pool; dpio seats are grow-only
+#   - The apply grows the kernel's root pool; dpio seats are grow-only
 #     (pool-objects design D4) and this suite CANNOT reclaim them at teardown — run
 #     V-DPMAC-3 LAST in a sitting and REBOOT after (ADR-0003 §7). The post-suite
 #     census shows the leaked dpio seats until that reboot.
@@ -75,7 +84,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -105,8 +114,6 @@ run() { n="$1"; shift; echo "+ $*"; "$@" >"$RESULTS/step-$n-out.txt" 2>"$RESULTS
 probe() { f="$1"; shift; echo "+ (probe) $*"; "$@" > "$RESULTS/$f" 2>/dev/null || true; }
 pool_capture() { restool dprc show mc.global --resources > "$RESULTS/$1" 2>/dev/null || true; }
 expect_zero() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" = 0 ]; then echo "PASS step $1: $2"; else echo "FAIL step $1: $2 (exit $rc)" >&2; fi; }
-# expect_out N needle label: PASS iff step N's captured output carries the needle.
-expect_out() { if grep -qF "$2" "$RESULTS/step-$1-out.txt" "$RESULTS/step-$1-err.txt" 2>/dev/null; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3 (missing '$2')" >&2; fi; }
 # mac_of FILE: the lower-cased MAC address restool printed in a capture, or empty.
 mac_of() { awk 'tolower($0) ~ /mac address/ { print tolower($NF); exit }' "$RESULTS/$1" 2>/dev/null; }
 
@@ -130,14 +137,14 @@ fi
 
 # --- unconditional teardown (ADR-0003 §6/§7) — the backstop, idempotent with step 6 ---
 # Reconcile both regimes back to the baseline through the reconciler's own reverse
-# path: an empty intent derives zero, and ensure runs the typed teardown — the
+# path: an empty intent derives zero, and intent apply runs the typed teardown — the
 # kernel dpni on dpmac.7 is severed (disconnect) then unbound then destroyed
 # (ADR-0008 §8 sever-then-unbind), the remote child is pruned. dpio seats are
 # grow-only and NOT reclaimed here — the closing reboot restores them (ADR-0003 §7).
 teardown() {
   printf '[intent]\nschema = 1\n' > "$RESULTS/teardown-empty.toml"
-  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" ensure --prune --allow disruptive --no-link \
-    > "$RESULTS/teardown-ensure.txt" 2>>"$RESULTS/teardown.log" || true
+  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" intent apply --prune --allow disruptive \
+    > "$RESULTS/teardown-apply.txt" 2>>"$RESULTS/teardown.log" || true
   sleep 2
   pool_capture pool-teardown.txt
   save_dmesg
@@ -161,15 +168,15 @@ probe step-0-dpmac7-mac.txt restool dpmac info dpmac.7
 # across connect/disconnect; captured now for the after-bind diff in step 3c.
 grep -iE 'max rate|link type' "$RESULTS/step-0-dpmac7-info.txt" > "$RESULTS/step-0-dpmac7-attrs.txt" 2>/dev/null || true
 
-# step 1: dry-run intent-a — headlines the convergence plan, dispatching nothing.
-run 1 "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 1 "dry-run headlines the convergence plan"
+# step 1: plan intent-a — headlines the convergence plan, dispatching nothing.
+run 1 "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 1 "intent plan headlines the convergence plan"
 
 # step 2: converge under the disruptive gate — grows the root pool, creates the
 # kernel dpni on dpmac.7 (KernelOwned), creates + populates + VFIO-binds the remote
 # child (RemoteOwned). CreateContainer / pool grow are Class::Disruptive.
-run 2 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 2 "ensure --allow disruptive converges both regimes"
+run 2 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 2 "intent apply --allow disruptive converges both regimes"
 probe step-2-list.txt restool dprc list
 probe step-2-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-after-converge.txt
@@ -185,20 +192,22 @@ echo "kernel dpni on dpmac.7: ${KERN_DPNI:-<none>}" | tee "$RESULTS/kern-dpni.tx
 
 # ---- hooks: read-only witnesses between converge and teardown (dpmac-typestate design D7) ----
 
-# step 3a: arbitration (DPMAC-I6) — status --detail reads KernelOwned on dpmac.7
-# from the driver-link read-back, never commanded (dpmac-typestate design D2).
-run 3 "$DPAA2CTL" --config "$INTENT" status --detail
-expect_zero 3 "status --detail reads the port surface"
-if grep -E '^[[:space:]]*dpmac\.7 ' "$RESULTS/step-3-out.txt" | grep -q 'arbitration=KernelOwned'; then
+# step 3a: arbitration (DPMAC-I6) — dpmac.7's show reads kernel-owned from the
+# driver-link read-back, never commanded (dpmac-typestate design D2). The status judges the
+# converged root; the port surface the hooks read is dpmac.7's own show.
+run 3 "$DPAA2CTL" --config "$INTENT" intent status
+expect_zero 3 "intent status reads the converged board"
+"$DPAA2CTL" object dpmac show dpmac.7 > "$RESULTS/step-3-dpmac7.txt" 2>>"$RESULTS/step-3-err.txt"
+if grep -qE '^arbitration: kernel-owned$' "$RESULTS/step-3-dpmac7.txt"; then
   echo "PASS step 3a: dpmac.7 reads arbitration=KernelOwned (DPMAC-I6)"
 else
   echo "FAIL step 3a: dpmac.7 is not KernelOwned after bind (DPMAC-I6)" >&2
 fi
 
 # step 3b: MAC immutability + inheritance positive face (DPMAC-I2 / DPNI-I3) — the
-# dpni primary MAC equals the dpmac burned-in MAC after bind; status --detail
-# classifies it Inherited. restool is the oracle (dpmac-typestate design D6).
-if grep -E '^[[:space:]]*dpmac\.7 ' "$RESULTS/step-3-out.txt" | grep -q 'mac=Inherited'; then
+# dpni primary MAC equals the dpmac burned-in MAC after bind; dpmac.7's show
+# classifies it inherited. restool is the oracle (dpmac-typestate design D6).
+if grep -qE '^mac_relation: inherited$' "$RESULTS/step-3-dpmac7.txt"; then
   echo "PASS step 3b: dpmac.7 MAC relation reads Inherited (DPNI-I3 positive face)"
 else
   echo "FAIL step 3b: dpmac.7 MAC relation is not Inherited" >&2
@@ -223,12 +232,12 @@ else
   echo "FAIL step 3c: dpmac.7 attributes changed across the bind (see step-3-attr-diff.txt, DPMAC-I3)" >&2
 fi
 
-# step 3d: the 28-row counter read (DPMAC-I7) — status --detail renders exactly 28
-# vocabulary rows on MC 10.39; the row count is the only observable of the silent
-# refusal of the 34 counters 10.39 does not carry (V-DPMAC-1 rev 1, cited). restool
-# --verbose is captured as the oracle, not re-counted here.
-if grep -qF 'counters (28):' "$RESULTS/step-3-out.txt"; then
-  echo "PASS step 3d: status --detail reads the 28-row 10.39 counter vocabulary (DPMAC-I7)"
+# step 3d: the 28-row counter read (DPMAC-I7) — dpmac.7's show reads exactly 28
+# vocabulary rows on MC 10.39 (its `counter_rows:` read count); the row count is the only
+# observable of the silent refusal of the 34 counters 10.39 does not carry (V-DPMAC-1
+# rev 1, cited). restool --verbose is captured as the oracle, not re-counted here.
+if grep -qE '^  read: 28$' "$RESULTS/step-3-dpmac7.txt"; then
+  echo "PASS step 3d: dpmac.7's show reads the 28-row 10.39 counter vocabulary (DPMAC-I7)"
 else
   echo "FAIL step 3d: the counter read is not the 28-row 10.39 vocabulary (DPMAC-I7)" >&2
 fi
@@ -252,11 +261,11 @@ if [ -n "$KERN_DPNI" ]; then
       sleep 1; i=$((i + 1))
     done
     echo "carrier=$c dpni-link-status=$l after ${i}s" | tee "$RESULTS/step-3-link.txt"
-    if grep -E '^[[:space:]]*dpmac\.7 ' "$RESULTS/step-3-out.txt" | grep -q 'carrier=up'; then
-      echo "PASS step 3e: status --detail reads carrier=up on dpmac.7 (sysfs route; restool link agrees)"
+    if grep -qE '^carrier: up$' "$RESULTS/step-3-dpmac7.txt"; then
+      echo "PASS step 3e: dpmac.7's show reads carrier up (sysfs route; restool link agrees)"
     else
-      echo "RECORD step 3e: dpmac.7 carrier not up at the status read (carrier=$c link=$l) — peer-dependent; re-read below"
-      probe step-3e-status-recheck.txt "$DPAA2CTL" --config "$INTENT" status --detail
+      echo "RECORD step 3e: dpmac.7 carrier not up at the show read (carrier=$c link=$l) — peer-dependent; re-read below"
+      probe step-3e-status-recheck.txt "$DPAA2CTL" object dpmac show dpmac.7
     fi
   else
     echo "RECORD step 3e: kernel dpni exposes no netdev yet — carrier NoObservable at this read"
@@ -265,13 +274,17 @@ else
   echo "FAIL step 3e: no dpni terminates dpmac.7 after convergence" >&2
 fi
 
-# step 4: idempotence — a re-run dry-run plans zero, a second ensure dispatches
-# nothing (Converged, level-triggered; the V-DPRC-9 convention).
-run 4 "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 4 "post-converge dry-run: the board is converged"
-expect_out 4 "0 planned transition(s)" "the converged dry-run plans zero port transitions"
-run 5 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 5 "second ensure dispatches nothing (idempotent, no-op re-run)"
+# step 4: idempotence — a re-run plan plans zero (a hitless headline, no change), a
+# second apply dispatches nothing (Converged, level-triggered; the V-DPRC-9 convention).
+run 4 "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 4 "post-converge intent plan: the board is converged"
+if grep -qE '^plan: hitless$' "$RESULTS/step-4-out.txt" && grep -qE '^changes: none$' "$RESULTS/step-4-out.txt"; then
+  echo "PASS step 4: the converged plan plans zero port transitions"
+else
+  echo "FAIL step 4: the converged plan plans transitions (step-4-out.txt)" >&2
+fi
+run 5 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 5 "second intent apply dispatches nothing (idempotent, no-op re-run)"
 
 # step 5 (RemoteOwned leg): read the dpmac.5 VFIO child arrangement ACROSS the
 # container boundary. dpmac-typestate task 4.1: RemoteOwned is not derivable from root-scoped
@@ -279,8 +292,9 @@ expect_zero 5 "second ensure dispatches nothing (idempotent, no-op re-run)"
 # scope shows arbitration as observed and carrier as observed — both are RECORDED
 # findings, never PASS/FAIL (dpmac-typestate design D7).
 echo "+ RemoteOwned leg: dpmac.5 cross-boundary read (findings, not pass/fail)"
-dpmac5_line="$(grep -E '^[[:space:]]*dpmac\.5 ' "$RESULTS/step-3-out.txt" 2>/dev/null)"
-echo "RECORD RemoteOwned: status --detail dpmac.5 => ${dpmac5_line:-<no dpmac.5 line>}"
+probe step-5-dpmac5-show.txt "$DPAA2CTL" object dpmac show dpmac.5
+dpmac5_line="$(grep -E '^(arbitration|carrier): ' "$RESULTS/step-5-dpmac5-show.txt" 2>/dev/null | tr '\n' ' ')"
+echo "RECORD RemoteOwned: object dpmac show dpmac.5 => ${dpmac5_line:-<no dpmac.5 reading>}"
 probe step-5-dpmac5-info.txt restool dpmac info dpmac.5
 rmt_drv="$(readlink "/sys/bus/fsl-mc/devices/dpmac.5/driver" 2>/dev/null)"
 echo "RECORD RemoteOwned: dpmac.5 kernel driver=${rmt_drv:-<none>} (standalone keeps the PHY while the datapath is remote; dpmac.md kernel-side behavior)" | tee "$RESULTS/step-5-driver.txt"
@@ -291,8 +305,8 @@ echo "RECORD RemoteOwned: dpmac.5 kernel driver=${rmt_drv:-<none>} (standalone k
 # while bound, then unbind, then destroy — so dpmac.7 reads back with the
 # standalone driver re-attached and NO driverless interval.
 printf '[intent]\nschema = 1\n' > "$RESULTS/step-6-empty.toml"
-run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" ensure --prune --allow disruptive --no-link
-expect_zero 6 "empty-intent ensure tears both regimes down (sever-then-unbind)"
+run 6 "$DPAA2CTL" --config "$RESULTS/step-6-empty.toml" intent apply --prune --allow disruptive
+expect_zero 6 "empty-intent intent apply tears both regimes down (sever-then-unbind)"
 sleep 2
 # The kernel dpni is gone, and dpmac.7's standalone driver is re-attached — the
 # teardown left no driverless port (ADR-0008 §8; V-LINK-4 checkpoint shape, cited).

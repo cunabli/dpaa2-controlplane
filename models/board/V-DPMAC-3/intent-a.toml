@@ -1,7 +1,7 @@
 # The operand of suite V-DPMAC-3 (dpmac-typestate task 5.1, bead
 # dpaa2-controlplane-0xu.10): ONE intent that stands up both arbitration faces
 # the typestate suite witnesses (dpmac-typestate design D7 "Suite A") — a KernelOwned port and a
-# RemoteOwned port — so a single `dpaa2ctl ensure` converges the kernel regime on
+# RemoteOwned port — so a single `dpaa2ctl intent apply` converges the kernel regime on
 # dpmac.7 AND the cross-container VFIO child whose port the RemoteOwned leg reads.
 #
 # Lives in the suite dir, not models/intent/scenarios/, for the reason

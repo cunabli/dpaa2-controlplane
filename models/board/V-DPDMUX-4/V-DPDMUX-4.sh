@@ -2,17 +2,25 @@
 # suite: V-DPDMUX-4
 # class: mutating  (explicitly flagged run — the uplink takes wired dpmac.7)
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
-# invocations (dry-run -> ensure -> read-back -> teardown), not model-trace
+# invocations (intent plan -> intent apply -> read-back -> teardown), not model-trace
 # restool verbs, so there is no generator to regenerate from. Edit this file directly.
+# rev: 3 (nested-cli task 5.10): rev 2 (slot 3 of the nested-CLI sitting) rolled back at
+# step 2 on a race in the child VFIO handoff: the child container's sysfs node was not yet
+# registered when the VFIO override was written. The tool now waits for that node. The
+# script is rev 2's, unchanged.
+# rev 2 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
+# apply, intent status, object dpdmux show); the checks read the plan's admission verdict and
+# table, the demux's own show for the read-back, and the converged plan's headline and change
+# count. The operand, the tap, the bind judgment and the census are rev 1's, unchanged.
 #
 # The shared-uplink witness of dpdmux-typestate (task 8.3, bead dpaa2-controlplane-17y.21;
 # the mbt-harness delta "The witness suite converges the shared-uplink structurally";
 # dpdmux-typestate design D9). ONE shared-uplink intent (intent-shared-uplink.toml)
-# converges end to end through `dpaa2ctl ensure`: the dpdmux is created in the root,
+# converges end to end through `dpaa2ctl intent apply`: the dpdmux is created in the root,
 # its uplink (interface 0) faces the flagged dpmac.7, the kernel's own dpni and the
 # `remote` tenant's VFIO-child dpni are its two downlinks (interfaces 1, 2) through the
 # cross-dprc machinery (V-DPDMUX-3 control 2, cited), the evb bind is judged from the
-# registered netdevs (never the probe exit), a second ensure plans nothing, and the
+# registered netdevs (never the probe exit), a second apply plans nothing, and the
 # typed teardown leaves no residue the recovery check can see. No traffic leg: the
 # reachability deferral and its named trigger are the dpsw-typestate ones (V-DPSW-5 row).
 # The operand is pinned offline to the R1 pre-check intent by
@@ -31,7 +39,7 @@
 #     populated, and the dpmac uplink disconnect is clean (severed-witness uplink row).
 #
 # OPERATOR, READ FIRST:
-#   - Run as root — the ensure legs issue MC creates/destroys and a VFIO bind that gate
+#   - Run as root — the apply legs issue MC creates/destroys and a VFIO bind that gate
 #     on CAP_NET_ADMIN (docs/baseline/mc-ioctl-policy.md).
 #   - The reference board is pool-tight (root dpcon recorded 0 free, V-DPRC-10). Step 1
 #     reads the admission verdict and SKIPS (exit 2, an operator-prerequisite skip,
@@ -40,7 +48,7 @@
 #   - KNOWN HAZARD, V-MVP-1 rev 5 finding-49 / V-DPMAC-3: a phylink link-up Oops can fire
 #     at an ordered teardown on a wired port (docs/upstream/phylink-dpni-churn-crash.md).
 #     If it fires, POWER-CYCLE after the sitting (the ADR-0003 §7 recovery guarantee).
-#   - RUN ORDER: the ensure grows the kernel's root pool; dpio seats are grow-only
+#   - RUN ORDER: the apply grows the kernel's root pool; dpio seats are grow-only
 #     (ADR-0003 §7) and the teardown CANNOT reclaim them — run V-DPDMUX-4 LAST in a
 #     sitting and REBOOT after. The post-suite census shows the grow-only residue until then.
 set -u
@@ -74,7 +82,7 @@ if [ -z "${DPAA2CTL:-}" ]; then
   elif [ -x target/debug/dpaa2ctl ]; then
     DPAA2CTL=target/debug/dpaa2ctl
   else
-    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-tools" >&2
+    echo "refusing: no dpaa2ctl in target/release or target/debug — run: cargo build -p dpaa2-cli" >&2
     exit 1
   fi
 fi
@@ -136,8 +144,6 @@ run() { n="$1"; shift; echo "+ $*"; cap_start "step-$n" || exit 1; "$@" >"$RESUL
 probe() { f="$1"; shift; echo "+ (probe) $*"; "$@" > "$RESULTS/$f" 2>/dev/null || true; }
 pool_capture() { restool dprc show mc.global --resources > "$RESULTS/$1" 2>/dev/null || true; }
 expect_zero() { rc=$(cat "$RESULTS/step-$1-exit.txt"); if [ "$rc" = 0 ]; then echo "PASS step $1: $2"; else echo "FAIL step $1: $2 (exit $rc)" >&2; fi; }
-# expect_out N needle label: PASS iff step N's captured output carries the needle.
-expect_out() { if grep -qF "$2" "$RESULTS/step-$1-out.txt" "$RESULTS/step-$1-err.txt" 2>/dev/null; then echo "PASS step $1: $3"; else echo "FAIL step $1: $3 (missing '$2')" >&2; fi; }
 # iface_conn FILE N: the `connection:` a `restool dpdmux info` interface block names.
 # Pasted verbatim from models/board/V-DPDMUX-3/controls.sh.
 iface_conn() { # file interface_num
@@ -211,21 +217,23 @@ expect_zero 0 "pre-suite census: container list"
 probe step-0-show-dprc1.txt restool dprc show dprc.1
 grep -oE 'dprc\.[0-9]+' "$RESULTS/step-0-out.txt" > "$RESULTS/step-0-containers.txt" 2>/dev/null || true
 
-# step 1: the staging gate (exit 2). The dry-run renders the admission verdict
-# `admission (N budget(s) drawn) [admitted|refused]:` and one row per drawn family,
-# `  <family> draw=D headroom=H [refused]` (census) or `  mc-global <family> ...` (global).
-# KNOWN DEFECT (bead "fresh-board dry-run previews pending"): on a fresh board this
-# dry-run exits NONZERO after the admission section, at the demux-planning stage
-# (the consumer-dpni peers do not exist yet). So the gate reads ONLY the admission
-# lines — never the dry-run's exit code, and never its demux section as a preview.
-run 1 "$DPAA2CTL" --config "$INTENT" dry-run
-echo "RECORD step 1: dry-run exit $(cat "$RESULTS/step-1-exit.txt") (not gated — the fresh-board demux-planning defect, see above)"
-if ! grep -qE '^admission \(.*\) \[(admitted|refused)\]:' "$RESULTS/step-1-out.txt"; then
-  echo "refusing: the dry-run rendered no admission verdict (step-1-err.txt) — the operand did not reach admission; nothing was created" >&2
+# step 1: the staging gate (exit 2). The plan shows the admission verdict
+# `admission: admitted|refused` and a table of one row per drawn budget,
+# `  <scope> <family> <needed> <free> <verdict>` (scope `dprc.1` the census, `board` the
+# board-wide pool), a refused budget's verdict `refused`.
+# Rev 1 recorded a fresh-board defect (bead "fresh-board dry-run previews pending"): the
+# plan exited NONZERO after the admission section, at the demux-planning stage (the
+# consumer-dpni peers did not exist yet). The gate still reads ONLY the admission verdict
+# and table — never the plan's exit code, and never its demux rows as a preview.
+run 1 "$DPAA2CTL" --config "$INTENT" intent plan
+echo "RECORD step 1: intent plan exit $(cat "$RESULTS/step-1-exit.txt") (not gated — the rev-1 fresh-board demux-planning defect, see above)"
+if ! grep -qE '^admission: (admitted|refused)$' "$RESULTS/step-1-out.txt"; then
+  echo "refusing: the plan showed no admission verdict (step-1-err.txt) — the operand did not reach admission; nothing was created" >&2
   exit 1
 fi
-if ! grep -q '^admission (.*) \[admitted\]:' "$RESULTS/step-1-out.txt"; then
-  grep -E '^  .*draw=[0-9]+ headroom=.* \[refused\]$' "$RESULTS/step-1-out.txt" | tee "$RESULTS/step-1-refused-rows.txt"
+if ! grep -qE '^admission: admitted$' "$RESULTS/step-1-out.txt"; then
+  REFUSED="$(awk '/^admission: / { a = 1; next } a && !/^  / { a = 0 } a && $NF == "refused"' "$RESULTS/step-1-out.txt")"
+  printf '%s\n' "$REFUSED" | tee "$RESULTS/step-1-refused-rows.txt"
   echo "PRECONDITION NOT MET: admission must admit every drawn budget; the rows above are refused."
   echo "The reference board is pool-tight (root dpcon recorded dry at the reference boot); stage free headroom for every drawn family before this sitting (see the script header)."
   echo "suite V-DPDMUX-4 not run: operator prerequisite unmet"
@@ -235,13 +243,13 @@ echo "PASS step 1: admission admits every drawn family (staging gate cleared)"
 
 # --- unconditional teardown (ADR-0003 §6/§7) — the backstop, idempotent with step 7 ---
 # Armed only after the staging gate: until step 2 nothing exists to tear down. An empty
-# intent derives zero, and `ensure --prune` destroys the demux, its companion, the
+# intent derives zero, and `intent apply --prune` destroys the demux, its companion, the
 # kernel downlink dpni and the remote tenant's child dprc through the typed path.
 # dpio seats are grow-only and NOT reclaimed here — the closing reboot restores them.
 teardown() {
   printf '[intent]\nschema = 1\n' > "$RESULTS/teardown-empty.toml"
-  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" ensure --prune --allow disruptive --no-link \
-    > "$RESULTS/teardown-ensure.txt" 2>>"$RESULTS/teardown.log" || true
+  "$DPAA2CTL" --config "$RESULTS/teardown-empty.toml" intent apply --prune --allow disruptive \
+    > "$RESULTS/teardown-apply.txt" 2>>"$RESULTS/teardown.log" || true
   sleep 2
   pool_capture pool-teardown.txt
   save_dmesg
@@ -249,15 +257,15 @@ teardown() {
 }
 trap teardown EXIT
 
-# step 2: converge. In main.rs phase order the pool-grow pass pre-mints the demux's
-# dpmcp companion (the root dpmcp census counts its draw, DPDMUX-I6); the link pass
+# step 2: converge. In the apply pass order (crates/dpaa2-cli/src/intent/apply/passes.rs)
+# the pool-grow pass pre-mints the demux's dpmcp companion (the root dpmcp census counts its draw, DPDMUX-I6); the link pass
 # (converge_links, root demux-consumer slots) creates and PLUGS the kernel downlink
 # dpni, and population builds the remote child with its VFIO dpni; then the demux pass
 # dispatches: create -> connect uplink (if 0 <-> dpmac.7) -> connect downlink (if 1,
 # the kernel dpni) -> connect downlink (if 2, the remote dpni) -> plug. No companion
 # step in the demux pass. Expect exit 0.
-run 2 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 2 "ensure --allow disruptive converges the shared uplink"
+run 2 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 2 "intent apply --allow disruptive converges the shared uplink"
 probe step-2-list.txt restool dprc list
 probe step-2-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-after-converge.txt
@@ -291,7 +299,7 @@ if [ -n "$DEMUX" ]; then
   I2="$(iface_conn "$RESULTS/step-3-dpdmux-info.txt" 2)"
 fi
 {
-  echo "step 2 ensure exit: $(cat "$RESULTS/step-2-exit.txt")"
+  echo "step 2 apply exit: $(cat "$RESULTS/step-2-exit.txt")"
   echo "interface 0: ${I0:-<none read>}  interface 1: ${I1:-<none read>}  interface 2: ${I2:-<none read>}"
   echo "-- step 2 connect/refusal lines:"
   grep -hiE 'connect|MC error|refus' "$RESULTS/step-2-out.txt" "$RESULTS/step-2-err.txt" 2>/dev/null || true
@@ -328,37 +336,41 @@ if [ -n "$DEMUX" ]; then
   fi
 fi
 
-# step 5: typed read-back — the converged topology reads back through the status detail
-# row (dpdmux-typestate task 6.1). Expected: the demux row with num_ifs=2 default_if=0,
-# if 0 endpoint=dpmac.7, if 1 and if 2 endpoint=dpni.N.
-run 5 "$DPAA2CTL" --config "$INTENT" status --detail
-expect_zero 5 "status --detail reads the converged topology back"
+# step 5: typed read-back — the status judges the converged root, and the demux's own show
+# (dpdmux-typestate task 6.1) reads the converged topology back. Expected: num_ifs 2,
+# default_if 0, interface 0 facing dpmac.7, interfaces 1 and 2 each facing a dpni.
+run 5 "$DPAA2CTL" --config "$INTENT" intent status
+expect_zero 5 "intent status reads the converged topology back"
 if [ -n "$DEMUX" ]; then
-  awk -v d="  $DEMUX " '/^dpdmux detail \(/ { sec = 1; next } sec && index($0, d) == 1 { inb = 1; print; next } inb && !/^    / { exit } inb' \
-    "$RESULTS/step-5-out.txt" > "$RESULTS/step-5-demux-row.txt"
-  row="$RESULTS/step-5-demux-row.txt"
-  grep -oE 'method=[^ ]+' "$row" | head -1 | sed 's/^/RECORD step 5: demux cfg /'
-  if grep -q ' num_ifs=2 default_if=0 ' "$row"; then echo "PASS step 5: demux cfg num_ifs=2 default_if=0"; else echo "FAIL step 5: demux cfg is not num_ifs=2 default_if=0 (step-5-demux-row.txt)" >&2; fi
-  if grep -qE '^    if 0: endpoint=dpmac\.7 ' "$row"; then echo "PASS step 5: uplink if 0 reads back dpmac.7"; else echo "FAIL step 5: uplink if 0 does not read back dpmac.7" >&2; fi
-  for ifx in 1 2; do
-    if grep -qE "^    if $ifx: endpoint=dpni\.[0-9]+ " "$row"; then echo "PASS step 5: downlink if $ifx reads back a dpni"; else echo "FAIL step 5: downlink if $ifx does not read back a dpni" >&2; fi
-  done
+  "$DPAA2CTL" object dpdmux show "$DEMUX" > "$RESULTS/step-5-demux-row.txt" 2>>"$RESULTS/step-5-err.txt"
+  method="$(sed -n 's/^method: //p' "$RESULTS/step-5-demux-row.txt")"
+  echo "RECORD step 5: demux cfg method=${method:-<none>}"
+  if grep -qE '^num_ifs: 2$' "$RESULTS/step-5-demux-row.txt" && grep -qE '^default_if: 0$' "$RESULTS/step-5-demux-row.txt"; then echo "PASS step 5: demux cfg num_ifs=2 default_if=0"; else echo "FAIL step 5: demux cfg is not num_ifs=2 default_if=0 (step-5-demux-row.txt)" >&2; fi
+  if grep -qE '^  dpdmux[.][0-9]+[.]0 +dpmac[.]7 ' "$RESULTS/step-5-demux-row.txt"; then echo "PASS step 5: uplink if 0 reads back dpmac.7"; else echo "FAIL step 5: uplink if 0 does not read back dpmac.7" >&2; fi
+  if grep -qE '^  dpdmux[.][0-9]+[.]1 +dpni[.][0-9]+ ' "$RESULTS/step-5-demux-row.txt"; then echo "PASS step 5: downlink if 1 reads back a dpni"; else echo "FAIL step 5: downlink if 1 does not read back a dpni" >&2; fi
+  if grep -qE '^  dpdmux[.][0-9]+[.]2 +dpni[.][0-9]+ ' "$RESULTS/step-5-demux-row.txt"; then echo "PASS step 5: downlink if 2 reads back a dpni"; else echo "FAIL step 5: downlink if 2 does not read back a dpni" >&2; fi
 fi
 
-# step 6: idempotence. A second ensure dispatches nothing and exits 0; the converged
-# dry-run plans zero (this dry-run is valid — only the FRESH-board one is defective).
-run 6 "$DPAA2CTL" --config "$INTENT" ensure --no-link --allow disruptive
-expect_zero 6 "second ensure exits 0 (idempotent)"
-run 6b "$DPAA2CTL" --config "$INTENT" dry-run
-expect_zero 6b "post-converge dry-run exits 0"
-expect_out 6b "0 planned transition(s)" "the converged dry-run plans zero transitions"
+# step 6: idempotence. A second apply dispatches nothing and exits 0; the converged
+# plan plans zero (a hitless headline, no change). Its checks read a step-6 copy, as the
+# vacuity lint and the preflight key a grep by its numeric step.
+run 6 "$DPAA2CTL" --config "$INTENT" intent apply --allow disruptive
+expect_zero 6 "second intent apply exits 0 (idempotent)"
+run 6b "$DPAA2CTL" --config "$INTENT" intent plan
+expect_zero 6b "post-converge intent plan exits 0"
+cp "$RESULTS/step-6b-out.txt" "$RESULTS/step-6-plan.txt"
+if grep -qE '^plan: hitless$' "$RESULTS/step-6-plan.txt" && grep -qE '^changes: none$' "$RESULTS/step-6-plan.txt"; then
+  echo "PASS step 6b: the converged plan plans zero transitions"
+else
+  echo "FAIL step 6b: the converged plan plans transitions (step-6b-out.txt)" >&2
+fi
 
 # step 7: teardown through the typed path. The empty intent prunes the demux, the
 # kernel downlink dpni and the remote child dprc. Expected: the demux absent from
 # dprc.1, both consumer dpnis and the child gone, no demux netdev left.
 printf '[intent]\nschema = 1\n' > "$RESULTS/step-7-empty.toml"
-run 7 "$DPAA2CTL" --config "$RESULTS/step-7-empty.toml" ensure --prune --allow disruptive --no-link
-expect_zero 7 "empty-intent ensure tears the shared uplink down"
+run 7 "$DPAA2CTL" --config "$RESULTS/step-7-empty.toml" intent apply --prune --allow disruptive
+expect_zero 7 "empty-intent intent apply tears the shared uplink down"
 sleep 2
 probe step-7-show-dprc1.txt restool dprc show dprc.1
 probe step-7-list.txt restool dprc list

@@ -8,12 +8,15 @@
 mod common;
 
 mod admit;
+mod dpdmux;
+mod dpmac;
 mod hal;
 mod rollback;
 mod staging;
 
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A file of the repository, by its path from the root.
 fn repository(path: &str) -> String {
@@ -54,18 +57,21 @@ fn assert_step(suite: &str, greps: &[(u32, &str)], step: u32, text: &str) {
     assert_ne!(seen, 0, "step {step} has no preflighted grep");
 }
 
-/// The value the suite's assignment line `<name>="$(...)"` gives over a results directory
-/// holding `files`, run by `sh` as the suite runs it.
+/// The value the suite's assignment line `<name>="$(...)"`, at any indent, gives over a results
+/// directory holding `files`, run by `sh` as the suite runs it.
 fn shell_value(suite: &str, name: &str, files: &[(&str, &str)]) -> String {
+    // Two tests reading a same-named value run at once, so each call has a directory of its own.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let prefix = format!("{name}=\"$(");
     let line = suite
         .lines()
+        .map(str::trim_start)
         .find(|line| line.starts_with(&prefix))
         .unwrap_or_else(|| panic!("the suite assigns {name}"));
     let results = std::env::temp_dir().join(format!(
         "dpaa2ctl-suites-{}-{name}-{}",
         std::process::id(),
-        files.len()
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&results).expect("a results directory");
     for (file, text) in files {
