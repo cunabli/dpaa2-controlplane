@@ -289,26 +289,27 @@ pub(super) fn undeclared(items: &BTreeMap<DprcId, PruneItem>, prune: bool) -> Ve
         .collect()
 }
 
-/// What one pool holds against what the plan requires of it; the changes carry what the run
-/// does about it.
-#[derive(serde::Serialize, Debug)]
-pub struct Census {
-    /// The container the pool belongs to.
-    pub container: ContainerName,
-    /// The pool's family.
-    pub family: &'static str,
-    /// How many objects the plan requires.
-    pub required: i64,
-    /// How many the tool manages.
-    pub managed: i64,
-    /// How many the pool holds in all.
-    pub population: i64,
-    /// How many undeclared free objects the run removes.
-    pub prune: i64,
-    /// How many are drawn, when the requirement is below them and the pool is not shrunk.
-    pub below_drawn: Option<i64>,
-    /// Whether a surplus stays until a reboot.
-    pub reboot_required: bool,
+crate::report::report! {
+    /// What one pool holds against what the plan requires of it; the changes carry what the
+    /// run does about it.
+    record Census {
+        /// The container the pool belongs to.
+        container: ContainerName,
+        /// The pool's family.
+        family: &'static str,
+        /// How many objects the plan requires.
+        required: i64,
+        /// How many the tool manages.
+        managed: i64,
+        /// How many the pool holds in all.
+        population: i64,
+        /// How many undeclared free objects the run removes.
+        prune: i64,
+        /// How many are drawn, when the requirement is below them and the pool is not shrunk.
+        below_drawn: Maybe<i64>,
+        /// Whether a surplus stays until a reboot.
+        reboot_required: bool,
+    }
 }
 
 fn pool_census(
@@ -326,7 +327,7 @@ fn pool_census(
         managed: census.managed(),
         population: census.population(),
         prune: disposition.map_or(0, |deltas| deltas.prune),
-        below_drawn: disposition.err().map(|refusal| refusal.drawn),
+        below_drawn: Maybe(disposition.err().map(|refusal| refusal.drawn)),
         reboot_required,
     }
 }
@@ -339,7 +340,7 @@ fn seat_census(container: &ContainerName, required: i64, observed: i64, reboot: 
         managed: observed,
         population: observed,
         prune: 0,
-        below_drawn: None,
+        below_drawn: Maybe(None),
         reboot_required: reboot,
     }
 }

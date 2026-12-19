@@ -23,7 +23,7 @@ use dpaa2_trace::CaptureSource;
 pub(crate) use self::passes::{AfterConverged, Converged};
 use self::passes::{Run, Step};
 use super::{
-    CompileWarning, Convergence, PortFace, UnknownCeiling, compile_warning, unknown_ceilings,
+    Convergence, PortFace, UnknownCeiling, Warnings, compile_warning, unknown_ceilings,
 };
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
@@ -77,7 +77,7 @@ crate::report::report! {
         prune: Vec<Pruned>,
         clean_on_reboot: Vec<Surplus>,
         routes: JsonOnly<Vec<Route>>,
-        warnings: JsonOnly<Vec<CompileWarning>>,
+        warnings: Warnings,
     }
 }
 
@@ -189,7 +189,7 @@ fn applied(
         prune: pruned(converged),
         clean_on_reboot: surplus(converged, root),
         routes: JsonOnly(routes(forced)),
-        warnings: JsonOnly(converged.warnings.iter().map(compile_warning).collect()),
+        warnings: Warnings(converged.warnings.iter().map(compile_warning).collect()),
     }
 }
 

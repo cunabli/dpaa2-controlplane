@@ -55,3 +55,13 @@ objects: 60
 not_previewed: 1
   FAMILY  COUNT
   dprtc       1
+census: 8
+  CONTAINER  FAMILY  REQUIRED  MANAGED  POPULATION  PRUNE  BELOW_DRAWN  REBOOT_REQUIRED
+  dprc.1     dpmcp         17        0          64      0  -            no
+  dprc.1     dpbp           1        0          16      0  -            no
+  dprc.1     dpcon         16        0          64      0  -            no
+  dprc.1     dpio          16        0           0      0  -            no
+  dprc.2     dpbp           2        0           0      0  -            no
+  dprc.2     dpmcp          1        0           0      0  -            no
+  dprc.2     dpcon          1        0           0      0  -            no
+  dprc.2     dpio           2        0           0      0  -            no

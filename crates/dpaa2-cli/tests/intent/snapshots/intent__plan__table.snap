@@ -57,3 +57,9 @@ not_previewed: 29
   dpcon      10
   dpmcp       1
   dprtc       1
+census: 4
+  CONTAINER  FAMILY  REQUIRED  MANAGED  POPULATION  PRUNE  BELOW_DRAWN  REBOOT_REQUIRED
+  dprc.1     dpmcp         18        0          64      0  -            no
+  dprc.1     dpbp           2        0          16      0  -            no
+  dprc.1     dpcon         32        0          64      0  -            no
+  dprc.1     dpio          16        0           0      0  -            no

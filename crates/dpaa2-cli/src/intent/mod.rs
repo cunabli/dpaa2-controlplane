@@ -31,7 +31,7 @@ crate::commands::commands!(parent:
 pub(crate) use self::apply::{AfterConverged, Applied, Converged, converge_with};
 pub(crate) use self::plan::{Plan, planned};
 // What apply shows of the compile warnings, as the plan shows them.
-pub(crate) use self::plan::{CompileWarning, UnknownCeiling, compile_warning, unknown_ceilings};
+pub(crate) use self::plan::{UnknownCeiling, Warnings, compile_warning, unknown_ceilings};
 
 /// Reads the file and compiles it against the seated board's inventory; a refused
 /// compile is one coded reason per refusal (nested-cli task 3.2).

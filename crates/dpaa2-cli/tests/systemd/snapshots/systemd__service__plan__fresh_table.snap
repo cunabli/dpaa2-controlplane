@@ -40,6 +40,12 @@ objects: 70
 not_previewed: 1
   FAMILY  COUNT
   dprtc       1
+census: 4
+  CONTAINER  FAMILY  REQUIRED  MANAGED  POPULATION  PRUNE  BELOW_DRAWN  REBOOT_REQUIRED
+  dprc.1     dpmcp         18        0          64      0  -            no
+  dprc.1     dpbp           2        0          16      0  -            no
+  dprc.1     dpcon         32        0          64      0  -            no
+  dprc.1     dpio          16        0           0      0  -            no
 host: 1
   PORT  FILE                                                           MAC                INTERFACE  RENAME_TO
   lan0  ../../target/tmp/dpaa2ctl-links-plan-fresh/10-dpaa2-lan0.link  02:00:00:00:00:04  new        -

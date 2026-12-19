@@ -35,7 +35,7 @@ use crate::context::Context;
 use crate::error::report::Failure;
 use crate::report::cell::{ContainerName, Headline, qualify_on_clash};
 use crate::report::reconcile::{Assertion, Change, Drift, assertions, drift, transitions};
-use crate::report::{IfAny, JsonOnly};
+use crate::report::{IfAny, JsonOnly, Value};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
@@ -60,9 +60,9 @@ crate::report::report! {
         not_previewed: NotPreviewed,
         unchanged: JsonOnly<Vec<Unchanged>>,
         routes: JsonOnly<Vec<Route>>,
-        census: JsonOnly<Vec<Census>>,
-        warnings: JsonOnly<Vec<CompileWarning>>,
-        drift: JsonOnly<Vec<Drift>>,
+        census: Vec<Census>,
+        warnings: Warnings,
+        drift: IfAny<Drift>,
     }
 }
 
@@ -84,6 +84,47 @@ pub enum CompileWarning {
         /// The rates mixed, in Mb/s.
         rates: Vec<i64>,
     },
+}
+
+crate::report::report! {
+    /// A tenant whose ports mix rate classes, as the table lists it.
+    record Unmeasured {
+        warning: &'static str,
+        tenant: String,
+        rates: String,
+    }
+}
+
+/// The compile notes: JSON lists them all; the table leaves out an unknown ceiling, which
+/// `ceilings` shows already.
+#[derive(serde::Serialize, Debug)]
+#[serde(transparent)]
+pub struct Warnings(pub Vec<CompileWarning>);
+
+impl Warnings {
+    fn rows(&self) -> Vec<Unmeasured> {
+        self.0
+            .iter()
+            .filter_map(|warning| match warning {
+                CompileWarning::UnknownCeiling { .. } => None,
+                CompileWarning::UnmeasuredCombination { tenant, rates } => Some(Unmeasured {
+                    warning: "unmeasured_combination",
+                    tenant: tenant.clone(),
+                    rates: rates.iter().map(i64::to_string).collect::<Vec<_>>().join(", "),
+                }),
+            })
+            .collect()
+    }
+}
+
+impl Value for Warnings {
+    fn cell(&self) -> String {
+        self.rows().len().to_string()
+    }
+
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
+        IfAny(self.rows()).show(key, depth, color, out);
+    }
 }
 
 /// Plans on the seated board; a refused intent is the failure, and nothing is changed.
@@ -218,9 +259,9 @@ fn plan<M: McControl, K: KernelControl>(
         not_previewed: objects::not_previewed(&compiled.plan, &population),
         unchanged: JsonOnly(wiring.unchanged),
         routes: JsonOnly(routes(forced)),
-        census: JsonOnly(budgets::census(&pool_drift, &population, &root)),
-        warnings: JsonOnly(compiled.warnings.iter().map(compile_warning).collect()),
-        drift: JsonOnly(drift(&reconciled.drift)),
+        census: budgets::census(&pool_drift, &population, &root),
+        warnings: Warnings(compiled.warnings.iter().map(compile_warning).collect()),
+        drift: IfAny(drift(&reconciled.drift)),
     };
     Ok((plan, desired, observed))
 }
