@@ -48,7 +48,9 @@ pub use populate::{
     ChildPopulation, dispatch_child_population, observe_link_census, plan_child_population,
     vfio_handoff,
 };
-pub use portal_backend::{BUILT_FOR_FIRMWARE, PortalMc, ProbeAct, ReopeningPortal};
+pub use portal_backend::{
+    BUILT_FOR_FIRMWARE, PortalMc, ProbeAct, ReopeningPortal, probe_root_device,
+};
 pub use probe::observe_bind_probe;
 pub use restool::{DEFAULT_CONTAINER, DpseciObservation, DpseciReadout, RestoolMc, ceiling_of};
 pub use runner::{RestoolRunner, RunOutcome, Runner};

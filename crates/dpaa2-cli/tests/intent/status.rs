@@ -177,7 +177,7 @@ fn a_refused_intent_is_refused_with_its_code() {
 }
 
 #[test]
-fn an_unreadable_rebind_check_is_unknown_and_the_ports_answer() {
+fn an_unreadable_rebind_check_fails_with_the_library_code() {
     // Two containers carry the router's label, so the rebind check cannot tell which one is
     // the router's and refuses; compiling and observing the board still succeed.
     let options = || options_from_permissions(&dprc_default_options());
@@ -188,19 +188,15 @@ fn an_unreadable_rebind_check_is_unknown_and_the_ports_answer() {
     );
     let text = format!("{ROUTER}{ONE_PORT}");
     let (code, stdout, stderr) = status(&board, "table", &text);
-    assert_eq!(code, Exit::No, "{stdout}{stderr}");
-    assert!(stdout.starts_with("status: diverged\n"), "{stdout}");
-    assert!(stdout.ends_with("\npending_rebind: unknown\n"), "{stdout}");
-    assert!(stderr.contains("WARN"), "{stderr}");
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""), "{stderr}");
     assert!(
-        stderr.contains("the pending rebinds could not be read: "),
+        stderr.starts_with("error[E0100]: invalid-intent: "),
         "{stderr}"
     );
-    assert!(!stderr.contains("error["), "{stderr}");
-    insta::assert_snapshot!("unknown_rebind_table", stdout);
+    assert!(!stderr.contains("WARN"), "{stderr}");
     let (code, stdout, _) = status(&board, "json", &text);
-    assert_eq!(code, Exit::No);
-    assert_eq!(json(&stdout)["pending_rebind"], serde_json::Value::Null);
+    assert_eq!(code, Exit::Refused);
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0100");
 }
 
 #[test]

@@ -6,30 +6,35 @@ use std::process::ExitCode;
 use clap::ValueEnum;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
-use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel};
+use dpaa2_mc::{
+    Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel, probe_root_device,
+};
 use dpaa2_tools::link::{SystemUdev, Udev};
 use dpaa2_trace::{CaptureSource, SharedExporter};
 
 use crate::cli::BackendChoice;
-use crate::error::report::Failure;
+use crate::error::mapping::BOARD_NOT_ACCESSIBLE;
+use crate::error::refusal::BoardNotAccessible;
+use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::cell::{ContainerBlock, DprcState, HeldObject};
 
 /// Why a seat gave no exit: the board was never seated, or the command failed on it.
 #[derive(Debug)]
 pub enum SeatFailure {
-    /// The portal could not be opened, for the reason given; nothing ran.
-    NotSeated(String),
+    /// The root container's device could not be opened, for the reason given; nothing ran.
+    NotSeated(BoardNotAccessible),
     /// The command failed on the seated board.
     Command(Error),
 }
 
-/// An unseated board is a backend failure before anything ran (nested-cli task 2.4).
+/// An unseated board is refused before anything ran (nested-cli task 5.5.1).
 impl From<SeatFailure> for Failure {
     fn from(failure: SeatFailure) -> Self {
         match failure {
-            SeatFailure::NotSeated(why) => {
-                Error::Backend(format!("the MC portal could not be opened: {why}")).into()
-            }
+            SeatFailure::NotSeated(refused) => Self::refused(ErrorReport::from(Reason::of(
+                BOARD_NOT_ACCESSIBLE,
+                &refused,
+            ))),
             SeatFailure::Command(error) => error.into(),
         }
     }
@@ -158,6 +163,23 @@ impl Holdings {
     }
 }
 
+/// The failure a root-device probe of `device` ends in: a device that cannot be opened was never
+/// seated; any other error, a collision that never cleared, is the library's own.
+fn unseated(device: &str, error: Error) -> SeatFailure {
+    match error {
+        Error::Io(error) => {
+            // The system's words, without the errno suffix a detail cannot carry.
+            let reason = error.to_string();
+            let reason = reason.split(" (os error").next().unwrap_or_default();
+            SeatFailure::NotSeated(BoardNotAccessible {
+                object: device.to_owned(),
+                reason: reason.to_owned(),
+            })
+        }
+        other => SeatFailure::Command(other),
+    }
+}
+
 /// The board this machine carries, reached through restool, sysfs and the MC portal.
 pub struct SystemBoard;
 
@@ -172,6 +194,8 @@ impl BoardProvider for SystemBoard {
     /// task 5.5; mc-portal-backend design D6). The portal opens only when the ledger routes a
     /// family to it and the lever is off; a failure to open it is refused before any verb.
     /// Otherwise plain restool is seated, which routes identically when no family is migrated.
+    /// Either way the root container's device is opened first, so both backends fail alike
+    /// when it cannot be.
     fn seat<V: BoardVisitor>(
         &self,
         root: &str,
@@ -179,6 +203,8 @@ impl BoardProvider for SystemBoard {
         exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
+        let device = format!("/dev/{root}");
+        probe_root_device(&device).map_err(|error| unseated(&device, error))?;
         let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), root.to_owned());
         let kernel = SysfsKernel::new(root);
         let forced = backend == BackendChoice::Restool;
@@ -186,7 +212,7 @@ impl BoardProvider for SystemBoard {
         if !portal_needed {
             return visitor.visit(restool, kernel).map_err(SeatFailure::Command);
         }
-        let mut portal = PortalMc::open(root).map_err(SeatFailure::NotSeated)?;
+        let mut portal = PortalMc::open(root).map_err(|error| unseated(&device, error))?;
         // Only the portal carries frames; restool alone leaves the exporter empty.
         if let Some(exporter) = exporter {
             portal = portal.with_exporter(exporter);
@@ -195,5 +221,47 @@ impl BoardProvider for SystemBoard {
         visitor
             .visit(DispatchMc::new(restool, portal, root, false), kernel)
             .map_err(SeatFailure::Command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::exit::Exit;
+    use crate::report::Format;
+
+    /// The exit and the JSON report a refused root-device probe gives.
+    fn refused(error: Error) -> (Exit, serde_json::Value) {
+        let mut out = Vec::new();
+        let exit = Failure::from(unseated("/dev/dprc.1", error)).write(
+            Format::Json,
+            false,
+            &mut out,
+            &mut Vec::new(),
+        );
+        (exit, serde_json::from_slice(&out).unwrap())
+    }
+
+    // A collision with a concurrent opener that outlasts the retry is the portal-busy code,
+    // never board-not-accessible (V-CONC-1).
+    #[test]
+    fn a_persistent_collision_at_seat_is_portal_busy() {
+        let (exit, document) = refused(Error::PortalBusy {
+            attempts: 5,
+            detail: "busy".into(),
+        });
+        assert_eq!(exit, Exit::Refused);
+        assert_eq!(document["errors"][0]["code"], "E0402", "{document}");
+    }
+
+    #[test]
+    fn a_device_that_cannot_open_is_board_not_accessible() {
+        let (exit, document) = refused(Error::Io(std::io::Error::from_raw_os_error(13)));
+        assert_eq!(exit, Exit::Refused);
+        assert_eq!(document["errors"][0]["code"], "E0416", "{document}");
+        assert_eq!(
+            document["errors"][0]["detail"], "/dev/dprc.1 could not be read: Permission denied",
+            "{document}"
+        );
     }
 }

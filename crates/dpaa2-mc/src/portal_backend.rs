@@ -491,6 +491,42 @@ fn open_refusal(e: std::io::Error) -> TransportRefusal {
     }
 }
 
+/// Opens the root container's `device` once and closes it, as each carried command does
+/// ([`ReopeningPortal`]), so a command learns whether the board is reachable before acting.
+/// A collision retries within the shared bound (V-CONC-1, portal-evidence-hardening D3).
+///
+/// # Errors
+/// [`Error::PortalBusy`] when the collision outlasts the bound; [`Error::Io`] carrying the
+/// system's reason when the device cannot be opened.
+pub fn probe_root_device(device: &str) -> Result<(), Error> {
+    probe_device(
+        device,
+        |device| McPortal::open(device).map(drop),
+        &SharedBounds,
+    )
+}
+
+/// [`probe_root_device`] over an `open` seam and a retry `policy`.
+fn probe_device(
+    device: &str,
+    mut open: impl FnMut(&str) -> std::io::Result<()>,
+    policy: &impl RetryPolicy,
+) -> Result<(), Error> {
+    let (outcome, attempts) = policy.run(
+        || open(device).map_err(open_refusal),
+        |outcome| matches!(outcome, Err(TransportRefusal::Busy)),
+    );
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(TransportRefusal::Io(e)) => Err(Error::Io(e)),
+        // An open reads only busy or io.
+        Err(_) => Err(api_error(
+            PortalError::Refused(Refusal::Transport(Transport::Busy)),
+            attempts,
+        )),
+    }
+}
+
 /// The one firmware this tool is built for (ADR-0004 §4), as the api reads it.
 pub const BUILT_FOR_FIRMWARE: McFirmwareVersion = McFirmwareVersion {
     major: dpaa2_hal::BUILT_FOR_FIRMWARE.major,
@@ -519,11 +555,12 @@ pub struct PortalMc<C: Carrier> {
 
 /// Sends `GET_VERSION` through a carrier from `open` and keeps it only for the built-for
 /// firmware (ADR-0004 §4), naming the failing step against `device` on refusal. A busy
-/// probe retries within the shared bound (portal-evidence-hardening D3).
+/// probe retries within the shared bound (portal-evidence-hardening D3) and gives up as
+/// [`Error::PortalBusy`]; a failed open is [`Error::Io`] with the system's reason.
 fn assert_firmware<C: Carrier>(
     mut open: impl FnMut() -> C,
     device: &str,
-) -> Result<Asserted<C>, String> {
+) -> Result<Asserted<C>, Error> {
     let (asserted, attempts) = SharedBounds.run(
         || Asserted::new(open()),
         |outcome| {
@@ -534,21 +571,20 @@ fn assert_firmware<C: Carrier>(
         },
     );
     asserted.map_err(|(_, refusal)| match refusal {
-        AssertionRefusal::Transport(TransportRefusal::Busy) => {
-            format!("opening {device} failed: the portal stayed busy for {attempts} attempts")
+        AssertionRefusal::Transport(TransportRefusal::Busy) => api_error(
+            PortalError::Refused(Refusal::Transport(Transport::Busy)),
+            attempts,
+        ),
+        AssertionRefusal::Transport(TransportRefusal::Io(e)) => Error::Io(e),
+        AssertionRefusal::Transport(other) => {
+            Error::Backend(format!("opening {device} failed: {other}"))
         }
-        AssertionRefusal::Transport(TransportRefusal::Io(e)) => {
-            format!("opening {device} failed: {e}")
-        }
-        AssertionRefusal::Transport(other) => format!("opening {device} failed: {other}"),
-        AssertionRefusal::Status(status) => {
-            format!(
-                "the firmware assertion on {device} failed: GET_VERSION refused with {status:?}"
-            )
-        }
-        AssertionRefusal::Mismatch(mismatch) => {
-            format!("the firmware assertion on {device} failed: {mismatch}")
-        }
+        AssertionRefusal::Status(status) => Error::Backend(format!(
+            "the firmware assertion on {device} failed: GET_VERSION refused with {status:?}"
+        )),
+        AssertionRefusal::Mismatch(mismatch) => Error::Backend(format!(
+            "the firmware assertion on {device} failed: {mismatch}"
+        )),
     })
 }
 
@@ -560,13 +596,17 @@ impl PortalMc<Asserted<ReopeningPortal>> {
     /// alone ([`ReopeningPortal`]).
     ///
     /// # Errors
-    /// Returns the failing step: a container name that is not `dprc.N`, the device open,
-    /// the firmware assertion, or the held-capabilities read.
-    pub fn open(container: &str) -> Result<Self, String> {
+    /// [`Error::PortalBusy`] when a collision outlasts the shared bound, [`Error::Io`] when
+    /// the device does not open, and otherwise [`Error::Backend`] naming the failing step: a
+    /// container name that is not `dprc.N`, the firmware assertion, or the held-capabilities
+    /// read.
+    pub fn open(container: &str) -> Result<Self, Error> {
         let root = container
             .rsplit_once('.')
             .and_then(|(_, n)| n.parse::<u32>().ok())
-            .ok_or_else(|| format!("container `{container}` is not a dprc.N name"))?;
+            .ok_or_else(|| {
+                Error::Backend(format!("container `{container}` is not a dprc.N name"))
+            })?;
         let device = format!("/dev/{container}");
         let carrier = assert_firmware(
             || ReopeningPortal {
@@ -577,7 +617,7 @@ impl PortalMc<Asserted<ReopeningPortal>> {
         )?;
         let version = carrier.version();
         let capabilities = HeldCapabilities::read()
-            .map_err(|e| format!("reading the held capabilities failed: {e}"))?;
+            .map_err(|e| Error::Backend(format!("reading the held capabilities failed: {e}")))?;
         let mut portal = Self::new(
             carrier,
             capabilities,
@@ -2468,6 +2508,43 @@ mod tests {
     // An open collision (EINVAL on the board, EBUSY as drift) reads busy at once, for the
     // outer retry to own; any other open error returns verbatim (V-CONC-1,
     // portal-evidence-hardening D3).
+    /// Probes `device` through opens that fail with `errnos` in turn, then succeed.
+    fn probe(errnos: &[i32]) -> Result<(), Error> {
+        let mut errnos = errnos.iter();
+        probe_device(
+            "/dev/dprc.1",
+            |_| {
+                errnos.next().map_or(Ok(()), |&errno| {
+                    Err(std::io::Error::from_raw_os_error(errno))
+                })
+            },
+            &NoSleep,
+        )
+    }
+
+    #[test]
+    fn a_root_probe_collision_that_clears_proceeds() {
+        assert!(probe(&[22]).is_ok());
+    }
+
+    #[test]
+    fn a_root_probe_collision_that_persists_reads_portal_busy() {
+        let err = probe(&[22; PORTAL_OPEN_ATTEMPTS as usize]).unwrap_err();
+        assert!(
+            matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_root_probe_that_cannot_open_keeps_the_system_reason() {
+        let err = probe(&[13]).unwrap_err();
+        assert!(
+            matches!(&err, Error::Io(e) if e.to_string().starts_with("Permission denied")),
+            "{err:?}"
+        );
+    }
+
     #[test]
     fn a_colliding_open_reads_busy_and_another_error_returns_verbatim() {
         const EINVAL: i32 = 22;
@@ -2511,7 +2588,8 @@ mod tests {
         let mut once = Some(&mut mismatched);
         let refusal = assert_firmware(|| once.take().expect("one open"), "/dev/dprc.1")
             .map(|_| ())
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(
             refusal.contains("10.37.0") && refusal.contains("10.39.0"),
             "{refusal}"
@@ -2527,6 +2605,25 @@ mod tests {
         assert_eq!(matching.sent.len(), 1);
     }
 
+    // A firmware read whose collision outlasts the shared bound is the portal-busy error, as
+    // a busy carried command is (V-CONC-1).
+    #[test]
+    fn a_busy_firmware_assertion_reads_portal_busy() {
+        struct Busy;
+        impl Carrier for Busy {
+            fn carry(&mut self, _: Frame) -> Result<ResponseFrame, TransportRefusal> {
+                Err(TransportRefusal::Busy)
+            }
+        }
+        let Err(err) = assert_firmware(|| Busy, "/dev/dprc.1") else {
+            panic!("a busy portal asserted");
+        };
+        assert!(
+            matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
+            "{err:?}"
+        );
+    }
+
     // The startup probe fails fast on a missing node with the io error verbatim: only a
     // collision retries (bead dpaa2-controlplane-f59).
     #[test]
@@ -2536,10 +2633,9 @@ mod tests {
             panic!("a missing portal node opened");
         };
         assert!(
-            why.starts_with("opening /dev/dprc.4294967295 failed: "),
-            "{why}"
+            matches!(&why, Error::Io(e) if e.kind() == std::io::ErrorKind::NotFound),
+            "{why:?}"
         );
-        assert!(why.contains("No such file"), "{why}");
         assert!(started.elapsed() < PORTAL_OPEN_BACKOFF, "the open retried");
     }
 

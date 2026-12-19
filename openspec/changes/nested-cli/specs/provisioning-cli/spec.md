@@ -94,6 +94,34 @@ report. The view is display-only: no field in it gates convergence.
 - **THEN** the tool reports the board-not-accessible error with the
   reason the read did not happen, prints no report, and exits 3
 
+### Requirement: Object dpni show renders its link and intent status its obligations
+`dpaa2ctl object dpni show` SHALL render the dpni's link — its peer
+endpoint and connection state judged via `dprc_get_connection` from the
+issuing ancestor — and `dpaa2ctl intent status` SHALL render a row per
+standing `DeferredVisibility` obligation. Both SHALL be display-only: no
+field in them gates convergence, plans an action, or participates in
+drift. Where the connection read of `object dpni show` fails, the command
+SHALL fail with the read's coded error and a non-zero exit. Where the
+obligation observation fails, `intent status` SHALL fail with the read's
+coded error and a non-zero exit, and SHALL render no obligation rows.
+
+#### Scenario: A converged link renders from dprc_get_connection
+- **WHEN** the operator runs `object dpni show` on an end of a converged
+  link
+- **THEN** the report shows the peer endpoint and connection state
+  sourced from `dprc_get_connection`, and a repeated `intent status` run
+  plans zero actions regardless of any value shown
+
+#### Scenario: An unreadable connection fails the show
+- **WHEN** the connection read for a link is unavailable
+- **THEN** `object dpni show` fails with the read's coded error and a
+  non-zero exit, and renders no connection state
+
+#### Scenario: A standing obligation shows as a row
+- **WHEN** a `DeferredVisibility` obligation stands undischarged
+- **THEN** `intent status` renders it as an obligation row, display-only,
+  that gates no convergence verdict
+
 ## MODIFIED Requirements
 
 ### Requirement: Dry-run reports the disruption headline and converge gates on `--allow`
@@ -189,34 +217,6 @@ change nothing; the rebind SHALL never fire silently.
   plan
 - **THEN** the rebind cycle is applied and re-observation after the scan
   reports the object visible, with the applied transitions logged
-
-### Requirement: Status detail shows link and obligation rows
-`dpaa2ctl object dpni show` SHALL render the dpni's link — its peer
-endpoint and connection state judged via `dprc_get_connection` from the
-issuing ancestor — and `dpaa2ctl intent status` SHALL render a row per
-standing `DeferredVisibility` obligation. Both SHALL be display-only: no
-field in them gates convergence, plans an action, or participates in
-drift. Where the connection read of `object dpni show` fails, the command
-SHALL fail with the read's coded error and a non-zero exit. Where the
-obligation observation is unavailable, the cell SHALL render as explicitly
-unknown (the honest-unknown idiom), never as empty, down, or zero.
-
-#### Scenario: A converged link renders from dprc_get_connection
-- **WHEN** the operator runs `object dpni show` on an end of a converged
-  link
-- **THEN** the report shows the peer endpoint and connection state
-  sourced from `dprc_get_connection`, and a repeated `intent status` run
-  plans zero actions regardless of any value shown
-
-#### Scenario: An unreadable connection fails the show
-- **WHEN** the connection read for a link is unavailable
-- **THEN** `object dpni show` fails with the read's coded error and a
-  non-zero exit, and renders no connection state
-
-#### Scenario: A standing obligation shows as a row
-- **WHEN** a `DeferredVisibility` obligation stands undischarged
-- **THEN** `intent status` renders it as an obligation row, display-only,
-  that gates no convergence verdict
 
 ### Requirement: The CLI exposes a read-only switch detail view
 
@@ -413,3 +413,14 @@ not read, is kept by failing instead.
 **Migration**: Use "Object dpseci show renders the crypto surface
 read-only" in this spec; its scenario "A refused read fails the command"
 replaces "Unprivileged status stays honest".
+
+### Requirement: Status detail shows link and obligation rows
+**Reason**: The link row moves from `status --detail` to `object dpni
+show`, and an unreadable connection no longer renders the state as unknown
+and exits 0: the command fails with the read's coded error and renders no
+connection state. The scenario "An unobservable link state stays honest"
+is retired with it; its purpose, never showing a state that was not read,
+is kept by failing instead.
+**Migration**: Use "Object dpni show renders its link and intent status
+its obligations" in this spec; its scenario "An unreadable connection
+fails the show" replaces "An unobservable link state stays honest".

@@ -157,12 +157,12 @@ pub struct ObjectNotFound {
     pub container: String,
 }
 
-/// An object whose facts the board would not give through its container's device
-/// (nested-cli task 5.5).
+/// An object whose facts the board would not give through its container's device, or the
+/// root container's device that would not open (nested-cli task 5.5; nested-cli task 5.5.1).
 #[derive(Debug)]
 pub struct BoardNotAccessible {
-    /// The object read.
-    pub object: ObjectRef,
+    /// The object read, or the device opened.
+    pub object: String,
     /// Why the read did not happen, in the library's words.
     pub reason: String,
 }

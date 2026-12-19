@@ -86,7 +86,7 @@ impl Show for Objects {
             ),
             DpseciPortalReadout::Unobservable { reason } => {
                 let refused = BoardNotAccessible {
-                    object: id.object,
+                    object: id.object.to_string(),
                     reason,
                 };
                 let reason = Reason::of(BOARD_NOT_ACCESSIBLE, &refused);

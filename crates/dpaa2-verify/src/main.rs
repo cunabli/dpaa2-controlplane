@@ -670,7 +670,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 // `board`. The portal opens only when a family rides it.
                 let restool = dpaa2_mc::RestoolMc::new();
                 if southbound.needs_portal() {
-                    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+                    let portal =
+                        dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER).map_err(|e| {
+                            format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER)
+                        })?;
                     let wire = dpaa2_mc::DispatchMc::with_projection(
                         restool,
                         portal,
@@ -889,7 +892,8 @@ fn run_livediff(
     let instrument = dpaa2_mc::RestoolMc::new();
     let mut observe = || read_census(&instrument);
     // The observe differential reads through the portal directly (mc-portal-backend design D19).
-    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)
+        .map_err(|e| format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER))?;
     let mut census = |run: livediff::Run| match run {
         livediff::Run::Baseline => read_census(&instrument),
         livediff::Run::Candidate => read_census(&portal),
@@ -985,7 +989,8 @@ fn leg_wire(
     if !forcing.needs_portal() {
         return Ok(Box::new(restool));
     }
-    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)?;
+    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)
+        .map_err(|e| format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER))?;
     Ok(Box::new(dpaa2_mc::DispatchMc::with_projection(
         restool,
         portal,

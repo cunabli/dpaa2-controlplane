@@ -326,9 +326,8 @@ package output
 	drift: [...#Drift]
 	// Values the intent asserts that the board does not hold; never written.
 	assertions: [...#Assertion]
-	// Each tenant's container whose new objects the kernel sees only after a rebind; null when
-	// the board could not be read for it.
-	pending_rebind: null | [...{
+	// Each tenant's container whose new objects the kernel sees only after a rebind.
+	pending_rebind: [...{
 		container: #ContainerName
 		tenant:    string
 		rebind_with: ["dpaa2ctl", "intent", "apply", "--allow=disruptive"]

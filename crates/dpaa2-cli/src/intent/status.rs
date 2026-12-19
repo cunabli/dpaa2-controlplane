@@ -4,8 +4,8 @@
 //! The answer is the library's status report: the board has diverged when the report says so,
 //! and the exit is 1 with the report, never an error. The report renders the library's
 //! judgment and makes none. Each port's kernel interface name and each pending rebind are
-//! observations: neither changes the exit. A rebind check the board cannot answer reads unknown
-//! with a warning, and the answer stays the ports'.
+//! observations: neither changes the exit. A rebind check the board cannot answer fails the
+//! command with the library's code.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -57,7 +57,7 @@ crate::report::report! {
         changes: Vec<Change>,
         drift: IfAny<Drift>,
         assertions: IfAny<Assertion>,
-        pending_rebind: Option<Vec<PendingRebind>>,
+        pending_rebind: Vec<PendingRebind>,
         routes: JsonOnly<Vec<Route>>,
     }
 }
@@ -113,10 +113,7 @@ fn judge<M: McControl, K: KernelControl>(
     let desired = compiled.desired_topology_root(&intent);
     let observed = engine::observe(mc, kernel)?;
     let report = StatusReport::compute(&desired, &observed);
-    // Only this read is softened: the rebind check is display-only, so the answer stands without it.
-    let obligations = engine::link_obligations(&compiled.plan, mc, kernel)
-        .inspect_err(|error| tracing::warn!("the pending rebinds could not be read: {error}"))
-        .ok();
+    let obligations = engine::link_obligations(&compiled.plan, mc, kernel)?;
     let root = ContainerName {
         id: Some(judging.root.to_owned()),
         label: None,
@@ -136,19 +133,17 @@ fn judge<M: McControl, K: KernelControl>(
             }
         })
         .collect();
-    let pending_rebind = obligations.map(|obligations| {
-        obligations
-            .iter()
-            .map(|obligation| PendingRebind {
-                container: ContainerName {
-                    id: Some(obligation.child().to_string()),
-                    label: Some(obligation.label().clone()),
-                },
-                tenant: Label(obligation.label().clone()),
-                rebind_with: CommandLine::REBIND,
-            })
-            .collect()
-    });
+    let pending_rebind = obligations
+        .iter()
+        .map(|obligation| PendingRebind {
+            container: ContainerName {
+                id: Some(obligation.child().to_string()),
+                label: Some(obligation.label().clone()),
+            },
+            tenant: Label(obligation.label().clone()),
+            rebind_with: CommandLine::REBIND,
+        })
+        .collect();
     Ok(IntentStatus {
         status: if report.has_diverged() {
             BoardStatus::Diverged
@@ -190,7 +185,7 @@ mod tests {
             changes: vec![],
             drift: IfAny(drift(&[report])),
             assertions: IfAny(vec![]),
-            pending_rebind: None,
+            pending_rebind: vec![],
             routes: JsonOnly(vec![]),
         };
         let mut table = Vec::new();
@@ -199,7 +194,7 @@ mod tests {
             String::from_utf8(table).unwrap(),
             "status: diverged\nbackend: auto\nports: none\nchanges: none\ndrift: 1\n  \
              OBJECT  ATTRIBUTE   DETAIL\n  dpni.3  num_queues  wanted 8 observed 4\n\
-             pending_rebind: unknown\n"
+             pending_rebind: none\n"
         );
         let mut document = Vec::new();
         write(&status, Format::Json, false, &mut document).unwrap();
@@ -211,6 +206,6 @@ mod tests {
                 "object": object, "attribute": "num_queues", "detail": "wanted 8 observed 4"
             }])
         );
-        assert_eq!(document["pending_rebind"], serde_json::Value::Null);
+        assert_eq!(document["pending_rebind"], serde_json::json!([]));
     }
 }
