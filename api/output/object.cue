@@ -164,3 +164,38 @@ package output
 		}]
 	}]
 }
+
+// One demultiplexer as the board reports it; null where restool printed no line. Interface 0
+// is the uplink. An interface's endpoint is null when it has none or when its face cannot be
+// judged.
+#DpdmuxObject: {
+	kind:             "dpdmux"
+	schema_version:   1
+	family:           "dpdmux"
+	id:               =~"^dpdmux\\.[0-9]+$"
+	container:        #Dprc
+	label:            string | null
+	plugged:          bool
+	method:           =~"^[a-z0-9_]+$" | null
+	manip:            string | null
+	num_ifs:          int & >=0 | null
+	default_if:       int & >=0 | null
+	mem_size:         int & >=0 | null
+	max_dmat_entries: int & >=0 | null
+	max_mc_groups:    int & >=0 | null
+	max_vlan_ids:     int & >=0 | null
+	custom_key_size:  int & >=0 | null
+	// Each option in lower snake case, then each raw bit as 0x and its hex value.
+	options: [...=~"^([a-z0-9_]+|0x[0-9a-f]+)$"] | null
+	interfaces: [...{
+		interface:        =~"^dpdmux\\.[0-9]+\\.[0-9]+$"
+		connection:       "connected" | "disconnected" | null
+		endpoint:         #Identity | null
+		link:             "up" | "down" | "n/a" | null
+		max_frame_length: int & >=0 | null
+		counters: [...{
+			counter: string
+			value:   int & >=0 | null
+		}]
+	}]
+}

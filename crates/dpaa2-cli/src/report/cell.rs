@@ -13,6 +13,7 @@ use dpaa2_api::contract::McFirmwareVersion;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{Lifecycle, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpdmux;
 use dpaa2_api::families::dpmac::{Arbitration, CarrierReading, EthIf, LinkType, MacRelation};
 use dpaa2_api::families::dpni::{LinkState, OptionMask};
 use dpaa2_api::families::dprc::{ContainerState, Options};
@@ -1013,8 +1014,20 @@ impl ObjectOptions {
         )
     }
 
+    /// A dpdmux's options, in the observation's order.
+    #[must_use]
+    pub fn dpdmux(observed: &dpdmux::ObservedOpts) -> Self {
+        Self::of(
+            observed.named().iter().map(|flag| flag.name()),
+            observed.escapes().iter().map(|escape| escape.raw_value()),
+        )
+    }
+
     /// The `named` options, from the library's variant names, then the `raw` bits.
-    fn of(named: impl Iterator<Item = &'static str>, raw: impl Iterator<Item = u32>) -> Self {
+    fn of(
+        named: impl Iterator<Item = &'static str>,
+        raw: impl Iterator<Item = impl std::fmt::LowerHex>,
+    ) -> Self {
         Self(
             named
                 .map(snake_case)

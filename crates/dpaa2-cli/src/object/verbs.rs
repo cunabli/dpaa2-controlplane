@@ -78,6 +78,17 @@ crate::report::report! {
         label: Maybe<Label>,
         plugged: bool,
     }
+    /// One counter of an interface, under the board's own name for it.
+    record Counter {
+        counter: String,
+        value: Option<u64>,
+    }
+    /// One counter of one interface, a row of the table form only.
+    record InterfaceCounter {
+        interface: String,
+        counter: String,
+        value: Option<u64>,
+    }
     /// The objects of one family a container holds, in the order the board lists them.
     list ObjectList("object_list", 1) of ListedObject;
     /// One object of a pool family: where it is held, its label, whether it is plugged, and its
