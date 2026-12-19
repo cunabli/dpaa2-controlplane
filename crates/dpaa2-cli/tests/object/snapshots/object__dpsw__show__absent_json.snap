@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0415",
+      "name": "object-not-found",
+      "detail": "dpsw.4 is not held by dprc.1",
+      "object": "dpsw.4",
+      "firmware_status": null
+    }
+  ]
+}

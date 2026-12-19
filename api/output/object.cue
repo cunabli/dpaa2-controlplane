@@ -124,3 +124,43 @@ package output
 		minor: int & >=0
 	}
 }
+
+// One switch as the board reports it; null where restool printed no line. An interface's
+// endpoint is null when it has none or when its face cannot be judged.
+#DpswObject: {
+	kind:              "dpsw"
+	schema_version:    1
+	family:            "dpsw"
+	id:                =~"^dpsw\\.[0-9]+$"
+	container:         #Dprc
+	label:             string | null
+	plugged:           bool
+	num_ifs:           int & >=0 | null
+	max_vlans:         int & >=0 | null
+	max_fdbs:          int & >=0 | null
+	max_fdb_entries:   int & >=0 | null
+	fdb_aging_time:    int & >=0 | null
+	max_fdb_mc_groups: int & >=0 | null
+	component_type:    =~"^[a-z0-9_]+$" | null
+	flooding_cfg:      =~"^[a-z0-9_]+$" | null
+	broadcast_cfg:     =~"^[a-z0-9_]+$" | null
+	mem_size:          int & >=0 | null
+	// Each option in lower snake case, then each raw bit as 0x and its hex value.
+	options: [...=~"^([a-z0-9_]+|0x[0-9a-f]+)$"] | null
+	interfaces: [...{
+		interface:  =~"^dpsw\\.[0-9]+\\.[0-9]+$"
+		connection: "connected" | "disconnected" | null
+		endpoint:   #Identity | null
+		link:       "up" | "down" | "n/a" | null
+		taildrop: {
+			enabled:   bool
+			threshold: int & >=0
+			units:     =~"^[a-z0-9_]+$"
+		} | null
+		max_frame_length: int & >=0 | null
+		counters: [...{
+			counter: string
+			value:   int & >=0 | null
+		}]
+	}]
+}

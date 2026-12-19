@@ -78,7 +78,7 @@ families! {
     dpcon: [list, show],
     dpmcp: [list, show],
     dpseci: [list, show],
-    dpsw: [list],
+    dpsw: [list, show],
     dpdmux: [list],
     dpaiop: [list],
     dpci: [list],

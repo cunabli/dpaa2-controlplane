@@ -1,0 +1,23 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+id: dpsw.7
+container: dprc.1
+label: -
+plugged: yes
+num_ifs: unknown
+max_vlans: unknown
+max_fdbs: unknown
+max_fdb_entries: unknown
+fdb_aging_time: unknown
+max_fdb_mc_groups: unknown
+component_type: unknown
+flooding_cfg: unknown
+broadcast_cfg: unknown
+mem_size: unknown
+options: unknown
+interfaces: 1
+  INTERFACE  ENDPOINT  LINK     TAILDROP  TAILDROP_THRESHOLD  TAILDROP_UNITS  MAX_FRAME_LENGTH
+  dpsw.7.0   unknown   unknown  unknown   unknown             unknown         unknown
+counters: none

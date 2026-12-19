@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error[E0415]: object-not-found: dpsw.4 is not held by dprc.1
+  object: dpsw.4
