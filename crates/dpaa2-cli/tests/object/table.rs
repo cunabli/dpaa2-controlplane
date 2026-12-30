@@ -1,9 +1,10 @@
-//! The family table against the library's families and the command tree
+//! The family table against the library's families, its mutating verbs and the command tree
 //! (nested-cli task 5.1; nested-cli design D4; object-mutations task 1.1).
 
 use std::collections::BTreeSet;
 
 use dpaa2_api::core::family::{ALL_FAMILIES, Family};
+use dpaa2_tools::orchestration::mutation::TABLE;
 
 /// The closed vocabulary of the object verbs.
 const VERBS: [&str; 11] = [
@@ -132,6 +133,22 @@ fn the_rows_are_library_families_in_library_order() {
     );
     let expected = &ALL_FAMILIES[..];
     assert_eq!(families, expected);
+}
+
+#[test]
+fn the_rows_offer_exactly_the_mutating_verbs_the_library_carries() {
+    let rows = dpaa2_cli::object_families();
+    assert_eq!(rows.len(), TABLE.len());
+    for ((family, verbs), (carried_family, carried)) in rows.iter().zip(TABLE) {
+        assert_eq!(family, carried_family);
+        let offered: Vec<&str> = verbs
+            .iter()
+            .copied()
+            .filter(|verb| !["list", "show"].contains(verb))
+            .collect();
+        let carried: Vec<&str> = carried.iter().map(|verb| verb.as_str()).collect();
+        assert_eq!(offered, carried, "{family}");
+    }
 }
 
 #[test]

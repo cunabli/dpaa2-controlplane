@@ -3,17 +3,19 @@
 //! nested-cli task 5.4).
 //!
 //! A family implements a verb by calling the library on the seated board; the generic code in
-//! `dispatch` does the rest. A mutating verb's trait only issues the act; the reads around it
-//! go through the family's `ReadBack` (object-mutations design D1; object-mutations design D2).
+//! `dispatch` does the rest. A mutating verb's trait only turns its arguments into the library
+//! verb's operands; the library issues the acts, and the reads around them go through the
+//! family's `ReadBack` (object-mutations design D1; object-mutations design D2).
 
 use std::fmt::Debug;
 use std::path::Path;
 
-use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireControl, WireRead};
+use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, label_membership};
+use dpaa2_tools::orchestration::mutation;
 
 use super::identity::{self, Identity};
 use crate::configuration;
@@ -65,7 +67,7 @@ pub(crate) trait ReadBack {
     /// The family the verbs act on.
     const FAMILY: Family;
     /// The report of the object as it stands.
-    type Report: Report + Debug + 'static;
+    type Report: Report + Debug + PartialEq + 'static;
 
     /// Reads `object` on the seated board `mc` and its host `kernel`, whose root container is
     /// `root`; `config` is the configuration file the global `--config` names. `None` when the
@@ -84,73 +86,49 @@ pub(crate) trait ReadBack {
     }
 }
 
-/// `object <family> create`: one new object of the family.
-pub(crate) trait Create: ReadBack {
-    /// The verb's arguments.
-    type Arguments: clap::Args + clap::FromArgMatches + Debug;
-
-    /// The container the arguments create the object in; `None` for the root.
-    fn container(arguments: &Self::Arguments) -> Option<Identity>;
-
-    /// Issues the library's create on the seated board `mc` and its host `kernel`, whose root
-    /// container is `root`, and gives the created object.
-    ///
-    /// # Errors
-    /// The library's refusal or failure of the act.
-    fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
-        arguments: &Self::Arguments,
-        root: &str,
-    ) -> Result<Identity, Error>;
-}
-
-/// `object_verbs!(Trait::method; ...)` declares one trait per verb that acts on one object the
-/// arguments name: the trait names the arguments, says which object they name, and issues the
-/// library act (object-mutations design D1).
+/// `object_verbs!(Trait; ...)` declares one trait per mutating verb: the trait names the
+/// arguments and the library family that carries the verb, and turns the arguments into the
+/// library verb's operands; the library issues the acts (object-mutations design D1).
 macro_rules! object_verbs {
-    ($($(#[$attribute:meta])* $verb:ident::$method:ident;)*) => {$(
+    ($($(#[$attribute:meta])* $verb:ident;)*) => {$(
         $(#[$attribute])*
         pub(crate) trait $verb: ReadBack {
             /// The verb's arguments.
             type Arguments: clap::Args + clap::FromArgMatches + Debug;
+            /// The library family that carries the verb.
+            type Library: mutation::$verb;
 
-            /// The object the verb acts on, as the arguments name it.
-            fn object(arguments: &Self::Arguments) -> Identity;
-
-            /// Issues the library act on the seated board `mc` and its host `kernel`, whose
-            /// root container is `root`.
+            /// The library verb's operands, as the arguments name them.
             ///
             /// # Errors
-            /// The library's refusal or failure of the act.
-            fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
-                mc: &M,
-                kernel: &K,
+            /// The arguments name no operand the library verb takes.
+            fn operands(
                 arguments: &Self::Arguments,
-                root: &str,
-            ) -> Result<(), Error>;
+            ) -> Result<<Self::Library as mutation::$verb>::Operands, Failure>;
         }
     )*};
 }
 
 object_verbs! {
+    /// `object <family> create`: one new object of the family.
+    Create;
     /// `object <family> destroy <OBJECT>`: the object is destroyed.
-    Destroy::destroy;
+    Destroy;
     /// `object <family> connect <ENDPOINT> <ENDPOINT>`: two endpoints are connected; the object
     /// is the first endpoint's.
-    Connect::connect;
+    Connect;
     /// `object <family> disconnect <ENDPOINT>`: the connection the endpoint holds is broken.
-    Disconnect::disconnect;
+    Disconnect;
     /// `object dprc assign <OBJECT>`: an object is moved into a container, plugged, or both.
-    Assign::assign;
+    Assign;
     /// `object dprc unassign <OBJECT>`: an object is returned to the parent container.
-    Unassign::unassign;
+    Unassign;
     /// `object <family> config <OBJECT>`: attributes of the object are set.
-    Config::config;
+    Config;
     /// `object <family> bind <OBJECT>`: the object is handed to a driver.
-    Bind::bind;
+    Bind;
     /// `object <family> unbind <OBJECT>`: the object is taken from its driver.
-    Unbind::unbind;
+    Unbind;
 }
 
 // The arguments of every family's `list`; the root container when none is given.
@@ -162,6 +140,7 @@ pub(crate) struct ListArguments {
 
 crate::report::report! {
     /// One object a container holds: its identity, its label and whether it is plugged.
+    #[derive(PartialEq)]
     record ListedObject {
         #[serde(flatten)]
         object: Identity,
@@ -180,10 +159,12 @@ crate::report::report! {
         value: Option<u64>,
     }
     /// The objects of one family a container holds, in the order the board lists them.
+    #[derive(PartialEq)]
     list ObjectList("object_list", 1) of ListedObject;
     /// One object of a pool family: where it is held, its label, whether it is plugged, and its
     /// custody as the library judges the label against the names the intent declares; custody
     /// is `unknown` when the configuration file is absent.
+    #[derive(PartialEq)]
     show PoolObject("pool_object", 1) {
         #[serde(flatten)]
         id: Identity,

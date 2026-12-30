@@ -1,12 +1,16 @@
-//! What every mutating object verb shares: the reads of the board around its one act, their
-//! comparison, and the answer (object-mutations design D2; object-mutations design D5).
+//! What every mutating object verb shares: the reads of the board around its one act, as the
+//! library's mutation takes them, and the exit of its verdict (object-mutations design D2;
+//! object-mutations design D5).
 
+use std::cell::Cell;
 use std::fmt::Debug;
 use std::path::Path;
 use std::process::ExitCode;
 
-use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::model::ObjectRef;
+use dpaa2_tools::orchestration::mutation::{self, Reader, Verdict};
 use dpaa2_trace::CaptureSource;
 
 use super::identity::Identity;
@@ -22,6 +26,7 @@ use crate::report::{self, Report};
 crate::report::report! {
     /// Whether the family list holds an object: the answer of a destroy, and of every verb on a
     /// family that has no read.
+    #[derive(PartialEq)]
     show ObjectPresence("object_presence", 1) {
         #[serde(flatten)]
         id: Identity,
@@ -41,7 +46,7 @@ pub(super) enum Reading {
 }
 
 /// One read of the board, in the form the verb answers with.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum Answer<R> {
     /// The family's own report of the object.
     Shown(R),
@@ -83,29 +88,23 @@ impl<R: Report> Outcome for (Answer<R>, Exit) {
     }
 }
 
-/// Whether two reads of the board hold the same: their documents are equal. It is the one
-/// judgment of a refusal, for every verb and family (object-mutations design D2).
-pub(super) fn unchanged(before: &serde_json::Value, after: &serde_json::Value) -> bool {
-    before == after
-}
-
-/// One mutating verb's library act, as the shared flow issues it.
+/// One mutating verb's library entry, as the shared flow runs it.
 pub(super) trait Act {
-    /// Issues the act on the seated board `mc` and its host `kernel`, whose root container is
-    /// `root`: the created object for a create, `None` for any other act.
+    /// Runs the library's verb on the seated board `mc` and its host `kernel`, between two
+    /// reads through `reader`.
     ///
     /// # Errors
-    /// The library's refusal or failure of the act.
-    fn act<M: McControl + WireRead + WireControl, K: KernelControl>(
+    /// The read before could not be taken.
+    fn act<R: Reader, M: McControl + WireRead + WireControl, K: KernelControl>(
         self,
+        reader: R,
         mc: &M,
         kernel: &K,
-        root: &str,
-    ) -> Result<Option<Identity>, Error>;
+    ) -> Result<Verdict<R::Value, R::Error>, R::Error>;
 }
 
-/// Runs family `F`'s `act` between two reads of the board: what `before` names, then the same
-/// again, or the created object after a create; the answer and its exit.
+/// Runs family `F`'s library verb `act` between two reads of the board: what `before` names,
+/// then the same again, or the created object after a create; the answer and its exit.
 pub(super) fn run<F: ReadBack, A: Act, P: BoardProvider>(
     before: Reading,
     act: A,
@@ -137,75 +136,94 @@ impl<F: ReadBack, A: Act> BoardVisitor for Mutating<'_, F, A> {
         mc: M,
         kernel: K,
     ) -> Result<ExitCode, Error> {
-        let read = |reading| take::<F, _, _>(&mc, &kernel, reading, self.root, self.config);
-        *self.answer = Some(between(
-            read,
-            self.before,
-            |root| self.act.act(&mc, &kernel, root),
-            self.root,
-        ));
+        let reads = Reads {
+            read: |reading| take::<F, _, _>(&mc, &kernel, reading, self.root, self.config),
+            before: self.before,
+            missing: Cell::new(None),
+        };
+        *self.answer = Some(
+            self.act
+                .act(&reads, &mc, &kernel)
+                .and_then(|verdict| answered(verdict, reads.missing.get(), self.root)),
+        );
         Ok(ExitCode::SUCCESS)
     }
 }
 
-/// The flow of every mutating verb (object-mutations design D5): an absent object is refused
-/// before any act; the act is issued once; a done act answers with the read after it, a
-/// destroy that still lists its object or a create that does not list it exiting 4; a refused
-/// act carries the read after it,
-/// exiting 3 when it equals the read before and 4 when it differs or cannot be taken.
-fn between<R: Report + Debug + 'static>(
-    read: impl Fn(Reading) -> Result<Answer<R>, Failure>,
+/// Family reads through `read`, as the library's mutation takes them: an object the family list
+/// does not hold is missing, and `missing` keeps its identity for the answer.
+struct Reads<Read> {
+    read: Read,
     before: Reading,
-    act: impl FnOnce(&str) -> Result<Option<Identity>, Error>,
+    missing: Cell<Option<Identity>>,
+}
+
+impl<Read> Reads<Read> {
+    /// Reads what `reading` names; a presence answer that is not listed is missing.
+    fn take<R>(&self, reading: Reading) -> Result<mutation::Reading<Answer<R>>, Failure>
+    where
+        Read: Fn(Reading) -> Result<Answer<R>, Failure>,
+    {
+        match (self.read)(reading)? {
+            Answer::Presence(presence) if !presence.listed => {
+                self.missing.set(Some(presence.id));
+                Ok(mutation::Reading::Missing)
+            }
+            answer => Ok(mutation::Reading::Held(answer)),
+        }
+    }
+}
+
+impl<R: PartialEq, Read: Fn(Reading) -> Result<Answer<R>, Failure>> Reader for &Reads<Read> {
+    type Value = Answer<R>;
+    type Error = Failure;
+
+    fn read_before(&self) -> Result<mutation::Reading<Answer<R>>, Failure> {
+        self.take(self.before)
+    }
+
+    fn read_after(
+        &self,
+        created: Option<ObjectRef>,
+    ) -> Result<mutation::Reading<Answer<R>>, Failure> {
+        self.take(created.map_or(self.before, |object| Reading::Object(Identity::of(object))))
+    }
+}
+
+/// The answer and exit of the library's `verdict` (object-mutations design D5): a done act
+/// exits 0, a contradicted one 4; an absent object and a refusal that changed nothing exit 3;
+/// a failure that changed the board, or whose read after cannot be taken, exits 4. `missing`
+/// is the identity of the last read that found no object.
+fn answered<R: Report + Debug + 'static>(
+    verdict: Verdict<Answer<R>, Failure>,
+    missing: Option<Identity>,
     root: &str,
 ) -> Answered<R> {
-    let first = read(before)?;
-    if let Answer::Presence(presence) = &first
-        && !presence.listed
-    {
-        return Err(not_found(presence.id, root));
-    }
-    let acted = act(root);
-    let after = match acted {
-        Ok(Some(created)) => Reading::Object(created),
-        _ => before,
+    let missing = || missing.expect("a missing read names its object");
+    let shown = |reading| match reading {
+        mutation::Reading::Held(answer) => answer,
+        mutation::Reading::Missing => Answer::Presence(ObjectPresence {
+            id: missing(),
+            listed: false,
+        }),
     };
-    let second = read(after);
-    match acted {
-        Ok(_) => {
-            let answer = second.map_err(Failure::after_act)?;
-            // A presence answer that contradicts a done destroy or create is a failure.
-            let contradicts = match (before, &answer) {
-                (Reading::Listing(_), Answer::Presence(presence)) => presence.listed,
-                (Reading::Container(_), Answer::Presence(presence)) => !presence.listed,
-                _ => false,
-            };
-            Ok((
-                answer,
-                if contradicts {
-                    Exit::Failed
-                } else {
-                    Exit::Done
-                },
-            ))
+    // A refused create has no object to carry; its two lists judge it.
+    let standing = |error: ActError, after| match shown(after) {
+        Answer::Objects(_) => ErrorReport::from(&error.cause),
+        object => ErrorReport::from(&error.cause).standing(Box::new(object)),
+    };
+    match verdict {
+        Verdict::Done { after } => Ok((shown(after), Exit::Done)),
+        Verdict::Contradicted { after } => Ok((shown(after), Exit::Failed)),
+        Verdict::Absent => Err(not_found(missing(), root)),
+        Verdict::RefusedUnchanged { error, after } => Err(Failure::refused(standing(error, after))),
+        Verdict::FailedChanged { error, after, .. } => {
+            Err(Failure::while_acting(standing(error, after)))
         }
-        Err(error) => {
-            let report = ErrorReport::from(&error);
-            let Ok(second) = second else {
-                return Err(Failure::while_acting(report));
-            };
-            let same = unchanged(&first.document(), &second.document());
-            // A refused create has no object to carry; its two lists judge it.
-            let report = match second {
-                Answer::Objects(_) => report,
-                object => report.standing(Box::new(object)),
-            };
-            Err(if same {
-                Failure::refused(report)
-            } else {
-                Failure::while_acting(report)
-            })
-        }
+        Verdict::Unreadable { error: None, read } => Err(read.after_act()),
+        Verdict::Unreadable {
+            error: Some(error), ..
+        } => Err(Failure::while_acting(ErrorReport::from(&error.cause))),
     }
 }
 
@@ -263,24 +281,24 @@ mod tests {
 
     use clap::Parser;
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::contract::{Applied, Primitive, WireControl};
+    use dpaa2_api::contract::{ActError, Applied, Primitive, WireControl};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
     use dpaa2_tools::link::Udev;
+    use dpaa2_tools::orchestration::mutation::{Expectation, Reading, judge};
     use dpaa2_trace::SharedExporter;
 
     use super::super::identity::Identity;
-    use super::{ObjectPresence, unchanged};
+    use super::{Answer, ObjectPresence, answered};
     use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
     use crate::cli::{BackendChoice, GlobalOptions};
     use crate::context::Context;
     use crate::error::exit::Exit;
-    use crate::error::report::Standing;
+    use crate::report::Format;
     use crate::report::color::{ColorChoice, TerminalFacts};
-    use crate::report::{self, Format};
 
     thread_local! {
         /// How many steps the fake families took on the board, on this thread; an act that
@@ -297,6 +315,11 @@ mod tests {
     /// The refusal every fake act gives when asked to refuse.
     fn refusal() -> Error {
         Error::McStatus { status: 0x4 }
+    }
+
+    /// The container `container` names, the root when none.
+    fn container(container: Option<Identity>) -> Option<DprcId> {
+        container.map(|dprc| DprcId::new(dprc.object.ordinal()))
     }
 
     /// Creates one object of `family` in `container`, the root when none.
@@ -359,10 +382,12 @@ mod tests {
         pub(crate) mod dpbp {
             use std::path::Path;
 
-            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
             use dpaa2_api::core::error::Error;
             use dpaa2_api::core::family::Family;
+            use dpaa2_api::core::model::{DprcId, ObjectRef};
             use dpaa2_api::core::types::ConstructName;
+            use dpaa2_tools::orchestration::mutation;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{
@@ -423,7 +448,7 @@ mod tests {
                 }
             }
 
-            #[derive(clap::Args, Debug)]
+            #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct CreateArguments {
                 #[arg(long, value_parser = identity::of(Family::Dprc))]
                 container: Option<Identity>,
@@ -435,27 +460,37 @@ mod tests {
 
             impl Create for Objects {
                 type Arguments = CreateArguments;
+                type Library = Self;
 
-                fn container(arguments: &CreateArguments) -> Option<Identity> {
-                    arguments.container
+                fn operands(arguments: &CreateArguments) -> Result<CreateArguments, Failure> {
+                    Ok(arguments.clone())
+                }
+            }
+
+            impl mutation::Create for Objects {
+                type Operands = CreateArguments;
+
+                fn container(operands: &CreateArguments) -> Option<DprcId> {
+                    super::super::container(operands.container)
                 }
 
                 fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
                     mc: &M,
                     _kernel: &K,
-                    arguments: &CreateArguments,
-                    _root: &str,
-                ) -> Result<Identity, Error> {
-                    if arguments.refuse {
-                        return Err(super::super::refusal());
+                    operands: &CreateArguments,
+                ) -> Result<ObjectRef, ActError> {
+                    if operands.refuse {
+                        return Err(super::super::refusal().into());
                     }
-                    super::super::create_lost(mc, FAMILY, arguments.container, arguments.lost)
+                    let created =
+                        super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
+                    Ok(created.object)
                 }
             }
 
             // What every other verb of the family does: stamps the label given, destroys the
             // object when asked to vanish, then refuses when asked to.
-            #[derive(clap::Args, Debug)]
+            #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct Acting {
                 #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
                 object: Identity,
@@ -484,18 +519,26 @@ mod tests {
                 ($($verb:ident::$method:ident),*) => {$(
                     impl $verb for Objects {
                         type Arguments = Acting;
+                        type Library = Self;
 
-                        fn object(arguments: &Acting) -> Identity {
-                            arguments.object
+                        fn operands(arguments: &Acting) -> Result<Acting, Failure> {
+                            Ok(arguments.clone())
+                        }
+                    }
+
+                    impl mutation::$verb for Objects {
+                        type Operands = Acting;
+
+                        fn object(operands: &Acting) -> ObjectRef {
+                            operands.object.object
                         }
 
                         fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
                             mc: &M,
                             _kernel: &K,
-                            arguments: &Acting,
-                            _root: &str,
-                        ) -> Result<(), Error> {
-                            act(mc, arguments)
+                            operands: &Acting,
+                        ) -> Result<(), ActError> {
+                            Ok(act(mc, operands)?)
                         }
                     }
                 )*};
@@ -515,13 +558,15 @@ mod tests {
 
         /// A family with no read: answered from its list.
         pub(crate) mod dpdbg {
-            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
-            use dpaa2_api::core::error::Error;
+            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
             use dpaa2_api::core::family::Family;
+            use dpaa2_api::core::model::{DprcId, ObjectRef};
+            use dpaa2_tools::orchestration::mutation;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Create, Destroy, ReadBack};
             use super::super::super::ObjectPresence;
+            use crate::error::report::Failure;
 
             pub(crate) const FAMILY: Family = Family::Dpdbg;
 
@@ -532,7 +577,7 @@ mod tests {
                 type Report = ObjectPresence;
             }
 
-            #[derive(clap::Args, Debug)]
+            #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct CreateArguments {
                 #[arg(long, value_parser = identity::of(Family::Dprc))]
                 container: Option<Identity>,
@@ -542,23 +587,33 @@ mod tests {
 
             impl Create for Objects {
                 type Arguments = CreateArguments;
+                type Library = Self;
 
-                fn container(arguments: &CreateArguments) -> Option<Identity> {
-                    arguments.container
+                fn operands(arguments: &CreateArguments) -> Result<CreateArguments, Failure> {
+                    Ok(arguments.clone())
+                }
+            }
+
+            impl mutation::Create for Objects {
+                type Operands = CreateArguments;
+
+                fn container(operands: &CreateArguments) -> Option<DprcId> {
+                    super::super::container(operands.container)
                 }
 
                 fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
                     mc: &M,
                     _kernel: &K,
-                    arguments: &CreateArguments,
-                    _root: &str,
-                ) -> Result<Identity, Error> {
-                    super::super::create_lost(mc, FAMILY, arguments.container, arguments.lost)
+                    operands: &CreateArguments,
+                ) -> Result<ObjectRef, ActError> {
+                    let created =
+                        super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
+                    Ok(created.object)
                 }
             }
 
             // A destroy that is accepted and destroys nothing when asked to keep the object.
-            #[derive(clap::Args, Debug)]
+            #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct DestroyArguments {
                 #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
                 object: Identity,
@@ -568,21 +623,29 @@ mod tests {
 
             impl Destroy for Objects {
                 type Arguments = DestroyArguments;
+                type Library = Self;
 
-                fn object(arguments: &DestroyArguments) -> Identity {
-                    arguments.object
+                fn operands(arguments: &DestroyArguments) -> Result<DestroyArguments, Failure> {
+                    Ok(arguments.clone())
+                }
+            }
+
+            impl mutation::Destroy for Objects {
+                type Operands = DestroyArguments;
+
+                fn object(operands: &DestroyArguments) -> ObjectRef {
+                    operands.object.object
                 }
 
                 fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
                     mc: &M,
                     _kernel: &K,
-                    arguments: &DestroyArguments,
-                    _root: &str,
-                ) -> Result<(), Error> {
-                    if arguments.keep {
+                    operands: &DestroyArguments,
+                ) -> Result<(), ActError> {
+                    if operands.keep {
                         return Ok(());
                     }
-                    super::super::destroy(mc, arguments.object)
+                    Ok(super::super::destroy(mc, operands.object)?)
                 }
             }
         }
@@ -591,10 +654,12 @@ mod tests {
         pub(crate) mod dpcon {
             use std::path::Path;
 
-            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
             use dpaa2_api::core::error::Error;
             use dpaa2_api::core::family::Family;
+            use dpaa2_api::core::model::ObjectRef;
             use dpaa2_api::core::types::ConstructName;
+            use dpaa2_tools::orchestration::mutation;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Config, PoolObject, ReadBack};
@@ -619,7 +684,7 @@ mod tests {
                 }
             }
 
-            #[derive(clap::Args, Debug)]
+            #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct ConfigArguments {
                 #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
                 object: Identity,
@@ -629,18 +694,26 @@ mod tests {
 
             impl Config for Objects {
                 type Arguments = ConfigArguments;
+                type Library = Self;
 
-                fn object(arguments: &ConfigArguments) -> Identity {
-                    arguments.object
+                fn operands(arguments: &ConfigArguments) -> Result<ConfigArguments, Failure> {
+                    Ok(arguments.clone())
+                }
+            }
+
+            impl mutation::Config for Objects {
+                type Operands = ConfigArguments;
+
+                fn object(operands: &ConfigArguments) -> ObjectRef {
+                    operands.object.object
                 }
 
                 fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
                     mc: &M,
                     _kernel: &K,
-                    arguments: &ConfigArguments,
-                    _root: &str,
-                ) -> Result<(), Error> {
-                    super::super::stamp(mc, arguments.object, &arguments.label)
+                    operands: &ConfigArguments,
+                ) -> Result<(), ActError> {
+                    Ok(super::super::stamp(mc, operands.object, &operands.label)?)
                 }
             }
         }
@@ -948,23 +1021,24 @@ mod tests {
         assert_eq!(document["listed"], true);
     }
 
-    // The comparison applied to one read and itself answers unchanged; a changed read does not.
+    // An answer compared with itself is equal, a changed one is not, and a refused act whose two
+    // reads are the same answer exits 3.
     #[test]
     fn a_read_compared_with_itself_is_unchanged() {
         let object = Identity::of(ObjectRef::new(Family::Dpdbg, 6));
-        let listed = ObjectPresence {
-            id: object,
-            listed: true,
-        };
-        let read = report::document(&listed);
-        assert!(unchanged(&read, &read));
-        let answer = super::Answer::<ObjectPresence>::Presence(listed);
-        assert!(unchanged(&answer.document(), &answer.document()));
-        let gone = report::document(&ObjectPresence {
-            id: object,
-            listed: false,
-        });
-        assert!(!unchanged(&read, &gone));
+        let answer =
+            |listed| Answer::<ObjectPresence>::Presence(ObjectPresence { id: object, listed });
+        assert_eq!(answer(true), answer(true));
+        assert_ne!(answer(true), answer(false));
+        let verdict = judge(
+            Reading::Held(answer(true)),
+            Err(ActError::from(refusal())),
+            Ok(Reading::Held(answer(true))),
+            Expectation::ShowsEither,
+        );
+        let failure = answered(verdict, None, "dprc.1").expect_err("a refused act fails");
+        let exit = failure.write(Format::Json, false, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(exit, Exit::Refused);
     }
 
     #[test]

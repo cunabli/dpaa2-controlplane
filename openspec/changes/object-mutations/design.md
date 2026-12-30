@@ -3,7 +3,9 @@
 After `nested-cli`, `dpaa2-cli` has one trait per read verb, generic
 dispatch, a family table macro, typed reports with table and JSON forms,
 and coded errors (nested-cli design D3, D4, D7). This change extends that
-machinery; it introduces no new mechanism.
+machinery in the frontend. In the library it adds one thing: the
+mutation, which runs a verb's acts between two reads of the board and
+judges the result (D1, D2, D5). No backend gains an operation.
 
 The library operations the mutating verbs call exist on three seams:
 
@@ -34,22 +36,33 @@ input documents), R17 (table from both seams), R27 (traits and one table).
 
 **Non-Goals:**
 
-- Adding any operation to the library or the backends.
+- Adding any operation to the backends or their ports. The library gains
+  the mutation over the operations the ports already carry.
 - Consent gates, confirmation, dry-run or rollback for plumbing verbs.
 - Coordination with the reconciler: the plumbing does not mark, protect or
   adopt what it creates.
 
 ## Decisions
 
-### D1. One trait per mutating verb, on the existing dispatch
+### D1. One trait per mutating verb, in the library
 
 `Create`, `Destroy`, `Connect`, `Disconnect`, `Assign`, `Unassign`,
-`Config`, `Bind` and `Unbind` join `List` and `Show`. Each names the
-family's argument type and has one method that calls the library. The
-generic code per verb is: parse, call, read back through the family's
-`Show`, render, map errors. A family without `Show` still offers every
-mutating verb the library carries for it: its answer falls back to the
-family list (D2).
+`Config`, `Bind` and `Unbind` are traits of the engine library. A family
+implements a verb by naming its typed operands and the acts the verb
+issues on the backend ports, in order. One table in the library states
+which family offers which verb; the frontend's family table reads it, so
+the two cannot disagree.
+
+The frontend parses a command's options into the verb's operands, hands
+them to the library's mutation (D2) and renders its answer. It
+holds no act, no order of acts and no judgment. A family without a read
+of its own still offers every mutating verb the library carries for it:
+its answer falls back to the family list (D2).
+
+A mutation is the intent run's structure in its abort form: acts
+go through the same ports, a failed act comes back named (D6), the run
+stops at the first failure and nothing is undone (D4). It keeps no
+journal: the read after the acts says what stands.
 
 A verb is one act of the library, in the library's own shape. The frontend
 never splits, joins or reorders library calls to make an act fit the
@@ -65,17 +78,25 @@ This is a stated addition to the library's test support.
 
 ### D2. The answer is a read-back
 
-The generic code reads the object before the library call and again after
-it returns — success or refusal — and returns the second `show` report.
+The library's mutation reads the object before the acts and again
+after they return — success or refusal — and answers with the second
+read. A mutation is built in that order and no other: the read before
+yields the value that alone can issue the acts, and issuing them yields
+the verdict. The mutation is generic over the reader: the frontend's
+reader returns the family's `show` report, and a customer of the library
+brings its own or uses the library's read of the family list.
 For `create` and `destroy` the read is the family list: `destroy` reports
 the identity as absent, or as still present. A family the library has no
 read for, or whose read the backend in use does not carry, is read the
 same way for every mutating verb: the identity and whether the list holds
 it, with no attribute.
 
-The two reads are compared, the same way for every verb and family, and
-the comparison alone decides whether a refusal left the board unchanged
-(D5). A read compared with itself is unchanged. When the read before the
+The two reads are compared as typed values, never as rendered text, the
+same way for every verb and family, and the comparison alone decides
+whether a refusal left the board unchanged (D5). A read compared with
+itself is unchanged. A model states the mutation and its verdict: the
+firmware's answer and its effect vary independently, an outside event may
+land between the reads, and the read after may fail. When the read before the
 call finds no such object, the verb is refused and no act is sent.
 
 The cost is one more `show` per mutating command: a fixed number of reads
@@ -136,7 +157,10 @@ prompts. A verb that maps to several library calls (binding a container to
 VFIO sets the override and then binds) stops at the first failure and
 reports what stands; it does not undo the completed part.
 
-### D5. Exit codes for a single act
+### D5. The verdict, and its exit codes
+
+The library's mutation answers with a typed verdict, one case per
+line below. It knows no exit code: the frontend maps each case to one.
 
 - 0: the act is done and the read-back shows it.
 - 3: the library or the firmware refused and the read after the call
