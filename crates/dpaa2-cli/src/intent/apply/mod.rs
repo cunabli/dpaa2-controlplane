@@ -18,17 +18,18 @@ use dpaa2_api::families::dpio::SeatDisposition;
 use dpaa2_api::families::pool_lifecycle::PoolDisposition;
 use dpaa2_api::plan::rollback_exec::FailureDisposition;
 use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
+use dpaa2_tools::orchestration::pipeline::Stopped;
 use dpaa2_trace::CaptureSource;
 
 pub(crate) use self::passes::{AfterConverged, Converged};
-use self::passes::{Run, Step};
+use self::passes::{Catalogued, Run, Step};
 use super::{
-    Convergence, PortFace, UnknownCeiling, Warnings, compile_warning, unknown_ceilings,
+    Convergence, PortFace, UnknownCeiling, Warnings, compile_warning, refused, unknown_ceilings,
 };
 use crate::board::{BoardProvider, BoardVisitor, Route, routes, word};
 use crate::cli::BackendChoice;
 use crate::context::Context;
-use crate::error::mapping::{Coded, code_while_acting};
+use crate::error::mapping::{Coded, UNCLASSIFIED, code_while_acting};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::report::{IfAny, JsonOnly};
 use crate::report::cell::{
@@ -106,7 +107,7 @@ pub(crate) fn converge_with<P: BoardProvider>(
         after,
         ran: &mut ran,
     })?;
-    let run = ran.expect("a seated board runs the passes");
+    let run = ran.expect("a seated board runs the passes")?;
     let root = context.root.as_str();
     match run {
         Run::Converged(converged) => Ok(applied(
@@ -116,9 +117,10 @@ pub(crate) fn converge_with<P: BoardProvider>(
             word(&context.backend),
             context.backend == BackendChoice::Restool,
         )),
-        Run::Refused { failure, standing } if standing.is_empty() => Err(failure),
-        Run::Refused { failure, standing } | Run::Late { failure, standing } => {
-            Err(failure.acted(Unwind::standing(&standing, root)))
+        Run::Stopped { by, standing } if standing.is_empty() => Err(stopped(&by)),
+        Run::Stopped { by, standing } => Err(stopped(&by).acted(Unwind::standing(&standing, root))),
+        Run::Late { outcome, standing } => {
+            Err(refusals::late(&outcome).acted(Unwind::standing(&standing, root)))
         }
         Run::Failed {
             step,
@@ -135,7 +137,7 @@ struct Applying<'a, A> {
     #[cfg(feature = "board-witness")]
     hold: Option<std::time::Duration>,
     after: &'a mut A,
-    ran: &'a mut Option<Run>,
+    ran: &'a mut Option<Result<Run, Failure>>,
 }
 
 impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
@@ -155,6 +157,29 @@ impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
         ));
         Ok(ExitCode::SUCCESS)
     }
+}
+
+/// The refusal of the outcome that stopped a run, as each pass words it; an outcome with no
+/// reason to give reports as unclassified.
+fn stopped(by: &Stopped) -> Failure {
+    match by {
+        Stopped::Gate(refusal) => {
+            Some(refusals::admission(refusal).unwrap_or_else(|| refused(refusal)))
+        }
+        Stopped::Pools(outcome) => refusals::pools(outcome),
+        Stopped::Ports(outcome) => refusals::ports(outcome),
+        Stopped::Containers(outcome) => refusals::containers(outcome),
+        Stopped::Population(outcome) => refusals::population(outcome),
+        Stopped::Links(outcome) => refusals::links(outcome),
+        Stopped::Switches(outcome) => refusals::switches(outcome),
+        Stopped::Demuxes(outcome) => refusals::demuxes(outcome),
+        Stopped::ContainerPrune(outcome) => refusals::pruned_containers(outcome),
+        Stopped::FamilyPrune(outcome) => refusals::family(outcome),
+        Stopped::RootDpniPrune(outcome) => refusals::root_dpnis(outcome),
+    }
+    .unwrap_or_else(|| {
+        Failure::refused(Reason::new(UNCLASSIFIED, &UNCLASSIFIED.entry().summary).into())
+    })
 }
 
 /// The failure while acting: an overcommit by its own code, any other failure by the policy

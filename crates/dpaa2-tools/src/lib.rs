@@ -8,6 +8,7 @@
 
 pub mod engine;
 pub mod link;
+pub mod orchestration;
 pub mod status;
 
 use std::collections::BTreeSet;

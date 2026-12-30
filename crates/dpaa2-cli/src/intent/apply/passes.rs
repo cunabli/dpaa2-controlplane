@@ -1,100 +1,36 @@
-//! The passes of a run, in the order the engine takes them, and what the run comes to
-//! (nested-cli task 3.3).
+//! The frontend side of a run: the intent file, the options as the library's configuration, and
+//! each step's catalogue words (nested-cli task 3.3; object-mutations task 1.1.2).
 //!
-//! Each pass is one engine entry, taken under the run's recording and failure policy; the host
-//! `.link` step is left to `systemd service apply` (nested-cli design D13).
+//! The library runs the passes; the host `.link` step is left to `systemd service apply`
+//! (nested-cli design D13).
 
-use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::path::Path;
-use std::rc::Rc;
 use std::time::Duration;
 
-use dpaa2_api::contract::{ActError, JournalHandle, KernelControl, McControl, Recording};
-use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DesiredTopology, ObservedTopology};
-use dpaa2_api::intent::refuse::Warning;
-use dpaa2_api::plan::pool::PoolDrift;
-use dpaa2_api::plan::populate::ChildPlan;
-use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
-use dpaa2_api::plan::rollback_exec::{FailureDisposition, apply_failure_policy};
-use dpaa2_tools::Gate;
-use dpaa2_tools::engine::{
-    self, ConvergeConfig, FamilyPruneOutcome, Outcome, PoolPass, PruneOutcome,
-    RootDpniPruneOutcome,
-};
+use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_tools::engine::ConvergeConfig;
+pub(crate) use dpaa2_tools::orchestration::pipeline::{Converged, Run, Step};
 use dpaa2_trace::CaptureSource;
 
-use super::refusals;
-use super::super::{Convergence, refused};
+use super::super::Convergence;
 use crate::configuration::load;
 use crate::error::catalogue;
 use crate::error::report::Failure;
 
-/// What a run comes to.
-pub(crate) enum Run {
-    /// Every pass converged.
-    Converged(Box<Converged>),
-    /// A pass refused; `standing` holds what the passes before it did.
-    Refused {
-        failure: Failure,
-        standing: Vec<ActuationRecord>,
-    },
-    /// The ports did not converge in time; the later passes still ran.
-    Late {
-        failure: Failure,
-        standing: Vec<ActuationRecord>,
-    },
-    /// A command failed while acting, in `step`, and the failure policy ran.
-    Failed {
-        step: Step,
-        error: ActError,
-        disposition: FailureDisposition,
-    },
-}
-
-/// The engine entry a run was in, in the order the passes take them (nested-cli task 6.3.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
-    PoolGrow,
-    Ports,
-    Containers,
-    Population,
-    Links,
-    Switches,
-    Demuxes,
-    ContainerPrune,
-    DemuxPrune,
-    SwitchPrune,
-    RootDpniPrune,
-    PoolShrink,
-    PoolRead,
-    PopulationRead,
-    Observe,
-}
-
-impl Step {
-    #[cfg(test)]
-    const ALL: [Self; 15] = [
-        Self::PoolGrow,
-        Self::Ports,
-        Self::Containers,
-        Self::Population,
-        Self::Links,
-        Self::Switches,
-        Self::Demuxes,
-        Self::ContainerPrune,
-        Self::DemuxPrune,
-        Self::SwitchPrune,
-        Self::RootDpniPrune,
-        Self::PoolShrink,
-        Self::PoolRead,
-        Self::PopulationRead,
-        Self::Observe,
-    ];
-
+/// A step's catalogue key and words, the frontend's contract over the library's steps.
+pub(crate) trait Catalogued {
     /// The step's key in the catalogue, permanent once shipped.
-    pub(crate) fn key(self) -> &'static str {
+    fn key(self) -> &'static str;
+
+    /// What the step does, in the catalogue's plain words.
+    ///
+    /// # Panics
+    /// Never: a unit test proves every step is catalogued.
+    fn words(self) -> &'static str;
+}
+
+impl Catalogued for Step {
+    fn key(self) -> &'static str {
         match self {
             Self::PoolGrow => "pool-grow",
             Self::Ports => "ports",
@@ -114,37 +50,9 @@ impl Step {
         }
     }
 
-    /// What the step does, in the catalogue's plain words.
-    ///
-    /// # Panics
-    /// Never: a unit test proves every step is catalogued.
-    pub(crate) fn words(self) -> &'static str {
+    fn words(self) -> &'static str {
         catalogue::step(self.key()).expect("every step is catalogued")
     }
-
-    /// Tags an engine error with this step.
-    fn tag<E: Into<ActError>>(self) -> impl FnOnce(E) -> (Self, ActError) {
-        move |error| (self, error.into())
-    }
-}
-
-/// What a converged run did and reads after its passes.
-pub(crate) struct Converged {
-    /// The notes the compile attached to the accepted intent.
-    pub(crate) warnings: BTreeSet<Warning>,
-    /// The acts the run recorded, in order.
-    pub(crate) journal: Vec<ActuationRecord>,
-    pub(crate) containers: PruneOutcome,
-    /// The dpdmux prune, then the dpsw prune.
-    pub(crate) families: [FamilyPruneOutcome; 2],
-    pub(crate) root_dpnis: RootDpniPruneOutcome,
-    /// The root pools after the shrink, for the capacity only a reboot clears.
-    pub(crate) pools: PoolDrift,
-    /// Each existing child after the passes, for the same.
-    pub(crate) population: Vec<ChildPlan>,
-    pub(crate) desired: DesiredTopology,
-    /// One observation after the passes, for the ports' kernel names.
-    pub(crate) observed: ObservedTopology,
 }
 
 /// What runs on the seated board once every pass converged, before the seat ends. It reads the
@@ -164,15 +72,8 @@ impl AfterConverged for () {
     fn after<M: McControl, K: KernelControl>(&mut self, _: &mut Converged, _: &M, _: &K) {}
 }
 
-/// How the passes end, before the journal is attached.
-enum Ending {
-    Converged(Box<Converged>),
-    Refused(Failure),
-    Late(Failure),
-}
-
-/// Runs every pass on the board under the recording layer and the selected failure policy, then
-/// `after` on a converged run.
+/// Loads the intent and runs the library's passes on the board under the selected options, then
+/// `after` on a converged run; a load or gate read failure is a refusal before any command.
 pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     mc: M,
     kernel: K,
@@ -180,173 +81,41 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     options: &Convergence,
     #[cfg(feature = "board-witness")] hold: Option<Duration>,
     after: &mut impl AfterConverged,
-) -> Run {
-    let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
-    let mc = Recording::new(mc, Rc::clone(&journal));
-    let kernel = Recording::new(kernel, Rc::clone(&journal));
-    let ending = passes(
-        &mc,
-        &kernel,
-        file,
-        options,
-        #[cfg(feature = "board-witness")]
-        hold,
-    );
-    // A snapshot, so the undo dispatch never aliases the live journal.
-    let recorded = journal.borrow().clone();
-    let standing = || recorded.iter().copied().collect();
-    match ending {
-        Ok(Ending::Converged(mut converged)) => {
-            converged.journal = standing();
-            after.after(&mut converged, &mc, &kernel);
-            Run::Converged(converged)
-        }
-        Ok(Ending::Refused(failure)) => Run::Refused {
-            failure,
-            standing: standing(),
-        },
-        Ok(Ending::Late(failure)) => Run::Late {
-            failure,
-            standing: standing(),
-        },
-        Err((step, error)) => {
-            let policy = options.execution.on_failure.into();
-            let disposition = apply_failure_policy(policy, &recorded, &mc, &kernel);
-            Run::Failed {
-                step,
-                error,
-                disposition,
-            }
-        }
-    }
-}
-
-/// The passes; a library error is a failure while acting, a refused pass stops the run.
-#[allow(clippy::too_many_lines)] // one stage per pass, in the engine's order
-fn passes<M: McControl, K: KernelControl>(
-    mc: &M,
-    kernel: &K,
-    file: &Path,
-    options: &Convergence,
-    #[cfg(feature = "board-witness")] hold: Option<Duration>,
-) -> Result<Ending, (Step, ActError)> {
-    let intent = match load(file) {
-        Ok(intent) => intent,
-        Err(failure) => return Ok(Ending::Refused(failure)),
-    };
-    // Compile, the completeness guard and admission, all before any command (ADR-0023).
-    let (intent, compiled) = match dpaa2_tools::ensure_gate(mc, intent) {
-        Ok(Gate::Admitted(intent, compiled)) => (intent, compiled),
-        Ok(Gate::Refused(refusal)) => {
-            let failure = refusals::admission(&refusal).unwrap_or_else(|| refused(&refusal));
-            return Ok(Ending::Refused(failure));
-        }
-        Err(error) => return Ok(Ending::Refused(error.into())),
-    };
-    let plan = &compiled.plan;
-    let desired = compiled.desired_topology_root(&intent);
+) -> Result<Run, Failure> {
+    let intent = load(file)?;
     let config = ConvergeConfig {
         deadline: Duration::from_secs(options.deadline),
         prune: options.execution.prune,
         allow: options.allow.into(),
         ..ConvergeConfig::default()
     };
-    let stop = |failure: Option<Failure>| failure.map(Ending::Refused);
-
-    // Grow first: the kernel interface's bind draws its companions from the root pool.
-    let grown = engine::converge_pools(plan, mc, config, PoolPass::Grow)
-        .map_err(Step::PoolGrow.tag())?;
-    if let Some(ending) = stop(refusals::pools(&grown)) {
-        return Ok(ending);
-    }
-    let outcome = engine::ensure(&desired, mc, kernel, config).map_err(Step::Ports.tag())?;
-    if let Some(ending) = stop(refusals::ports(&outcome)) {
-        return Ok(ending);
-    }
-    let containers = engine::converge_containers(plan, mc, config).map_err(Step::Containers.tag())?;
-    if let Some(ending) = stop(refusals::containers(&containers)) {
-        return Ok(ending);
-    }
-    // The witness build holds here, after the root grow and the kernel bind (R23; ADR-0024).
+    // The witness build holds before the population, after the root grow and the kernel bind
+    // (R23; ADR-0024).
     #[cfg(feature = "board-witness")]
-    if let Some(hold) = hold {
-        crate::witness::pause(hold);
-    }
-    let population = engine::converge_population(plan, mc, kernel, config)
-        .map_err(Step::Population.tag())?;
-    if let Some(ending) = stop(refusals::population(&population)) {
-        return Ok(ending);
-    }
-    let links = engine::converge_links(plan, mc, config).map_err(Step::Links.tag())?;
-    if let Some(ending) = stop(refusals::links(&links)) {
-        return Ok(ending);
-    }
-    let switches = engine::converge_switches(plan, mc, kernel, config)
-        .map_err(Step::Switches.tag())?;
-    if let Some(ending) = stop(refusals::switches(&switches)) {
-        return Ok(ending);
-    }
-    let demuxes = engine::converge_demuxes(plan, mc, kernel, config).map_err(Step::Demuxes.tag())?;
-    if let Some(ending) = stop(refusals::demuxes(&demuxes)) {
-        return Ok(ending);
-    }
-    let pruned_containers = engine::prune_containers(plan, mc, kernel, config)
-        .map_err(Step::ContainerPrune.tag())?;
-    if let Some(ending) = stop(refusals::pruned_containers(&pruned_containers)) {
-        return Ok(ending);
-    }
-    // Demuxes first: teardown reverses create, and the demux converged last
-    // (bead dpaa2-controlplane-17y.28).
-    let demux_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpdmux, |mc, o| {
-        mc.destroy_dpdmux(None, o)
-    })
-    .map_err(Step::DemuxPrune.tag())?;
-    if let Some(ending) = stop(refusals::family(&demux_prune)) {
-        return Ok(ending);
-    }
-    let switch_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpsw, |mc, o| {
-        mc.destroy_dpsw(None, o)
-    })
-    .map_err(Step::SwitchPrune.tag())?;
-    if let Some(ending) = stop(refusals::family(&switch_prune)) {
-        return Ok(ending);
-    }
-    let root_dpnis = engine::prune_root_dpnis(plan, mc, kernel, config)
-        .map_err(Step::RootDpniPrune.tag())?;
-    if let Some(ending) = stop(refusals::root_dpnis(&root_dpnis)) {
-        return Ok(ending);
-    }
-    // Shrink last, once every consumer that drew the pool is gone.
-    let shrunk = engine::converge_pools(plan, mc, config, PoolPass::Shrink)
-        .map_err(Step::PoolShrink.tag())?;
-    if let Some(ending) = stop(refusals::pools(&shrunk)) {
-        return Ok(ending);
-    }
-    // Root capacity is grow-only: the surplus these reads find stays until a reboot (ADR-0020).
-    let pools = engine::plan_pools(plan, mc).map_err(Step::PoolRead.tag())?;
-    let population = engine::plan_population(plan, mc, kernel).map_err(Step::PopulationRead.tag())?;
-    if let Outcome::DeadlineExceeded { .. } = outcome {
-        return Ok(Ending::Late(refusals::late(&outcome)));
-    }
-    let observed = engine::observe(mc, kernel).map_err(Step::Observe.tag())?;
-    Ok(Ending::Converged(Box::new(Converged {
-        warnings: compiled.warnings.clone(),
-        journal: Vec::new(),
-        containers: pruned_containers,
-        families: [demux_prune, switch_prune],
-        root_dpnis,
-        pools,
-        population,
-        desired,
-        observed,
-    })))
+    let before = |step| {
+        if let (Step::Population, Some(hold)) = (step, hold) {
+            crate::witness::pause(hold);
+        }
+    };
+    #[cfg(not(feature = "board-witness"))]
+    let before = |_| {};
+    let run = dpaa2_tools::orchestration::pipeline::converge(
+        mc,
+        kernel,
+        intent,
+        config,
+        options.execution.on_failure.into(),
+        before,
+        |converged, mc, kernel| after.after(converged, mc, kernel),
+    )?;
+    Ok(run)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::Step;
+    use super::{Catalogued, Step};
     use crate::error::catalogue;
 
     #[test]
