@@ -10,7 +10,7 @@ mod refusals;
 use std::path::Path;
 use std::process::ExitCode;
 
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{ActError, KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{ObjectRef, Presence};
@@ -35,7 +35,7 @@ use crate::report::cell::{
     CommandLine, ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe,
     ObjectName, PruneKind,
 };
-use crate::report::journal::{Act, Unwind, act};
+use crate::report::journal::{Act, Unwind, act, attempted};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
@@ -159,7 +159,9 @@ impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
 
 /// The failure while acting: an overcommit by its own code, any other failure by the policy
 /// that ran; in the error's own words, after the step it happened in.
-fn failed(step: Step, error: &Error, disposition: &FailureDisposition, root: &str) -> Failure {
+fn failed(step: Step, error: &ActError, disposition: &FailureDisposition, root: &str) -> Failure {
+    let act = error.act.as_ref().map(|act| attempted(act, root));
+    let error = &error.cause;
     let overcommit = code_while_acting(error);
     let code = if overcommit == error.code() {
         disposition.code()
@@ -167,7 +169,9 @@ fn failed(step: Step, error: &Error, disposition: &FailureDisposition, root: &st
         overcommit
     };
     Failure::while_acting(ErrorReport::from(
-        Reason::from(error).during(code, step.key(), step.words()),
+        Reason::from(error)
+            .during(code, step.key(), step.words())
+            .attempting(act),
     ))
         .acted(Unwind::of(disposition, root))
 }

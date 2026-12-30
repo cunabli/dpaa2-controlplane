@@ -1,0 +1,340 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/failures.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0500",
+      "name": "mid-run-overcommit",
+      "detail": "while growing the root container's object pools: the board's Management Complex refused a command with a status",
+      "object": null,
+      "firmware_status": 8,
+      "step": "pool-grow",
+      "act": {
+        "action": "create",
+        "object": {
+          "tenant": null,
+          "family": "dpbp",
+          "label": "kernel",
+          "interface": null,
+          "id": null
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "undone": [],
+  "remains": [
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpbp",
+        "label": null,
+        "interface": null,
+        "id": "dpbp.162"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.161"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.160"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.159"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.158"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.157"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.156"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.155"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.154"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.153"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.152"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.151"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.150"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.149"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.148"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.147"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.146"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.145"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    },
+    {
+      "state": "clean-on-reboot",
+      "action": "create",
+      "object": {
+        "tenant": null,
+        "family": "dpmcp",
+        "label": null,
+        "interface": null,
+        "id": "dpmcp.144"
+      },
+      "peer": null,
+      "in": {
+        "id": "dprc.1",
+        "label": null
+      }
+    }
+  ]
+}

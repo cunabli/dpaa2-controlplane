@@ -37,7 +37,7 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::{ActError, Acting, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
@@ -138,7 +138,8 @@ pub fn dispatch_pool_deltas<M: McControl>(
     label: &ConstructName,
     declared: &BTreeSet<ConstructName>,
     scope: CustodyScope,
-) -> Result<PoolDispatch, Error> {
+) -> Result<PoolDispatch, ActError> {
+    let mc = &Acting::new(mc);
     // grow: each count is one create of the family's verb (companions wear the consumer's
     // name, ADR-0015). Fail-fast, no rollback (module docs).
     let mut created = Vec::new();
@@ -165,7 +166,10 @@ pub fn dispatch_pool_deltas<M: McControl>(
                 }
                 match reclaim(mc, container, victim) {
                     Ok(()) => destroyed.push(victim.object),
-                    Err(Error::McStatus { status: 0xa }) => {}
+                    Err(ActError {
+                        cause: Error::McStatus { status: 0xa },
+                        ..
+                    }) => {}
                     Err(e) => return Err(e),
                 }
             }
@@ -238,7 +242,8 @@ fn create_one<M: McControl>(
     container: Option<DprcId>,
     family: PoolFamily,
     label: &ConstructName,
-) -> Result<ObjectRef, Error> {
+) -> Result<ObjectRef, ActError> {
+    let mc = &Acting::new(mc);
     match family {
         PoolFamily::Dpbp => mc.dpbp_create(container, label),
         PoolFamily::Dpmcp => mc.dpmcp_create(container, label),
@@ -295,7 +300,8 @@ fn reclaim<M: McControl>(
     mc: &M,
     container: Option<DprcId>,
     victim: &ObservedPoolObject,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
     if victim.plugged {
         mc.dprc_assign(
             container.unwrap_or(DprcId::ROOT),

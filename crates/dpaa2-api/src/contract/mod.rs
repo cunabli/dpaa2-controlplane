@@ -21,12 +21,14 @@
 #[cfg(any(test, feature = "testkit"))]
 pub mod fake;
 
+mod act;
 mod config;
 mod kernel;
 mod mc;
 mod recording;
 mod wire;
 
+pub use act::{ActError, ActObject, ActVerb, Acting, AttemptedAct};
 pub use config::ConfigSource;
 pub use kernel::KernelControl;
 pub use mc::{

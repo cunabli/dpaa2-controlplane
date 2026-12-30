@@ -105,7 +105,7 @@ sweep() {
   done
 }
 
-sweep output 36
+sweep output 37
 sweep error 6
 sweep help 1
 

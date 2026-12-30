@@ -12,7 +12,22 @@ expression: stdout
       "detail": "while creating the containers: the container lacks the spawn permission",
       "object": "router",
       "firmware_status": null,
-      "step": "containers"
+      "step": "containers",
+      "act": {
+        "action": "create",
+        "object": {
+          "tenant": null,
+          "family": "dprc",
+          "label": "router",
+          "interface": null,
+          "id": null
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
     }
   ],
   "undone": [

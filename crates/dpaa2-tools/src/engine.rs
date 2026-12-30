@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{ActError, Acting, KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::{Ceiling, Inventory};
@@ -245,7 +245,7 @@ pub fn converge_containers<M: McControl>(
     plan: &CompiledPlan,
     mc: &M,
     cfg: ConvergeConfig,
-) -> Result<ContainerOutcome, Error> {
+) -> Result<ContainerOutcome, ActError> {
     // Read: re-observe the root's child containers (DPRC-I6).
     let observed = mc.observe_containers()?;
     let convergences = plan_consumer_convergence(plan, &observed).map_err(ambiguity_refusal)?;
@@ -283,10 +283,13 @@ pub fn converge_containers<M: McControl>(
                 Ok(None) => {}
                 Err(e) => {
                     return Err(
-                        match attribute_refusal(&e, c.container.options, Verb::SpawnChild) {
-                            Some(attribution) => Error::ContainerDenied {
-                                label: c.container.label.clone(),
-                                attribution,
+                        match attribute_refusal(&e.cause, c.container.options, Verb::SpawnChild) {
+                            Some(attribution) => ActError {
+                                act: e.act,
+                                cause: Error::ContainerDenied {
+                                    label: c.container.label.clone(),
+                                    attribution,
+                                },
                             },
                             None => e,
                         },
@@ -303,7 +306,8 @@ pub fn converge_containers<M: McControl>(
             return Err(Error::Backend(format!(
                 "container `{}` did not converge after dispatch: {reasons:?}",
                 object.label()
-            )));
+            ))
+            .into());
         }
     }
     Ok(ContainerOutcome::Converged)
@@ -366,7 +370,7 @@ pub fn prune_containers<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<PruneOutcome, Error> {
+) -> Result<PruneOutcome, ActError> {
     let items = plan_prune_report(plan, mc)?;
     if items.is_empty() {
         return Ok(PruneOutcome::Clean);
@@ -422,9 +426,7 @@ pub fn prune_containers<M: McControl, K: KernelControl>(
     // Verdict by per-candidate re-observation (dpni-typestate design D5; DPRC-I6): each dispatched id must read back absent (`None`) — a survivor is an error, a refused one expected.
     for id in &dispatched {
         if mc.observe_container(*id)?.is_some() {
-            return Err(Error::Backend(format!(
-                "container {id} survived prune dispatch"
-            )));
+            return Err(Error::Backend(format!("container {id} survived prune dispatch")).into());
         }
     }
     if let Some((id, attribution)) = refused {
@@ -441,10 +443,10 @@ fn dispatch_candidate_teardown<M: McControl>(
     candidate: &ContainerPlan,
     id: DprcId,
     mc: &M,
-) -> Result<Option<Attribution>, Error> {
+) -> Result<Option<Attribution>, ActError> {
     for step in &candidate.steps {
         if let Err(e) = dispatch_teardown_step(step, id, mc) {
-            return match attribute_refusal(&e, Options::DEFAULT, Verb::DestroyContainer) {
+            return match attribute_refusal(&e.cause, Options::DEFAULT, Verb::DestroyContainer) {
                 Some(attribution) => Ok(Some(attribution)),
                 None => Err(e),
             };
@@ -526,7 +528,9 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<RootDpniPruneOutcome, Error> {
+) -> Result<RootDpniPruneOutcome, ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     let declared = root_declared(plan);
     let observed = mc.observe()?;
     let candidates = root_dpni_candidates(&observed, &declared);
@@ -567,9 +571,7 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
         .iter()
         .find(|id| after.dpnis.iter().any(|d| d.id == **id))
     {
-        return Err(Error::Backend(format!(
-            "root dpni {survivor} survived prune dispatch"
-        )));
+        return Err(Error::Backend(format!("root dpni {survivor} survived prune dispatch")).into());
     }
     Ok(RootDpniPruneOutcome::Pruned { pruned: candidates })
 }
@@ -600,7 +602,9 @@ fn release_child_bindings<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     id: DprcId,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     if kernel.bound_driver(id)?.is_some() {
         kernel.unbind_current(&ObjectRef::new(Family::Dprc, id.into_inner()))?;
     }
@@ -890,7 +894,8 @@ fn dispatch_switch_create<M: McControl>(
     cache: &LinkPoolCache<'_, M>,
     children: &BTreeMap<ConstructName, DprcId>,
     obj: &PlannedObject,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
     let edges = switch_edges(plan, obj.key());
     let mut ports = Vec::with_capacity(edges.len());
     for (ifx, endpoint) in &edges {
@@ -900,7 +905,9 @@ fn dispatch_switch_create<M: McControl>(
     }
     let steps = match plan_switched_domain(obj.label().clone(), obj.attributes(), &ports)? {
         SwitchPlan::Create(steps) => steps,
-        SwitchPlan::PortOverflow(overflow) => return Err(Error::SwitchPortOverflow(overflow)),
+        SwitchPlan::PortOverflow(overflow) => {
+            return Err(Error::SwitchPortOverflow(overflow).into());
+        }
     };
 
     // Interposition (dpsw-typestate design D10): the planned uplink dpmac and the member ifx name
@@ -1033,7 +1040,9 @@ pub fn converge_switches<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<SwitchOutcome, Error> {
+) -> Result<SwitchOutcome, ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     let work = plan_switches(plan, mc)?;
     if work.is_empty() {
         return Ok(SwitchOutcome::Converged);
@@ -1288,7 +1297,9 @@ fn dispatch_demux_steps<M: McControl, K: KernelControl>(
     obj: &PlannedObject,
     present: Option<ObjectRef>,
     steps: Vec<MuxStep>,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     let mut demux = present;
     for step in steps {
         match step {
@@ -1341,14 +1352,14 @@ pub fn converge_demuxes<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<DemuxOutcome, Error> {
+) -> Result<DemuxOutcome, ActError> {
     let work = plan_demuxes(plan, mc)?;
     // Creation precedes this pass, so a pending row is a creator bug: fail loud (bead dpaa2-controlplane-eim).
     if let Some(p) = work.iter().find_map(|w| match &w.verdict {
         DemuxVerdict::Pending(p) => Some(p.clone()),
         _ => None,
     }) {
-        return Err(p.interlock());
+        return Err(p.interlock().into());
     }
     for w in &work {
         if let DemuxVerdict::Judged {
@@ -1446,8 +1457,10 @@ pub fn prune_family<M: McControl, K: KernelControl>(
     kernel: &K,
     cfg: ConvergeConfig,
     family: Family,
-    destroy: impl Fn(&M, &ObjectRef) -> Result<(), Error>,
-) -> Result<FamilyPruneOutcome, Error> {
+    destroy: impl Fn(&Acting<'_, M>, &ObjectRef) -> Result<(), ActError>,
+) -> Result<FamilyPruneOutcome, ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     let declared: BTreeSet<ConstructName> = plan
         .objects
         .iter()
@@ -1486,9 +1499,9 @@ pub fn prune_family<M: McControl, K: KernelControl>(
         .iter()
         .find(|o| after.iter().any(|r| r.object == **o))
     {
-        return Err(Error::Backend(format!(
-            "root {family} {survivor} survived prune dispatch"
-        )));
+        return Err(
+            Error::Backend(format!("root {family} {survivor} survived prune dispatch")).into(),
+        );
     }
     Ok(FamilyPruneOutcome::Pruned {
         family,
@@ -1507,7 +1520,8 @@ fn dispatch_teardown_step<M: McControl>(
     step: &ContainerStep,
     id: DprcId,
     mc: &M,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
     match step {
         ContainerStep::Destroy => {
             mc.dprc_destroy(id)?;
@@ -1521,7 +1535,8 @@ fn dispatch_teardown_step<M: McControl>(
         }
         other => Err(Error::Backend(format!(
             "prune teardown emits only Destroy/UnplugResident, not {other:?}"
-        ))),
+        ))
+        .into()),
     }
 }
 
@@ -1534,7 +1549,8 @@ fn dispatch_teardown_step<M: McControl>(
 fn dispatch_container_step<M: McControl>(
     step: &ContainerStep,
     mc: &M,
-) -> Result<Option<DprcId>, Error> {
+) -> Result<Option<DprcId>, ActError> {
+    let mc = &Acting::new(mc);
     match step {
         ContainerStep::CreateContainer {
             label,
@@ -1546,7 +1562,7 @@ fn dispatch_container_step<M: McControl>(
                 Container::Child(tenant) => {
                     return Err(Error::Backend(format!(
                         "consumer container places in root, not child:{tenant}"
-                    )));
+                    )).into());
                 }
             };
             let id = mc.dprc_create(parent, *options, label)?;
@@ -1555,7 +1571,7 @@ fn dispatch_container_step<M: McControl>(
         }
         other => Err(Error::Backend(format!(
             "container-only convergence emits no {other:?} (companion sets ride converge_pools, child dpnis ride converge_population)"
-        ))),
+        )).into()),
     }
 }
 
@@ -1907,7 +1923,8 @@ pub fn converge_pools<M: McControl>(
     mc: &M,
     cfg: ConvergeConfig,
     pass: PoolPass,
-) -> Result<PoolOutcome, Error> {
+) -> Result<PoolOutcome, ActError> {
+    let mc = &Acting::new(mc);
     let drift = plan_pools(plan, mc)?;
 
     // A below-draw requirement is the one refusal, surfaced by the shrink half before any
@@ -1986,7 +2003,8 @@ pub fn converge_pools<M: McControl>(
                 f.family.name(),
                 after.managed(),
                 f.required
-            )));
+            ))
+            .into());
         }
     }
 
@@ -2005,7 +2023,7 @@ pub fn converge_pools<M: McControl>(
                 return Err(Error::Backend(format!(
                     "root dpio seats did not converge after dispatch: {observed_after} of required {}",
                     drift.dpio_required
-                )));
+                )).into());
             }
         }
     }
@@ -2172,7 +2190,9 @@ pub fn converge_population<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<PopulationOutcome, Error> {
+) -> Result<PopulationOutcome, ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     let plans = plan_population(plan, mc, kernel)?;
 
     // The pre-dispatch below-draw refusal, surfaced before any dispatch (mirroring root
@@ -2265,7 +2285,8 @@ pub fn converge_population<M: McControl, K: KernelControl>(
                 return Err(Error::Backend(format!(
                     "child `{}` did not converge after population dispatch: {pop:?}",
                     cp.label
-                )));
+                ))
+                .into());
             }
         }
         // V-DPSW-5 rev 3 (bead dpaa2-controlplane-dbf.19): the bus never auto-binds a runtime-created
@@ -2290,7 +2311,7 @@ pub fn converge_population<M: McControl, K: KernelControl>(
                     return Err(Error::Backend(format!(
                         "child `{}` stayed kernel-invisible after the post-bind rebind cycle: {healed:?}",
                         cp.label
-                    )));
+                    )).into());
                 }
                 tracing::info!(label = %cp.label, child = %cp.child, "child rebound; the objects added after the bind are now visible");
             }
@@ -2460,11 +2481,12 @@ fn resolve_link_edge<'a, M: McControl>(
 /// connect (the populate-connect-bind order, cross-dprc-links design D4).
 // The slot is moved out of the per-edge plan, so it is taken by value though its fields are Copy.
 #[allow(clippy::needless_pass_by_value)]
-fn materialize_link_end<M: McControl>(
+fn materialize_link_end<M: McControl, C: McControl>(
     mc: &M,
     slot: LinkSlot<'_>,
-    cache: &LinkPoolCache<'_, M>,
-) -> Result<WireEnd, Error> {
+    cache: &LinkPoolCache<'_, C>,
+) -> Result<WireEnd, ActError> {
+    let mc = &Acting::new(mc);
     match slot {
         LinkSlot::Have(end) => Ok(end),
         LinkSlot::CreateRoot { label, cfg } => {
@@ -2487,12 +2509,13 @@ fn materialize_link_end<M: McControl>(
 /// pass and reads back unplugged by construction (the fake and restool both create unplugged; see
 /// [`materialize_link_end`]), so it is plugged unconditionally; an already-resident end is judged
 /// from its cached row — plugged when the row is present and plugged, plugged otherwise.
-fn plug_root_link_end<M: McControl>(
+fn plug_root_link_end<M: McControl, C: McControl>(
     mc: &M,
     end: WireEnd,
-    cache: &LinkPoolCache<'_, M>,
+    cache: &LinkPoolCache<'_, C>,
     fresh: bool,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
     if end.container != DprcId::ROOT {
         return Ok(());
     }
@@ -2537,7 +2560,7 @@ fn materialize_root_fabric_dpnis<M: McControl>(
     plan: &CompiledPlan,
     children: &BTreeMap<ConstructName, DprcId>,
     consumers: Vec<&PlannedObject>,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
     for obj in consumers {
         let Attributes::Dpni { cfg: dpni_cfg } = obj.attributes() else {
             continue;
@@ -2584,7 +2607,8 @@ fn dispatch_link_edge<M: McControl>(
     cache: &LinkPoolCache<'_, M>,
     plan: LinkEdgePlan<'_>,
     verdict: EdgeVerdict,
-) -> Result<Option<(DpniId, ObjectRef)>, Error> {
+) -> Result<Option<(DpniId, ObjectRef)>, ActError> {
+    let mc = &Acting::new(mc);
     let (wp, a_fresh, b_fresh) = match verdict {
         EdgeVerdict::Judged(wp) => (wp, false, false),
         EdgeVerdict::Deferred => {
@@ -2663,7 +2687,7 @@ pub fn converge_links<M: McControl>(
     plan: &CompiledPlan,
     mc: &M,
     cfg: ConvergeConfig,
-) -> Result<LinkOutcome, Error> {
+) -> Result<LinkOutcome, ActError> {
     let edges: Vec<(
         &dpaa2_api::intent::compiled::ObjectKey,
         &dpaa2_api::intent::compiled::ObjectKey,
@@ -2767,7 +2791,8 @@ pub fn converge_links<M: McControl>(
         if mc.dprc_get_connection(dpni)? != Some(peer) {
             return Err(Error::Backend(format!(
                 "link {dpni} did not read back connected to {peer} after dispatch"
-            )));
+            ))
+            .into());
         }
     }
     Ok(LinkOutcome::Converged)
@@ -2925,7 +2950,7 @@ pub fn ensure<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     cfg: ConvergeConfig,
-) -> Result<Outcome, Error> {
+) -> Result<Outcome, ActError> {
     let opts = ReconcileOptions { prune: cfg.prune };
     let start = Instant::now();
     // Spans the whole run (not one apply pass) so a same-run rebuild is refused, not churned (pool-objects design D12; ADR-0008 §9).
@@ -2986,7 +3011,9 @@ pub fn apply<M: McControl, K: KernelControl>(
     mc: &M,
     kernel: &K,
     created: &mut HashMap<DpmacId, DpniId>,
-) -> Result<(), Error> {
+) -> Result<(), ActError> {
+    let mc = &Acting::new(mc);
+    let kernel = &Acting::new(kernel);
     for t in &plan.transitions {
         match t {
             Transition::Create { port, label, cfg } => {
@@ -3252,12 +3279,18 @@ mod tests {
             assert_eq!(text(plan_links(&compiled.plan, &mc).map(drop)), containers);
             assert_eq!(
                 text(
-                    converge_containers(&compiled.plan, &mc, link_cfg(Class::Disruptive)).map(drop)
+                    converge_containers(&compiled.plan, &mc, link_cfg(Class::Disruptive))
+                        .map(drop)
+                        .map_err(|e| e.cause)
                 ),
                 containers
             );
             assert_eq!(
-                text(converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).map(drop)),
+                text(
+                    converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive))
+                        .map(drop)
+                        .map_err(|e| e.cause)
+                ),
                 containers
             );
             assert_eq!(
@@ -3450,6 +3483,7 @@ mod tests {
     /// verdict (ADR-0017 decision 2/3) — and is a typed drift refusal under a lesser allow.
     mod healing {
         use dpaa2_api::contract::fake::FakeBackend;
+        use dpaa2_api::contract::{ActObject, ActVerb};
         use dpaa2_api::core::model::{DpmacId, MacMode};
         use dpaa2_api::families::pool_lifecycle::RawDriver;
         use dpaa2_api::intent::refuse::{Compiled, compile};
@@ -3493,6 +3527,27 @@ mod tests {
 
         fn count(mc: &FakeBackend, family: Family) -> usize {
             mc.observe_pool(Some(DprcId::new(2)), family).unwrap().len()
+        }
+
+        #[test]
+        fn a_refused_container_create_names_the_create() {
+            let compiled = compiled_router();
+            let mc = FakeBackend::new()
+                .with_dprc_create_refusal(Error::Backend("no container for you".to_owned()));
+            let error = converge_containers(&compiled.plan, &mc, disruptive()).unwrap_err();
+            let act = error.act.expect("the refused create names its act");
+            assert_eq!(act.verb, ActVerb::Create);
+            assert!(matches!(
+                act.object,
+                ActObject::New {
+                    family: Family::Dprc,
+                    ..
+                }
+            ));
+            assert_eq!(act.container, Some(DprcId::ROOT));
+            assert!(
+                matches!(&error.cause, Error::Backend(detail) if detail == "no container for you")
+            );
         }
 
         fn vfio_unbinds(mc: &FakeBackend) -> usize {
@@ -3585,6 +3640,7 @@ mod tests {
     /// shrink-below-draw refusal, the disruption gate, and idempotence — exercised offline.
     mod pool {
         use dpaa2_api::contract::fake::FakeBackend;
+        use dpaa2_api::contract::{ActObject, ActVerb};
         use dpaa2_api::core::model::{MacMode, ObjectRef};
         use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, PoolDisposition, RawLabel};
         use dpaa2_api::intent::refuse::{Compiled, compile};
@@ -3635,6 +3691,27 @@ mod tests {
                 plugged: true,
                 drawn,
             }
+        }
+
+        #[test]
+        fn a_refused_root_pool_create_names_the_create() {
+            let compiled = compiled_kernel();
+            let mc = FakeBackend::new()
+                .with_inventory(ref_inventory(16))
+                .with_global_pool(Family::Dpbp, 0);
+            let error =
+                converge_pools(&compiled.plan, &mc, pool_cfg(), PoolPass::Grow).unwrap_err();
+            let act = error.act.expect("the refused pool create names its act");
+            assert_eq!(act.verb, ActVerb::Create);
+            assert!(matches!(
+                act.object,
+                ActObject::New {
+                    family: Family::Dpbp,
+                    ..
+                }
+            ));
+            assert_eq!(act.container, None);
+            assert!(matches!(error.cause, Error::McStatus { status: 0x8 }));
         }
 
         #[test]
@@ -3910,6 +3987,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         use dpaa2_api::contract::fake::FakeBackend;
+        use dpaa2_api::contract::{ActObject, ActVerb};
         use dpaa2_api::core::model::{DpmacId, MacMode, ObjectRef};
         use dpaa2_api::families::dprc::ContainerState;
         use dpaa2_api::families::pool_lifecycle::{
@@ -3960,6 +4038,36 @@ mod tests {
                 prune: false,
                 allow: Class::Disruptive,
             }
+        }
+
+        #[test]
+        fn a_refused_child_pool_create_names_the_create() {
+            let compiled = compiled_router();
+            let child = DprcId::new(2);
+            let mc = FakeBackend::new()
+                .with_container(
+                    child,
+                    ObservedContainer {
+                        state: ContainerState::Created,
+                        options: Options::DEFAULT,
+                        label: ConstructName::from("router"),
+                        placement: Container::Child("router".into()),
+                        residents: BTreeMap::new(),
+                    },
+                )
+                .with_global_pool(Family::Dpbp, 0);
+            let error = converge_population(&compiled.plan, &mc, &mc, pop_cfg()).unwrap_err();
+            let act = error.act.expect("the refused child create names its act");
+            assert_eq!(act.verb, ActVerb::Create);
+            assert!(matches!(
+                act.object,
+                ActObject::New {
+                    family: Family::Dpbp,
+                    ..
+                }
+            ));
+            assert_eq!(act.container, Some(child));
+            assert!(matches!(error.cause, Error::McStatus { status: 0x8 }));
         }
 
         #[test]
@@ -4429,7 +4537,7 @@ mod tests {
 
             let err = converge_switches(&c.plan, &mc, &mc, disruptive())
                 .expect_err("a beyond-num_ifs edge must refuse typed");
-            match &err {
+            match &err.cause {
                 Error::SwitchPortOverflow(overflow) => assert_eq!(
                     overflow.offending,
                     [5].into_iter().collect(),
@@ -6343,8 +6451,12 @@ mod tests {
                 ..ConvergeConfig::default()
             };
             let desired = c.desired_topology_root(intent);
-            let passes: [&dyn Fn() -> Result<(), Error>; 8] = [
-                &|| plan_admission(&c.plan, mc).map(drop),
+            let passes: [&dyn Fn() -> Result<(), ActError>; 8] = [
+                &|| {
+                    plan_admission(&c.plan, mc)
+                        .map(drop)
+                        .map_err(ActError::from)
+                },
                 &|| converge_pools(&c.plan, mc, cfg, PoolPass::Grow).map(drop),
                 &|| ensure(&desired, mc, mc, cfg).map(drop),
                 &|| converge_containers(&c.plan, mc, cfg).map(drop),
@@ -6356,7 +6468,10 @@ mod tests {
             for pass in passes {
                 match pass() {
                     Ok(()) => {}
-                    Err(Error::Config(text)) => return text,
+                    Err(ActError {
+                        cause: Error::Config(text),
+                        ..
+                    }) => return text,
                     Err(other) => panic!("a refusal at match is a config refusal: {other:?}"),
                 }
             }

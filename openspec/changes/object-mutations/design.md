@@ -156,11 +156,14 @@ no typed refusal renders under the generic firmware-refusal code with the
 raw status.
 
 A failure partway through an intent run names the act and the object it
-was acting on, in the words of the object verbs. The engine's error
-carries the attempted act as a value beside the unchanged cause, so every
-caller of the engine gets it, the frontend included. One table of the
-mutating verbs attaches it; the engine's call sites and the run journal
-are unchanged. This is a stated change to the library's public error.
+was acting on, in the words of the object verbs. The attempted act is a
+value of the library's contract, beside the backend ports: a failed verb
+returns an error that carries the act next to the unchanged cause, so every
+caller gets it, the frontend included. One table of the mutating verbs
+attaches it, wherever code sequences verbs over the ports: the engine and
+the population and pool dispatch it calls. Their call sites and the run
+journal are unchanged. This is a stated change to the library's public
+error.
 
 ### D7. Family order
 

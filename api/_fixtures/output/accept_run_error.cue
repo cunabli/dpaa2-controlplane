@@ -12,6 +12,12 @@ document: output.#Document & {
 		detail:          "MC command refused with status 0x06"
 		object:          null
 		firmware_status: 6
+		act: {
+			action: "assign"
+			object: {tenant: null, family: "dpbp", label: null, interface: null, id: "dpbp.7"}
+			peer: null
+			in: {id: "dprc.2", label: null}
+		}
 	}]
 	undone: [{
 		action: "connect"

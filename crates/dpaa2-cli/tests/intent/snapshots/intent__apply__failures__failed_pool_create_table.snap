@@ -1,0 +1,28 @@
+---
+source: crates/dpaa2-cli/tests/intent/apply/failures.rs
+expression: stderr
+---
+error[E0500]: mid-run-overcommit: while growing the root container's object pools: the board's Management Complex refused a command with a status
+  act: create dpbp/kernel in dprc.1
+undone: none
+remains: 19
+  STATE            ACTION  OBJECT     PEER  IN
+  clean-on-reboot  create  dpbp.162   -     dprc.1
+  clean-on-reboot  create  dpmcp.161  -     dprc.1
+  clean-on-reboot  create  dpmcp.160  -     dprc.1
+  clean-on-reboot  create  dpmcp.159  -     dprc.1
+  clean-on-reboot  create  dpmcp.158  -     dprc.1
+  clean-on-reboot  create  dpmcp.157  -     dprc.1
+  clean-on-reboot  create  dpmcp.156  -     dprc.1
+  clean-on-reboot  create  dpmcp.155  -     dprc.1
+  clean-on-reboot  create  dpmcp.154  -     dprc.1
+  clean-on-reboot  create  dpmcp.153  -     dprc.1
+  clean-on-reboot  create  dpmcp.152  -     dprc.1
+  clean-on-reboot  create  dpmcp.151  -     dprc.1
+  clean-on-reboot  create  dpmcp.150  -     dprc.1
+  clean-on-reboot  create  dpmcp.149  -     dprc.1
+  clean-on-reboot  create  dpmcp.148  -     dprc.1
+  clean-on-reboot  create  dpmcp.147  -     dprc.1
+  clean-on-reboot  create  dpmcp.146  -     dprc.1
+  clean-on-reboot  create  dpmcp.145  -     dprc.1
+  clean-on-reboot  create  dpmcp.144  -     dprc.1

@@ -27,7 +27,7 @@ import "cunabli.dev/dpaa2/api/error"
 // One act of a run, on an object the board holds; in is null when the record names no
 // container.
 #Act: {
-	action: "create" | "connect" | "bind"
+	action: "create" | "destroy" | "connect" | "disconnect" | "assign" | "unassign" | "config" | "bind" | "unbind"
 	object: #ObjectName
 	peer:   #ObjectName | null
 	in:     #ContainerName | null
@@ -51,6 +51,8 @@ import "cunabli.dev/dpaa2/api/error"
 	// The step the run was in when a command failed while acting: a key of the
 	// catalogue's steps, permanent once shipped.
 	step?: or([for key, _ in error.steps {key}])
+	// The act that failed, when a command failed while changing the board.
+	act?: #Act
 }
 
 // The commands exchanged with the Management Complex during one invocation, as

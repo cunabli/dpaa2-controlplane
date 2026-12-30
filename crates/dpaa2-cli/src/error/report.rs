@@ -12,9 +12,9 @@ use super::exit::Exit;
 use super::mapping::{Code, Coded, UNCLASSIFIED};
 use super::refusal::{self, Detailed, Halted};
 use crate::report::color::{self, Tone};
-use crate::report::journal::Unwind;
+use crate::report::journal::{Act, Unwind};
 use crate::report::table::{self, printable};
-use crate::report::{self, Format, Report};
+use crate::report::{self, Format, Report, Value};
 
 /// One reason a command failed.
 #[derive(serde::Serialize, Debug)]
@@ -27,6 +27,9 @@ pub struct Reason {
     /// What the run was doing when the failure happened, for a failure while acting.
     #[serde(skip_serializing_if = "Option::is_none")]
     step: Option<String>,
+    /// The act that failed, for a failure while changing the board.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    act: Option<Act>,
 }
 
 impl Reason {
@@ -40,6 +43,7 @@ impl Reason {
             object: None,
             firmware_status: None,
             step: None,
+            act: None,
         }
     }
 
@@ -80,6 +84,12 @@ impl Reason {
             step: Some(key.to_owned()),
             ..self.coded(code)
         }
+    }
+
+    /// The same reason, naming the act that failed, when there is one.
+    #[must_use]
+    pub fn attempting(self, act: Option<Act>) -> Self {
+        Self { act, ..self }
     }
 
     /// The same reason, about `object`.
@@ -218,10 +228,10 @@ impl From<&Error> for ErrorReport {
     }
 }
 
-/// The table form is one block per reason: `error[CODE]: name: detail`, then the object, if
-/// any, one level in; then the `undone` and `remains` sections of a run that acted, and the
-/// object as it stands after a refused object verb. The `error[CODE]` prefix is red and bold
-/// when `color` is on.
+/// The table form is one block per reason: `error[CODE]: name: detail`, then the object and
+/// the act that failed, if any, one level in; then the `undone` and `remains` sections of a run
+/// that acted, and the object as it stands after a refused object verb. The `error[CODE]`
+/// prefix is red and bold when `color` is on.
 ///
 /// `error-line = "error[" code "]: " name ": " detail LF`
 impl Report for ErrorReport {
@@ -239,6 +249,16 @@ impl Report for ErrorReport {
             let _ = writeln!(out, "{prefix}: {}: {detail}", reason.name);
             if let Some(object) = &reason.object {
                 table::line(out, 1, "object", object, Tone::Plain, color);
+            }
+            if let Some(act) = &reason.act {
+                let mut words = format!("{} {}", act.action.cell(), act.object.cell());
+                if let Some(peer) = &act.peer.0 {
+                    let _ = write!(words, " peer {}", peer.cell());
+                }
+                if let Some(container) = &act.r#in.0 {
+                    let _ = write!(words, " in {}", container.cell());
+                }
+                table::line(out, 1, "act", &words, Tone::Plain, color);
             }
         }
         if let Some(unwind) = &self.unwind {

@@ -172,6 +172,18 @@ fn a_mid_run_failure_names_its_step() {
     );
 }
 
+/// The board refuses a dpbp create while the root pools grow: the report names that create
+/// by the label it was given, beside the reason.
+#[test]
+fn a_failed_pool_create_names_the_act() {
+    let failing = || Kept::new(fresh().with_global_pool(Family::Dpbp, 1));
+    let (code, _, stderr) = apply(&failing(), "table", ONE_PORT, DISRUPTIVE);
+    assert_eq!(code, Exit::Failed);
+    snapshot!("failed_pool_create_table", stderr);
+    let (_, stdout, _) = apply(&failing(), "json", ONE_PORT, DISRUPTIVE);
+    snapshot!("failed_pool_create_json", stdout);
+}
+
 #[test]
 fn a_failure_before_any_act_has_nothing_to_undo() {
     let board = Kept::new(fresh().with_global_pool(Family::Dpmcp, 0));

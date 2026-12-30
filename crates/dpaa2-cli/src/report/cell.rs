@@ -83,7 +83,7 @@ impl serde::Serialize for Disruption {
 /// What a change does to its object.
 ///
 /// `action = "create" / "destroy" / "connect" / "disconnect" / "bind" / "unbind" / "config" /
-/// "plug"`
+/// "plug" / "assign" / "unassign"`
 #[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -103,6 +103,10 @@ pub enum Action {
     Config,
     /// The object is placed in its container.
     Plug,
+    /// The object is assigned to a container.
+    Assign,
+    /// The object is taken out of a container.
+    Unassign,
 }
 
 impl Value for Action {
@@ -116,6 +120,8 @@ impl Value for Action {
             Self::Unbind => "unbind",
             Self::Config => "config",
             Self::Plug => "plug",
+            Self::Assign => "assign",
+            Self::Unassign => "unassign",
         }
         .to_owned()
     }

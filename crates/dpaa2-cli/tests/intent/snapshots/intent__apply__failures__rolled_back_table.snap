@@ -4,6 +4,7 @@ expression: stderr
 ---
 error[E0501]: run-rolled-back: while creating the containers: the container lacks the spawn permission
   object: router
+  act: create dprc/router in dprc.1
 undone: 3
   ACTION   OBJECT  PEER     IN
   bind     dpni.2  -        -

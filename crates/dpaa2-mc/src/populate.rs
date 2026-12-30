@@ -31,7 +31,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout, KernelControl, McControl};
+use dpaa2_api::contract::{
+    ActError, Acting, DpseciDetail, DpseciPortalReadout, KernelControl, McControl,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Ceiling;
@@ -380,7 +382,8 @@ pub fn dispatch_child_population<M: McControl>(
     mc: &M,
     cplan: &ChildPlan,
     declared: &BTreeSet<ConstructName>,
-) -> Result<ChildPopulation, Error> {
+) -> Result<ChildPopulation, ActError> {
+    let mc = &Acting::new(mc);
     let child = cplan.child;
     let label = &cplan.label;
 
@@ -423,7 +426,7 @@ pub fn dispatch_child_population<M: McControl>(
     let mut refusal = None;
     for family in TRIO {
         let (requirement, _census, disposition) = cplan.families[&family];
-        let deltas = disposition?;
+        let deltas = disposition.map_err(Error::from)?;
         let dispatch = dispatch_pool_deltas(
             mc,
             Some(child),
@@ -495,7 +498,8 @@ pub fn dispatch_child_population<M: McControl>(
 /// # Errors
 /// Returns the first [`Error`] the override write, the bind, or the bound-driver read
 /// raises.
-pub fn vfio_handoff<K: KernelControl>(kernel: &K, child: DprcId) -> Result<VfioBind, Error> {
+pub fn vfio_handoff<K: KernelControl>(kernel: &K, child: DprcId) -> Result<VfioBind, ActError> {
+    let kernel = &Acting::new(kernel);
     kernel.vfio_set_override(child)?;
     kernel.vfio_bind(child)?;
     let bound = kernel.bound_driver(child)?;

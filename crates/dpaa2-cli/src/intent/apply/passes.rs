@@ -10,8 +10,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
-use dpaa2_api::core::error::Error;
+use dpaa2_api::contract::{ActError, JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DesiredTopology, ObservedTopology};
 use dpaa2_api::intent::refuse::Warning;
@@ -49,7 +48,7 @@ pub(crate) enum Run {
     /// A command failed while acting, in `step`, and the failure policy ran.
     Failed {
         step: Step,
-        error: Error,
+        error: ActError,
         disposition: FailureDisposition,
     },
 }
@@ -124,8 +123,8 @@ impl Step {
     }
 
     /// Tags an engine error with this step.
-    fn tag(self) -> impl FnOnce(Error) -> (Self, Error) {
-        move |error| (self, error)
+    fn tag<E: Into<ActError>>(self) -> impl FnOnce(E) -> (Self, ActError) {
+        move |error| (self, error.into())
     }
 }
 
@@ -230,7 +229,7 @@ fn passes<M: McControl, K: KernelControl>(
     file: &Path,
     options: &Convergence,
     #[cfg(feature = "board-witness")] hold: Option<Duration>,
-) -> Result<Ending, (Step, Error)> {
+) -> Result<Ending, (Step, ActError)> {
     let intent = match load(file) {
         Ok(intent) => intent,
         Err(failure) => return Ok(Ending::Refused(failure)),

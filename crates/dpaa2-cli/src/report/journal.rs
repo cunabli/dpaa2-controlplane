@@ -1,6 +1,7 @@
 //! The acts a run recorded, as rows: what it changed, what it undid and what it leaves
 //! (nested-cli task 3.3).
 
+use dpaa2_api::contract::{ActObject, ActVerb, AttemptedAct};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::plan::rollback::{ActuationRecord, Residue};
@@ -186,6 +187,47 @@ pub fn act(record: &ActuationRecord, root: &str) -> Act {
     }
 }
 
+/// The act a verb was attempting when it failed, as a row. A verb that names no container
+/// leaves IN as its recorded twin does: a create or a connect is in `root`, other verbs and a
+/// container create name none.
+#[must_use]
+pub fn attempted(act: &AttemptedAct, root: &str) -> Act {
+    let action = match act.verb {
+        ActVerb::Create => Action::Create,
+        ActVerb::Destroy => Action::Destroy,
+        ActVerb::Connect => Action::Connect,
+        ActVerb::Disconnect => Action::Disconnect,
+        ActVerb::Assign => Action::Assign,
+        ActVerb::Unassign => Action::Unassign,
+        ActVerb::Config => Action::Config,
+        ActVerb::Bind => Action::Bind,
+        ActVerb::Unbind => Action::Unbind,
+    };
+    let object = match &act.object {
+        ActObject::Existing(object) => board_object(*object),
+        ActObject::New { family, label } => ObjectName::planned(*family, label.clone()),
+    };
+    let container_create = matches!(
+        act.object,
+        ActObject::New {
+            family: Family::Dprc,
+            ..
+        }
+    );
+    let place = match (act.container, act.verb) {
+        (Some(id), _) => container(Some(id), root),
+        (None, ActVerb::Create) if !container_create => container(None, root),
+        (None, ActVerb::Connect) => container(None, root),
+        (None, _) => Maybe(None),
+    };
+    Act {
+        action,
+        object,
+        peer: Maybe(act.peer.map(board_object)),
+        r#in: place,
+    }
+}
+
 fn remaining(state: RemainingState, record: &ActuationRecord, root: &str) -> Remaining {
     let Act {
         action,
@@ -221,7 +263,9 @@ mod tests {
     use dpaa2_api::plan::rollback::{ActuationRecord, Residue};
     use dpaa2_api::plan::rollback_exec::{FailureDisposition, RollbackReport};
 
-    use super::{Unwind, act};
+    use dpaa2_api::contract::{ActObject, ActVerb, AttemptedAct};
+
+    use super::{Unwind, act, attempted};
     use crate::report::table;
 
     fn cells(record: &ActuationRecord) -> Vec<String> {
@@ -246,6 +290,33 @@ mod tests {
             dprc: DprcId::new(2),
         };
         assert_eq!(cells(&bound), ["bind", "dprc.2", "-", "-"]);
+    }
+
+    #[test]
+    fn a_failed_act_is_one_row_by_board_id_or_by_label() {
+        let assign = AttemptedAct {
+            verb: ActVerb::Assign,
+            object: ActObject::Existing(ObjectRef::new(Family::Dpbp, 7)),
+            peer: None,
+            container: Some(DprcId::new(2)),
+        };
+        assert_eq!(
+            table::cells(&attempted(&assign, "dprc.1")),
+            ["assign", "dpbp.7", "-", "dprc.2"]
+        );
+        let create = AttemptedAct {
+            verb: ActVerb::Create,
+            object: ActObject::New {
+                family: Family::Dpbp,
+                label: "pool".into(),
+            },
+            peer: None,
+            container: None,
+        };
+        assert_eq!(
+            table::cells(&attempted(&create, "dprc.1")),
+            ["create", "dpbp/pool", "-", "dprc.1"]
+        );
     }
 
     #[test]
