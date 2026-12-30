@@ -57,6 +57,7 @@ package output
 	id:             =~"^dpni\\.[0-9]+$"
 	container:      #Dprc
 	label:          string | null
+	plugged:        bool
 	mac:            #Mac | null
 	connection:     "connected" | "disconnected"
 	peer:           #Identity | null

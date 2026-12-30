@@ -194,13 +194,10 @@ fn container(container: Option<DprcId>) -> Option<Identity> {
     container.map(|dprc| Identity::of(ObjectRef::new(Family::Dprc, dprc.into_inner())))
 }
 
-// Each row's attribute goes with the first family that offers the verb.
 mutating_verbs! {
     create: Create, Container(container => super::container);
     destroy: Destroy, Listing(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     connect: Connect, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     disconnect: Disconnect, Object(object => super::Identity::of);
     assign: Assign, AnyFamily(object);
     unassign: Unassign, AnyFamily(object);

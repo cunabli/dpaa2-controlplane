@@ -1,6 +1,6 @@
 //! `object dpni show` on a fake board with a dpni in the root and one in a child container
-//! (nested-cli task 5.2), and the verbs that create and destroy interfaces on a board the test
-//! keeps (object-mutations task 2.1).
+//! (nested-cli task 5.2), and the verbs that create, destroy, connect and disconnect interfaces
+//! on a board the test keeps (object-mutations task 2.1; object-mutations task 2.2).
 
 use std::collections::BTreeMap;
 
@@ -11,8 +11,8 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef, ObservedDpni};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
-    DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr, NumQueues,
-    NumTcs, OptionMask, QosEntries, VlanFilterEntries,
+    DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
+    NumQueues, NumTcs, OptionMask, QosEntries, VlanFilterEntries,
 };
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
@@ -125,7 +125,7 @@ fn show_of_a_root_dpni_reads_its_peer_link_kernel_view_and_attributes() {
     assert_eq!(
         stdout,
         format!(
-            "id: dpni.3\ncontainer: dprc.1\nlabel: wan0\nmac: {MAC}\n\
+            "id: dpni.3\ncontainer: dprc.1\nlabel: wan0\nplugged: yes\nmac: {MAC}\n\
              connection: connected\npeer: dpmac.7\nlink: down\ndriver: fsl_dpaa2_eth\n\
              interface: eth3\nattributes:\n  options: single_sender,custom_cg\n  num_queues: 8\n  \
              num_tcs: 1\n  mac_filter_entries: 16\n  vlan_filter_entries: 0\n  qos_entries: 0\n  \
@@ -154,7 +154,8 @@ fn show_of_a_child_dpni_reads_unknown_mac_and_attributes_and_a_dash_where_nothin
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     assert_eq!(
         stdout,
-        "id: dpni.4\ncontainer: dprc.2\nlabel: lan0\nmac: unknown\nconnection: disconnected\n\
+        "id: dpni.4\ncontainer: dprc.2\nlabel: lan0\nplugged: yes\nmac: unknown\n\
+         connection: disconnected\n\
          peer: -\nlink: down\ndriver: -\ninterface: -\nattributes: unknown\n"
     );
     let (code, stdout, _) = dpni(board, "json", &["show", "dpni.4"]);
@@ -287,6 +288,7 @@ fn a_root_create_answers_with_the_new_interface_as_read_back() {
     assert_eq!(created["container"], "dprc.1");
     assert_eq!(created["label"], "wan0");
     assert_eq!(created["id"], "dpni.1");
+    assert_eq!(created["plugged"], false);
     assert_eq!(
         created["attributes"]["dist_key_size"],
         serde_json::Value::Null
@@ -305,6 +307,7 @@ fn a_create_in_a_child_is_held_there_with_unknown_attributes() {
     let created = document(&stdout);
     assert_eq!(created["container"], "dprc.2");
     assert_eq!(created["label"], "wan0");
+    assert_eq!(created["plugged"], true);
     assert_eq!(created["attributes"], serde_json::Value::Null);
     snapshot!("create__child_json", stdout);
     let (code, stdout, _, _) = act(with_child, "table", &arguments);
@@ -418,4 +421,164 @@ fn a_destroy_of_an_absent_interface_is_refused_before_any_act() {
     let (code, stdout, stderr, _) = act(board, "table", &["destroy", "dpni.9"]);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     snapshot!("destroy__absent_table", stderr);
+}
+
+/// An empty board with dpni.1, made by the board's own root create: unplugged and unconnected.
+fn unplugged() -> FakeBackend {
+    let board = FakeBackend::new();
+    let configuration = DpniCfg {
+        root_container: true,
+        ..DpniCfg::defaults()
+    };
+    let created = board
+        .create_dpni(&ConstructName::from("wan0"), &configuration)
+        .unwrap();
+    assert_eq!(created, DpniId::new(1));
+    board
+}
+
+/// The shown board, with dpni.5 also in the child and unconnected.
+fn two_free() -> FakeBackend {
+    board().with_pool_object(DprcId::new(2), row(5, "lan1"))
+}
+
+/// The shown board, its dpni.4 connected to dpmac.8.
+fn facing() -> FakeBackend {
+    let board = board();
+    board
+        .dprc_connect(
+            DprcId::ROOT,
+            DpniId::new(4),
+            ObjectRef::new(Family::Dpmac, 8),
+        )
+        .unwrap();
+    board
+}
+
+/// The shown board, whose connect is refused after it connects.
+fn connects_then_refuses() -> FakeBackend {
+    board().with_connect_refusal_that_connects(|| Error::McStatus { status: 0x6 })
+}
+
+#[test]
+fn a_connect_to_a_port_answers_with_the_interface_plugged_and_facing_it() {
+    let arguments = ["connect", "dpni.1", "dpmac.8"];
+    let (code, stdout, stderr, _) = act(unplugged, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let connected = document(&stdout);
+    assert_eq!(connected["plugged"], true);
+    assert_eq!(connected["connection"], "connected");
+    assert_eq!(connected["peer"], "dpmac.8");
+    snapshot!("connect__json", stdout);
+    let (code, stdout, _, _) = act(unplugged, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("connect__table", stdout);
+}
+
+#[test]
+fn a_connect_to_another_interface_answers_with_that_peer() {
+    let (code, stdout, stderr, _) = act(two_free, "json", &["connect", "dpni.4", "dpni.5"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let connected = document(&stdout);
+    assert_eq!(connected["peer"], "dpni.5");
+    assert_eq!(connected["plugged"], true);
+}
+
+#[test]
+fn a_connect_without_the_plug_leaves_the_interface_unplugged() {
+    let arguments = ["connect", "dpni.1", "dpmac.8", "--plug", "false"];
+    let (code, stdout, stderr, _) = act(unplugged, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let connected = document(&stdout);
+    assert_eq!(connected["plugged"], false);
+    assert_eq!(connected["peer"], "dpmac.8");
+}
+
+#[test]
+fn a_plug_that_is_not_a_boolean_or_given_twice_is_a_usage_error() {
+    let stderr = usage_error(&["connect", "dpni.1", "dpmac.8", "--plug", "maybe"]);
+    assert!(stderr.contains("--plug"), "{stderr}");
+    let stderr = usage_error(&[
+        "connect", "dpni.1", "dpmac.8", "--plug", "true", "--plug", "false",
+    ]);
+    assert!(stderr.contains("--plug"), "{stderr}");
+}
+
+#[test]
+fn a_refused_connect_leaves_the_interface_facing_its_first_peer() {
+    let arguments = ["connect", "dpni.4", "dpmac.9"];
+    let (code, stdout, stderr, _) = act(facing, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["standing"]["peer"], "dpmac.8");
+    snapshot!("connect__refused_json", stdout);
+    let (code, stdout, stderr, _) = act(facing, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("connect__refused_table", stderr);
+}
+
+#[test]
+fn a_refused_connect_that_connected_is_reported_with_the_connection_it_holds() {
+    let arguments = ["connect", "dpni.4", "dpmac.8"];
+    let (code, stdout, stderr, _) = act(connects_then_refuses, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Failed, ""));
+    let failed = document(&stdout);
+    assert_eq!(failed["standing"]["connection"], "connected");
+    assert_eq!(failed["standing"]["peer"], "dpmac.8");
+    snapshot!("connect__refused_connected_json", stdout);
+    let (code, stdout, stderr, _) = act(connects_then_refuses, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Failed, ""));
+    snapshot!("connect__refused_connected_table", stderr);
+}
+
+#[test]
+fn a_connect_of_an_absent_interface_is_refused_before_any_act() {
+    let (code, stdout, stderr, kept) = act(board, "json", &["connect", "dpni.9", "dpmac.8"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.dprc_get_connection(DpniId::new(9)).unwrap(), None);
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+}
+
+#[test]
+fn a_connect_to_anything_but_a_port_or_an_interface_is_a_usage_error() {
+    let stderr = usage_error(&["connect", "dpni.5", "dpsw.0.2"]);
+    assert!(
+        stderr.contains(
+            "dpsw.0.2 is an interface; connect it from its own family: \
+             object dpsw connect dpsw.0.2 dpni.N"
+        ),
+        "{stderr}"
+    );
+    let stderr = usage_error(&["connect", "dpni.5", "dpbp.1"]);
+    assert!(
+        stderr.contains(
+            "dpbp.1 is a dpbp; a network interface connects to a dpmac or to another dpni"
+        ),
+        "{stderr}"
+    );
+    let stderr = usage_error(&["connect", "dpni.5"]);
+    assert!(stderr.contains("<PEER>"), "{stderr}");
+    let stderr = usage_error(&["connect", "dpni.5", "dpmac.1", "dpmac.2"]);
+    assert!(stderr.contains("dpmac.2"), "{stderr}");
+}
+
+#[test]
+fn a_disconnect_answers_with_the_interface_disconnected() {
+    let (code, stdout, stderr, _) = act(facing, "json", &["disconnect", "dpni.4"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let disconnected = document(&stdout);
+    assert_eq!(disconnected["connection"], "disconnected");
+    assert_eq!(disconnected["peer"], serde_json::Value::Null);
+    snapshot!("disconnect__json", stdout);
+    let (code, stdout, _, _) = act(facing, "table", &["disconnect", "dpni.4"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("disconnect__table", stdout);
+}
+
+#[test]
+fn a_disconnect_of_an_absent_interface_is_refused_before_any_act() {
+    let (code, stdout, stderr, kept) = act(board, "json", &["disconnect", "dpni.9"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
 }

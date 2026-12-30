@@ -1,0 +1,20 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "dpni",
+  "schema_version": 1,
+  "family": "dpni",
+  "id": "dpni.4",
+  "container": "dprc.2",
+  "label": "lan0",
+  "plugged": true,
+  "mac": null,
+  "connection": "disconnected",
+  "peer": null,
+  "link": "down",
+  "driver": null,
+  "interface": null,
+  "attributes": null
+}

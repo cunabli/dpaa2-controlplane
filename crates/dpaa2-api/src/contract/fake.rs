@@ -135,6 +135,9 @@ struct FakeState {
     refuse_vfio_override: Option<fn() -> Error>,
     /// When set, every [`KernelControl::vfio_bind`] fails with the error this builds.
     refuse_vfio_bind: Option<fn() -> Error>,
+    /// When set, every [`McControl::dprc_connect`] records its edge, then fails with the error
+    /// this builds.
+    refuse_connect_that_connects: Option<fn() -> Error>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -237,6 +240,7 @@ impl FakeBackend {
                 refuse_connection: None,
                 refuse_vfio_override: None,
                 refuse_vfio_bind: None,
+                refuse_connect_that_connects: None,
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -394,6 +398,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_vfio_bind_refusal(self, error: fn() -> Error) -> Self {
         self.state.borrow_mut().refuse_vfio_bind = Some(error);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_connect`] record its edge as an accepted connect does and
+    /// then fail with the error `error` builds: the board refuses a connect it still made (ADR-0009).
+    #[must_use]
+    pub fn with_connect_refusal_that_connects(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_connect_that_connects = Some(error);
         self
     }
 
@@ -898,6 +910,9 @@ impl McControl for FakeBackend {
                 DpniId::new(peer.ordinal()),
                 ObjectRef::new(Family::Dpni, dpni.into_inner()),
             );
+        }
+        if let Some(error) = st.refuse_connect_that_connects {
+            return Err(error());
         }
         Ok(())
     }
@@ -1900,6 +1915,22 @@ mod tests {
         backend
             .dprc_connect(DprcId::new(1), dpni, peer)
             .expect("re-connect");
+        assert_eq!(backend.dprc_get_connection(dpni).expect("read"), Some(peer));
+    }
+
+    #[test]
+    fn a_connect_refusal_that_connects_still_records_the_edge() {
+        let backend = FakeBackend::new()
+            .with_connect_refusal_that_connects(|| Error::McStatus { status: 0x6 });
+        let dpni = backend
+            .create_dpni_in(
+                DprcId::new(2),
+                &DpniCfg::defaults(),
+                &ConstructName::from("p"),
+            )
+            .expect("create child dpni");
+        let peer = ObjectRef::new(Family::Dpmac, 7);
+        assert!(backend.dprc_connect(DprcId::ROOT, dpni, peer).is_err());
         assert_eq!(backend.dprc_get_connection(dpni).expect("read"), Some(peer));
     }
 

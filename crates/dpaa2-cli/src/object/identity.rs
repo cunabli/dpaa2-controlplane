@@ -35,7 +35,7 @@ impl Identity {
     }
 
     /// Reads `text` as `family.N` or `family.N.I`, or says in plain words why it cannot.
-    fn parse(text: &str) -> Result<Self, String> {
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let form = || invalid("form", &[]);
         let mut parts = text.split('.');
         let name = parts.next().unwrap_or_default();

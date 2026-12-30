@@ -12,7 +12,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{self, VfioBind};
-use dpaa2_api::families::pool_lifecycle::RawDriver;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use dpaa2_api::intent::compiled::BindingRegime;
 
 use crate::orchestration::mutation::{
@@ -136,15 +136,27 @@ impl Assign for Containers {
         operands: &AssignOperands,
     ) -> Result<(), ActError> {
         let object = operands.object;
-        let holder = match holding(mc, object) {
-            Ok(Some((holder, _))) => holder.unwrap_or(DprcId::ROOT),
-            Ok(None) => {
-                let cause = Error::Backend(format!("no container holds {object}"));
-                return Err(ActError::preparing(ActVerb::Assign, object, cause));
-            }
-            Err(cause) => return Err(ActError::preparing(ActVerb::Assign, object, cause)),
-        };
+        let (holder, _) = held_for_assign(mc, object)?;
         Acting::new(mc).dprc_assign(holder, object, operands.to, operands.plugged)
+    }
+}
+
+/// The container that holds `object`, the root included, and the board's row of it, read for
+/// an assign about to act on it.
+///
+/// # Errors
+/// The assign on `object`, beside the failed read or the missing holder; no act was sent.
+pub(super) fn held_for_assign<M: McControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+) -> Result<(DprcId, ObservedPoolObject), ActError> {
+    match holding(mc, object) {
+        Ok(Some((holder, row))) => Ok((holder.unwrap_or(DprcId::ROOT), row)),
+        Ok(None) => {
+            let cause = Error::Backend(format!("no container holds {object}"));
+            Err(ActError::preparing(ActVerb::Assign, object, cause))
+        }
+        Err(cause) => Err(ActError::preparing(ActVerb::Assign, object, cause)),
     }
 }
 

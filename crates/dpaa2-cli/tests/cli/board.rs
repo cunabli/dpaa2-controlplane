@@ -38,6 +38,7 @@ fn operands(family: &str, verb: &str) -> Vec<String> {
         "unassign" => &[&object, "--from", "dprc.2"],
         "config" => &[&object, "--label", "spare"],
         "bind" => &[&object, "--driver", "kernel"],
+        "connect" => &[&object, "dpmac.1"],
         "list" => &[],
         _ => &[&object],
     };

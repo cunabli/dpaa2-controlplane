@@ -5,6 +5,7 @@ expression: stdout
 id: dpni.3
 container: dprc.2
 label: -
+plugged: yes
 mac: unknown
 connection: disconnected
 peer: -

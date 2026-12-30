@@ -13,6 +13,7 @@ document: output.#DpniObject & {
 	id:             "dpni.4"
 	container:      "dprc.2"
 	label:          null
+	plugged:        true
 	mac:            null
 	connection:     null
 	peer:           null

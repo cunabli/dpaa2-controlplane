@@ -226,3 +226,24 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 	short: "Destroy an interface and say whether it is still listed"
 	options: object: short: "The network interface to destroy, written dpni.N"
 }
+"object dpni connect": {
+	short: "Connect a network interface to a port or another interface"
+	long:  "An interface that is not plugged is plugged first, where it is held."
+	// Why a peer is refused.
+	invalid: {
+		family:    "{object} is a {own}; a network interface connects to a dpmac or to another dpni"
+		interface: "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
+	}
+	options: {
+		object: short: "The network interface to connect, written dpni.N"
+		peer: short:   "What to connect it to, written dpmac.N or dpni.N"
+		plug: {
+			short: "Whether to plug the interfaces before connecting them"
+			long:  "True when omitted."
+		}
+	}
+}
+"object dpni disconnect": {
+	short: "Break the connection a network interface holds"
+	options: object: short: "The network interface to disconnect, written dpni.N"
+}

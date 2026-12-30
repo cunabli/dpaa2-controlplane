@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stderr
+---
+error[E0003]: backend-failure: the command failed: dpni.4 is already connected to dpmac.8
+  act: connect dpni.4 peer dpmac.9 in dprc.1
+standing:
+  id: dpni.4
+  container: dprc.2
+  label: lan0
+  plugged: yes
+  mac: unknown
+  connection: connected
+  peer: dpmac.8
+  link: down
+  driver: -
+  interface: -
+  attributes: unknown

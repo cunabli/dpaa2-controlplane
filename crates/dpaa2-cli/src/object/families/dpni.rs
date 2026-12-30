@@ -1,5 +1,6 @@
 //! `dpaa2ctl object dpni`: the network interfaces of the board (nested-cli task 5.1;
-//! nested-cli task 5.2), and the verbs that create and destroy them (object-mutations task 2.1).
+//! nested-cli task 5.2), and the verbs that create and destroy them (object-mutations task 2.1)
+//! and connect and disconnect them (object-mutations task 2.2).
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -8,18 +9,20 @@ use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpniId, DprcId};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
     DistKeySize, DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh,
     NumCgs, NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
 };
 use dpaa2_tools::orchestration::mutation::families::dpni::{
-    CreateOperands, DestroyOperands, NetworkInterfaces,
+    ConnectOperands, CreateOperands, DestroyOperands, DisconnectOperands, NetworkInterfaces, Peer,
 };
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, Create, Destroy, List, ListArguments, ObjectList, ReadBack, Show};
+use super::super::verbs::{
+    self, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList, ReadBack, Show,
+};
 use crate::error::report::Failure;
 use crate::help;
 use crate::report::cell::{
@@ -63,7 +66,7 @@ crate::report::report! {
         num_ceetm_ch: u16,
         num_opr: u16,
     }
-    /// One network interface: where it is held, its peer and link, the kernel's view of it and
+    /// One network interface: where it is held, whether it is plugged, its peer and link, the kernel's view of it and
     /// its attributes; `unknown` where the board reports no MAC or attributes, `-` where nothing
     /// applies.
     #[derive(PartialEq)]
@@ -72,6 +75,7 @@ crate::report::report! {
         id: Identity,
         container: String,
         label: Maybe<Label>,
+        plugged: bool,
         mac: Option<MacAddress>,
         connection: Connection,
         peer: Maybe<String>,
@@ -274,6 +278,73 @@ impl Destroy for Objects {
     }
 }
 
+/// The catalogue path of `connect`, which holds why a peer is refused.
+const CONNECT_PATH: &str = "object dpni connect";
+
+/// Reads `text` as what a network interface connects to, a `dpmac.N` or a `dpni.N`; clap
+/// reports its refusal as a usage error.
+fn peer(text: &str) -> Result<Identity, String> {
+    let identity = Identity::parse(text)?;
+    let own = identity.object.family();
+    if identity.interface.is_some() {
+        if matches!(own, Family::Dpsw | Family::Dpdmux) {
+            let slots = [("value", text.to_owned()), ("family", own.to_string())];
+            return Err(help::invalid(CONNECT_PATH, None, "interface", &slots));
+        }
+        let slots = [("family", own.to_string())];
+        return Err(help::invalid("object", None, "no_interfaces", &slots));
+    }
+    if !matches!(own, Family::Dpmac | Family::Dpni) {
+        let slots = [
+            ("object", identity.object.to_string()),
+            ("own", own.to_string()),
+        ];
+        return Err(help::invalid(CONNECT_PATH, None, "family", &slots));
+    }
+    Ok(identity)
+}
+
+// The arguments of `connect`: the interface, the port or interface it connects to, and whether
+// the interfaces are plugged first.
+#[derive(clap::Args, Debug)]
+pub(crate) struct ConnectArguments {
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+    object: Identity,
+    #[arg(value_name = "PEER", value_parser = peer)]
+    peer: Identity,
+    #[arg(long)]
+    plug: Option<bool>,
+}
+
+impl Connect for Objects {
+    type Arguments = ConnectArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ConnectArguments) -> Result<ConnectOperands, Failure> {
+        let ordinal = arguments.peer.object.ordinal();
+        Ok(ConnectOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+            // The peer parser takes only a dpmac or a dpni.
+            peer: match arguments.peer.object.family() {
+                Family::Dpmac => Peer::Port(DpmacId::new(ordinal)),
+                _ => Peer::Interface(DpniId::new(ordinal)),
+            },
+            plug: arguments.plug.unwrap_or(true),
+        })
+    }
+}
+
+impl Disconnect for Objects {
+    type Arguments = ObjectArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ObjectArguments) -> Result<DisconnectOperands, Failure> {
+        Ok(DisconnectOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+        })
+    }
+}
+
 impl NetworkInterface {
     /// The network interface `id`, read from `mc` and its host `kernel` under the root container
     /// `root`.
@@ -305,6 +376,7 @@ impl NetworkInterface {
             id,
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
+            plugged: row.plugged,
             mac,
             connection: if peer.is_some() {
                 Connection::Connected

@@ -11,6 +11,7 @@ document: output.#DpniObject & {
 	id:             "dpni.3"
 	container:      "dprc.1"
 	label:          "wan0"
+	plugged:        true
 	mac:            "02:00:00:00:00:03"
 	connection:     "connected"
 	peer:           "dpmac.7"

@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 const PARENTS: [&str; 4] = ["intent", "object", "mc", "systemd"];
 
-/// The options that name no attribute: where an object goes or comes from, and the driver.
-const NOT_ATTRIBUTES: [&str; 4] = ["container", "to", "from", "driver"];
+/// The options that name no attribute: where an object goes or comes from, the driver, and
+/// whether to plug.
+const NOT_ATTRIBUTES: [&str; 5] = ["container", "to", "from", "driver", "plug"];
 
 fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")

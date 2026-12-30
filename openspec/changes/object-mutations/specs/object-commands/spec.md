@@ -27,8 +27,29 @@ create and destroy.
 endpoints, the verb living under the family of the first. `dpaa2ctl object
 <family> disconnect <endpoint>` SHALL break the connection the endpoint
 holds. An endpoint SHALL be an object identity, or `family.N.I` for an
-interface of a multi-port object. A pairing the library refuses SHALL be
-refused with its error code before any command is sent.
+interface of a multi-port object. An interface endpoint SHALL be the first
+endpoint: `object dpni connect` SHALL take a `dpmac` or another `dpni` as
+its second endpoint and SHALL refuse any other as a usage error. `object
+dpni connect` SHALL first plug each network interface of the edge that is
+not plugged, in the container that holds it, unless `--plug false` is
+given; `--plug false` SHALL NOT unplug. A pairing the library refuses
+SHALL be refused with its error code before any command is sent.
+
+#### Scenario: A network interface is connected to a port
+- **WHEN** the operator runs `object dpni connect dpni.3 dpmac.7`
+- **THEN** the report of `dpni.3` shows it plugged and connected to
+  `dpmac.7`
+
+#### Scenario: A connect that leaves the plugged state alone
+- **WHEN** the operator runs `object dpni connect dpni.3 dpmac.7 --plug
+  false` and `dpni.3` is not plugged
+- **THEN** the report of `dpni.3` shows it connected to `dpmac.7` and not
+  plugged
+
+#### Scenario: An interface endpoint written second is a usage error
+- **WHEN** the operator runs `object dpni connect dpni.5 dpsw.0.2`
+- **THEN** the tool reports a usage error that names the form starting
+  with the switch interface, exits 2, and sends nothing to the board
 
 #### Scenario: A switch interface is connected to a port
 - **WHEN** the operator runs `object dpsw connect dpsw.0.2 dpni.5`

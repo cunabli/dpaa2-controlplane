@@ -129,10 +129,22 @@ Alternative: echo the request on success. Rejected by R10.
   option is omissible only where the library's type defines a default;
   otherwise it is required. The CLI defines none.
 - `destroy <object>`.
-- `connect <endpoint> <endpoint>`: both positional, order free. The verb
-  lives under the family of the first endpoint. An interface is written
-  `family.N.I`. The command is issued at the root the tool operates
-  through (`--root`), as the library does today.
+- `connect <endpoint> <endpoint>`: both positional. The verb lives under
+  the family of the first endpoint and answers with that object's report
+  (D2). An interface, written `family.N.I`, comes first: the report of a
+  network interface cannot show which interface of a switch or demux it
+  faces, so `dpni connect` takes a `dpmac` or another `dpni` as its
+  second endpoint, and an edge to a switch or demux interface is made
+  from that family. `dpni connect` first plugs each network interface of
+  the edge that is not plugged, in the container that holds it, then
+  connects: a connected interface no driver ever sees is not what an
+  operator means. `--plug false` skips the plug; it never unplugs, which
+  stays `dprc assign --plugged false`. The plug and the connect are two
+  acts in order (D4). The attributes given at create survive the driver
+  taking the interface, and so does a primary MAC set before it; once
+  connected and bound, the MAC follows the port's when the port has one.
+  The command is issued at the root the tool operates through
+  (`--root`), as the library does today.
 - `disconnect <endpoint>`: one endpoint names the connection.
 - `dprc assign <object> [--to <dprc>] [--plugged <bool>]` with at least
   one of the two options, and `dprc unassign <object> --from <dprc>`: the
@@ -224,6 +236,11 @@ Additive: no existing command changes. Rollback is reverting the change.
   switch interface and a demux interface, and disconnects only by a dpni
   end. The wire-primitive port disconnects by any endpoint, an interface
   included, so `disconnect` exists for `dpni`, `dpsw` and `dpdmux`.
+- The read of a network interface's connection gives the peer object
+  without its interface, and one backend reads a network interface wired
+  to a switch or demux interface as disconnected. The report of the
+  switch or demux shows that edge, so the interface endpoint comes first
+  (D3).
 - Plugged: the library sets it for an object of any family through the
   container's assign, with or without a move. It is an operand of
   `dprc assign`, not an attribute of `config`.
