@@ -149,10 +149,10 @@ impl ObjectType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResourceType([u8; 16]);
 
-impl TryFrom<&str> for ResourceType {
-    type Error = NameRefusal;
+impl core::str::FromStr for ResourceType {
+    type Err = NameRefusal;
 
-    fn try_from(text: &str) -> Result<Self, NameRefusal> {
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         name16(text).map(Self)
     }
 }
@@ -161,10 +161,10 @@ impl TryFrom<&str> for ResourceType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Label([u8; 16]);
 
-impl TryFrom<&str> for Label {
-    type Error = NameRefusal;
+impl core::str::FromStr for Label {
+    type Err = NameRefusal;
 
-    fn try_from(text: &str) -> Result<Self, NameRefusal> {
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
         name16(text).map(Self)
     }
 }
@@ -500,7 +500,7 @@ fn object_at(frame: &Frame, at: usize) -> Option<ObjectType> {
 
 /// The label at params `at`, through [`Label`]'s validated constructor.
 fn label_at(frame: &Frame, at: usize) -> Option<Label> {
-    Label::try_from(field_text(&field16(frame, at))?).ok()
+    field_text(&field16(frame, at))?.parse::<Label>().ok()
 }
 
 /// The 16 raw bytes of a NUL-padded name field at params `at`.
@@ -601,7 +601,7 @@ family_verbs! {
         }
         decode_operands |frame| {
             let field = field16(frame, 8);
-            Some(GetResCount(ResourceType::try_from(field_text(&field)?).ok()?))
+            Some(GetResCount(field_text(&field)?.parse::<ResourceType>().ok()?))
         }
         decode |response| { response.param_u32(0) }
     }
@@ -626,7 +626,7 @@ family_verbs! {
             }
             let field = field16(frame, 16);
             Some(GetResIds(
-                ResourceType::try_from(field_text(&field)?).ok()?,
+                field_text(&field)?.parse::<ResourceType>().ok()?,
                 DprcResIdsRange {
                     iter_status: (frame.param_u8(6) << 6) | (frame.param_u8(5) >> 2),
                     base_id: frame.param_u32(8),
@@ -785,7 +785,7 @@ family_verbs! {
         decode_operands |frame| {
             let field = field16(frame, 16);
             let text = field_text(&field)?;
-            let label = if text.is_empty() { None } else { Some(Label::try_from(text).ok()?) };
+            let label = if text.is_empty() { None } else { Some(text.parse::<Label>().ok()?) };
             Some(CreateContainer(frame.param_u32(0), label))
         }
         decode |response| { response.param_u32(8) }
@@ -1294,7 +1294,7 @@ mod tests {
     }
 
     fn label(text: &str) -> Label {
-        Label::try_from(text).unwrap()
+        text.parse::<Label>().unwrap()
     }
 
     // Each fixture names its capture by evidence id `<suite>/<stem>@L<line>`.
@@ -1515,7 +1515,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                |t| sent(t, GetResCount(ResourceType::try_from("bp").unwrap())),
+                |t| sent(t, GetResCount("bp".parse::<ResourceType>().unwrap())),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L1028",
@@ -1529,7 +1529,7 @@ mod tests {
                 |t| {
                     sent(
                         t,
-                        GetResCount(ResourceType::try_from("cqch.ctm0.ins1").unwrap()),
+                        GetResCount("cqch.ctm0.ins1".parse::<ResourceType>().unwrap()),
                     )
                 },
             ),
@@ -1542,7 +1542,7 @@ mod tests {
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
-                |t| sent(t, GetResCount(ResourceType::try_from("swpch.2wq").unwrap())),
+                |t| sent(t, GetResCount("swpch.2wq".parse::<ResourceType>().unwrap())),
             ),
             (
                 "V-DPDMUX-4/capture-01-step-1-staging-dry-run@L224",
@@ -2396,7 +2396,7 @@ mod tests {
             base_id: 0x10,
             last_id: 0x1f,
         };
-        let bp = ResourceType::try_from("bp").unwrap();
+        let bp = "bp".parse::<ResourceType>().unwrap();
         assert_eq!(sent(token_of(&layout), GetResIds(bp, range)).0, layout);
         // The seventh status bit rides params byte 6 bit 0 (`fsl_dprc_cmd.h`:188-189).
         let high = DprcResIdsRange {
@@ -3036,14 +3036,14 @@ mod tests {
 
     #[test]
     fn names_refuse_empty_sixteen_bytes_and_interior_nuls() {
-        assert!(Label::try_from("fifteen-bytes-x").is_ok());
-        assert_eq!(Label::try_from(""), Err(NameRefusal::Empty));
+        assert!("fifteen-bytes-x".parse::<Label>().is_ok());
+        assert_eq!("".parse::<Label>(), Err(NameRefusal::Empty));
         assert_eq!(
-            Label::try_from("sixteen-bytes-xx"),
+            "sixteen-bytes-xx".parse::<Label>(),
             Err(NameRefusal::TooLong)
         );
         assert_eq!(
-            ResourceType::try_from("b\0p"),
+            "b\0p".parse::<ResourceType>(),
             Err(NameRefusal::InteriorNul)
         );
     }
@@ -3079,14 +3079,14 @@ mod tests {
             base_id: 0,
             last_id: 0,
         };
-        let bp = ResourceType::try_from("bp").unwrap();
+        let bp = "bp".parse::<ResourceType>().unwrap();
         for (at, pad) in [(5, 0x01), (6, 0x02)] {
             let mut frame = encoded(&GetResIds(bp, range), 0);
             frame.set_param_u8(at, pad);
             assert_eq!(GetResIds::decode_operands(&frame), None);
         }
         // A label field with no NUL.
-        let mut frame = encoded(&CreateContainer(0, Label::try_from("x").ok()), 0);
+        let mut frame = encoded(&CreateContainer(0, "x".parse::<Label>().ok()), 0);
         set_bytes(&mut frame, 16, &[b'x'; 16]);
         assert_eq!(CreateContainer::decode_operands(&frame), None);
         // A channel mode past the enum.

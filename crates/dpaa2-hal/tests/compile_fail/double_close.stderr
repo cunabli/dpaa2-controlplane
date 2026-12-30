@@ -11,5 +11,8 @@ error[E0382]: use of moved value: `handle`
 note: `dpaa2_hal::Handle::<F>::close` takes ownership of the receiver `self`, which moves `handle`
   --> src/core/handle.rs
    |
+   | impl<F: Family> Handle<F> {
+...
+   |     pub fn close(
    |         self,
    |         ^^^^

@@ -1324,7 +1324,9 @@ impl<C: Carrier> PortalMc<C> {
         label: &ConstructName,
     ) -> Result<Applied, Error> {
         let ty = object_type(object.family());
-        let label = Label::try_from(label.as_str())
+        let label = label
+            .as_str()
+            .parse::<Label>()
             .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
         let caps = self.caps;
         self.in_dprc(container.into_inner(), |dprc, carrier| {
@@ -1667,7 +1669,7 @@ impl<C: Carrier> PortalMc<C> {
                 let field = send(dprc, carrier, caps, GetPool(index))?;
                 let name = name_of(&field).to_owned();
                 // A name the operand cannot carry has no count to read.
-                let Ok(ty) = ResourceType::try_from(name.as_str()) else {
+                let Ok(ty) = name.parse::<ResourceType>() else {
                     continue;
                 };
                 let n = send(dprc, carrier, caps, GetResCount(ty))?;
@@ -2182,7 +2184,9 @@ impl<C: Carrier> McControl for PortalMc<C> {
         options: dprc::Options,
         label: &ConstructName,
     ) -> Result<DprcId, Error> {
-        let label = Label::try_from(label.as_str())
+        let label = label
+            .as_str()
+            .parse::<Label>()
             .map_err(|refusal| Error::Config(format!("label `{label}`: {refusal}")))?;
         let (caps, mask) = (self.caps, dprc_options_mask(options));
         self.in_dprc(parent.into_inner(), |dprc, carrier| {
@@ -3857,7 +3861,7 @@ mod tests {
             Some(SetObjLabel(
                 ObjectType::Dpio,
                 3,
-                Label::try_from("vpp").unwrap()
+                "vpp".parse::<Label>().unwrap()
             ))
         );
     }
