@@ -1,0 +1,27 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: json.stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0400",
+      "name": "firmware-refused",
+      "detail": "The board's Management Complex refused a command with a status.",
+      "object": null,
+      "firmware_status": 4
+    }
+  ],
+  "standing": {
+    "container": "dprc.1",
+    "custody": null,
+    "family": "dpbp",
+    "id": "dpbp.4",
+    "kind": "pool_object",
+    "label": null,
+    "plugged": true,
+    "schema_version": 1
+  }
+}

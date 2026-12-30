@@ -144,7 +144,8 @@ reports what stands; it does not undo the completed part.
   object and nothing was sent.
 - 4: the act failed and the two reads differ, or the read after the call
   could not be taken; or a destroy the library accepted still shows the
-  identity listed.
+  identity listed, or a create it accepted does not show the new identity
+  listed.
 
 ### D6. Refusals keep their codes
 

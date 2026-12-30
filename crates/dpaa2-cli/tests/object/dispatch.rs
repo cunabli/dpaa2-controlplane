@@ -16,7 +16,8 @@ use dpaa2_cli::error::exit::Exit;
 use dpaa2_mc::{RestoolMc, Runner};
 use dpaa2_trace::SharedExporter;
 
-use crate::common::{FakeBoard, RecordingUdev, run_on};
+use crate::common::board::Kept;
+use crate::common::{BoardOf, FakeBoard, RecordingUdev, run_on};
 
 /// The object reads this change offers, on the root container.
 const READS: [&[&str]; 2] = [&["list"], &["show", "dprc.1"]];
@@ -223,5 +224,23 @@ fn a_dpmac_show_needs_no_intent_and_leaves_no_mark() {
             ["open", "close"].contains(&verb) || verb.starts_with("get_"),
             "{verb}"
         );
+    }
+}
+
+// Every board the object tests seat hands out the wire-primitive port beside the other two,
+// and a read still runs on it (object-mutations task 1.1).
+#[test]
+fn a_read_runs_on_every_test_board() {
+    let arguments = ["dpaa2ctl", "object", "dprc", "list"];
+    let calls = || Rc::new(RefCell::new(Vec::new()));
+    let runs = [
+        run_on(&arguments, FakeBoard),
+        run_on(&arguments, BoardOf(FakeBackend::new)),
+        run_on(&arguments, Kept::new(FakeBackend::new())),
+        run_on(&arguments, KeepingBoard(calls())),
+        run_on(&arguments, PortBoard(calls())),
+    ];
+    for (code, _, stderr) in runs {
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     }
 }

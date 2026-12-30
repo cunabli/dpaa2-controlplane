@@ -65,6 +65,10 @@ macro_rules! families {
     };
 }
 
+// The fake families' table reaches the macro by path.
+#[cfg(test)]
+pub(super) use families as family_table;
+
 families! {
     dprc: [list, show],
     dpni: [list, show],

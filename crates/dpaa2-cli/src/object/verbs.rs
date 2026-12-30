@@ -3,11 +3,13 @@
 //! nested-cli task 5.4).
 //!
 //! A family implements a verb by calling the library on the seated board; the generic code in
-//! `dispatch` does the rest.
+//! `dispatch` does the rest. A mutating verb's trait only issues the act; the reads around it
+//! go through the family's `ReadBack` (object-mutations design D1; object-mutations design D2).
 
+use std::fmt::Debug;
 use std::path::Path;
 
-use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
+use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
@@ -54,6 +56,101 @@ pub(crate) trait Show {
         root: &str,
         config: &Path,
     ) -> Result<Self::Report, Failure>;
+}
+
+/// How a mutating verb reads the object it acts on, before the act and after it
+/// (object-mutations design D2). A family with a `show` reads its show report; a family without
+/// one keeps the default, and is answered with whether the family list holds the object.
+pub(crate) trait ReadBack {
+    /// The family the verbs act on.
+    const FAMILY: Family;
+    /// The report of the object as it stands.
+    type Report: Report + Debug + 'static;
+
+    /// Reads `object` on the seated board `mc` and its host `kernel`, whose root container is
+    /// `root`; `config` is the configuration file the global `--config` names. `None` when the
+    /// family has no read.
+    ///
+    /// # Errors
+    /// Says why the object could not be read, or that the board does not hold it.
+    fn read_back<M: McControl + WireRead, K: KernelControl>(
+        _mc: &M,
+        _kernel: &K,
+        _object: Identity,
+        _root: &str,
+        _config: &Path,
+    ) -> Result<Option<Self::Report>, Failure> {
+        Ok(None)
+    }
+}
+
+/// `object <family> create`: one new object of the family.
+pub(crate) trait Create: ReadBack {
+    /// The verb's arguments.
+    type Arguments: clap::Args + clap::FromArgMatches + Debug;
+
+    /// The container the arguments create the object in; `None` for the root.
+    fn container(arguments: &Self::Arguments) -> Option<Identity>;
+
+    /// Issues the library's create on the seated board `mc` and its host `kernel`, whose root
+    /// container is `root`, and gives the created object.
+    ///
+    /// # Errors
+    /// The library's refusal or failure of the act.
+    fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
+        mc: &M,
+        kernel: &K,
+        arguments: &Self::Arguments,
+        root: &str,
+    ) -> Result<Identity, Error>;
+}
+
+/// `object_verbs!(Trait::method; ...)` declares one trait per verb that acts on one object the
+/// arguments name: the trait names the arguments, says which object they name, and issues the
+/// library act (object-mutations design D1).
+macro_rules! object_verbs {
+    ($($(#[$attribute:meta])* $verb:ident::$method:ident;)*) => {$(
+        $(#[$attribute])*
+        pub(crate) trait $verb: ReadBack {
+            /// The verb's arguments.
+            type Arguments: clap::Args + clap::FromArgMatches + Debug;
+
+            /// The object the verb acts on, as the arguments name it.
+            fn object(arguments: &Self::Arguments) -> Identity;
+
+            /// Issues the library act on the seated board `mc` and its host `kernel`, whose
+            /// root container is `root`.
+            ///
+            /// # Errors
+            /// The library's refusal or failure of the act.
+            fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
+                mc: &M,
+                kernel: &K,
+                arguments: &Self::Arguments,
+                root: &str,
+            ) -> Result<(), Error>;
+        }
+    )*};
+}
+
+object_verbs! {
+    /// `object <family> destroy <OBJECT>`: the object is destroyed.
+    Destroy::destroy;
+    /// `object <family> connect <ENDPOINT> <ENDPOINT>`: two endpoints are connected; the object
+    /// is the first endpoint's.
+    Connect::connect;
+    /// `object <family> disconnect <ENDPOINT>`: the connection the endpoint holds is broken.
+    Disconnect::disconnect;
+    /// `object dprc assign <OBJECT>`: an object is moved into a container, plugged, or both.
+    Assign::assign;
+    /// `object dprc unassign <OBJECT>`: an object is returned to the parent container.
+    Unassign::unassign;
+    /// `object <family> config <OBJECT>`: attributes of the object are set.
+    Config::config;
+    /// `object <family> bind <OBJECT>`: the object is handed to a driver.
+    Bind::bind;
+    /// `object <family> unbind <OBJECT>`: the object is taken from its driver.
+    Unbind::unbind;
 }
 
 // The arguments of every family's `list`; the root container when none is given.
@@ -120,12 +217,17 @@ pub(crate) fn held<M: McControl>(
             return Ok((Some(child), row));
         }
     }
+    Err(not_found(id, root))
+}
+
+/// The refusal of `id`, which no container under the root container `root` holds.
+pub(crate) fn not_found(id: Identity, root: &str) -> Failure {
     let absent = ObjectNotFound {
         object: id.object,
         container: root.to_owned(),
     };
     let reason = Reason::of(OBJECT_NOT_FOUND, &absent);
-    Err(Failure::refused(ErrorReport::from(reason)))
+    Failure::refused(ErrorReport::from(reason))
 }
 
 /// The holder `held` found, as the report writes it: the root as `root` names it.

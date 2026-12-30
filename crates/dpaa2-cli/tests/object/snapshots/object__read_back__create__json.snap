@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: ran.stdout
+---
+{
+  "kind": "pool_object",
+  "schema_version": 1,
+  "family": "dpbp",
+  "id": "dpbp.7",
+  "container": "dprc.1",
+  "label": null,
+  "plugged": false,
+  "custody": null
+}

@@ -1,10 +1,115 @@
 //! The family table against the library's families and the command tree
-//! (nested-cli task 5.1; nested-cli design D4).
+//! (nested-cli task 5.1; nested-cli design D4; object-mutations task 1.1).
+
+use std::collections::BTreeSet;
 
 use dpaa2_api::core::family::{ALL_FAMILIES, Family};
 
-/// The closed vocabulary of the verbs this change exposes.
-const VERBS: [&str; 2] = ["list", "show"];
+/// The closed vocabulary of the object verbs.
+const VERBS: [&str; 11] = [
+    "list",
+    "show",
+    "create",
+    "destroy",
+    "connect",
+    "disconnect",
+    "assign",
+    "unassign",
+    "config",
+    "bind",
+    "unbind",
+];
+
+/// The verbs each family offers beyond `list` once the library's acts are all reachable
+/// (object-mutations design D3).
+const EXPECTED: [(Family, &[&str]); 16] = [
+    (
+        Family::Dprc,
+        &[
+            "show", "create", "destroy", "assign", "unassign", "config", "bind", "unbind",
+        ],
+    ),
+    (
+        Family::Dpni,
+        &[
+            "show",
+            "create",
+            "destroy",
+            "connect",
+            "disconnect",
+            "config",
+            "bind",
+            "unbind",
+        ],
+    ),
+    (Family::Dpmac, &["show", "config"]),
+    (Family::Dpbp, &["show", "create", "destroy", "config"]),
+    (Family::Dpio, &["show", "create", "destroy", "config"]),
+    (Family::Dpcon, &["show", "create", "destroy", "config"]),
+    (Family::Dpmcp, &["show", "create", "destroy", "config"]),
+    (Family::Dpseci, &["show", "create", "destroy", "config"]),
+    (
+        Family::Dpsw,
+        &[
+            "show",
+            "create",
+            "destroy",
+            "connect",
+            "disconnect",
+            "config",
+            "unbind",
+        ],
+    ),
+    (
+        Family::Dpdmux,
+        &[
+            "show",
+            "create",
+            "destroy",
+            "connect",
+            "disconnect",
+            "config",
+        ],
+    ),
+    (Family::Dpaiop, &["create", "destroy", "config"]),
+    (Family::Dpci, &["show", "create", "destroy", "config"]),
+    (Family::Dpdcei, &["show", "create", "destroy", "config"]),
+    (Family::Dpdmai, &["show", "create", "destroy", "config"]),
+    (Family::Dprtc, &["show", "create", "destroy", "config"]),
+    (Family::Dpdbg, &["create", "destroy", "config"]),
+];
+
+/// Each family's verbs as the table lists them, and as they are expected, `list` included.
+fn rows_and_expected() -> Vec<(Family, BTreeSet<&'static str>, BTreeSet<&'static str>)> {
+    dpaa2_cli::object_families()
+        .iter()
+        .map(|(family, verbs)| {
+            let (_, expected) = EXPECTED
+                .iter()
+                .find(|(known, _)| known == family)
+                .unwrap_or_else(|| panic!("{family} has no expected row"));
+            let mut expected: BTreeSet<&str> = expected.iter().copied().collect();
+            expected.insert("list");
+            (*family, verbs.iter().copied().collect(), expected)
+        })
+        .collect()
+}
+
+#[test]
+fn every_row_offers_only_its_expected_verbs() {
+    for (family, verbs, expected) in rows_and_expected() {
+        let unexpected: Vec<&&str> = verbs.difference(&expected).collect();
+        assert!(unexpected.is_empty(), "{family} offers {unexpected:?}");
+    }
+}
+
+#[test]
+#[ignore = "the families gain their verbs one family at a time; the last one lifts this"]
+fn every_row_offers_exactly_its_expected_verbs() {
+    for (family, verbs, expected) in rows_and_expected() {
+        assert_eq!(verbs, expected, "{family}");
+    }
+}
 
 #[test]
 fn the_rows_are_library_families_in_library_order() {

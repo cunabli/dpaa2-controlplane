@@ -1,0 +1,986 @@
+//! What every mutating object verb shares: the reads of the board around its one act, their
+//! comparison, and the answer (object-mutations design D2; object-mutations design D5).
+
+use std::fmt::Debug;
+use std::path::Path;
+use std::process::ExitCode;
+
+use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+use dpaa2_api::core::error::Error;
+use dpaa2_trace::CaptureSource;
+
+use super::identity::Identity;
+use super::verbs::{ListArguments, ObjectList, ReadBack, held, not_found};
+use crate::board::{BoardProvider, BoardVisitor};
+use crate::commands::Outcome;
+use crate::context::Context;
+use crate::error::exit::Exit;
+use crate::error::mapping::{Code, Coded, OBJECT_NOT_FOUND};
+use crate::error::report::{ErrorReport, Failure, Standing};
+use crate::report::{self, Report};
+
+crate::report::report! {
+    /// Whether the family list holds an object: the answer of a destroy, and of every verb on a
+    /// family that has no read.
+    show ObjectPresence("object_presence", 1) {
+        #[serde(flatten)]
+        id: Identity,
+        listed: bool,
+    }
+}
+
+/// What a mutating verb reads, before its act and after it.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Reading {
+    /// The family's objects in the container given, the root when none: what `create` reads.
+    Container(Option<Identity>),
+    /// The object as it stands.
+    Object(Identity),
+    /// Whether the family list holds the object: what `destroy` reads.
+    Listing(Identity),
+}
+
+/// One read of the board, in the form the verb answers with.
+#[derive(Debug)]
+pub(crate) enum Answer<R> {
+    /// The family's own report of the object.
+    Shown(R),
+    /// Whether the family list holds the object.
+    Presence(ObjectPresence),
+    /// The family's objects in one container.
+    Objects(ObjectList),
+}
+
+impl<R: Report + Debug> Standing for Answer<R> {
+    fn document(&self) -> serde_json::Value {
+        match self {
+            Self::Shown(shown) => report::document(shown),
+            Self::Presence(presence) => report::document(presence),
+            Self::Objects(objects) => report::document(objects),
+        }
+    }
+
+    fn table(&self, color: bool, out: &mut String) {
+        match self {
+            Self::Shown(shown) => shown.table(color, out),
+            Self::Presence(presence) => presence.table(color, out),
+            Self::Objects(objects) => objects.table(color, out),
+        }
+    }
+}
+
+/// A mutating verb's answer and its exit, or its failure.
+pub(crate) type Answered<R> = Result<(Answer<R>, Exit), Failure>;
+
+/// An answer is written as the report it holds.
+impl<R: Report> Outcome for (Answer<R>, Exit) {
+    fn conclude<P>(self, context: &mut Context<'_, P>) -> Exit {
+        match self {
+            (Answer::Shown(shown), exit) => (shown, exit).conclude(context),
+            (Answer::Presence(presence), exit) => (presence, exit).conclude(context),
+            (Answer::Objects(objects), exit) => (objects, exit).conclude(context),
+        }
+    }
+}
+
+/// Whether two reads of the board hold the same: their documents are equal. It is the one
+/// judgment of a refusal, for every verb and family (object-mutations design D2).
+pub(super) fn unchanged(before: &serde_json::Value, after: &serde_json::Value) -> bool {
+    before == after
+}
+
+/// One mutating verb's library act, as the shared flow issues it.
+pub(super) trait Act {
+    /// Issues the act on the seated board `mc` and its host `kernel`, whose root container is
+    /// `root`: the created object for a create, `None` for any other act.
+    ///
+    /// # Errors
+    /// The library's refusal or failure of the act.
+    fn act<M: McControl + WireRead + WireControl, K: KernelControl>(
+        self,
+        mc: &M,
+        kernel: &K,
+        root: &str,
+    ) -> Result<Option<Identity>, Error>;
+}
+
+/// Runs family `F`'s `act` between two reads of the board: what `before` names, then the same
+/// again, or the created object after a create; the answer and its exit.
+pub(super) fn run<F: ReadBack, A: Act, P: BoardProvider>(
+    before: Reading,
+    act: A,
+    context: &mut Context<'_, P>,
+) -> Answered<F::Report> {
+    let mut answer = None;
+    let _ = context.seat(Mutating::<F, A> {
+        before,
+        act,
+        root: &context.root,
+        config: &context.config,
+        answer: &mut answer,
+    })?;
+    answer.expect("a seated board is read")
+}
+
+/// The act and its reads, run once the board is seated; it leaves the answer in `answer`.
+struct Mutating<'a, F: ReadBack, A> {
+    before: Reading,
+    act: A,
+    root: &'a str,
+    config: &'a Path,
+    answer: &'a mut Option<Answered<F::Report>>,
+}
+
+impl<F: ReadBack, A: Act> BoardVisitor for Mutating<'_, F, A> {
+    fn visit<M: McControl + WireRead + WireControl + CaptureSource, K: KernelControl>(
+        self,
+        mc: M,
+        kernel: K,
+    ) -> Result<ExitCode, Error> {
+        let read = |reading| take::<F, _, _>(&mc, &kernel, reading, self.root, self.config);
+        *self.answer = Some(between(
+            read,
+            self.before,
+            |root| self.act.act(&mc, &kernel, root),
+            self.root,
+        ));
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// The flow of every mutating verb (object-mutations design D5): an absent object is refused
+/// before any act; the act is issued once; a done act answers with the read after it, a
+/// destroy that still lists its object or a create that does not list it exiting 4; a refused
+/// act carries the read after it,
+/// exiting 3 when it equals the read before and 4 when it differs or cannot be taken.
+fn between<R: Report + Debug + 'static>(
+    read: impl Fn(Reading) -> Result<Answer<R>, Failure>,
+    before: Reading,
+    act: impl FnOnce(&str) -> Result<Option<Identity>, Error>,
+    root: &str,
+) -> Answered<R> {
+    let first = read(before)?;
+    if let Answer::Presence(presence) = &first
+        && !presence.listed
+    {
+        return Err(not_found(presence.id, root));
+    }
+    let acted = act(root);
+    let after = match acted {
+        Ok(Some(created)) => Reading::Object(created),
+        _ => before,
+    };
+    let second = read(after);
+    match acted {
+        Ok(_) => {
+            let answer = second.map_err(Failure::after_act)?;
+            // A presence answer that contradicts a done destroy or create is a failure.
+            let contradicts = match (before, &answer) {
+                (Reading::Listing(_), Answer::Presence(presence)) => presence.listed,
+                (Reading::Container(_), Answer::Presence(presence)) => !presence.listed,
+                _ => false,
+            };
+            Ok((
+                answer,
+                if contradicts {
+                    Exit::Failed
+                } else {
+                    Exit::Done
+                },
+            ))
+        }
+        Err(error) => {
+            let report = ErrorReport::from(&error);
+            let Ok(second) = second else {
+                return Err(Failure::while_acting(report));
+            };
+            let same = unchanged(&first.document(), &second.document());
+            // A refused create has no object to carry; its two lists judge it.
+            let report = match second {
+                Answer::Objects(_) => report,
+                object => report.standing(Box::new(object)),
+            };
+            Err(if same {
+                Failure::refused(report)
+            } else {
+                Failure::while_acting(report)
+            })
+        }
+    }
+}
+
+/// Reads what `reading` names for family `F`; an object is read as itself, never one of its
+/// interfaces.
+fn take<F: ReadBack, M: McControl + WireRead, K: KernelControl>(
+    mc: &M,
+    kernel: &K,
+    reading: Reading,
+    root: &str,
+    config: &Path,
+) -> Result<Answer<F::Report>, Failure> {
+    match reading {
+        Reading::Container(container) => {
+            let list = ObjectList::read(mc, F::FAMILY, &ListArguments { container })?;
+            Ok(Answer::Objects(list))
+        }
+        Reading::Listing(object) => presence(mc, Identity::of(object.object), root),
+        Reading::Object(object) => {
+            let object = Identity::of(object.object);
+            match F::read_back(mc, kernel, object, root, config) {
+                Ok(Some(shown)) => Ok(Answer::Shown(shown)),
+                // A family without a read, or whose read the backend in use does not carry, is
+                // answered from its list.
+                Ok(None) => presence(mc, object, root),
+                Err(failure) if failure.is(not_carried()) => presence(mc, object, root),
+                Err(failure) => Err(failure),
+            }
+        }
+    }
+}
+
+/// Whether a container under the root container `root` lists `id`.
+fn presence<R, M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Answer<R>, Failure> {
+    let listed = match held(mc, id, root) {
+        Ok(_) => true,
+        Err(failure) if failure.is(OBJECT_NOT_FOUND) => false,
+        Err(failure) => return Err(failure),
+    };
+    Ok(Answer::Presence(ObjectPresence { id, listed }))
+}
+
+/// The code of an operation the backend in use does not carry.
+fn not_carried() -> Code {
+    Error::NotCarried { method: "read" }.code()
+}
+
+#[cfg(test)]
+mod tests {
+    //! The mutating verbs' shared flow, on fake families in a table of their own, on the library's
+    //! fake board (object-mutations task 1.1).
+
+    use std::cell::Cell;
+    use std::process::ExitCode;
+
+    use clap::Parser;
+    use dpaa2_api::contract::fake::FakeBackend;
+    use dpaa2_api::contract::{Applied, Primitive, WireControl};
+    use dpaa2_api::core::error::Error;
+    use dpaa2_api::core::family::Family;
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+    use dpaa2_tools::link::Udev;
+    use dpaa2_trace::SharedExporter;
+
+    use super::super::identity::Identity;
+    use super::{ObjectPresence, unchanged};
+    use crate::board::{BoardProvider, BoardVisitor, SeatFailure};
+    use crate::cli::{BackendChoice, GlobalOptions};
+    use crate::context::Context;
+    use crate::error::exit::Exit;
+    use crate::error::report::Standing;
+    use crate::report::color::{ColorChoice, TerminalFacts};
+    use crate::report::{self, Format};
+
+    thread_local! {
+        /// How many steps the fake families took on the board, on this thread; an act that
+        /// was never issued took none.
+        static ACTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Takes `step` on the fake board: what it applied, or its refusal.
+    fn take<M: WireControl>(mc: &M, step: &Primitive) -> Result<Applied, Error> {
+        ACTS.with(|acts| acts.set(acts.get() + 1));
+        mc.actuate(step).outcome?
+    }
+
+    /// The refusal every fake act gives when asked to refuse.
+    fn refusal() -> Error {
+        Error::McStatus { status: 0x4 }
+    }
+
+    /// Creates one object of `family` in `container`, the root when none.
+    fn create<M: WireControl>(
+        mc: &M,
+        family: Family,
+        container: Option<Identity>,
+    ) -> Result<Identity, Error> {
+        let container = container.map_or(DprcId::ROOT, |dprc| DprcId::new(dprc.object.ordinal()));
+        let step = Primitive::Create {
+            family,
+            container,
+            flags: None,
+            shape: None,
+        };
+        match take(mc, &step)? {
+            Applied::Created(object) => Ok(Identity::of(object)),
+            Applied::Done => Err(Error::Backend("a create named no object".to_owned())),
+        }
+    }
+
+    /// Creates one object of `family` in `container`; when `lost`, the object is destroyed again
+    /// and the create still reports it, as an accepted create the board does not show.
+    fn create_lost<M: WireControl>(
+        mc: &M,
+        family: Family,
+        container: Option<Identity>,
+        lost: bool,
+    ) -> Result<Identity, Error> {
+        let created = create(mc, family, container)?;
+        if lost {
+            destroy(mc, created)?;
+        }
+        Ok(created)
+    }
+
+    /// Stamps `label` on `object` in the root container.
+    fn stamp<M: WireControl>(mc: &M, object: Identity, label: &ConstructName) -> Result<(), Error> {
+        let step = Primitive::SetLabel {
+            container: DprcId::ROOT,
+            object: object.object,
+            label: label.clone(),
+        };
+        take(mc, &step).map(|_| ())
+    }
+
+    /// Destroys `object`.
+    fn destroy<M: WireControl>(mc: &M, object: Identity) -> Result<(), Error> {
+        take(
+            mc,
+            &Primitive::Destroy {
+                object: object.object,
+            },
+        )
+        .map(|_| ())
+    }
+
+    mod families {
+        /// A family with a `show` and every verb.
+        pub(crate) mod dpbp {
+            use std::path::Path;
+
+            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::core::error::Error;
+            use dpaa2_api::core::family::Family;
+            use dpaa2_api::core::types::ConstructName;
+
+            use super::super::super::super::identity::{self, Identity};
+            use super::super::super::super::verbs::{
+                Assign, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments,
+                ObjectList, PoolObject, ReadBack, Show, Unassign, Unbind,
+            };
+            use crate::error::report::Failure;
+
+            pub(crate) const FAMILY: Family = Family::Dpbp;
+
+            pub(crate) struct Objects;
+
+            impl List for Objects {
+                type Arguments = ListArguments;
+                type Report = ObjectList;
+
+                fn list<M: McControl>(
+                    mc: &M,
+                    arguments: &ListArguments,
+                ) -> Result<ObjectList, Failure> {
+                    Ok(ObjectList::read(mc, FAMILY, arguments)?)
+                }
+            }
+
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct ShowArguments {
+                #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+                object: Identity,
+            }
+
+            impl Show for Objects {
+                type Arguments = ShowArguments;
+                type Report = PoolObject;
+
+                fn show<M: McControl + WireRead, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    arguments: &ShowArguments,
+                    root: &str,
+                    config: &Path,
+                ) -> Result<PoolObject, Failure> {
+                    PoolObject::read(mc, arguments.object, root, config)
+                }
+            }
+
+            impl ReadBack for Objects {
+                const FAMILY: Family = FAMILY;
+                type Report = PoolObject;
+
+                fn read_back<M: McControl + WireRead, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    object: Identity,
+                    root: &str,
+                    config: &Path,
+                ) -> Result<Option<PoolObject>, Failure> {
+                    PoolObject::read(mc, object, root, config).map(Some)
+                }
+            }
+
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct CreateArguments {
+                #[arg(long, value_parser = identity::of(Family::Dprc))]
+                container: Option<Identity>,
+                #[arg(long)]
+                refuse: bool,
+                #[arg(long)]
+                lost: bool,
+            }
+
+            impl Create for Objects {
+                type Arguments = CreateArguments;
+
+                fn container(arguments: &CreateArguments) -> Option<Identity> {
+                    arguments.container
+                }
+
+                fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    arguments: &CreateArguments,
+                    _root: &str,
+                ) -> Result<Identity, Error> {
+                    if arguments.refuse {
+                        return Err(super::super::refusal());
+                    }
+                    super::super::create_lost(mc, FAMILY, arguments.container, arguments.lost)
+                }
+            }
+
+            // What every other verb of the family does: stamps the label given, destroys the
+            // object when asked to vanish, then refuses when asked to.
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct Acting {
+                #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+                object: Identity,
+                #[arg(long)]
+                label: Option<ConstructName>,
+                #[arg(long)]
+                vanish: bool,
+                #[arg(long)]
+                refuse: bool,
+            }
+
+            fn act<M: WireControl>(mc: &M, arguments: &Acting) -> Result<(), Error> {
+                if let Some(label) = &arguments.label {
+                    super::super::stamp(mc, arguments.object, label)?;
+                }
+                if arguments.vanish {
+                    super::super::destroy(mc, arguments.object)?;
+                }
+                if arguments.refuse {
+                    return Err(super::super::refusal());
+                }
+                Ok(())
+            }
+
+            macro_rules! acting {
+                ($($verb:ident::$method:ident),*) => {$(
+                    impl $verb for Objects {
+                        type Arguments = Acting;
+
+                        fn object(arguments: &Acting) -> Identity {
+                            arguments.object
+                        }
+
+                        fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
+                            mc: &M,
+                            _kernel: &K,
+                            arguments: &Acting,
+                            _root: &str,
+                        ) -> Result<(), Error> {
+                            act(mc, arguments)
+                        }
+                    }
+                )*};
+            }
+
+            acting!(
+                Destroy::destroy,
+                Connect::connect,
+                Disconnect::disconnect,
+                Assign::assign,
+                Unassign::unassign,
+                Config::config,
+                Bind::bind,
+                Unbind::unbind
+            );
+        }
+
+        /// A family with no read: answered from its list.
+        pub(crate) mod dpdbg {
+            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::core::error::Error;
+            use dpaa2_api::core::family::Family;
+
+            use super::super::super::super::identity::{self, Identity};
+            use super::super::super::super::verbs::{Create, Destroy, ReadBack};
+            use super::super::super::ObjectPresence;
+
+            pub(crate) const FAMILY: Family = Family::Dpdbg;
+
+            pub(crate) struct Objects;
+
+            impl ReadBack for Objects {
+                const FAMILY: Family = FAMILY;
+                type Report = ObjectPresence;
+            }
+
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct CreateArguments {
+                #[arg(long, value_parser = identity::of(Family::Dprc))]
+                container: Option<Identity>,
+                #[arg(long)]
+                lost: bool,
+            }
+
+            impl Create for Objects {
+                type Arguments = CreateArguments;
+
+                fn container(arguments: &CreateArguments) -> Option<Identity> {
+                    arguments.container
+                }
+
+                fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    arguments: &CreateArguments,
+                    _root: &str,
+                ) -> Result<Identity, Error> {
+                    super::super::create_lost(mc, FAMILY, arguments.container, arguments.lost)
+                }
+            }
+
+            // A destroy that is accepted and destroys nothing when asked to keep the object.
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct DestroyArguments {
+                #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+                object: Identity,
+                #[arg(long)]
+                keep: bool,
+            }
+
+            impl Destroy for Objects {
+                type Arguments = DestroyArguments;
+
+                fn object(arguments: &DestroyArguments) -> Identity {
+                    arguments.object
+                }
+
+                fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    arguments: &DestroyArguments,
+                    _root: &str,
+                ) -> Result<(), Error> {
+                    if arguments.keep {
+                        return Ok(());
+                    }
+                    super::super::destroy(mc, arguments.object)
+                }
+            }
+        }
+
+        /// A family whose read the backend in use does not carry.
+        pub(crate) mod dpcon {
+            use std::path::Path;
+
+            use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::core::error::Error;
+            use dpaa2_api::core::family::Family;
+            use dpaa2_api::core::types::ConstructName;
+
+            use super::super::super::super::identity::{self, Identity};
+            use super::super::super::super::verbs::{Config, PoolObject, ReadBack};
+            use crate::error::report::Failure;
+
+            pub(crate) const FAMILY: Family = Family::Dpcon;
+
+            pub(crate) struct Objects;
+
+            impl ReadBack for Objects {
+                const FAMILY: Family = FAMILY;
+                type Report = PoolObject;
+
+                fn read_back<M: McControl + WireRead, K: KernelControl>(
+                    _mc: &M,
+                    _kernel: &K,
+                    _object: Identity,
+                    _root: &str,
+                    _config: &Path,
+                ) -> Result<Option<PoolObject>, Failure> {
+                    Err(Error::NotCarried { method: "read" }.into())
+                }
+            }
+
+            #[derive(clap::Args, Debug)]
+            pub(crate) struct ConfigArguments {
+                #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+                object: Identity,
+                #[arg(long)]
+                label: ConstructName,
+            }
+
+            impl Config for Objects {
+                type Arguments = ConfigArguments;
+
+                fn object(arguments: &ConfigArguments) -> Identity {
+                    arguments.object
+                }
+
+                fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
+                    mc: &M,
+                    _kernel: &K,
+                    arguments: &ConfigArguments,
+                    _root: &str,
+                ) -> Result<(), Error> {
+                    super::super::stamp(mc, arguments.object, &arguments.label)
+                }
+            }
+        }
+    }
+
+    /// The fake families' own `object` parent, every verb word in one row.
+    mod table {
+        use dpaa2_api::core::family::Family;
+
+        use super::super::super::dispatch;
+        use super::families;
+        use crate::board::BoardProvider;
+        use crate::commands::{CommandResult, Outcome};
+        use crate::context::Context;
+
+        super::super::super::table::family_table! {
+            dpbp: [
+                list, show, create, destroy, connect, disconnect, assign, unassign, config, bind,
+                unbind,
+            ],
+            dpcon: [config],
+            dpdbg: [create, destroy],
+        }
+    }
+
+    crate::commands::commands!(Object => table);
+
+    #[derive(Parser, Debug)]
+    struct Root {
+        #[command(subcommand)]
+        command: Command,
+    }
+
+    /// A udev no mutating verb reaches.
+    struct NoUdev;
+
+    impl Udev for NoUdev {
+        fn reload(&self) -> Result<(), Error> {
+            panic!("udev was asked to reload");
+        }
+
+        fn trigger(&self, _interface: &str, _target: &str) -> Result<(), Error> {
+            panic!("udev was asked to trigger");
+        }
+    }
+
+    /// The fake board: dpbp.4 unlabelled, dpcon.5 and dpdbg.6, all in the root container.
+    struct Board;
+
+    impl BoardProvider for Board {
+        type Udev = NoUdev;
+
+        fn udev(&self) -> NoUdev {
+            NoUdev
+        }
+
+        fn seat<V: BoardVisitor>(
+            &self,
+            _root: &str,
+            _backend: BackendChoice,
+            _exporter: Option<SharedExporter>,
+            visitor: V,
+        ) -> Result<ExitCode, SeatFailure> {
+            let row = |family, ordinal| ObservedPoolObject {
+                object: ObjectRef::new(family, ordinal),
+                label: RawLabel::from(""),
+                plugged: true,
+                drawn: false,
+            };
+            let board = FakeBackend::new()
+                .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 4))
+                .with_pool_object(DprcId::ROOT, row(Family::Dpcon, 5))
+                .with_pool_object(DprcId::ROOT, row(Family::Dpdbg, 6));
+            visitor
+                .visit(board, FakeBackend::new())
+                .map_err(SeatFailure::Command)
+        }
+    }
+
+    /// What one run gives: its exit, its stdout, its stderr, and how many steps its act took.
+    struct Ran {
+        exit: Exit,
+        stdout: String,
+        stderr: String,
+        acts: usize,
+    }
+
+    /// Runs `object <words>` on the fake board in `format`.
+    fn run(format: Format, words: &str) -> Ran {
+        let mut arguments = vec!["test", "object"];
+        arguments.extend(words.split_whitespace());
+        let root = Root::try_parse_from(arguments).unwrap();
+        let options = GlobalOptions {
+            config: "/no/such/directory/topology.toml".into(),
+            root: "dprc.1".into(),
+            backend: BackendChoice::Auto,
+            format,
+            color: ColorChoice::Never,
+            verbose: 0,
+            quiet: false,
+            explain: None,
+            trace: None,
+        };
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut context = Context::new(
+            options,
+            &TerminalFacts::default(),
+            Board,
+            &mut stdout,
+            &mut stderr,
+        );
+        ACTS.with(|acts| acts.set(0));
+        let exit = match root.command.run(&mut context) {
+            Ok(exit) => exit,
+            Err(failure) => failure.write(format, false, context.stdout, context.stderr),
+        };
+        Ran {
+            exit,
+            stdout: String::from_utf8(stdout).unwrap(),
+            stderr: String::from_utf8(stderr).unwrap(),
+            acts: ACTS.with(Cell::get),
+        }
+    }
+
+    /// The JSON document a run wrote on stdout.
+    fn document(ran: &Ran) -> serde_json::Value {
+        serde_json::from_str(&ran.stdout).unwrap()
+    }
+
+    /// Asserts a snapshot kept beside the `object` command snapshots, so the floor vets its JSON.
+    macro_rules! snapshot {
+        ($name:expr, $value:expr) => {
+            insta::with_settings!({
+                snapshot_path => "../../tests/object/snapshots",
+                prepend_module_to_snapshot => false,
+            }, {
+                insta::assert_snapshot!(concat!("object__read_back__", $name), $value);
+            })
+        };
+    }
+
+    #[test]
+    fn every_verb_word_has_a_row_of_its_own() {
+        let words: Vec<&str> = table::ROWS
+            .iter()
+            .flat_map(|(_, verbs)| verbs.iter().copied())
+            .collect();
+        assert_eq!(
+            words,
+            [
+                "list",
+                "show",
+                "create",
+                "destroy",
+                "connect",
+                "disconnect",
+                "assign",
+                "unassign",
+                "config",
+                "bind",
+                "unbind",
+                "config",
+                "create",
+                "destroy",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_done_act_answers_with_the_read_after_it() {
+        let json = run(Format::Json, "dpbp config dpbp.4 --label spare");
+        assert_eq!(
+            (json.exit, json.acts, json.stderr.as_str()),
+            (Exit::Done, 1, "")
+        );
+        assert_eq!(document(&json)["label"], "spare");
+        snapshot!("done__json", json.stdout);
+        let table = run(Format::Table, "dpbp config dpbp.4 --label spare");
+        assert_eq!((table.exit, table.stderr.as_str()), (Exit::Done, ""));
+        snapshot!("done__table", table.stdout);
+    }
+
+    #[test]
+    fn every_object_verb_issues_its_act_once_and_reads_back() {
+        for verb in [
+            "connect",
+            "disconnect",
+            "assign",
+            "unassign",
+            "config",
+            "bind",
+            "unbind",
+        ] {
+            let ran = run(Format::Json, &format!("dpbp {verb} dpbp.4 --label {verb}"));
+            assert_eq!((ran.exit, ran.acts), (Exit::Done, 1), "{verb}");
+            assert_eq!(document(&ran)["label"], verb, "{verb}");
+        }
+    }
+
+    #[test]
+    fn a_created_object_is_read_as_it_stands() {
+        let ran = run(Format::Json, "dpbp create");
+        assert_eq!(
+            (ran.exit, ran.acts, ran.stderr.as_str()),
+            (Exit::Done, 1, "")
+        );
+        assert_eq!(document(&ran)["kind"], "pool_object");
+        snapshot!("create__json", ran.stdout);
+    }
+
+    #[test]
+    fn a_refused_create_compares_the_lists_and_carries_no_object() {
+        let ran = run(Format::Json, "dpbp create --refuse");
+        assert_eq!(ran.exit, Exit::Refused);
+        let document = document(&ran);
+        assert_eq!(document["errors"][0]["code"], "E0400");
+        assert!(document.get("standing").is_none(), "{document}");
+    }
+
+    #[test]
+    fn a_refusal_that_left_the_board_as_it_was_exits_3_with_the_object() {
+        let json = run(Format::Json, "dpbp config dpbp.4 --refuse");
+        assert_eq!((json.exit, json.acts), (Exit::Refused, 0));
+        let document = document(&json);
+        assert_eq!(document["errors"][0]["code"], "E0400");
+        assert_eq!(document["standing"]["kind"], "pool_object");
+        assert_eq!(document["standing"]["label"], serde_json::Value::Null);
+        snapshot!("refused_unchanged__json", json.stdout);
+        let table = run(Format::Table, "dpbp config dpbp.4 --refuse");
+        assert_eq!((table.exit, table.stdout.as_str()), (Exit::Refused, ""));
+        snapshot!("refused_unchanged__table", table.stderr);
+    }
+
+    #[test]
+    fn a_refusal_that_changed_the_board_exits_4_with_the_change() {
+        let json = run(Format::Json, "dpbp config dpbp.4 --label spare --refuse");
+        assert_eq!((json.exit, json.acts), (Exit::Failed, 1));
+        let document = document(&json);
+        assert_eq!(document["errors"][0]["code"], "E0400");
+        assert_eq!(document["standing"]["label"], "spare");
+        snapshot!("refused_changed__json", json.stdout);
+        let table = run(Format::Table, "dpbp config dpbp.4 --label spare --refuse");
+        assert_eq!((table.exit, table.stdout.as_str()), (Exit::Failed, ""));
+        snapshot!("refused_changed__table", table.stderr);
+    }
+
+    #[test]
+    fn an_absent_object_is_refused_before_any_act() {
+        for words in ["dpbp config dpbp.9 --label spare", "dpdbg destroy dpdbg.9"] {
+            let ran = run(Format::Json, words);
+            assert_eq!((ran.exit, ran.acts), (Exit::Refused, 0), "{words}");
+            let document = document(&ran);
+            assert_eq!(document["errors"][0]["code"], "E0415", "{words}");
+            assert!(document.get("standing").is_none(), "{document}");
+        }
+        let json = run(Format::Json, "dpbp config dpbp.9 --label spare");
+        snapshot!("absent__json", json.stdout);
+        let table = run(Format::Table, "dpbp config dpbp.9 --label spare");
+        assert_eq!((table.exit, table.acts), (Exit::Refused, 0));
+        snapshot!("absent__table", table.stderr);
+    }
+
+    #[test]
+    fn a_done_act_whose_read_after_fails_exits_4() {
+        let json = run(Format::Json, "dpbp config dpbp.4 --vanish");
+        assert_eq!((json.exit, json.acts), (Exit::Failed, 1));
+        assert_eq!(document(&json)["errors"][0]["code"], "E0415");
+        snapshot!("unread__json", json.stdout);
+        let table = run(Format::Table, "dpbp config dpbp.4 --vanish");
+        assert_eq!((table.exit, table.stdout.as_str()), (Exit::Failed, ""));
+        snapshot!("unread__table", table.stderr);
+    }
+
+    #[test]
+    fn a_family_without_a_read_answers_from_its_list() {
+        let created = run(Format::Json, "dpdbg create");
+        assert_eq!((created.exit, created.acts), (Exit::Done, 1));
+        assert_eq!(document(&created)["listed"], true);
+        snapshot!("presence_create__json", created.stdout);
+        let table = run(Format::Table, "dpdbg create");
+        snapshot!("presence_create__table", table.stdout);
+        let destroyed = run(Format::Json, "dpdbg destroy dpdbg.6");
+        assert_eq!((destroyed.exit, destroyed.acts), (Exit::Done, 1));
+        assert_eq!(document(&destroyed)["listed"], false);
+        snapshot!("presence_destroy__json", destroyed.stdout);
+    }
+
+    #[test]
+    fn a_destroy_that_still_lists_its_object_exits_4() {
+        let ran = run(Format::Json, "dpdbg destroy dpdbg.6 --keep");
+        assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Failed, ""));
+        assert_eq!(document(&ran)["listed"], true);
+        snapshot!("presence_kept__json", ran.stdout);
+        let destroyed = run(Format::Json, "dpbp destroy dpbp.4 --vanish");
+        assert_eq!((destroyed.exit, destroyed.acts), (Exit::Done, 1));
+        assert_eq!(document(&destroyed)["kind"], "object_presence");
+    }
+
+    #[test]
+    fn a_read_the_backend_does_not_carry_answers_from_the_list() {
+        let ran = run(Format::Json, "dpcon config dpcon.5 --label spare");
+        assert_eq!((ran.exit, ran.acts), (Exit::Done, 1));
+        let document = document(&ran);
+        assert_eq!(document["kind"], "object_presence");
+        assert_eq!(document["listed"], true);
+    }
+
+    // The comparison applied to one read and itself answers unchanged; a changed read does not.
+    #[test]
+    fn a_read_compared_with_itself_is_unchanged() {
+        let object = Identity::of(ObjectRef::new(Family::Dpdbg, 6));
+        let listed = ObjectPresence {
+            id: object,
+            listed: true,
+        };
+        let read = report::document(&listed);
+        assert!(unchanged(&read, &read));
+        let answer = super::Answer::<ObjectPresence>::Presence(listed);
+        assert!(unchanged(&answer.document(), &answer.document()));
+        let gone = report::document(&ObjectPresence {
+            id: object,
+            listed: false,
+        });
+        assert!(!unchanged(&read, &gone));
+    }
+
+    #[test]
+    fn an_accepted_create_the_list_does_not_hold_exits_4() {
+        let ran = run(Format::Json, "dpdbg create --lost");
+        assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Failed, ""));
+        let document = document(&ran);
+        assert_eq!(document["kind"], "object_presence");
+        assert_eq!(document["listed"], false);
+        snapshot!("presence_lost__json", ran.stdout);
+    }
+
+    #[test]
+    fn an_accepted_create_whose_object_cannot_be_read_exits_4() {
+        let ran = run(Format::Json, "dpbp create --lost");
+        assert_eq!(ran.exit, Exit::Failed);
+        assert_eq!(document(&ran)["errors"][0]["code"], "E0415");
+    }
+}

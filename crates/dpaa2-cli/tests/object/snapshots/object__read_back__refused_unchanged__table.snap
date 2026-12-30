@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: table.stderr
+---
+error[E0400]: firmware-refused: The board's Management Complex refused a command with a status.
+standing:
+  id: dpbp.4
+  container: dprc.1
+  label: -
+  plugged: yes
+  custody: unknown

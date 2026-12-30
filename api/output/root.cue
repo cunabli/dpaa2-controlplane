@@ -12,13 +12,14 @@ import "cunabli.dev/dpaa2/api/error"
 
 // Why a command failed: one entry per reason, never none. A run that failed while
 // acting also lists what it undid, in order, and what it leaves on the board; the two
-// come together.
+// come together. A refused change to one object carries the object as it stands after it.
 #Error: {
 	kind:           "error"
 	schema_version: 1
 	errors: [#ErrorEntry, ...#ErrorEntry]
 	undone?: [...#Act]
 	remains?: [...#Remaining]
+	standing?: #ObjectPresence | #DprcObject | #DpniObject | #DpmacObject | #PoolObject | #DpseciObject | #DpswObject | #DpdmuxObject | #DpciObject | #DpdceiObject | #DpdmaiObject | #DprtcObject
 	if undone != _|_ {remains: _}
 	if remains != _|_ {undone: _}
 }

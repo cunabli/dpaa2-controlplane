@@ -15,15 +15,15 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use crate::contract::{
-    Actuated, Applied, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail,
-    DpswIfDetail, DpswIfFace, KernelControl, McControl, McFirmwareVersion, Primitive, Probe,
-    Readback, WireControl, WireRead,
+    Actuated, Applied, CreateShape, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail,
+    DpseciPortalReadout, DpswDetail, DpswIfDetail, DpswIfFace, KernelControl, McControl,
+    McFirmwareVersion, Primitive, Probe, Readback, WireControl, WireRead,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::inventory::Inventory;
 use crate::core::model::{
-    DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni,
+    DpmacId, DpniId, DprcId, Endpoint, LinkType, MacAddr, ObjectRef, ObservedDpmac, ObservedDpni,
     ObservedTopology,
 };
 use crate::core::types::ConstructName;
@@ -156,6 +156,10 @@ struct FakeState {
     /// [`FakeBackend::create_dpni_in`]), not an [`ObservedDpni`], so its connection lives
     /// here, not on a `connected_to` field.
     endpoints: HashMap<DpniId, ObjectRef>,
+    /// Every edge a [`Primitive::Connect`] made, interface-qualified, so a
+    /// [`Primitive::Disconnect`] naming either end finds the whole edge, including the edges no
+    /// [`McControl`] connect can express (object-mutations design D1).
+    wires: Vec<(Endpoint, Endpoint)>,
     /// The bus driver bound to a child dprc, read by [`KernelControl::bound_driver`]
     /// (pool-objects design D11). Seeded by [`FakeBackend::with_bound_dprc`]: the VFIO
     /// handoff is a board-only face, so `vfio_bind` stays a no-op and a bound child is a
@@ -231,6 +235,7 @@ impl FakeBackend {
                 next_pool: 0,
                 in_use: HashSet::new(),
                 endpoints: HashMap::new(),
+                wires: Vec::new(),
                 bound: HashMap::new(),
                 audit: Vec::new(),
                 readback_drift: false,
@@ -1053,48 +1058,59 @@ impl McControl for FakeBackend {
     // `--plugged=0` is the reclaim unplug probe: the MC refuses it `-EBUSY` (`0xa`) when the object is drawn — the in-use refusal IS the drawn signal (pool-objects design D10).
     fn dprc_assign(
         &self,
-        _container: DprcId,
+        container: DprcId,
         object: ObjectRef,
         child: Option<DprcId>,
         plugged: Option<bool>,
     ) -> Result<(), Error> {
-        if child.is_some() {
-            return Ok(());
-        }
-        let Some(plugged) = plugged else {
-            return Ok(());
-        };
         let mut st = self.state.borrow_mut();
-        // The dpsw and dpdmux plugs are audited so a create test asserts each lands last, after
-        // the port connects (dpsw-typestate task 6.4; bead dpaa2-controlplane-17y.28).
-        if object.family() == Family::Dpsw && plugged {
-            st.audit.push(format!("plug_dpsw:{object}"));
+        // The plug runs before the move, so a refused plug leaves the row where it was:
+        // restool carries both as one command (object-mutations task 1.2).
+        if let Some(plugged) = plugged {
+            // The dpsw and dpdmux plugs are audited so a create test asserts each lands last, after
+            // the port connects (dpsw-typestate task 6.4; bead dpaa2-controlplane-17y.28).
+            if object.family() == Family::Dpsw && plugged {
+                st.audit.push(format!("plug_dpsw:{object}"));
+            }
+            if object.family() == Family::Dpdmux {
+                if plugged {
+                    st.audit.push(format!("plug_dpdmux:{object}"));
+                }
+                // The scripted read-back follows, as the demux connect arm does.
+                if let Some(detail) = st.dpdmux_details.get_mut(&object) {
+                    detail.plugged = Some(plugged);
+                }
+            }
+            let in_use = st.in_use.contains(&object);
+            if let Some((_, obj)) = st.pool_objects.iter_mut().find(|(_, o)| o.object == object) {
+                if !plugged && (obj.drawn || in_use) {
+                    return Err(Error::McStatus { status: 0xa });
+                }
+                obj.plugged = plugged;
+            }
         }
-        if object.family() == Family::Dpdmux {
-            if plugged {
-                st.audit.push(format!("plug_dpdmux:{object}"));
-            }
-            // The scripted read-back follows, as the demux connect arm does.
-            if let Some(detail) = st.dpdmux_details.get_mut(&object) {
-                detail.plugged = Some(plugged);
-            }
-        }
-        let in_use = st.in_use.contains(&object);
-        if let Some((_, obj)) = st.pool_objects.iter_mut().find(|(_, o)| o.object == object) {
-            if !plugged && (obj.drawn || in_use) {
-                return Err(Error::McStatus { status: 0xa });
-            }
-            obj.plugged = plugged;
+        // A row homed elsewhere is left alone, so tests that seed objects elsewhere keep today's no-op.
+        if let Some(child) = child
+            && let Some((holder, _)) = st
+                .pool_objects
+                .iter_mut()
+                .find(|(holder, row)| *holder == container && row.object == object)
+        {
+            *holder = child;
         }
         Ok(())
     }
 
-    fn dprc_unassign(
-        &self,
-        _parent: DprcId,
-        _child: DprcId,
-        _object: ObjectRef,
-    ) -> Result<(), Error> {
+    fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
+        if let Some((holder, _)) = self
+            .state
+            .borrow_mut()
+            .pool_objects
+            .iter_mut()
+            .find(|(holder, row)| *holder == child && row.object == object)
+        {
+            *holder = parent;
+        }
         Ok(())
     }
 
@@ -1432,6 +1448,218 @@ impl WireRead for FakeBackend {
             _ => Err(Error::NotCarried {
                 method: "fake wire read",
             }),
+        }
+    }
+}
+
+impl FakeBackend {
+    // Each act the fake's McControl already performs is delegated to it, so state and
+    // scripted refusals have one source (object-mutations design D1).
+    #[allow(clippy::too_many_lines)] // one arm per primitive
+    fn take(&self, step: &Primitive) -> Result<Applied, Error> {
+        match step {
+            Primitive::CreateContainer { parent, .. } => self
+                .dprc_create(
+                    *parent,
+                    crate::families::dprc::Options::DEFAULT,
+                    &ConstructName::empty(),
+                )
+                .map(|id| Applied::Created(ObjectRef::new(Family::Dprc, id.into_inner()))),
+            Primitive::Create {
+                flags: Some(_),
+                shape: Some(_),
+                ..
+            } => Err(Error::Config(
+                "a create states restool flags or a shape, never both".to_owned(),
+            )),
+            Primitive::Create {
+                family,
+                shape: Some(shape),
+                ..
+            } if shape.family() != *family => Err(Error::Config(format!(
+                "a {} create carries another family's shape",
+                family.as_str()
+            ))),
+            Primitive::Create {
+                container,
+                shape: Some(CreateShape::Dpsw(config)),
+                ..
+            } => self
+                .create_dpsw_in(Some(*container), config, &ConstructName::empty())
+                .map(Applied::Created),
+            Primitive::Create {
+                container,
+                shape: Some(CreateShape::Dpdmux(config)),
+                ..
+            } => self
+                .create_dpdmux_in(Some(*container), config, &ConstructName::empty())
+                .map(Applied::Created),
+            // The other create paths stamp or plug, so the row is listed here directly.
+            Primitive::Create {
+                family, container, ..
+            } => {
+                self.debit_global(*family)?;
+                let mut state = self.state.borrow_mut();
+                let object = ObjectRef::new(*family, state.next_pool);
+                state.next_pool += 1;
+                state.pool_objects.push((
+                    *container,
+                    ObservedPoolObject {
+                        object,
+                        label: RawLabel::from(""),
+                        plugged: false,
+                        drawn: false,
+                    },
+                ));
+                Ok(Applied::Created(object))
+            }
+            Primitive::SetMac { dpni, mac } => self.set_mac(*dpni, *mac).map(|()| Applied::Done),
+            Primitive::Assign {
+                parent,
+                object,
+                child,
+            } => self
+                .dprc_assign(*parent, *object, Some(*child), None)
+                .map(|()| Applied::Done),
+            Primitive::Unassign {
+                parent,
+                object,
+                child,
+            } => self
+                .dprc_unassign(*parent, *child, *object)
+                .map(|()| Applied::Done),
+            Primitive::SetPlugged {
+                container,
+                object,
+                plugged,
+            } => self
+                .dprc_assign(*container, *object, None, Some(*plugged))
+                .map(|()| Applied::Done),
+            Primitive::Connect { ancestor, a, b } => {
+                let ends = [(a, b), (b, a)];
+                if let Some((dpni, peer)) = ends
+                    .iter()
+                    .find(|(end, _)| end.object().family() == Family::Dpni)
+                {
+                    let dpni = DpniId::new(dpni.object().ordinal());
+                    self.dprc_connect(*ancestor, dpni, peer.object())?;
+                }
+                for (end, peer) in ends {
+                    match (end.object().family(), end.interface()) {
+                        (Family::Dpsw, Some(interface)) => self.connect_switch_port(
+                            *ancestor,
+                            end.object(),
+                            interface,
+                            peer.object(),
+                        )?,
+                        (Family::Dpdmux, Some(interface)) => self.connect_demux_port(
+                            *ancestor,
+                            end.object(),
+                            interface,
+                            peer.object(),
+                        )?,
+                        _ => {}
+                    }
+                }
+                self.state.borrow_mut().wires.push((*a, *b));
+                Ok(Applied::Done)
+            }
+            Primitive::Disconnect { ancestor, endpoint } => {
+                let ends = {
+                    let mut state = self.state.borrow_mut();
+                    match state
+                        .wires
+                        .iter()
+                        .position(|(a, b)| a == endpoint || b == endpoint)
+                    {
+                        Some(index) => {
+                            let (a, b) = state.wires.remove(index);
+                            vec![a, b]
+                        }
+                        None => vec![*endpoint],
+                    }
+                };
+                // One dprc disconnect clears both ends of a dpni edge.
+                if let Some(dpni) = ends
+                    .iter()
+                    .find(|end| end.object().family() == Family::Dpni)
+                {
+                    self.dprc_disconnect(*ancestor, DpniId::new(dpni.object().ordinal()))?;
+                }
+                let mut state = self.state.borrow_mut();
+                for end in ends {
+                    let Some(interface) = end.interface() else {
+                        continue;
+                    };
+                    if let Some(detail) = state.dpsw_details.get_mut(&end.object()) {
+                        detail.ifaces.remove(&interface);
+                    }
+                    if let Some(detail) = state.dpdmux_details.get_mut(&end.object()) {
+                        detail.ifaces.remove(&interface);
+                    }
+                }
+                Ok(Applied::Done)
+            }
+            Primitive::Rescan => Ok(Applied::Done),
+            Primitive::SetLocked { container, locked } => self
+                .dprc_set_locked(*container, *locked)
+                .map(|()| Applied::Done),
+            Primitive::SetLabel { object, label, .. } => {
+                let mut state = self.state.borrow_mut();
+                let (_, row) = state
+                    .pool_objects
+                    .iter_mut()
+                    .find(|(_, row)| row.object == *object)
+                    .ok_or_else(|| Error::Backend(format!("{object} does not exist")))?;
+                row.label = RawLabel::from(label.as_str());
+                Ok(Applied::Done)
+            }
+            Primitive::Destroy { object } => {
+                let held = {
+                    let state = self.state.borrow();
+                    state
+                        .pool_objects
+                        .iter()
+                        .any(|(_, row)| row.object == *object)
+                        || (object.family() == Family::Dprc
+                            && state
+                                .containers
+                                .contains_key(&DprcId::new(object.ordinal())))
+                        || (object.family() == Family::Dpni
+                            && state
+                                .dpnis
+                                .iter()
+                                .any(|dpni| dpni.id.into_inner() == object.ordinal()))
+                };
+                if !held {
+                    return Err(Error::Backend(format!("{object} does not exist")));
+                }
+                match object.family() {
+                    Family::Dprc => self.dprc_destroy(DprcId::new(object.ordinal())),
+                    Family::Dpni => self.destroy(DpniId::new(object.ordinal())),
+                    Family::Dpseci => self.destroy_dpseci(None, object),
+                    Family::Dpsw => self.destroy_dpsw(None, object),
+                    Family::Dpdmux => self.destroy_dpdmux(None, object),
+                    _ => self.pool_destroy(object),
+                }?;
+                self.state
+                    .borrow_mut()
+                    .wires
+                    .retain(|(a, b)| a.object() != *object && b.object() != *object);
+                Ok(Applied::Done)
+            }
+        }
+    }
+}
+
+/// The fake board carries every primitive over its own state, so a caller sees each act
+/// through the fake's reads (object-mutations design D1). It has no transport, so the outer
+/// outcome is always `Ok` and no evidence is kept.
+impl WireControl for FakeBackend {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        Actuated {
+            outcome: Ok(self.take(step)),
+            evidence: Vec::new(),
         }
     }
 }
@@ -1790,5 +2018,205 @@ mod tests {
                 .collect();
             assert_eq!(backend.observe_objects(container).unwrap(), per_family);
         }
+    }
+
+    fn take(backend: &FakeBackend, step: &Primitive) -> Result<Applied, Error> {
+        backend
+            .actuate(step)
+            .outcome
+            .expect("the fake has no transport")
+    }
+
+    fn create(backend: &FakeBackend, family: Family, container: DprcId) -> ObjectRef {
+        let step = Primitive::Create {
+            family,
+            container,
+            flags: None,
+            shape: None,
+        };
+        match take(backend, &step) {
+            Ok(Applied::Created(object)) => object,
+            other => panic!("create answered {other:?}"),
+        }
+    }
+
+    fn row(
+        backend: &FakeBackend,
+        container: DprcId,
+        object: ObjectRef,
+    ) -> Option<ObservedPoolObject> {
+        backend
+            .observe_objects(Some(container))
+            .expect("listing")
+            .into_iter()
+            .find(|row| row.object == object)
+    }
+
+    // object-mutations task 1.1: a family with no McControl create still lists after a wire create.
+    #[test]
+    fn wire_create_lists_the_object_unlabelled_and_unplugged() {
+        let backend = FakeBackend::new();
+        let container = DprcId::new(3);
+        for family in [Family::Dpdbg, Family::Dpci] {
+            let object = create(&backend, family, container);
+            assert_eq!(object.family(), family);
+            assert_eq!(
+                row(&backend, container, object),
+                Some(ObservedPoolObject {
+                    object,
+                    label: RawLabel::from(""),
+                    plugged: false,
+                    drawn: false,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn wire_destroy_unlists_the_object_and_refuses_a_second_time() {
+        let backend = FakeBackend::new();
+        let object = create(&backend, Family::Dpci, DprcId::ROOT);
+        let destroy = || take(&backend, &Primitive::Destroy { object });
+        assert!(matches!(destroy(), Ok(Applied::Done)));
+        assert_eq!(row(&backend, DprcId::ROOT, object), None);
+        assert!(matches!(destroy(), Err(Error::Backend(_))));
+    }
+
+    #[test]
+    fn wire_create_refuses_flags_with_a_shape_and_a_foreign_shape() {
+        let backend = FakeBackend::new();
+        let both = Primitive::Create {
+            family: Family::Dpdbg,
+            container: DprcId::ROOT,
+            flags: Some(crate::contract::RestoolCreateFlags::new(Vec::new())),
+            shape: Some(CreateShape::Dpdbg),
+        };
+        assert!(matches!(take(&backend, &both), Err(Error::Config(_))));
+        let foreign = Primitive::Create {
+            family: Family::Dpci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dprtc),
+        };
+        assert!(matches!(take(&backend, &foreign), Err(Error::Config(_))));
+        assert_eq!(backend.observe_objects(None).expect("listing"), Vec::new());
+    }
+
+    #[test]
+    fn wire_set_plugged_and_set_label_show_in_the_listing() {
+        let backend = FakeBackend::new();
+        let container = DprcId::new(2);
+        let object = create(&backend, Family::Dpdbg, container);
+        take(
+            &backend,
+            &Primitive::SetPlugged {
+                container,
+                object,
+                plugged: true,
+            },
+        )
+        .expect("plug");
+        take(
+            &backend,
+            &Primitive::SetLabel {
+                container,
+                object,
+                label: ConstructName::from("debug"),
+            },
+        )
+        .expect("label");
+        let listed = row(&backend, container, object).expect("listed");
+        assert!(listed.plugged);
+        assert_eq!(listed.label, RawLabel::from("debug"));
+    }
+
+    #[test]
+    fn wire_disconnect_of_a_switch_interface_drops_the_whole_edge() {
+        let backend = FakeBackend::new();
+        let dpsw = create(&backend, Family::Dpsw, DprcId::ROOT);
+        let dpni = create(&backend, Family::Dpni, DprcId::ROOT);
+        let switch_port = Endpoint::new(dpsw, Some(1));
+        take(
+            &backend,
+            &Primitive::Connect {
+                ancestor: DprcId::ROOT,
+                a: switch_port,
+                b: Endpoint::new(dpni, None),
+            },
+        )
+        .expect("connect");
+        let dpni_id = DpniId::new(dpni.ordinal());
+        assert_eq!(
+            backend.dprc_get_connection(dpni_id).expect("read"),
+            Some(dpsw)
+        );
+        take(
+            &backend,
+            &Primitive::Disconnect {
+                ancestor: DprcId::ROOT,
+                endpoint: switch_port,
+            },
+        )
+        .expect("disconnect");
+        assert_eq!(backend.dprc_get_connection(dpni_id).expect("read"), None);
+    }
+
+    // object-mutations task 1.2: the read-back after an assign shows the new holder.
+    #[test]
+    fn assign_to_a_child_moves_the_row_and_unassign_brings_it_back() {
+        let backend = FakeBackend::new();
+        let child = DprcId::new(2);
+        let object = create(&backend, Family::Dpbp, DprcId::ROOT);
+        backend
+            .dprc_assign(DprcId::ROOT, object, Some(child), None)
+            .expect("assign");
+        assert!(row(&backend, child, object).is_some());
+        assert_eq!(row(&backend, DprcId::ROOT, object), None);
+        backend
+            .dprc_unassign(DprcId::ROOT, child, object)
+            .expect("unassign");
+        assert!(row(&backend, DprcId::ROOT, object).is_some());
+        assert_eq!(row(&backend, child, object), None);
+    }
+
+    #[test]
+    fn assign_with_a_child_and_a_plug_moves_and_plugs_the_row() {
+        let backend = FakeBackend::new();
+        let child = DprcId::new(2);
+        let object = create(&backend, Family::Dpbp, DprcId::ROOT);
+        backend
+            .dprc_assign(DprcId::ROOT, object, Some(child), Some(true))
+            .expect("assign");
+        assert!(row(&backend, child, object).expect("moved").plugged);
+    }
+
+    #[test]
+    fn wire_assign_moves_the_row() {
+        let backend = FakeBackend::new();
+        let child = DprcId::new(2);
+        let object = create(&backend, Family::Dpci, DprcId::ROOT);
+        take(
+            &backend,
+            &Primitive::Assign {
+                parent: DprcId::ROOT,
+                object,
+                child,
+            },
+        )
+        .expect("assign");
+        assert!(row(&backend, child, object).is_some());
+    }
+
+    #[test]
+    fn wire_create_container_surfaces_the_scripted_refusal() {
+        let backend = FakeBackend::new().with_dprc_create_refusal(Error::McStatus { status: 0x8 });
+        let step = Primitive::CreateContainer {
+            parent: DprcId::ROOT,
+            flags: None,
+        };
+        assert!(matches!(
+            take(&backend, &step),
+            Err(Error::McStatus { status: 0x8 })
+        ));
     }
 }

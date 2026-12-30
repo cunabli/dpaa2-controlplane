@@ -16,6 +16,16 @@ package output
 	plugged: bool
 }
 
+// Whether the family list holds an object: the answer of a destroy, and of every change to an
+// object of a family the tool has no read for.
+#ObjectPresence: {
+	kind:           "object_presence"
+	schema_version: 1
+	family:         string
+	id:             #Identity
+	listed:         bool
+}
+
 // One container as the board reports it; null where the board reports nothing, as for the
 // root container's label, state and options.
 #DprcObject: {

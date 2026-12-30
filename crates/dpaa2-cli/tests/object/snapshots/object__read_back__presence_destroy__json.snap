@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: destroyed.stdout
+---
+{
+  "kind": "object_presence",
+  "schema_version": 1,
+  "family": "dpdbg",
+  "id": "dpdbg.6",
+  "listed": false
+}

@@ -13,6 +13,17 @@ struct Envelope<'a, R> {
     report: &'a R,
 }
 
+/// The document `report` is written as, as one JSON value; `null` for a report that cannot be
+/// written as JSON.
+pub(super) fn document<R: Report>(report: &R) -> serde_json::Value {
+    let envelope = Envelope {
+        kind: R::KIND,
+        schema_version: R::SCHEMA_VERSION,
+        report,
+    };
+    serde_json::to_value(envelope).unwrap_or_default()
+}
+
 /// Writes `report` as one pretty-printed JSON document and a newline.
 pub(super) fn write<R: Report>(report: &R, out: &mut dyn Write) -> io::Result<()> {
     let envelope = Envelope {

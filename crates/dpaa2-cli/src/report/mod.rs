@@ -228,6 +228,11 @@ pub fn write<R: Report>(
     }
 }
 
+/// The JSON document `report` is written as, as one value.
+pub(crate) fn document<R: Report>(report: &R) -> serde_json::Value {
+    json::document(report)
+}
+
 /// `report!` declares report types, each field once. Three item shapes, any number of them:
 ///
 /// - `record Name { field: Type, ... }` — a record: a list row or a nested value.

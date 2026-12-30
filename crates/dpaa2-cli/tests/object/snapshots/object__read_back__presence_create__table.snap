@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: table.stdout
+---
+id: dpdbg.7
+listed: yes

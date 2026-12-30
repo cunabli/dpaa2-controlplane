@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/src/object/read_back.rs
+expression: table.stdout
+---
+id: dpbp.4
+container: dprc.1
+label: spare
+plugged: yes
+custody: unknown

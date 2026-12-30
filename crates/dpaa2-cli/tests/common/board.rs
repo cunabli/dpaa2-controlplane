@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{
-    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion, Probe,
-    Readback, WireRead,
+    Actuated, DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion,
+    Primitive, Probe, Readback, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -313,6 +313,12 @@ impl KernelControl for Shared {
 impl WireRead for Shared {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
         self.0.read(probe)
+    }
+}
+
+impl WireControl for Shared {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        self.0.actuate(step)
     }
 }
 

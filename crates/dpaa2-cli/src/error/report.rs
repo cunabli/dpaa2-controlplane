@@ -2,7 +2,7 @@
 //! (nested-cli task 2.4; nested-cli design D7).
 
 use std::collections::BTreeSet;
-use std::fmt::{Display, Write as _};
+use std::fmt::{Debug, Display, Write as _};
 use std::io::Write;
 
 use dpaa2_api::core::error::Error;
@@ -143,13 +143,40 @@ impl Reason {
     }
 }
 
+/// The object a refused act left on the board, as an error report carries it: its document,
+/// and its table form (object-mutations design D2).
+pub(crate) trait Standing: Debug {
+    /// The JSON document of the object.
+    fn document(&self) -> serde_json::Value;
+
+    /// Appends the table form of the object, colored when `color` is on.
+    fn table(&self, color: bool, out: &mut String);
+}
+
 /// Why a command failed: one reason or more, never none; a run that failed while acting also
-/// says what it undid and what remains.
+/// says what it undid and what remains, and a refused object verb the object as it stands.
 #[derive(serde::Serialize, Debug)]
 pub struct ErrorReport {
     errors: Vec<Reason>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     unwind: Option<Unwind>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "standing_document"
+    )]
+    standing: Option<Box<dyn Standing>>,
+}
+
+// `skip_serializing_if` leaves only a present object to write.
+#[allow(clippy::ref_option)] // serde hands the field as it is declared
+fn standing_document<S: serde::Serializer>(
+    standing: &Option<Box<dyn Standing>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(
+        &standing.as_ref().map(|object| object.document()),
+        serializer,
+    )
 }
 
 impl ErrorReport {
@@ -159,7 +186,15 @@ impl ErrorReport {
         (!errors.is_empty()).then_some(Self {
             errors,
             unwind: None,
+            standing: None,
         })
+    }
+
+    /// The same report, carrying `object` as the board holds it after the act.
+    #[must_use]
+    pub(crate) fn standing(mut self, object: Box<dyn Standing>) -> Self {
+        self.standing = Some(object);
+        self
     }
 }
 
@@ -168,6 +203,7 @@ impl From<Reason> for ErrorReport {
         Self {
             errors: vec![reason],
             unwind: None,
+            standing: None,
         }
     }
 }
@@ -177,13 +213,15 @@ impl From<&Error> for ErrorReport {
         Self {
             errors: vec![Reason::from(error)],
             unwind: None,
+            standing: None,
         }
     }
 }
 
 /// The table form is one block per reason: `error[CODE]: name: detail`, then the object, if
-/// any, one level in; then the `undone` and `remains` sections of a run that acted. The
-/// `error[CODE]` prefix is red and bold when `color` is on.
+/// any, one level in; then the `undone` and `remains` sections of a run that acted, and the
+/// object as it stands after a refused object verb. The `error[CODE]` prefix is red and bold
+/// when `color` is on.
 ///
 /// `error-line = "error[" code "]: " name ": " detail LF`
 impl Report for ErrorReport {
@@ -205,6 +243,15 @@ impl Report for ErrorReport {
         }
         if let Some(unwind) = &self.unwind {
             unwind.write(color, out);
+        }
+        // The object is drawn one level in under its key, as the JSON form nests it.
+        if let Some(standing) = &self.standing {
+            table::heading(out, 0, "standing");
+            let mut object = String::new();
+            standing.table(color, &mut object);
+            for line in object.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
         }
     }
 }
@@ -248,6 +295,18 @@ impl Failure {
         self.report.unwind = Some(unwind);
         self.exit = Exit::Failed;
         self
+    }
+
+    /// The same failure, raised after the command acted: the board may have changed.
+    #[must_use]
+    pub(crate) fn after_act(mut self) -> Self {
+        self.exit = Exit::Failed;
+        self
+    }
+
+    /// Whether the failure is the one reason `code`.
+    pub(crate) fn is(&self, code: Code) -> bool {
+        matches!(self.report.errors.as_slice(), [reason] if reason.code == code)
     }
 
     /// Writes the report, in JSON on `stdout` or as a table on `stderr` colored when `color` is
