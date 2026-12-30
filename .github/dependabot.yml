@@ -15,5 +15,8 @@ updates:
     open-pull-requests-limit: 10
   - package-ecosystem: "rust-toolchain"
     directory: "/"
+    # Rust ships every 6 weeks, so monthly yields about one pin bump per
+    # release. Cooldown cannot apply: the registry gives no publication
+    # date (ADR-0016).
     schedule:
-      interval: "weekly"
+      interval: "monthly"
