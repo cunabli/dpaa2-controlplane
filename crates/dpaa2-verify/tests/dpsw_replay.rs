@@ -405,8 +405,8 @@ fn sig_k(k: u8) -> ObservableSig {
 
 proptest! {
     /// Twin a — the `classify` twin agrees with `DpswCfg::new` over the whole bindability
-    /// surface: the same accept/refuse verdict AND, on a refusal, the same variant. num_ifs vs
-    /// max_fdbs straddles the `max_fdbs >= num_ifs` clause, the two domains straddle PER_FDB,
+    /// surface: the same accept/refuse verdict AND, on a refusal, the same variant. `num_ifs` vs
+    /// `max_fdbs` straddles the `max_fdbs >= num_ifs` clause, the two domains straddle `PER_FDB`,
     /// and the ctrl-if flag straddles the control-interface clause — no one-sided refusal in
     /// either direction (`dpsw.qnt` `classify`).
     #[test]
@@ -469,7 +469,7 @@ proptest! {
     }
 
     /// Twin c — the `dpswPortBound` twin agrees with the Rust port-bound judgment over
-    /// generated (num_ifs, port) pairs: a dpsw endpoint at port M is lawful iff M < num_ifs,
+    /// generated (`num_ifs`, port) pairs: a dpsw endpoint at port M is lawful iff M < `num_ifs`,
     /// and a non-dpsw endpoint is vacuously lawful (`models/core/connect.qnt` `dpswPortBound`;
     /// DPSW-I10).
     #[test]

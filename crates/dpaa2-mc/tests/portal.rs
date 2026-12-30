@@ -951,7 +951,7 @@ fn the_container_lifecycle_sends_create_and_destroy_on_the_parent() {
     let create: Vec<&Frame> = carrier.sent_with(CreateContainer::ID).collect();
     assert_eq!(create.len(), 1);
     assert_eq!(create[0].token(), ROOT_TOKEN);
-    let label = Label::try_from("edge").unwrap();
+    let label = "edge".parse::<Label>().unwrap();
     assert_eq!(
         CreateContainer::decode_operands(create[0]),
         Some(CreateContainer(0x47, Some(label)))
