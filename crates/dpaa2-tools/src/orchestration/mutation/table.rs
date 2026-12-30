@@ -25,7 +25,7 @@ macro_rules! families {
 
 families! {
     Dprc as super::families::dprc::Containers: [Create, Destroy, Assign, Unassign, Config, Bind, Unbind],
-    Dpni: [],
+    Dpni as super::families::dpni::NetworkInterfaces: [Create, Destroy],
     Dpmac: [],
     Dpbp: [],
     Dpio: [],

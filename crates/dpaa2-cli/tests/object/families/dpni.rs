@@ -1,12 +1,15 @@
 //! `object dpni show` on a fake board with a dpni in the root and one in a child container
-//! (nested-cli task 5.2).
+//! (nested-cli task 5.2), and the verbs that create and destroy interfaces on a board the test
+//! keeps (object-mutations task 2.1).
 
 use std::collections::BTreeMap;
 
+use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef, ObservedDpni};
+use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
     DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr, NumQueues,
     NumTcs, OptionMask, QosEntries, VlanFilterEntries,
@@ -17,7 +20,8 @@ use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
 
-use crate::common::{BoardOf, run_on};
+use crate::common::board::Kept;
+use crate::common::{BoardOf, NoBoard, run_on};
 
 /// Asserts a snapshot kept beside the other `object` snapshots, named by its command path.
 macro_rules! snapshot {
@@ -125,7 +129,8 @@ fn show_of_a_root_dpni_reads_its_peer_link_kernel_view_and_attributes() {
              connection: connected\npeer: dpmac.7\nlink: down\ndriver: fsl_dpaa2_eth\n\
              interface: eth3\nattributes:\n  options: single_sender,custom_cg\n  num_queues: 8\n  \
              num_tcs: 1\n  mac_filter_entries: 16\n  vlan_filter_entries: 0\n  qos_entries: 0\n  \
-             fs_entries: 64\n  num_cgs: 1\n  num_ceetm_ch: 1\n  num_opr: 0\n"
+             fs_entries: 64\n  num_cgs: 1\n  dist_key_size: unknown\n  num_ceetm_ch: 1\n  \
+             num_opr: 0\n"
         )
     );
     snapshot!("show__table", stdout);
@@ -232,4 +237,185 @@ fn show_of_a_root_dpni_on_an_unobservable_board_is_a_coded_failure() {
     let document: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(document["errors"][0]["code"], "E0003");
     assert_eq!(document["kind"], "error");
+}
+
+/// An empty board with one child container, `dprc.2`, made by the board's own create.
+fn with_child() -> FakeBackend {
+    let board = FakeBackend::new();
+    let child = board
+        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .unwrap();
+    assert_eq!(child, DprcId::new(2));
+    board
+}
+
+/// Runs `object dpni` with `arguments`, in `format`, on a fresh board `fresh` builds and the
+/// test keeps: the exit, stdout, stderr and the board as the run left it.
+fn act(
+    fresh: fn() -> FakeBackend,
+    format: &str,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::new(fresh());
+    let mut command = vec!["dpaa2ctl", "--format", format, "object", "dpni"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, board.clone());
+    (code, stdout, stderr, board)
+}
+
+/// Runs a verb that must be refused as a usage error before any board is asked for.
+fn usage_error(arguments: &[&str]) -> String {
+    let mut command = vec!["dpaa2ctl", "object", "dpni"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, NoBoard);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{stderr}");
+    stderr
+}
+
+/// The JSON document of `text`.
+fn document(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn a_root_create_answers_with_the_new_interface_as_read_back() {
+    let arguments = ["create", "--label", "wan0"];
+    let (code, stdout, stderr, _) = act(FakeBackend::new, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = document(&stdout);
+    assert_eq!(created["kind"], "dpni");
+    assert_eq!(created["container"], "dprc.1");
+    assert_eq!(created["label"], "wan0");
+    assert_eq!(created["id"], "dpni.1");
+    assert_eq!(
+        created["attributes"]["dist_key_size"],
+        serde_json::Value::Null
+    );
+    snapshot!("create__json", stdout);
+    let (code, stdout, _, _) = act(FakeBackend::new, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("create__table", stdout);
+}
+
+#[test]
+fn a_create_in_a_child_is_held_there_with_unknown_attributes() {
+    let arguments = ["create", "--label", "wan0", "--container", "dprc.2"];
+    let (code, stdout, stderr, _) = act(with_child, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = document(&stdout);
+    assert_eq!(created["container"], "dprc.2");
+    assert_eq!(created["label"], "wan0");
+    assert_eq!(created["attributes"], serde_json::Value::Null);
+    snapshot!("create__child_json", stdout);
+    let (code, stdout, _, _) = act(with_child, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("create__child_table", stdout);
+}
+
+#[test]
+fn a_create_giving_every_option_reads_each_value_back() {
+    let arguments = [
+        "create",
+        "--label",
+        "wan0",
+        "--options",
+        "custom_cg,has_opr,0x80000000",
+        "--num-queues",
+        "8",
+        "--num-tcs",
+        "2",
+        "--mac-filter-entries",
+        "16",
+        "--vlan-filter-entries",
+        "4",
+        "--qos-entries",
+        "8",
+        "--fs-entries",
+        "64",
+        "--num-cgs",
+        "16",
+        "--dist-key-size",
+        "24",
+        "--num-ceetm-ch",
+        "1",
+        "--num-opr",
+        "4",
+    ];
+    let (code, stdout, stderr, _) = act(FakeBackend::new, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert_eq!(
+        document(&stdout)["attributes"],
+        serde_json::json!({
+            "options": ["custom_cg", "has_opr", "0x80000000"],
+            "num_queues": 8,
+            "num_tcs": 2,
+            "mac_filter_entries": 16,
+            "vlan_filter_entries": 4,
+            "qos_entries": 8,
+            "fs_entries": 64,
+            "num_cgs": 16,
+            "dist_key_size": null,
+            "num_ceetm_ch": 1,
+            "num_opr": 4,
+        })
+    );
+    snapshot!("create__every_option_json", stdout);
+    let (code, stdout, _, _) = act(FakeBackend::new, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("create__every_option_table", stdout);
+}
+
+#[test]
+fn a_create_without_its_label_is_a_usage_error() {
+    let stderr = usage_error(&["create"]);
+    assert!(stderr.contains("--label"), "{stderr}");
+}
+
+#[test]
+fn a_create_number_out_of_range_or_an_unknown_option_is_a_usage_error() {
+    let stderr = usage_error(&["create", "--label", "wan0", "--num-tcs", "99"]);
+    assert!(stderr.contains("--num-tcs"), "{stderr}");
+    let stderr = usage_error(&[
+        "create",
+        "--label",
+        "wan0",
+        "--options",
+        "single_sender,fast",
+    ]);
+    assert!(stderr.contains("fast"), "{stderr}");
+    let stderr = usage_error(&[
+        "create",
+        "--label",
+        "wan0",
+        "--options",
+        "custom_cg",
+        "--options",
+        "has_opr",
+    ]);
+    assert!(stderr.contains("--options"), "{stderr}");
+}
+
+#[test]
+fn a_destroy_unlists_the_interface() {
+    let (code, stdout, stderr, _) = act(board, "json", &["destroy", "dpni.3"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let destroyed = document(&stdout);
+    assert_eq!(destroyed["kind"], "object_presence");
+    assert_eq!(destroyed["listed"], false);
+    snapshot!("destroy__json", stdout);
+    let (code, stdout, _, _) = act(board, "table", &["destroy", "dpni.3"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("destroy__table", stdout);
+}
+
+#[test]
+fn a_destroy_of_an_absent_interface_is_refused_before_any_act() {
+    let (code, stdout, stderr, kept) = act(board, "json", &["destroy", "dpni.9"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("destroy__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(board, "table", &["destroy", "dpni.9"]);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("destroy__absent_table", stderr);
 }

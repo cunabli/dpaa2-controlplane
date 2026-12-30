@@ -6,8 +6,10 @@ use std::sync::LazyLock;
 
 use clap::Command;
 
+use crate::error::refusal;
+
 /// The catalogue key of the root command.
-const ROOT: &str = "dpaa2ctl";
+pub(crate) const ROOT: &str = "dpaa2ctl";
 
 /// The text of one option or positional: the `-h` line and what `--help` adds.
 #[derive(serde::Deserialize, Debug)]
@@ -15,6 +17,8 @@ const ROOT: &str = "dpaa2ctl";
 struct Text {
     short: String,
     long: Option<String>,
+    #[serde(default)]
+    invalid: BTreeMap<String, String>,
 }
 
 /// The text of one command and of its options, keyed by long name or positional id.
@@ -23,6 +27,8 @@ struct Text {
 struct Entry {
     short: String,
     long: Option<String>,
+    #[serde(default)]
+    invalid: BTreeMap<String, String>,
     #[serde(default)]
     options: BTreeMap<String, Text>,
 }
@@ -78,6 +84,30 @@ fn fill_at(mut command: Command, path: &str) -> Command {
         command = command.mut_subcommand(name, |child| fill_at(child, &child_path));
     }
     command
+}
+
+/// Why a value is refused: the sentence `reason` of the command at `path`, or of its option
+/// `option`, with each `{name}` filled from `slots`. The reason's own name stands in when the
+/// catalogue lacks it; a test holds every refusal to a catalogue sentence.
+pub(crate) fn invalid(
+    path: &str,
+    option: Option<&str>,
+    reason: &str,
+    slots: &[(&str, String)],
+) -> String {
+    let entry = CATALOGUE.get(path);
+    let sentences = match option {
+        None => entry.map(|entry| &entry.invalid),
+        Some(name) => entry
+            .and_then(|entry| entry.options.get(name))
+            .map(|text| &text.invalid),
+    };
+    sentences
+        .and_then(|sentences| sentences.get(reason))
+        .map_or_else(
+            || reason.to_owned(),
+            |sentence| refusal::fill(sentence, slots),
+        )
 }
 
 /// What `--help` prints: the `-h` line, then the paragraphs the catalogue adds.

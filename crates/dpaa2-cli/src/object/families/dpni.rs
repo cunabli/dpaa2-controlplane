@@ -1,18 +1,29 @@
 //! `dpaa2ctl object dpni`: the network interfaces of the board (nested-cli task 5.1;
-//! nested-cli task 5.2).
+//! nested-cli task 5.2), and the verbs that create and destroy them (object-mutations task 2.1).
 
 use std::path::Path;
+use std::sync::LazyLock;
 
+use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::DpniId;
-use dpaa2_api::families::dpni::DpniObservation;
+use dpaa2_api::core::model::{DpniId, DprcId};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpni::{
+    DistKeySize, DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh,
+    NumCgs, NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
+};
+use dpaa2_tools::orchestration::mutation::families::dpni::{
+    CreateOperands, DestroyOperands, NetworkInterfaces,
+};
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, ReadBack, Show};
+use super::super::verbs::{self, Create, Destroy, List, ListArguments, ObjectList, ReadBack, Show};
 use crate::error::report::Failure;
+use crate::help;
 use crate::report::cell::{
-    Connection, Driver, InterfaceName, Label, Link, MacAddress, Maybe, ObjectOptions,
+    Connection, Driver, InterfaceName, Label, Link, MacAddress, Maybe, ObjectOptions, snake_case,
 };
 
 /// The family this module reads.
@@ -31,7 +42,7 @@ impl List for Objects {
 }
 
 #[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
+pub(crate) struct ObjectArguments {
     #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
 }
@@ -48,6 +59,7 @@ crate::report::report! {
         qos_entries: u16,
         fs_entries: u16,
         num_cgs: u16,
+        dist_key_size: Option<u16>,
         num_ceetm_ch: u16,
         num_opr: u16,
     }
@@ -81,6 +93,8 @@ impl Attributes {
             qos_entries: observed.qos_entries.get(),
             fs_entries: observed.fs_entries.get(),
             num_cgs: observed.num_cgs.get(),
+            // The board never reports the key size back, so it is always unknown.
+            dist_key_size: None,
             num_ceetm_ch: observed.num_ceetm_ch.get(),
             num_opr: observed.num_opr.get(),
         }
@@ -88,13 +102,13 @@ impl Attributes {
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = NetworkInterface;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<NetworkInterface, Failure> {
@@ -114,6 +128,149 @@ impl ReadBack for Objects {
         _config: &Path,
     ) -> Result<Option<NetworkInterface>, Failure> {
         NetworkInterface::read(mc, kernel, object, root).map(Some)
+    }
+}
+
+/// The catalogue path of `create`, which holds why a create number is refused.
+const CREATE_PATH: &str = "object dpni create";
+
+/// The raw bits `--options` accepts.
+const ESCAPES: [RawEscape; 2] = [RawEscape::PfdrInPeb, RawEscape::HasReplication];
+
+/// A raw bit as the report prints it.
+fn escape_word(escape: RawEscape) -> String {
+    format!("{:#x}", escape.raw_value())
+}
+
+/// Each word `--options` accepts, as the report prints it: the named flags, then the raw bits.
+static OPTION_WORDS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    DpniOpt::MC_VOCABULARY
+        .into_iter()
+        .map(|flag| snake_case(flag.name()))
+        .chain(ESCAPES.into_iter().map(escape_word))
+        .collect()
+});
+
+/// The mask of the accepted `words`.
+fn option_mask(words: &[String]) -> OptionMask {
+    let mut mask = OptionMask::empty();
+    for flag in DpniOpt::MC_VOCABULARY {
+        if words.contains(&snake_case(flag.name())) {
+            mask = mask.with_flag(flag);
+        }
+    }
+    for escape in ESCAPES {
+        if words.contains(&escape_word(escape)) {
+            mask = mask.with_escape(escape);
+        }
+    }
+    mask
+}
+
+/// The parser of the create number `option`, which takes only what the library's range type
+/// `new` takes; `high` is the type's upper bound. Each refusal is a catalogue sentence.
+fn ranged<T>(
+    option: &'static str,
+    new: fn(u16) -> Result<T, Error>,
+    high: u16,
+) -> impl Fn(&str) -> Result<T, String> + Clone {
+    move |text: &str| {
+        let Ok(number) = text.parse::<u16>() else {
+            return Err(help::invalid(
+                help::ROOT,
+                None,
+                "number",
+                &[("value", text.to_owned())],
+            ));
+        };
+        new(number).map_err(|_| {
+            let slots = [("value", number.to_string()), ("high", high.to_string())];
+            help::invalid(CREATE_PATH, Some(option), "range", &slots)
+        })
+    }
+}
+
+// The arguments of `create`: where the interface goes, its label, and its create attributes,
+// each named as the report names it and left to the firmware when omitted.
+#[derive(clap::Args, Debug)]
+pub(crate) struct CreateArguments {
+    #[arg(long)]
+    label: ConstructName,
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
+    container: Option<Identity>,
+    #[arg(
+        long,
+        value_name = "LIST",
+        action = clap::ArgAction::Set,
+        hide_possible_values = true,
+        value_delimiter = ',',
+        value_parser = PossibleValuesParser::new(OPTION_WORDS.iter().map(String::as_str))
+    )]
+    options: Vec<String>,
+    #[arg(long, value_parser = ranged("num-queues", NumQueues::new, NumQueues::HI))]
+    num_queues: Option<NumQueues>,
+    #[arg(long, value_parser = ranged("num-tcs", NumTcs::new, NumTcs::HI))]
+    num_tcs: Option<NumTcs>,
+    #[arg(long, value_parser = ranged("mac-filter-entries", MacFilterEntries::new, MacFilterEntries::HI))]
+    mac_filter_entries: Option<MacFilterEntries>,
+    #[arg(long, value_parser = ranged("vlan-filter-entries", VlanFilterEntries::new, VlanFilterEntries::HI))]
+    vlan_filter_entries: Option<VlanFilterEntries>,
+    #[arg(long, value_parser = ranged("qos-entries", QosEntries::new, QosEntries::HI))]
+    qos_entries: Option<QosEntries>,
+    #[arg(long, value_parser = ranged("fs-entries", FsEntries::new, FsEntries::HI))]
+    fs_entries: Option<FsEntries>,
+    #[arg(long, value_parser = ranged("num-cgs", NumCgs::new, NumCgs::HI))]
+    num_cgs: Option<NumCgs>,
+    #[arg(long, value_parser = ranged("dist-key-size", DistKeySize::new, DistKeySize::HI))]
+    dist_key_size: Option<DistKeySize>,
+    #[arg(long, value_parser = ranged("num-ceetm-ch", NumCeetmCh::new, NumCeetmCh::HI))]
+    num_ceetm_ch: Option<NumCeetmCh>,
+    #[arg(long, value_parser = ranged("num-opr", NumOpr::new, NumOpr::HI))]
+    num_opr: Option<NumOpr>,
+}
+
+impl Create for Objects {
+    type Arguments = CreateArguments;
+    type Library = NetworkInterfaces;
+
+    // The library sets the placement in the create block (object-mutations design D1).
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands, Failure> {
+        let default = DpniCfg::defaults();
+        Ok(CreateOperands {
+            container: arguments
+                .container
+                .map(|container| DprcId::new(container.object.ordinal())),
+            label: arguments.label.clone(),
+            configuration: DpniCfg {
+                options: option_mask(&arguments.options),
+                num_queues: arguments.num_queues.unwrap_or(default.num_queues),
+                num_tcs: arguments.num_tcs.unwrap_or(default.num_tcs),
+                mac_filter_entries: arguments
+                    .mac_filter_entries
+                    .unwrap_or(default.mac_filter_entries),
+                vlan_filter_entries: arguments
+                    .vlan_filter_entries
+                    .unwrap_or(default.vlan_filter_entries),
+                qos_entries: arguments.qos_entries.unwrap_or(default.qos_entries),
+                fs_entries: arguments.fs_entries.unwrap_or(default.fs_entries),
+                num_cgs: arguments.num_cgs.unwrap_or(default.num_cgs),
+                dist_key_size: arguments.dist_key_size.unwrap_or(default.dist_key_size),
+                num_ceetm_ch: arguments.num_ceetm_ch.unwrap_or(default.num_ceetm_ch),
+                num_opr: arguments.num_opr.unwrap_or(default.num_opr),
+                ..default
+            },
+        })
+    }
+}
+
+impl Destroy for Objects {
+    type Arguments = ObjectArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ObjectArguments) -> Result<DestroyOperands, Failure> {
+        Ok(DestroyOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+        })
     }
 }
 
@@ -170,11 +327,29 @@ mod tests {
 
     use dpaa2_api::contract::fake::FakeBackend;
     use dpaa2_api::core::model::{DpniId, DprcId, MacAddr, ObjectRef, ObservedDpni};
+    use dpaa2_api::families::dpni::RAW_ESCAPE_VARIANTS;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
     use super::super::super::identity::Identity;
     use super::super::super::verbs::ReadBack;
-    use super::{FAMILY, Objects};
+    use super::{ESCAPES, FAMILY, OPTION_WORDS, Objects, option_mask};
+    use crate::report::Value;
+    use crate::report::cell::ObjectOptions;
+
+    // `--options` accepts every raw bit the library carries.
+    #[test]
+    fn every_raw_bit_of_the_library_is_accepted() {
+        assert_eq!(ESCAPES.len(), RAW_ESCAPE_VARIANTS.len());
+    }
+
+    // Each word `--options` accepts names one option, which the report prints as that word.
+    #[test]
+    fn every_accepted_option_word_prints_back_as_itself() {
+        for word in OPTION_WORDS.iter() {
+            let mask = option_mask(std::slice::from_ref(word));
+            assert_eq!(ObjectOptions::dpni(&mask).cell(), *word);
+        }
+    }
 
     // The read of an unchanged board, taken twice, is the same report.
     #[test]

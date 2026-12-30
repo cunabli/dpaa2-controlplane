@@ -7,6 +7,7 @@ use dpaa2_api::core::family::{ALL_FAMILIES, Family};
 use dpaa2_api::core::model::ObjectRef;
 use serde::ser::{SerializeStruct, Serializer};
 
+use crate::help;
 use crate::report::Value;
 
 /// One object, or one interface of a multi-port object.
@@ -35,7 +36,7 @@ impl Identity {
 
     /// Reads `text` as `family.N` or `family.N.I`, or says in plain words why it cannot.
     fn parse(text: &str) -> Result<Self, String> {
-        let form = "an object is written family.N, such as dprc.1";
+        let form = || invalid("form", &[]);
         let mut parts = text.split('.');
         let name = parts.next().unwrap_or_default();
         let number = |part: Option<&str>| {
@@ -44,17 +45,17 @@ impl Identity {
         };
         let (Some(ordinal), interface, None) = (number(parts.next()), parts.next(), parts.next())
         else {
-            return Err(form.to_owned());
+            return Err(form());
         };
         let interface = match interface {
             None => None,
-            Some(part) => Some(number(Some(part)).ok_or_else(|| form.to_owned())?),
+            Some(part) => Some(number(Some(part)).ok_or_else(form)?),
         };
         let Some(family) = ALL_FAMILIES
             .into_iter()
             .find(|family| family.as_str() == name)
         else {
-            return Err(format!("{name} is not an object family; {form}"));
+            return Err(invalid("family", &[("name", name.to_owned())]));
         };
         Ok(Self {
             object: ObjectRef::new(family, ordinal),
@@ -70,15 +71,17 @@ pub(crate) fn of(family: Family) -> impl Fn(&str) -> Result<Identity, String> + 
         let identity = Identity::parse(text)?;
         let own = identity.object.family();
         if own != family {
-            return Err(format!(
-                "{} is a {own}; it must be a {family}, written {family}.N",
-                identity.object
+            return Err(invalid(
+                "other_family",
+                &[
+                    ("object", identity.object.to_string()),
+                    ("own", own.to_string()),
+                    ("family", family.to_string()),
+                ],
             ));
         }
         if identity.interface.is_some() {
-            return Err(format!(
-                "a {family} has no interfaces; it is written {family}.N"
-            ));
+            return Err(invalid("no_interfaces", &[("family", family.to_string())]));
         }
         Ok(identity)
     }
@@ -89,11 +92,14 @@ pub(crate) fn of(family: Family) -> impl Fn(&str) -> Result<Identity, String> + 
 pub(crate) fn any(text: &str) -> Result<Identity, String> {
     let identity = Identity::parse(text)?;
     if identity.interface.is_some() {
-        return Err(format!(
-            "{text} names an interface; an object is written family.N"
-        ));
+        return Err(invalid("interface", &[("value", text.to_owned())]));
     }
     Ok(identity)
+}
+
+/// Why an identity is refused: the object commands' catalogue sentence `reason`.
+fn invalid(reason: &str, slots: &[(&str, String)]) -> String {
+    help::invalid("object", None, reason, slots)
 }
 
 impl fmt::Display for Identity {

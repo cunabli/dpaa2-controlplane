@@ -1,0 +1,148 @@
+---
+source: crates/dpaa2-cli/tests/cli/help.rs
+expression: text
+---
+Create an interface and show it as the board reports it
+
+Without --container, the interface is created in the root container
+and left unplugged. With --container, it is created plugged in that
+container, and the board reports no attributes of an interface
+outside the root.
+
+Usage: dpaa2ctl object dpni create [OPTIONS] --label <LABEL>
+
+Options:
+      --config <CONFIG>
+          Read the intent from this file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --label <LABEL>
+          The label the new interface carries
+
+      --container <CONTAINER>
+          The container to hold it, written dprc.N; root if omitted
+
+      --root <ROOT>
+          Act within this root container
+          
+          [default: dprc.1]
+
+      --backend <BACKEND>
+          Choose how commands reach the Management Complex
+          
+          With auto, each family takes the backend this build of the tool
+          assigns to it: the Management Complex portal or restool. With
+          restool, every family goes through restool and the portal is
+          never opened. mc backend shows the backend each family takes.
+          
+          [default: auto]
+          [possible values: auto, restool]
+
+      --options <LIST>
+          The options of the interface, as a comma-separated list
+          
+          Each option is written as the show report prints it. None when omitted.
+          
+            single_sender      0x100       One sender for all traffic classes
+            custom_cg          0x200       --num-cgs sets the congestion groups
+            has_key_masking    0x10        Masked matches in the lookup tables
+            has_opr            0x40        Order restoration is supported
+            opr_per_tc         0x80        Order records are shared per class
+            tx_frm_release     0x1         Sent frames are freed, not confirmed
+            has_policing       0x4         Policers for each traffic class
+            shared_congestion  0x8         One congestion group for all classes
+            no_mac_filter      0x2         Only the primary MAC is accepted
+            stashing_dis       0x2000      Frame data stashing is off
+            0x80000000         0x80000000  Raw bit, kept as given
+            0x4000             0x4000      Raw bit, cleared by the firmware
+
+      --format <FORMAT>
+          Choose the form of the output
+          
+          Table prints text for a person to read. Json prints one JSON
+          document for a program to read.
+          
+          [default: table]
+          [possible values: table, json]
+
+      --num-queues <NUM_QUEUES>
+          The number of queues of each traffic class
+          
+          The firmware chooses when omitted.
+
+      --color <COLOR>
+          Choose when to color the output
+          
+          With auto, output is colored only on a terminal that declares
+          color support. Always colors even into a pipe or a file. Never
+          does not color.
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+      --num-tcs <NUM_TCS>
+          The number of traffic classes
+          
+          The firmware chooses when omitted.
+
+      --mac-filter-entries <MAC_FILTER_ENTRIES>
+          The number of entries of the MAC address filter
+          
+          The firmware chooses when omitted.
+
+  -v, --verbose...
+          Print more diagnostics on stderr; repeat for more
+          
+          Once prints progress, twice adds debugging detail, and three
+          times adds each exchange with the Management Complex.
+
+  -q, --quiet
+          Print only errors on stderr
+
+      --vlan-filter-entries <VLAN_FILTER_ENTRIES>
+          The number of entries of the VLAN filter
+          
+          The firmware chooses when omitted.
+
+      --explain <CODE>
+          Explain an error code, such as E0001, and exit
+          
+          Give it without a command; it needs no board.
+
+      --qos-entries <QOS_ENTRIES>
+          The number of entries of the quality of service table
+          
+          The firmware chooses when omitted.
+
+      --fs-entries <FS_ENTRIES>
+          The number of entries of the flow steering table
+          
+          The firmware chooses when omitted.
+
+      --trace <FILE>
+          Write each exchange with the Management Complex to FILE
+
+      --num-cgs <NUM_CGS>
+          The number of congestion groups
+          
+          The firmware chooses when omitted.
+
+      --dist-key-size <DIST_KEY_SIZE>
+          The size of the key that spreads traffic across queues
+          
+          The firmware chooses when omitted. The board does not report it
+          back, so the answer shows it as unknown.
+
+      --num-ceetm-ch <NUM_CEETM_CH>
+          The number of transmit scheduling channels
+          
+          The firmware chooses when omitted.
+
+      --num-opr <NUM_OPR>
+          The number of order restoration points
+          
+          The firmware chooses when omitted.
+
+  -h, --help
+          Print help (see a summary with '-h')

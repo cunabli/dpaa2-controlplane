@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+id: dpni.3
+listed: no

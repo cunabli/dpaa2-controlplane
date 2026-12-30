@@ -516,7 +516,7 @@ pub fn detailed(code: Code, failure: &impl Detailed) -> Option<(String, Option<S
 
 /// `template` with each `{name}` replaced by its value in `slots`; an unknown slot stays as
 /// written.
-fn fill(template: &str, slots: &[(&str, String)]) -> String {
+pub(crate) fn fill(template: &str, slots: &[(&str, String)]) -> String {
     let mut out = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('{') {

@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "object_presence",
+  "schema_version": 1,
+  "family": "dpni",
+  "id": "dpni.3",
+  "listed": false
+}

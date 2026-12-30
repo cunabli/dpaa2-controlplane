@@ -1,0 +1,25 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+id: dpni.1
+container: dprc.1
+label: wan0
+mac: unknown
+connection: disconnected
+peer: -
+link: down
+driver: -
+interface: -
+attributes:
+  options: -
+  num_queues: 0
+  num_tcs: 0
+  mac_filter_entries: 16
+  vlan_filter_entries: 0
+  qos_entries: 0
+  fs_entries: 64
+  num_cgs: 1
+  dist_key_size: unknown
+  num_ceetm_ch: 1
+  num_opr: 0

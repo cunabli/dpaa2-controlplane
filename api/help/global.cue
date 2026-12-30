@@ -3,6 +3,7 @@ package help
 
 dpaa2ctl: {
 	short: "Configure the DPAA2 data plane of the NXP LX2160"
+	invalid: number: "{value} is not a number"
 	long: """
 		Declare the board's network objects in one intent file. The intent
 		commands bring the board to it; the object and mc commands read what
@@ -46,6 +47,7 @@ dpaa2ctl: {
 		explain: {
 			short: "Explain an error code, such as E0001, and exit"
 			long:  "Give it without a command; it needs no board."
+			invalid: unknown: "the error catalogue has no code {code}"
 		}
 		trace: short: "Write each exchange with the Management Complex to FILE"
 	}

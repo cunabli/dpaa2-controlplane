@@ -24,6 +24,14 @@ _families: {
 
 object: {
 	short: "Act on one Management Complex object directly"
+	// Why an object identity is refused, for every object command.
+	invalid: {
+		form:          "an object is written family.N, such as dprc.1"
+		family:        "{name} is not an object family; an object is written family.N, such as dprc.1"
+		other_family:  "{object} is a {own}; it must be a {family}, written {family}.N"
+		no_interfaces: "a {family} has no interfaces; it is written {family}.N"
+		interface:     "{value} names an interface; an object is written family.N"
+	}
 	long: """
 		These commands act on the board directly, outside the declared
 		intent; a later intent apply may undo them or meet state it cannot
@@ -123,4 +131,98 @@ for name, family in _families {
 	short: "Take a container from its driver"
 	long:  "A container bound to VFIO also loses its driver override."
 	options: object: short: "The container to unbind, written dprc.N"
+}
+
+"object dpni": short: "Read and change the network interfaces of the board"
+// Why a create number is refused; 0 is always taken.
+_outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
+
+"object dpni create": {
+	short: "Create an interface and show it as the board reports it"
+	long: """
+		Without --container, the interface is created in the root container
+		and left unplugged. With --container, it is created plugged in that
+		container, and the board reports no attributes of an interface
+		outside the root.
+		"""
+	options: {
+		label: short:     "The label the new interface carries"
+		container: short: "The container to hold it, written dprc.N; root if omitted"
+		options: {
+			short: "The options of the interface, as a comma-separated list"
+			long: """
+				Each option is written as the show report prints it. None when omitted.
+
+				  single_sender      0x100       One sender for all traffic classes
+				  custom_cg          0x200       --num-cgs sets the congestion groups
+				  has_key_masking    0x10        Masked matches in the lookup tables
+				  has_opr            0x40        Order restoration is supported
+				  opr_per_tc         0x80        Order records are shared per class
+				  tx_frm_release     0x1         Sent frames are freed, not confirmed
+				  has_policing       0x4         Policers for each traffic class
+				  shared_congestion  0x8         One congestion group for all classes
+				  no_mac_filter      0x2         Only the primary MAC is accepted
+				  stashing_dis       0x2000      Frame data stashing is off
+				  0x80000000         0x80000000  Raw bit, kept as given
+				  0x4000             0x4000      Raw bit, cleared by the firmware
+				"""
+		}
+		"num-queues": {
+			short: "The number of queues of each traffic class"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"num-tcs": {
+			short: "The number of traffic classes"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"mac-filter-entries": {
+			short: "The number of entries of the MAC address filter"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"vlan-filter-entries": {
+			short: "The number of entries of the VLAN filter"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"qos-entries": {
+			short: "The number of entries of the quality of service table"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"fs-entries": {
+			short: "The number of entries of the flow steering table"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"num-cgs": {
+			short: "The number of congestion groups"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"dist-key-size": {
+			short: "The size of the key that spreads traffic across queues"
+			long: """
+				The firmware chooses when omitted. The board does not report it
+				back, so the answer shows it as unknown.
+				"""
+			invalid: range: _outside
+		}
+		"num-ceetm-ch": {
+			short: "The number of transmit scheduling channels"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+		"num-opr": {
+			short: "The number of order restoration points"
+			long:  "The firmware chooses when omitted."
+			invalid: range: _outside
+		}
+	}
+}
+"object dpni destroy": {
+	short: "Destroy an interface and say whether it is still listed"
+	options: object: short: "The network interface to destroy, written dpni.N"
 }

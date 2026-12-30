@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process;
 
 use clap::ColorChoice;
+use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
+use dpaa2_mc::restool::dpni_opt_bit;
 use serde_json::Value;
 
 /// The root command, built and rendered at a fixed width without color.
@@ -486,4 +488,154 @@ struct Plain;
             "planted.rs:22: doc",
         ]
     );
+}
+
+// The table in the help of `object dpni create --options` lists each word the parser takes, in
+// its order, with the bit the word sets (object-mutations task 2.1).
+#[test]
+fn the_dpni_option_table_names_each_accepted_word_and_its_bit() {
+    let root = root();
+    let create = ["object", "dpni", "create"]
+        .into_iter()
+        .try_fold(&root, |command, name| command.find_subcommand(name))
+        .unwrap();
+    let options = create
+        .get_arguments()
+        .find(|argument| argument.get_long() == Some("options"))
+        .unwrap();
+    let words = options
+        .get_possible_values()
+        .into_iter()
+        .map(|value| value.get_name().to_owned());
+    let escapes = [RawEscape::PfdrInPeb, RawEscape::HasReplication];
+    assert_eq!(escapes.len(), RAW_ESCAPE_VARIANTS.len());
+    let bits = DpniOpt::MC_VOCABULARY
+        .into_iter()
+        .map(dpni_opt_bit)
+        .chain(escapes.map(RawEscape::raw_value))
+        .map(|bit| format!("{bit:#x}"));
+    let expected: Vec<(String, String)> = words.zip(bits).collect();
+    let long = catalogue()["object dpni create"]["options"]["options"]["long"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rows: Vec<(String, String)> = long
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .map(|line| {
+            let mut columns = line.split_whitespace().map(str::to_owned);
+            (columns.next().unwrap(), columns.next().unwrap())
+        })
+        .collect();
+    assert_eq!(expected.len(), DpniOpt::MC_VOCABULARY.len() + escapes.len());
+    assert_eq!(rows, expected);
+}
+
+/// Every `invalid` sentence of the catalogue, of commands and of options.
+fn invalid_sentences(catalogue: &Value) -> Vec<String> {
+    let mut sentences = Vec::new();
+    for entry in catalogue.as_object().unwrap().values() {
+        let options = entry["options"]
+            .as_object()
+            .into_iter()
+            .flat_map(|map| map.values());
+        for text in std::iter::once(entry).chain(options) {
+            for sentence in text["invalid"]
+                .as_object()
+                .into_iter()
+                .flat_map(|map| map.values())
+            {
+                sentences.push(sentence.as_str().unwrap().to_owned());
+            }
+        }
+    }
+    sentences
+}
+
+/// Whether `text` is `template` with each `{name}` filled by some words.
+fn fills(template: &str, text: &str) -> bool {
+    let mut pieces = Vec::new();
+    let mut rest = template;
+    while let (Some(open), Some(close)) = (rest.find('{'), rest.find('}')) {
+        pieces.push(&rest[..open]);
+        rest = &rest[close + 1..];
+    }
+    pieces.push(rest);
+    let [first, ref middle @ .., last] = pieces[..] else {
+        return template == text;
+    };
+    let Some(mut text) = text.strip_prefix(first) else {
+        return false;
+    };
+    for piece in middle {
+        let Some(place) = text.find(piece) else {
+            return false;
+        };
+        text = &text[place + piece.len()..];
+    }
+    text.ends_with(last)
+}
+
+/// The arguments whose refusal is clap's own: its number parsers.
+const REASONS_OUTSIDE_THE_CATALOGUE: [&str; 2] = ["deadline", "timeout"];
+
+/// Each refusal of a probe value by a parser below `command` that is not a catalogue sentence.
+fn foreign_reasons(command: &clap::Command, sentences: &[String], out: &mut Vec<String>) {
+    let probes = [
+        "x", "99999", "dpni", "bogus.1", "dpmac.1", "dpni.1.2", "dprc.1.2",
+    ];
+    for argument in command.get_arguments() {
+        let name = argument.get_id().as_str();
+        if !argument.get_action().takes_values() || REASONS_OUTSIDE_THE_CATALOGUE.contains(&name) {
+            continue;
+        }
+        // A one-option command with the argument's own parser parses each probe alone.
+        let probe_command = clap::Command::new("probe").arg(
+            clap::Arg::new("probe")
+                .long("probe")
+                .value_parser(argument.get_value_parser().clone()),
+        );
+        for probe in probes {
+            let parsed = probe_command
+                .clone()
+                .try_get_matches_from(["probe", "--probe", probe]);
+            let Err(error) = parsed else { continue };
+            if error.kind() != clap::error::ErrorKind::ValueValidation {
+                continue;
+            }
+            let reason = std::error::Error::source(&error).map(ToString::to_string);
+            let reason = reason.unwrap_or_default();
+            if !sentences.iter().any(|sentence| fills(sentence, &reason)) {
+                out.push(format!("`{}` {name} {probe}: {reason}", command.get_name()));
+            }
+        }
+    }
+    for child in command.get_subcommands() {
+        foreign_reasons(child, sentences, out);
+    }
+}
+
+// Why a value parser refuses a value is a sentence of the help catalogue, never text written in
+// the code (object-mutations task 2.1).
+#[test]
+fn every_value_refusal_is_a_catalogue_sentence() {
+    let sentences = invalid_sentences(&catalogue());
+    let mut foreign = Vec::new();
+    foreign_reasons(&root(), &sentences, &mut foreign);
+    assert!(foreign.is_empty(), "{foreign:#?}");
+}
+
+#[test]
+fn a_filled_sentence_matches_its_template_and_nothing_else_does() {
+    let template = "{value} is outside 1 to {high}; 0 leaves it to the firmware";
+    assert!(fills(
+        template,
+        "99 is outside 1 to 16; 0 leaves it to the firmware"
+    ));
+    assert!(!fills(
+        template,
+        "num_tcs 99 outside the verified create envelope 1..=16"
+    ));
+    assert!(fills("a plain reason", "a plain reason"));
+    assert!(!fills("a plain reason", "a plain reason, and more"));
 }

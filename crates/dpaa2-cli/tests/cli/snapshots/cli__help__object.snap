@@ -12,7 +12,7 @@ Usage: dpaa2ctl object [OPTIONS] <COMMAND>
 
 Commands:
   dprc    Read and change the containers of the board
-  dpni    Read the network interfaces of the board
+  dpni    Read and change the network interfaces of the board
   dpmac   Read the MAC ports of the board
   dpbp    Read the buffer pools of the board
   dpio    Read the I/O portals of the board

@@ -8,7 +8,7 @@
 
 ## 2. Network interfaces
 
-- [ ] 2.1 Add `object dpni create` and `destroy`, with one option per configuration attribute and library defaults only
+- [x] 2.1 Add `object dpni create` and `destroy`, with one option per configuration attribute and library defaults only
 - [ ] 2.2 Add `object dpni connect` and `disconnect`, with refusals mapped to their error codes (design D6)
 - [ ] 2.3 Add `object dpni config` (label, mac) and `bind`, `unbind`
 

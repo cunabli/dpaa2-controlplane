@@ -27,6 +27,7 @@ expression: stdout
     "qos_entries": 0,
     "fs_entries": 64,
     "num_cgs": 1,
+    "dist_key_size": null,
     "num_ceetm_ch": 1,
     "num_opr": 0
   }

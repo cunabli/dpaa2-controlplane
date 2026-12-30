@@ -2,14 +2,16 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the network interfaces of the board
+Read and change the network interfaces of the board
 
 Usage: dpaa2ctl object dpni [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the network interfaces a container holds
-  show  Show one network interface as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list     List the network interfaces a container holds
+  show     Show one network interface as the board reports it
+  create   Create an interface and show it as the board reports it
+  destroy  Destroy an interface and say whether it is still listed
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

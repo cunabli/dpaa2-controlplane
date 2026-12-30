@@ -167,11 +167,14 @@ pub fn ceiling_of(family: Family, pools: &BTreeMap<String, i64>) -> Ceiling {
     }
 }
 
-// Each named MC 10.39 flag's wire bit, from `restool/mc_v10/fsl_dpni.h` (lines ~75-142).
-// Adapter policy stays in the southbound, not on the domain surface (ADR-0018); the
-// wildcard-free match forces a new `DpniOpt` variant to state its bit before it compiles.
-// The four unnamed header flags (0x20/0x400/0x800/0x1000) have no variant by design.
-pub(crate) const fn dpni_opt_bit(opt: DpniOpt) -> u32 {
+/// The wire bit of the named MC 10.39 flag `opt`, from `restool/mc_v10/fsl_dpni.h`
+/// (lines ~75-142).
+///
+/// Adapter policy stays in the southbound, not on the domain surface (ADR-0018); the
+/// wildcard-free match forces a new `DpniOpt` variant to state its bit before it compiles.
+/// The four unnamed header flags (0x20/0x400/0x800/0x1000) have no variant by design.
+#[must_use]
+pub const fn dpni_opt_bit(opt: DpniOpt) -> u32 {
     match opt {
         DpniOpt::TxFrmRelease => 0x0001,
         DpniOpt::NoMacFilter => 0x0002,

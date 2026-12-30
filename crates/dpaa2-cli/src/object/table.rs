@@ -94,7 +94,7 @@ pub(super) use families as family_table;
 families! {
     product
     dprc: [list, show, create, destroy, assign, unassign, config, bind, unbind],
-    dpni: [list, show],
+    dpni: [list, show, create, destroy],
     dpmac: [list, show],
     dpbp: [list, show],
     dpio: [list, show],

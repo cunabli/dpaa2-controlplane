@@ -7,6 +7,7 @@ use clap::builder::Styles;
 use clap::{ArgAction, Args, Parser, ValueEnum};
 
 use crate::error::catalogue::{self, Entry};
+use crate::help;
 use crate::report::Format;
 use crate::report::color::ColorChoice;
 use crate::{intent, mc, object, systemd};
@@ -77,8 +78,9 @@ pub(crate) struct GlobalOptions {
         long,
         value_name = "CODE",
         global = true,
-        value_parser = |code: &str| catalogue::lookup(code)
-            .ok_or_else(|| format!("the error catalogue has no code {code}"))
+        value_parser = |code: &str| catalogue::lookup(code).ok_or_else(|| {
+            help::invalid(help::ROOT, Some("explain"), "unknown", &[("code", code.to_owned())])
+        })
     )]
     pub(crate) explain: Option<&'static Entry>,
 

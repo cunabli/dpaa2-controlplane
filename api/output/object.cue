@@ -73,6 +73,7 @@ package output
 		qos_entries:         int & >=0
 		fs_entries:          int & >=0
 		num_cgs:             int & >=0
+		dist_key_size:       null
 		num_ceetm_ch:        int & >=0
 		num_opr:             int & >=0
 	} | null
