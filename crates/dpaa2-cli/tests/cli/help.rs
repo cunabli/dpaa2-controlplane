@@ -52,6 +52,24 @@ fn every_command_has_a_help_snapshot() {
     }
 }
 
+// The object commands warn that they act outside the declared intent
+// (object-mutations task 1.2).
+#[test]
+fn the_object_help_warns_that_it_acts_outside_the_intent() {
+    let (_, page) = all_pages()
+        .into_iter()
+        .find(|(path, _)| path == "object")
+        .unwrap();
+    let words = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains(
+            "These commands act on the board directly, outside the declared intent; a later \
+             intent apply may undo them or meet state it cannot converge from."
+        ),
+        "{page}"
+    );
+}
+
 #[test]
 fn help_carries_no_process_references() {
     let text: String = all_pages().into_iter().map(|(_, page)| page).collect();

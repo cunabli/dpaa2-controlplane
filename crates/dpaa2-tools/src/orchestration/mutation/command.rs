@@ -6,7 +6,9 @@
 
 use dpaa2_api::contract::{ActError, McControl};
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 
 use super::verdict::{Expectation, Reading, Verdict, judge};
 
@@ -111,14 +113,84 @@ impl<M: McControl + ?Sized> Reader for Listing<'_, M> {
     }
 }
 
+/// The container that holds `object`, `None` for the root, and the board's row of it: the root's
+/// listing first, then each child's; `None` when no container holds it.
+///
+/// # Errors
+/// A listing could not be read.
+pub fn holding<M: McControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+) -> Result<Option<(Option<DprcId>, ObservedPoolObject)>, Error> {
+    let find = |rows: Vec<ObservedPoolObject>| rows.into_iter().find(|row| row.object == object);
+    if let Some(row) = find(mc.observe_objects(None)?) {
+        return Ok(Some((None, row)));
+    }
+    for child in mc.observe_containers()?.into_keys() {
+        if let Some(row) = find(mc.observe_objects(Some(child))?) {
+            return Ok(Some((Some(child), row)));
+        }
+    }
+    Ok(None)
+}
+
+/// The objects of one family a container lists, in listing order: the read the library ships
+/// for a create, whose object has no number before it (object-mutations design D2).
+pub struct ContainerListing<'a, M: ?Sized> {
+    mc: &'a M,
+    container: Option<DprcId>,
+    family: Family,
+}
+
+impl<'a, M: McControl + ?Sized> ContainerListing<'a, M> {
+    /// Reads the objects of `family` that `container`, the root when `None`, lists.
+    #[must_use]
+    pub fn new(mc: &'a M, container: Option<DprcId>, family: Family) -> Self {
+        Self {
+            mc,
+            container,
+            family,
+        }
+    }
+
+    fn listed(&self) -> Result<Vec<ObjectRef>, Error> {
+        Ok(self
+            .mc
+            .observe_objects(self.container)?
+            .into_iter()
+            .map(|row| row.object)
+            .filter(|object| object.family() == self.family)
+            .collect())
+    }
+}
+
+impl<M: McControl + ?Sized> Reader for ContainerListing<'_, M> {
+    type Value = Vec<ObjectRef>;
+    type Error = Error;
+
+    fn read_before(&self) -> Result<Reading<Vec<ObjectRef>>, Error> {
+        self.listed().map(Reading::Held)
+    }
+
+    // A created object the list does not hold reads missing, so an accepted create is
+    // contradicted; with no created object the list is compared as it stands.
+    fn read_after(&self, created: Option<ObjectRef>) -> Result<Reading<Vec<ObjectRef>>, Error> {
+        let listed = self.listed()?;
+        Ok(match created {
+            Some(created) if !listed.contains(&created) => Reading::Missing,
+            _ => Reading::Held(listed),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
 
     use dpaa2_api::contract::Acting;
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::core::family::Family;
-    use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+    use dpaa2_api::families::dprc::Options;
+    use dpaa2_api::families::pool_lifecycle::RawLabel;
 
     use super::*;
 
@@ -371,5 +443,76 @@ mod tests {
         };
         assert_eq!(after, Reading::Held(()));
         assert!(error.act.is_some());
+    }
+
+    #[test]
+    fn holding_finds_the_root_first_then_each_child() {
+        let fake = FakeBackend::new();
+        let child = fake
+            .dprc_create(DprcId::ROOT, Options::DEFAULT, &"neta".into())
+            .expect("the child is created");
+        let fake = fake
+            .with_pool_object(DprcId::ROOT, pool_object(3))
+            .with_pool_object(child, pool_object(4));
+        let holder = |ordinal| {
+            holding(&fake, ObjectRef::new(Family::Dpbp, ordinal))
+                .expect("the listings are read")
+                .map(|(holder, row)| (holder, row.object.ordinal()))
+        };
+        assert_eq!(holder(3), Some((None, 3)));
+        assert_eq!(holder(4), Some((Some(child), 4)));
+        assert_eq!(holder(5), None);
+    }
+
+    #[test]
+    fn a_container_listing_reads_one_family_in_listing_order() {
+        let fake = FakeBackend::new()
+            .with_pool_object(DprcId::ROOT, pool_object(5))
+            .with_pool_object(DprcId::ROOT, pool_object(2));
+        let listing = ContainerListing::new(&fake, None, Family::Dpbp);
+        let listed = vec![
+            ObjectRef::new(Family::Dpbp, 5),
+            ObjectRef::new(Family::Dpbp, 2),
+        ];
+        assert_eq!(
+            listing.read_before().expect("read"),
+            Reading::Held(listed.clone())
+        );
+        assert_eq!(
+            listing.read_after(None).expect("read"),
+            Reading::Held(listed.clone())
+        );
+        assert_eq!(
+            listing
+                .read_after(Some(ObjectRef::new(Family::Dpbp, 2)))
+                .expect("read"),
+            Reading::Held(listed)
+        );
+        assert_eq!(
+            listing
+                .read_after(Some(ObjectRef::new(Family::Dpbp, 9)))
+                .expect("read"),
+            Reading::Missing
+        );
+    }
+
+    #[test]
+    fn a_pool_create_read_through_a_container_listing_is_done() {
+        let fake = FakeBackend::new();
+        let acting = Acting::new(&fake);
+        let verdict = Observed::read(ContainerListing::new(&fake, None, Family::Dpbp))
+            .expect("the listing is read")
+            .issue(Expectation::ShowsHeld, || {
+                acting
+                    .dpbp_create(None, &dpaa2_api::core::types::ConstructName::from("spare"))
+                    .map(Some)
+            });
+        let Verdict::Done {
+            after: Reading::Held(listed),
+        } = verdict
+        else {
+            panic!("expected done, got {verdict:?}");
+        };
+        assert_eq!(listed.len(), 1);
     }
 }

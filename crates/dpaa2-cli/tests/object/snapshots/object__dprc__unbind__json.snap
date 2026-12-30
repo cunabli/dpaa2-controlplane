@@ -1,0 +1,41 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "dprc",
+  "schema_version": 1,
+  "family": "dprc",
+  "id": "dprc.2",
+  "label": "neta",
+  "state": "populated",
+  "locked": null,
+  "driver": null,
+  "driver_override": null,
+  "options": {
+    "spawn": false,
+    "alloc": true,
+    "obj_create": true,
+    "topology_changes": false
+  },
+  "objects": [
+    {
+      "family": "dpni",
+      "id": "dpni.4",
+      "label": "lan0",
+      "plugged": true
+    },
+    {
+      "family": "dpbp",
+      "id": "dpbp.5",
+      "label": null,
+      "plugged": false
+    },
+    {
+      "family": "dpio",
+      "id": "dpio.9",
+      "label": null,
+      "plugged": true
+    }
+  ]
+}

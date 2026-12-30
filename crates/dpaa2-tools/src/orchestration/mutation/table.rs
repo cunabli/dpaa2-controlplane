@@ -24,7 +24,7 @@ macro_rules! families {
 }
 
 families! {
-    Dprc: [],
+    Dprc as super::families::dprc::Containers: [Create, Destroy, Assign, Unassign, Config, Bind, Unbind],
     Dpni: [],
     Dpmac: [],
     Dpbp: [],

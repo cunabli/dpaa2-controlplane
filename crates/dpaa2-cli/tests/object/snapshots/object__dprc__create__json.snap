@@ -1,0 +1,22 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "dprc",
+  "schema_version": 1,
+  "family": "dprc",
+  "id": "dprc.2",
+  "label": "netb",
+  "state": "created",
+  "locked": null,
+  "driver": null,
+  "driver_override": null,
+  "options": {
+    "spawn": true,
+    "alloc": true,
+    "obj_create": true,
+    "topology_changes": false
+  },
+  "objects": []
+}

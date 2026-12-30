@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{List, ListArguments, ObjectList, PoolObject, Show};
+use super::super::verbs::{List, ListArguments, ObjectList, PoolObject, ReadBack, Show};
 use crate::error::report::Failure;
 
 /// The family this module reads.
@@ -43,5 +43,20 @@ impl Show for Objects {
         config: &Path,
     ) -> Result<PoolObject, Failure> {
         PoolObject::read(mc, arguments.object, root, config)
+    }
+}
+
+impl ReadBack for Objects {
+    const FAMILY: Family = FAMILY;
+    type Report = PoolObject;
+
+    fn read_back<M: McControl + WireRead, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        object: Identity,
+        root: &str,
+        config: &Path,
+    ) -> Result<Option<PoolObject>, Failure> {
+        PoolObject::read(mc, object, root, config).map(Some)
     }
 }

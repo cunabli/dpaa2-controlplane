@@ -1,5 +1,6 @@
 //! The board's device: every command that needs the board is refused before any act when the
-//! root container's device does not open (nested-cli task 5.5.1).
+//! root container's device does not open (nested-cli task 5.5.1), the verbs that change it
+//! included (object-mutations task 1.2).
 
 use dpaa2_cli::board::SystemBoard;
 use dpaa2_cli::error::exit::Exit;
@@ -28,6 +29,21 @@ fn leaves() -> Vec<String> {
         .collect()
 }
 
+/// The words an object verb takes after its path, so the command line parses.
+fn operands(family: &str, verb: &str) -> Vec<String> {
+    let object = format!("{family}.1");
+    let words: &[&str] = match verb {
+        "create" => &["--label", "spare"],
+        "assign" => &[&object, "--plugged", "true"],
+        "unassign" => &[&object, "--from", "dprc.2"],
+        "config" => &[&object, "--label", "spare"],
+        "bind" => &[&object, "--driver", "kernel"],
+        "list" => &[],
+        _ => &[&object],
+    };
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
 #[test]
 fn a_board_command_is_refused_when_the_device_does_not_open() {
     let leaves = leaves();
@@ -48,11 +64,11 @@ fn a_board_command_is_refused_when_the_device_does_not_open() {
             let mut arguments = vec!["dpaa2ctl", "--format", "json", "--backend", backend];
             arguments.extend(["--root", ROOT, "--config", &config]);
             arguments.extend(leaf.split(' '));
-            let object;
-            if let ["object", family, "show"] = leaf.split(' ').collect::<Vec<_>>()[..] {
-                object = format!("{family}.1");
-                arguments.push(&object);
-            }
+            let operands = match leaf.split(' ').collect::<Vec<_>>()[..] {
+                ["object", family, verb] => operands(family, verb),
+                _ => Vec::new(),
+            };
+            arguments.extend(operands.iter().map(String::as_str));
             if leaf.starts_with("systemd ") {
                 arguments.extend(["--link-dir", &links]);
             }

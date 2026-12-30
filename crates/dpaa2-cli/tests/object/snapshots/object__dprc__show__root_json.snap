@@ -9,6 +9,9 @@ expression: stdout
   "id": "dprc.1",
   "label": null,
   "state": null,
+  "locked": null,
+  "driver": null,
+  "driver_override": null,
   "options": {
     "spawn": null,
     "alloc": null,

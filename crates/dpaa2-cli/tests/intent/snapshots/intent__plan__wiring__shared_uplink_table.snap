@@ -23,7 +23,7 @@ ceilings: 3
   dpcon        2  unknown
 containers: 1
   CONTAINER  TENANT  ACTION  CLASS  BOUND  DRIVER
-  dprc.2     vpp     -       -      no     -
+  dprc.2     vpp     -       -      yes    vfio-fsl-mc
 prune: none
 objects: 17
   kernel in dprc.1

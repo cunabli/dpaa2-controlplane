@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dpni.3
+container: dprc.2
+label: -
+mac: unknown
+connection: disconnected
+peer: -
+link: down
+driver: -
+interface: -
+attributes: unknown

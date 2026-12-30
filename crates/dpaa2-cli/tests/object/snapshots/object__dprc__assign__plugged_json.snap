@@ -1,0 +1,14 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "pool_object",
+  "schema_version": 1,
+  "family": "dpbp",
+  "id": "dpbp.5",
+  "container": "dprc.2",
+  "label": null,
+  "plugged": true,
+  "custody": null
+}

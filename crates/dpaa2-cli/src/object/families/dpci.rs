@@ -10,7 +10,7 @@ use dpaa2_api::families::dpci::DpciPeer;
 use dpaa2_api::families::dpni::LinkState;
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
+use super::super::verbs::{self, List, ListArguments, ObjectList, ReadBack, Show};
 use crate::error::report::Failure;
 use crate::report::cell::{Connection, Label, Link, Maybe};
 
@@ -39,6 +39,7 @@ crate::report::report! {
     /// One communication interface: where it is held, its label, whether it is plugged, its
     /// priorities, its peer with the peer's priorities, and its link; `unknown` where the board
     /// reports none, `-` where nothing applies.
+    #[derive(PartialEq)]
     show CommunicationInterface("dpci", 1) {
         #[serde(flatten)]
         id: Identity,
@@ -64,7 +65,35 @@ impl Show for Objects {
         root: &str,
         _config: &Path,
     ) -> Result<CommunicationInterface, Failure> {
-        let id = arguments.object;
+        CommunicationInterface::read(mc, arguments.object, root)
+    }
+}
+
+impl ReadBack for Objects {
+    const FAMILY: Family = FAMILY;
+    type Report = CommunicationInterface;
+
+    fn read_back<M: McControl + WireRead, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        object: Identity,
+        root: &str,
+        _config: &Path,
+    ) -> Result<Option<CommunicationInterface>, Failure> {
+        CommunicationInterface::read(mc, object, root).map(Some)
+    }
+}
+
+impl CommunicationInterface {
+    /// The communication interface `id`, read from `mc` under the root container `root`.
+    ///
+    /// # Errors
+    /// Propagates a backend read error, and refuses an object no container holds.
+    pub(crate) fn read<M: McControl + WireRead>(
+        mc: &M,
+        id: Identity,
+        root: &str,
+    ) -> Result<Self, Failure> {
         let dpci = id.object;
         let (holder, row) = verbs::held(mc, id, root)?;
         let Readback::DpciAttributes(attributes) =
@@ -92,7 +121,7 @@ impl Show for Objects {
             None => (None, None, None),
         };
         let label = row.label.as_str();
-        Ok(CommunicationInterface {
+        Ok(Self {
             id,
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),

@@ -185,20 +185,7 @@ pub(crate) fn held<M: McControl>(
     id: Identity,
     root: &str,
 ) -> Result<(Option<DprcId>, ObservedPoolObject), Failure> {
-    if let Some(row) = mc
-        .observe_objects(None)?
-        .into_iter()
-        .find(|row| row.object == id.object)
-    {
-        return Ok((None, row));
-    }
-    for child in mc.observe_containers()?.into_keys() {
-        let rows = mc.observe_objects(Some(child))?;
-        if let Some(row) = rows.into_iter().find(|row| row.object == id.object) {
-            return Ok((Some(child), row));
-        }
-    }
-    Err(not_found(id, root))
+    mutation::holding(mc, id.object)?.ok_or_else(|| not_found(id, root))
 }
 
 /// The refusal of `id`, which no container under the root container `root` holds.

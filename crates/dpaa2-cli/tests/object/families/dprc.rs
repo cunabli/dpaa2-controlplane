@@ -1,18 +1,22 @@
 //! `object dprc list` and `object dprc show` on a fake board with two child containers
-//! (nested-cli task 5.1).
+//! (nested-cli task 5.1), and the verbs that change containers on a board the test keeps
+//! (object-mutations task 1.2).
 
 use std::collections::BTreeMap;
 
+use dpaa2_api::contract::KernelControl;
 use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef, ObservedDpni};
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
 
-use crate::common::{BoardOf, FakeBoard, run_on};
+use crate::common::board::Kept;
+use crate::common::{BoardOf, FakeBoard, NoBoard, run_on};
 
 /// Asserts a snapshot kept beside the other `object` snapshots, named by its command path.
 macro_rules! snapshot {
@@ -129,7 +133,8 @@ fn show_of_a_child_reads_its_label_state_options_and_objects() {
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     assert_eq!(
         stdout,
-        "id: dprc.2\nlabel: neta\nstate: populated\noptions:\n  spawn: no\n  alloc: yes\n  \
+        "id: dprc.2\nlabel: neta\nstate: populated\nlocked: unknown\ndriver: -\n\
+         driver_override: -\noptions:\n  spawn: no\n  alloc: yes\n  \
          obj_create: yes\n  topology_changes: no\nobjects: 2\n  OBJECT  LABEL  PLUGGED\n  \
          dpni.4  lan0   yes\n  dpio.9  -      yes\n"
     );
@@ -150,7 +155,8 @@ fn show_of_the_root_reads_only_its_objects() {
     assert_eq!(code, Exit::Done);
     assert!(
         stdout.starts_with(
-            "id: dprc.1\nlabel: unknown\nstate: unknown\noptions:\n  spawn: unknown\n"
+            "id: dprc.1\nlabel: unknown\nstate: unknown\nlocked: unknown\ndriver: unknown\n\
+             driver_override: unknown\noptions:\n  spawn: unknown\n"
         ),
         "{stdout}"
     );
@@ -178,4 +184,338 @@ fn show_of_an_absent_container_is_a_coded_refusal() {
     let document: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(document["errors"][0]["name"], "object-not-found");
     snapshot!("show__absent_json", stdout);
+}
+
+/// The board the verbs act on: the board above, with dpni.3 in the root and the unplugged
+/// dpbp.5 in dprc.2.
+fn acting() -> FakeBackend {
+    board()
+        .with_dpni(ObservedDpni {
+            id: DpniId::new(3),
+            label: None,
+            connected_to: None,
+            mac: None,
+            netdev: None,
+            attributes: BTreeMap::new(),
+            cfg_observation: None,
+        })
+        .with_pool_object(DprcId::ROOT, row(Family::Dpni, 3, "", true))
+        .with_pool_object(DprcId::new(2), row(Family::Dpbp, 5, "", false))
+}
+
+/// A firmware refusal.
+fn refusal() -> Error {
+    Error::McStatus { status: 0x6 }
+}
+
+/// Runs `object dprc` with `arguments`, in `format`, on a fresh board `fresh` builds and the
+/// test keeps: the exit, stdout, stderr and the board as the run left it.
+fn act(
+    fresh: fn() -> FakeBackend,
+    format: &str,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::new(fresh());
+    let mut command = vec!["dpaa2ctl", "--format", format, "object", "dprc"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, board.clone());
+    (code, stdout, stderr, board)
+}
+
+/// Runs a verb that must be refused as a usage error before any board is asked for.
+fn usage_error(arguments: &[&str]) -> String {
+    let mut command = vec!["dpaa2ctl", "object", "dprc"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, NoBoard);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{stderr}");
+    stderr
+}
+
+/// The JSON document of `text`.
+fn document(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).unwrap()
+}
+
+/// Each call the board audited whose name starts with one of `prefixes`.
+fn sent(board: &Kept, prefixes: &[&str]) -> Vec<String> {
+    board
+        .0
+        .audit()
+        .into_iter()
+        .filter(|entry| prefixes.iter().any(|prefix| entry.starts_with(prefix)))
+        .collect()
+}
+
+#[test]
+fn a_create_with_only_its_label_reads_back_the_default_options() {
+    let (code, stdout, stderr, _) = act(FakeBackend::new, "json", &["create", "--label", "netb"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = document(&stdout);
+    assert_eq!(created["kind"], "dprc");
+    assert_eq!(created["id"], "dprc.2");
+    assert_eq!(created["label"], "netb");
+    assert_eq!(
+        created["options"],
+        serde_json::json!({"spawn": true, "alloc": true, "obj_create": true, "topology_changes": false})
+    );
+    snapshot!("create__json", stdout);
+    let (code, stdout, _, _) = act(FakeBackend::new, "table", &["create", "--label", "netb"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("create__table", stdout);
+}
+
+#[test]
+fn a_create_without_its_label_is_a_usage_error() {
+    let stderr = usage_error(&["create"]);
+    assert!(stderr.contains("--label"), "{stderr}");
+}
+
+// The run reads no input: it asks nothing, so a closed standard input changes nothing.
+#[test]
+fn a_destroy_runs_without_confirmation_and_unlists_the_container() {
+    let (code, stdout, stderr, _) = act(acting, "json", &["destroy", "dprc.3"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let destroyed = document(&stdout);
+    assert_eq!(destroyed["kind"], "object_presence");
+    assert_eq!(destroyed["listed"], false);
+    snapshot!("destroy__json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &["destroy", "dprc.3"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("destroy__table", stdout);
+}
+
+#[test]
+fn an_assign_moves_an_object_into_the_container_named() {
+    let (code, stdout, stderr, _) = act(acting, "json", &["assign", "dpbp.1", "--to", "dprc.2"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let moved = document(&stdout);
+    assert_eq!(moved["kind"], "pool_object");
+    assert_eq!(moved["container"], "dprc.2");
+    snapshot!("assign__json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &["assign", "dpbp.1", "--to", "dprc.2"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("assign__table", stdout);
+}
+
+#[test]
+fn an_assign_plugs_an_object_where_it_stands() {
+    let arguments = ["assign", "dpbp.5", "--plugged", "true"];
+    let (code, stdout, stderr, _) = act(acting, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let plugged = document(&stdout);
+    assert_eq!(plugged["container"], "dprc.2");
+    assert_eq!(plugged["plugged"], true);
+    snapshot!("assign__plugged_json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("assign__plugged_table", stdout);
+}
+
+#[test]
+fn an_assign_answers_with_the_report_of_the_family_it_moved() {
+    let arguments = ["assign", "dpni.3", "--to", "dprc.2"];
+    let (code, stdout, stderr, _) = act(acting, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let moved = document(&stdout);
+    assert_eq!(moved["kind"], "dpni");
+    assert_eq!(moved["container"], "dprc.2");
+    snapshot!("assign__dpni_json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("assign__dpni_table", stdout);
+}
+
+#[test]
+fn an_assign_takes_its_container_by_option_and_something_to_do() {
+    usage_error(&["assign", "dpni.3", "dprc.2"]);
+    let stderr = usage_error(&["assign", "dpni.3"]);
+    assert!(
+        stderr.contains("--to") && stderr.contains("--plugged"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn an_unassign_returns_the_object_to_the_root() {
+    let arguments = ["unassign", "dpio.9", "--from", "dprc.2"];
+    let (code, stdout, stderr, _) = act(acting, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert_eq!(document(&stdout)["container"], "dprc.1");
+    snapshot!("unassign__json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("unassign__table", stdout);
+    let stderr = usage_error(&["unassign", "dpio.9"]);
+    assert!(stderr.contains("--from"), "{stderr}");
+}
+
+#[test]
+fn a_config_sets_the_label_the_lock_or_both() {
+    for (name, arguments, label) in [
+        (
+            "config__",
+            &["config", "dprc.2", "--label", "netb"][..],
+            "netb",
+        ),
+        (
+            "config__locked_",
+            &["config", "dprc.2", "--locked", "true"],
+            "neta",
+        ),
+        (
+            "config__both_",
+            &["config", "dprc.2", "--label", "netb", "--locked", "true"],
+            "netb",
+        ),
+    ] {
+        let (code, stdout, stderr, board) = act(acting, "json", arguments);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{name}");
+        let configured = document(&stdout);
+        assert_eq!(configured["label"], label, "{name}");
+        // No backend reads the lock back.
+        assert_eq!(configured["locked"], serde_json::Value::Null, "{name}");
+        snapshot!(format!("{name}json"), stdout);
+        let (code, stdout, _, _) = act(acting, "table", arguments);
+        assert_eq!(code, Exit::Done, "{name}");
+        snapshot!(format!("{name}table"), stdout);
+        let locks = sent(&board, &["dprc_set_locked"]);
+        assert_eq!(
+            locks.len(),
+            usize::from(arguments.contains(&"--locked")),
+            "{name}"
+        );
+    }
+    usage_error(&["config", "dprc.2"]);
+}
+
+#[test]
+fn a_bind_reads_back_the_driver_from_the_kernel() {
+    let (code, stdout, stderr, _) = act(acting, "json", &["bind", "dprc.2", "--driver", "vfio"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let bound = document(&stdout);
+    assert_eq!(bound["driver"], "vfio-fsl-mc");
+    assert_eq!(bound["driver_override"], "vfio-fsl-mc");
+    snapshot!("bind__json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &["bind", "dprc.2", "--driver", "vfio"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("bind__table", stdout);
+    let arguments = ["bind", "dprc.2", "--driver", "kernel"];
+    let (code, stdout, stderr, _) = act(acting, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert_eq!(document(&stdout)["driver"], "fsl_mc_dprc");
+    snapshot!("bind__kernel_json", stdout);
+    let (code, stdout, _, _) = act(acting, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("bind__kernel_table", stdout);
+    let stderr = usage_error(&["bind", "dprc.2"]);
+    assert!(stderr.contains("--driver"), "{stderr}");
+}
+
+/// The acting board, whose VFIO bind is refused once its override is set.
+fn bind_refused() -> FakeBackend {
+    acting().with_vfio_bind_refusal(refusal)
+}
+
+/// The acting board, whose VFIO override is refused.
+fn override_refused() -> FakeBackend {
+    acting().with_vfio_override_refusal(refusal)
+}
+
+#[test]
+fn a_part_done_bind_is_reported_with_the_override_it_set() {
+    let arguments = ["bind", "dprc.2", "--driver", "vfio"];
+    let (code, stdout, stderr, _) = act(bind_refused, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Failed, ""));
+    let failed = document(&stdout);
+    assert_eq!(failed["standing"]["driver_override"], "vfio-fsl-mc");
+    assert_eq!(failed["standing"]["driver"], serde_json::Value::Null);
+    assert_eq!(failed["errors"][0]["act"]["action"], "bind", "{failed}");
+    assert_eq!(
+        failed["errors"][0]["act"]["object"]["id"], "dprc.2",
+        "{failed}"
+    );
+    snapshot!("bind__part_done_json", stdout);
+    let (code, stdout, stderr, _) = act(bind_refused, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Failed, ""));
+    snapshot!("bind__part_done_table", stderr);
+}
+
+#[test]
+fn a_refused_override_leaves_the_container_as_it_was() {
+    let arguments = ["bind", "dprc.2", "--driver", "vfio"];
+    let (code, stdout, stderr, board) = act(override_refused, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(
+        document(&stdout)["standing"]["driver_override"],
+        serde_json::Value::Null
+    );
+    assert_eq!(sent(&board, &["vfio_bind"]), Vec::<String>::new());
+    // The override is the first call of a VFIO bind, and the library names it a bind.
+    assert_eq!(document(&stdout)["errors"][0]["act"]["action"], "bind");
+    snapshot!("bind__override_refused_json", stdout);
+    let (code, stdout, stderr, _) = act(override_refused, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("bind__override_refused_table", stderr);
+}
+
+/// The acting board, its dprc.2 bound to VFIO.
+fn vfio_bound() -> FakeBackend {
+    let board = acting();
+    board.vfio_set_override(DprcId::new(2)).unwrap();
+    board.vfio_bind(DprcId::new(2)).unwrap();
+    board
+}
+
+/// The acting board, its dprc.2 bound to the kernel's container driver.
+fn kernel_bound() -> FakeBackend {
+    let board = acting();
+    board.dprc_kernel_bind(DprcId::new(2)).unwrap();
+    board
+}
+
+#[test]
+fn an_unbind_takes_the_container_from_its_driver() {
+    // The kernel's generic release leaves the override the kernel bind wrote.
+    for (name, fresh, call, left) in [
+        (
+            "unbind__",
+            vfio_bound as fn() -> FakeBackend,
+            "vfio_unbind",
+            None,
+        ),
+        (
+            "unbind__kernel_",
+            kernel_bound,
+            "unbind_current",
+            Some("fsl_mc_dprc"),
+        ),
+    ] {
+        let (code, stdout, stderr, board) = act(fresh, "json", &["unbind", "dprc.2"]);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{name}");
+        let unbound = document(&stdout);
+        assert_eq!(unbound["driver"], serde_json::Value::Null, "{name}");
+        assert_eq!(
+            unbound["driver_override"],
+            serde_json::json!(left),
+            "{name}"
+        );
+        assert_eq!(sent(&board, &[call]), [format!("{call}:dprc.2")], "{name}");
+        snapshot!(format!("{name}json"), stdout);
+        let (code, stdout, _, _) = act(fresh, "table", &["unbind", "dprc.2"]);
+        assert_eq!(code, Exit::Done, "{name}");
+        snapshot!(format!("{name}table"), stdout);
+    }
+}
+
+#[test]
+fn a_verb_on_an_absent_container_is_refused_before_any_act() {
+    let arguments = ["config", "dprc.7", "--label", "netb"];
+    let (code, stdout, stderr, board) = act(acting, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(sent(&board, &["dprc_set"]), Vec::<String>::new());
+    snapshot!("config__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(acting, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("config__absent_table", stderr);
 }

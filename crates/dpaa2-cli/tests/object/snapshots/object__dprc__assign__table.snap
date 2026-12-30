@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dpbp.1
+container: dprc.2
+label: -
+plugged: no
+custody: unknown

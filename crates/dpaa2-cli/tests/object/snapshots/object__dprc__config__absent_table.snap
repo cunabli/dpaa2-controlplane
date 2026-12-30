@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0415]: object-not-found: dprc.7 is not held by dprc.1
+  object: dprc.7

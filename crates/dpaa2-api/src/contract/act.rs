@@ -109,6 +109,18 @@ pub struct ActError {
     pub cause: Error,
 }
 
+impl ActError {
+    /// The error of a read a verb needed before its act: `cause`, beside the act `verb` on
+    /// `object` it was preparing.
+    #[must_use]
+    pub fn preparing(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
+        Self {
+            act: Some(on(verb, object, None)),
+            cause,
+        }
+    }
+}
+
 impl From<Error> for ActError {
     fn from(cause: Error) -> Self {
         Self { act: None, cause }
@@ -577,6 +589,22 @@ mod tests {
         assert_eq!(error.act, None);
         assert!(matches!(&error.cause, Error::Backend(detail) if detail == "observe"));
         assert_eq!(error.to_string(), error.cause.to_string());
+    }
+
+    #[test]
+    fn a_failed_preparation_names_the_act_it_prepared() {
+        let object = ObjectRef::new(Family::Dpbp, 4);
+        let error = ActError::preparing(ActVerb::Assign, object, Error::Backend("read".to_owned()));
+        assert_eq!(
+            error.act,
+            Some(expected(
+                ActVerb::Assign,
+                existing(Family::Dpbp, 4),
+                None,
+                None
+            ))
+        );
+        assert!(matches!(&error.cause, Error::Backend(detail) if detail == "read"));
     }
 
     #[test]

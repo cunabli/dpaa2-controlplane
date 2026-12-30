@@ -2,11 +2,12 @@
 //! (object-mutations design D2; object-mutations design D5).
 
 mod command;
+pub mod families;
 mod table;
 mod verbs;
 mod verdict;
 
-pub use command::{Listing, Observed, Reader};
+pub use command::{ContainerListing, Listing, Observed, Reader, holding};
 pub use table::TABLE;
 pub use verbs::{
     Assign, Bind, Config, Connect, Create, Destroy, Disconnect, Unassign, Unbind, assign, bind,

@@ -1,0 +1,66 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0400",
+      "name": "firmware-refused",
+      "detail": "The board's Management Complex refused a command with a status.",
+      "object": null,
+      "firmware_status": 6,
+      "act": {
+        "action": "bind",
+        "object": {
+          "tenant": null,
+          "family": "dprc",
+          "label": null,
+          "interface": null,
+          "id": "dprc.2"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "driver": null,
+    "driver_override": "vfio-fsl-mc",
+    "family": "dprc",
+    "id": "dprc.2",
+    "kind": "dprc",
+    "label": "neta",
+    "locked": null,
+    "objects": [
+      {
+        "family": "dpni",
+        "id": "dpni.4",
+        "label": "lan0",
+        "plugged": true
+      },
+      {
+        "family": "dpbp",
+        "id": "dpbp.5",
+        "label": null,
+        "plugged": false
+      },
+      {
+        "family": "dpio",
+        "id": "dpio.9",
+        "label": null,
+        "plugged": true
+      }
+    ],
+    "options": {
+      "alloc": true,
+      "obj_create": true,
+      "spawn": false,
+      "topology_changes": false
+    },
+    "schema_version": 1,
+    "state": "populated"
+  }
+}

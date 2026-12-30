@@ -3,12 +3,12 @@
 
 use std::path::Path;
 
-use dpaa2_api::contract::{DpseciPortalReadout, KernelControl, McControl};
+use dpaa2_api::contract::{DpseciPortalReadout, KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, Show};
+use super::super::verbs::{self, List, ListArguments, ObjectList, ReadBack, Show};
 use crate::error::mapping::BOARD_NOT_ACCESSIBLE;
 use crate::error::refusal::BoardNotAccessible;
 use crate::error::report::{ErrorReport, Failure, Reason};
@@ -39,6 +39,7 @@ crate::report::report! {
     /// One crypto interface: where it is held, its label, whether it is plugged, its queues and
     /// what the read through its container's device gives; `unknown` where restool reports no
     /// queue count, `-` where nothing applies.
+    #[derive(PartialEq)]
     show CryptoInterface("dpseci", 1) {
         #[serde(flatten)]
         id: Identity,
@@ -64,7 +65,31 @@ impl Show for Objects {
         root: &str,
         _config: &Path,
     ) -> Result<CryptoInterface, Failure> {
-        let id = arguments.object;
+        CryptoInterface::read(mc, arguments.object, root)
+    }
+}
+
+impl ReadBack for Objects {
+    const FAMILY: Family = FAMILY;
+    type Report = CryptoInterface;
+
+    fn read_back<M: McControl + WireRead, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        object: Identity,
+        root: &str,
+        _config: &Path,
+    ) -> Result<Option<CryptoInterface>, Failure> {
+        CryptoInterface::read(mc, object, root).map(Some)
+    }
+}
+
+impl CryptoInterface {
+    /// The crypto interface `id`, read from `mc` under the root container `root`.
+    ///
+    /// # Errors
+    /// Propagates a backend read error, and refuses an object no container holds.
+    pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
         let detail = mc.observe_dpseci(holder.unwrap_or(DprcId::ROOT), id.object)?;
         let (options, api_version) = match detail.portal {
@@ -89,7 +114,7 @@ impl Show for Objects {
             }
         };
         let label = row.label.as_str();
-        Ok(CryptoInterface {
+        Ok(Self {
             id,
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),

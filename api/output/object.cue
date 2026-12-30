@@ -27,14 +27,18 @@ package output
 }
 
 // One container as the board reports it; null where the board reports nothing, as for the
-// root container's label, state and options.
+// root container's label, state, driver and options. locked is always null: no backend reads
+// the lock back. driver and driver_override are null for a child with none.
 #DprcObject: {
-	kind:           "dprc"
-	schema_version: 1
-	family:         "dprc"
-	id:             #Dprc
-	label:          string | null
-	state:          "declared" | "created" | "populated" | "plugged" | "locked" | "emptied" | "destroyed" | null
+	kind:            "dprc"
+	schema_version:  1
+	family:          "dprc"
+	id:              #Dprc
+	label:           string | null
+	state:           "declared" | "created" | "populated" | "plugged" | "locked" | "emptied" | "destroyed" | null
+	locked:          bool | null
+	driver:          string | null
+	driver_override: string | null
 	options: {
 		spawn:            bool | null
 		alloc:            bool | null

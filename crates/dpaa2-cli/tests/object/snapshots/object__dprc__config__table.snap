@@ -1,0 +1,20 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dprc.2
+label: netb
+state: populated
+locked: unknown
+driver: -
+driver_override: -
+options:
+  spawn: no
+  alloc: yes
+  obj_create: yes
+  topology_changes: no
+objects: 3
+  OBJECT  LABEL  PLUGGED
+  dpni.4  lan0   yes
+  dpbp.5  -      no
+  dpio.9  -      yes

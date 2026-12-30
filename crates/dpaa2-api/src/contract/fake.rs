@@ -133,6 +133,8 @@ struct FakeState {
     refuse_connection: Option<fn() -> Error>,
     /// When set, every [`KernelControl::vfio_set_override`] fails with the error this builds.
     refuse_vfio_override: Option<fn() -> Error>,
+    /// When set, every [`KernelControl::vfio_bind`] fails with the error this builds.
+    refuse_vfio_bind: Option<fn() -> Error>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -161,10 +163,14 @@ struct FakeState {
     /// [`McControl`] connect can express (object-mutations design D1).
     wires: Vec<(Endpoint, Endpoint)>,
     /// The bus driver bound to a child dprc, read by [`KernelControl::bound_driver`]
-    /// (pool-objects design D11). Seeded by [`FakeBackend::with_bound_dprc`]: the VFIO
-    /// handoff is a board-only face, so `vfio_bind` stays a no-op and a bound child is a
-    /// test seeding, the guard input the population pass reads back (ADR-0017).
+    /// (pool-objects design D11): seeded by [`FakeBackend::with_bound_dprc`], set by
+    /// `vfio_bind` and `dprc_kernel_bind`, cleared by `vfio_unbind` and `unbind_current`
+    /// (object-mutations design D2).
     bound: HashMap<DprcId, RawDriver>,
+    /// The `driver_override` of a child dprc, read by [`KernelControl::driver_override`]: set by
+    /// `vfio_set_override` and `dprc_kernel_bind`, cleared by `vfio_unbind`
+    /// (object-mutations design D2).
+    overrides: HashMap<DprcId, String>,
     /// A teardown-ordering audit trail: the VFIO unbind, child-dpni disconnect, and container
     /// destroy calls in issue order, so a test can assert the prune unbinds and disconnects
     /// BEFORE the destroy (pool-objects design D10/D11 teardown walk). Only the ordering-
@@ -230,6 +236,7 @@ impl FakeBackend {
                 refuse_link_state: None,
                 refuse_connection: None,
                 refuse_vfio_override: None,
+                refuse_vfio_bind: None,
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -237,6 +244,7 @@ impl FakeBackend {
                 endpoints: HashMap::new(),
                 wires: Vec::new(),
                 bound: HashMap::new(),
+                overrides: HashMap::new(),
                 audit: Vec::new(),
                 readback_drift: false,
                 carriers: HashMap::new(),
@@ -381,6 +389,14 @@ impl FakeBackend {
         self
     }
 
+    /// Makes every [`KernelControl::vfio_bind`] fail with the error `error` builds, so a test
+    /// drives a VFIO bind that stops after its override (object-mutations design D4).
+    #[must_use]
+    pub fn with_vfio_bind_refusal(self, error: fn() -> Error) -> Self {
+        self.state.borrow_mut().refuse_vfio_bind = Some(error);
+        self
+    }
+
     /// Seeds the MC-global free counter for `family` (plan-rollback design D11): the second
     /// ledger a pool-family create debits, beside the census. EMPTY by default, so an unseeded
     /// family models no global budget and creates unlimited as today; a seeded `free` refuses
@@ -429,8 +445,7 @@ impl FakeBackend {
     /// Seeds a child dprc as VFIO-bound, the guard input the population pass reads back
     /// (pool-objects design D11; ADR-0017): `bound_driver` returns `driver`, so a bound
     /// child with pending residents is the typed drift refusal and a bound converged child
-    /// skips the handoff. The board-only bind face is never actuated by the fake, so this
-    /// is the only way to reach a bound child in a hardware-free test.
+    /// skips the handoff, without running the bind verbs.
     #[must_use]
     pub fn with_bound_dprc(self, id: DprcId, driver: RawDriver) -> Self {
         self.state.borrow_mut().bound.insert(id, driver);
@@ -1020,6 +1035,16 @@ impl McControl for FakeBackend {
         // The container-only scope creates consumers under the root (`dprc.1`,
         // [`DprcId::ROOT`]); the fake models that single placement.
         debug_assert_eq!(parent, DprcId::ROOT);
+        // The parent lists the new child unplugged, as `dprc show` does (object-mutations design D2).
+        st.pool_objects.push((
+            parent,
+            ObservedPoolObject {
+                object: ObjectRef::new(Family::Dprc, id.into_inner()),
+                label: RawLabel::from(label.as_str()),
+                plugged: false,
+                drawn: false,
+            },
+        ));
         st.containers.insert(
             id,
             ObservedContainer {
@@ -1052,6 +1077,9 @@ impl McControl for FakeBackend {
         st.containers.remove(&container);
         // The destroyed container takes its resident pool rows with it (pool-objects design D11).
         st.pool_objects.retain(|(c, _)| *c != container);
+        // Its parent no longer lists it.
+        let listed = ObjectRef::new(Family::Dprc, container.into_inner());
+        st.pool_objects.retain(|(_, row)| row.object != listed);
         Ok(())
     }
 
@@ -1114,15 +1142,28 @@ impl McControl for FakeBackend {
         Ok(())
     }
 
+    // The label reads back on the container, as `observe_container` shows it; both config
+    // calls are audited so a test asserts their order (object-mutations design D1).
     fn dprc_set_label(
         &self,
-        _container: DprcId,
-        _label: &crate::core::types::ConstructName,
+        container: DprcId,
+        label: &crate::core::types::ConstructName,
     ) -> Result<(), Error> {
+        let mut st = self.state.borrow_mut();
+        st.audit.push(format!("dprc_set_label:{container}"));
+        if let Some(observed) = st.containers.get_mut(&container) {
+            observed.label = label.clone();
+        }
         Ok(())
     }
 
-    fn dprc_set_locked(&self, _child: DprcId, _locked: bool) -> Result<(), Error> {
+    // No backend reads the lock back, so the fake shows no more than a board: the call is
+    // audited and changes nothing (object-mutations design D2).
+    fn dprc_set_locked(&self, child: DprcId, _locked: bool) -> Result<(), Error> {
+        self.state
+            .borrow_mut()
+            .audit
+            .push(format!("dprc_set_locked:{child}"));
         Ok(())
     }
 
@@ -1702,33 +1743,44 @@ impl KernelControl for FakeBackend {
             .map(|_| RawDriver::from("fsl_dpaa2_eth")))
     }
 
-    // The reconcile/convergence tests never bind VFIO (that face is board-only, design
-    // D6; ADR-0004), so the fake reports an unbound, group-less, override-clear child and accepts
-    // the actuations as no-ops, audited so a test asserts a kernel child is never VFIO-grabbed (bead dpaa2-controlplane-dbf.19).
+    // The binds read back through `bound_driver` and `driver_override`
+    // (object-mutations design D2), and are audited so a test asserts a kernel child is never
+    // VFIO-grabbed (bead dpaa2-controlplane-dbf.19). The fake keeps no IOMMU group.
     fn vfio_set_override(&self, dprc: DprcId) -> Result<(), Error> {
-        if let Some(error) = self.state.borrow().refuse_vfio_override {
+        let mut st = self.state.borrow_mut();
+        if let Some(error) = st.refuse_vfio_override {
             return Err(error());
         }
-        self.state
-            .borrow_mut()
-            .audit
-            .push(format!("vfio_set_override:{dprc}"));
+        st.audit.push(format!("vfio_set_override:{dprc}"));
+        // The value the real backend writes (`dpaa2-mc` `set_vfio_override`).
+        st.overrides
+            .insert(dprc, crate::families::dprc::VFIO_FSL_MC_DRIVER.to_owned());
         Ok(())
     }
 
     fn vfio_bind(&self, dprc: DprcId) -> Result<(), Error> {
-        self.state
-            .borrow_mut()
-            .audit
-            .push(format!("vfio_bind:{dprc}"));
+        let mut st = self.state.borrow_mut();
+        if let Some(error) = st.refuse_vfio_bind {
+            return Err(error());
+        }
+        st.audit.push(format!("vfio_bind:{dprc}"));
+        st.bound.insert(
+            dprc,
+            RawDriver::from(crate::families::dprc::VFIO_FSL_MC_DRIVER),
+        );
         Ok(())
     }
 
     fn dprc_kernel_bind(&self, dprc: DprcId) -> Result<(), Error> {
-        self.state
-            .borrow_mut()
-            .audit
-            .push(format!("dprc_kernel_bind:{dprc}"));
+        let mut st = self.state.borrow_mut();
+        st.audit.push(format!("dprc_kernel_bind:{dprc}"));
+        // The override first, as `dpaa2-mc` `dprc_kernel_bind` writes it.
+        st.overrides
+            .insert(dprc, crate::families::dprc::FSL_MC_DPRC_DRIVER.to_owned());
+        st.bound.insert(
+            dprc,
+            RawDriver::from(crate::families::dprc::FSL_MC_DPRC_DRIVER),
+        );
         Ok(())
     }
 
@@ -1736,6 +1788,7 @@ impl KernelControl for FakeBackend {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("vfio_unbind:{dprc}"));
         st.bound.remove(&dprc);
+        st.overrides.remove(&dprc);
         Ok(())
     }
 
@@ -1743,21 +1796,22 @@ impl KernelControl for FakeBackend {
         Ok(self.state.borrow().bound.get(&dprc).cloned())
     }
 
-    fn driver_override(&self, _dprc: DprcId) -> Result<Option<String>, Error> {
-        Ok(None)
+    fn driver_override(&self, dprc: DprcId) -> Result<Option<String>, Error> {
+        Ok(self.state.borrow().overrides.get(&dprc).cloned())
     }
 
     fn iommu_group(&self, _dprc: DprcId) -> Result<Option<u32>, Error> {
         Ok(None)
     }
 
-    // The root-device unbind is a board sysfs write with no in-memory state (ADR-0008 §8); only
-    // the audit records it, so a teardown test asserts unbind_current precedes destroy_dpsw.
+    // The audit records the unbind, so a teardown test asserts unbind_current precedes
+    // destroy_dpsw; a dprc's driver is the one in-memory state it clears (ADR-0008 §8).
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
-        self.state
-            .borrow_mut()
-            .audit
-            .push(format!("unbind_current:{object}"));
+        let mut st = self.state.borrow_mut();
+        st.audit.push(format!("unbind_current:{object}"));
+        if object.family() == Family::Dprc {
+            st.bound.remove(&DprcId::new(object.ordinal()));
+        }
         Ok(())
     }
 }

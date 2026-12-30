@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use dpaa2_api::contract::{DpswIfFace, KernelControl, McControl};
+use dpaa2_api::contract::{DpswIfFace, KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::dpsw::{
@@ -10,12 +10,14 @@ use dpaa2_api::families::dpsw::{
 };
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{self, Counter, InterfaceCounter, List, ListArguments, ObjectList, Show};
+use super::super::verbs::{
+    self, Counter, InterfaceCounter, List, ListArguments, ObjectList, ReadBack, Show,
+};
 use crate::error::report::Failure;
-use crate::report::JsonOnly;
 use crate::report::cell::{
     Connection, Label, Maybe, ObjectOptions, SwitchLink, Taildrop, snake_case,
 };
+use crate::report::{JsonOnly, Volatile};
 
 /// The family this module reads.
 pub(crate) const FAMILY: Family = Family::Dpsw;
@@ -41,6 +43,7 @@ pub(crate) struct ShowArguments {
 crate::report::report! {
     /// One switch interface: its peer, link, taildrop, largest frame and counters; `unknown`
     /// where the board printed no line, `-` where nothing applies.
+    #[derive(PartialEq)]
     record SwitchInterface {
         interface: String,
         connection: JsonOnly<Option<Connection>>,
@@ -52,10 +55,11 @@ crate::report::report! {
         #[serde(skip)]
         taildrop_units: Option<String>,
         max_frame_length: Option<u32>,
-        counters: JsonOnly<Vec<Counter>>,
+        counters: JsonOnly<Volatile<Vec<Counter>>>,
     }
     /// One switch: where it is held, its label, whether it is plugged, its attributes, its
     /// interfaces and their counters; `unknown` where the board printed no line.
+    #[derive(PartialEq)]
     show Switch("dpsw", 1) {
         #[serde(flatten)]
         id: Identity,
@@ -76,7 +80,7 @@ crate::report::report! {
         interfaces: Vec<SwitchInterface>,
         // The JSON carries the counters under each interface.
         #[serde(skip)]
-        counters: Vec<InterfaceCounter>,
+        counters: Volatile<Vec<InterfaceCounter>>,
     }
 }
 
@@ -91,7 +95,31 @@ impl Show for Objects {
         root: &str,
         _config: &Path,
     ) -> Result<Switch, Failure> {
-        let id = arguments.object;
+        Switch::read(mc, arguments.object, root)
+    }
+}
+
+impl ReadBack for Objects {
+    const FAMILY: Family = FAMILY;
+    type Report = Switch;
+
+    fn read_back<M: McControl + WireRead, K: KernelControl>(
+        mc: &M,
+        _kernel: &K,
+        object: Identity,
+        root: &str,
+        _config: &Path,
+    ) -> Result<Option<Switch>, Failure> {
+        Switch::read(mc, object, root).map(Some)
+    }
+}
+
+impl Switch {
+    /// The switch `id`, read from `mc` under the root container `root`.
+    ///
+    /// # Errors
+    /// Propagates a backend read error, and refuses an object no container holds.
+    pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
         let detail = mc.observe_dpsw(holder.unwrap_or(DprcId::ROOT), id.object)?;
         let interfaces: Vec<SwitchInterface> = detail
@@ -120,7 +148,7 @@ impl Show for Objects {
                     taildrop_units: taildrop.as_ref().map(|taildrop| taildrop.units.clone()),
                     taildrop,
                     max_frame_length: read.max_frame_length,
-                    counters: JsonOnly(
+                    counters: JsonOnly(Volatile(
                         read.counters
                             .rows()
                             .iter()
@@ -132,22 +160,27 @@ impl Show for Objects {
                                 },
                             })
                             .collect(),
-                    ),
+                    )),
                 }
             })
             .collect();
         let counters = interfaces
             .iter()
             .flat_map(|interface| {
-                interface.counters.0.iter().map(|counter| InterfaceCounter {
-                    interface: interface.interface.clone(),
-                    counter: counter.counter.clone(),
-                    value: counter.value,
-                })
+                interface
+                    .counters
+                    .0
+                    .0
+                    .iter()
+                    .map(|counter| InterfaceCounter {
+                        interface: interface.interface.clone(),
+                        counter: counter.counter.clone(),
+                        value: counter.value,
+                    })
             })
             .collect();
         let label = row.label.as_str();
-        Ok(Switch {
+        Ok(Self {
             id,
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
@@ -164,7 +197,66 @@ impl Show for Objects {
             mem_size: detail.mem_size,
             options: detail.options.as_ref().map(ObjectOptions::dpsw),
             interfaces,
-            counters,
+            counters: Volatile(counters),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dpaa2_api::core::model::ObjectRef;
+
+    use super::super::super::identity::Identity;
+    use super::super::super::verbs::{Counter, InterfaceCounter};
+    use super::{FAMILY, Switch, SwitchInterface};
+    use crate::report::cell::{Connection, Maybe};
+    use crate::report::{JsonOnly, Volatile};
+
+    /// dpsw.1 with `frames` on the one counter of its interface, connected to `peer` when one
+    /// is given.
+    fn switch(frames: u64, peer: Option<&str>) -> Switch {
+        let connection = peer.map_or(Connection::Disconnected, |_| Connection::Connected);
+        Switch {
+            id: Identity::of(ObjectRef::new(FAMILY, 1)),
+            container: "dprc.1".to_owned(),
+            label: Maybe(None),
+            plugged: true,
+            num_ifs: Some(1),
+            max_vlans: None,
+            max_fdbs: None,
+            max_fdb_entries: None,
+            fdb_aging_time: None,
+            max_fdb_mc_groups: None,
+            component_type: None,
+            flooding_cfg: None,
+            broadcast_cfg: None,
+            mem_size: None,
+            options: None,
+            interfaces: vec![SwitchInterface {
+                interface: "dpsw.1.0".to_owned(),
+                connection: JsonOnly(Some(connection)),
+                endpoint: Some(Maybe(peer.map(str::to_owned))),
+                link: None,
+                taildrop: None,
+                taildrop_threshold: None,
+                taildrop_units: None,
+                max_frame_length: None,
+                counters: JsonOnly(Volatile(vec![Counter {
+                    counter: "frames".to_owned(),
+                    value: Some(frames),
+                }])),
+            }],
+            counters: Volatile(vec![InterfaceCounter {
+                interface: "dpsw.1.0".to_owned(),
+                counter: "frames".to_owned(),
+                value: Some(frames),
+            }]),
+        }
+    }
+
+    #[test]
+    fn a_switch_whose_counters_alone_moved_is_unchanged() {
+        assert_eq!(switch(1, Some("dpni.1")), switch(2, Some("dpni.1")));
+        assert_ne!(switch(1, Some("dpni.1")), switch(1, None));
     }
 }

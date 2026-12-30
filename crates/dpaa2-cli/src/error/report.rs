@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::{Debug, Display, Write as _};
 use std::io::Write;
 
+use dpaa2_api::contract::ActError;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::intent::refuse::Refusal;
 
@@ -12,7 +13,7 @@ use super::exit::Exit;
 use super::mapping::{Code, Coded, UNCLASSIFIED};
 use super::refusal::{self, Detailed, Halted};
 use crate::report::color::{self, Tone};
-use crate::report::journal::{Act, Unwind};
+use crate::report::journal::{Act, Unwind, attempted};
 use crate::report::table::{self, printable};
 use crate::report::{self, Format, Report, Value};
 
@@ -90,6 +91,13 @@ impl Reason {
     #[must_use]
     pub fn attempting(self, act: Option<Act>) -> Self {
         Self { act, ..self }
+    }
+
+    /// The reason of a failed act's `error`, naming the act it was attempting under the root
+    /// container `root`, when the library names one.
+    #[must_use]
+    pub fn of_act(error: &ActError, root: &str) -> Self {
+        Self::from(&error.cause).attempting(error.act.as_ref().map(|act| attempted(act, root)))
     }
 
     /// The same reason, about `object`.

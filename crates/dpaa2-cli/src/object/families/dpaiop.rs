@@ -3,7 +3,8 @@
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::family::Family;
 
-use super::super::verbs::{List, ListArguments, ObjectList};
+use super::super::read_back::ObjectPresence;
+use super::super::verbs::{List, ListArguments, ObjectList, ReadBack};
 use crate::error::report::Failure;
 
 /// The family this module reads.
@@ -19,4 +20,10 @@ impl List for Objects {
     fn list<M: McControl>(mc: &M, arguments: &ListArguments) -> Result<ObjectList, Failure> {
         Ok(ObjectList::read(mc, FAMILY, arguments)?)
     }
+}
+
+// A family without a read is answered with whether its list holds the object.
+impl ReadBack for Objects {
+    const FAMILY: Family = FAMILY;
+    type Report = ObjectPresence;
 }

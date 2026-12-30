@@ -118,16 +118,47 @@ pub(crate) mod show {
 /// `mutating_verbs!(verb: Trait, Reading(accessor => into); ...)` writes the module of each
 /// verb that acts on the board: its arguments, and its run, which turns the arguments into the
 /// library verb's operands, reads what `Reading` names for the object or container the library
-/// trait's `accessor` gives, as `into` maps it, and runs the library's verb. A row's attributes
-/// go on both items.
+/// trait's `accessor` gives, as `into` maps it, and runs the library's verb. A row written
+/// `AnyFamily(accessor)` reads the object `accessor` gives as its own family reads it, whatever
+/// the verb's family. A row's attributes go on both items.
 macro_rules! mutating_verbs {
-    ($($(#[$attribute:meta])* $verb:ident: $trait:ident, $reading:ident($target:ident => $into:expr);)*) => {$(
+    (@run [$($attribute:tt)*] $trait:ident, AnyFamily($target:ident)) => {
+        /// Runs family `F`'s verb between two reads of the object it acts on, as the object's
+        /// own family reads it.
+        $($attribute)*
+        pub(crate) fn run<F: $trait, P: BoardProvider>(
+            arguments: &F::Arguments,
+            context: &mut Context<'_, P>,
+        ) -> crate::commands::CommandResult {
+            let operands = F::operands(arguments)?;
+            let target = <F::Library as mutation::$trait>::$target(&operands);
+            super::super::table::run_on_object(
+                super::Identity::of(target),
+                Issuing::<F>(&operands),
+                context,
+            )
+        }
+    };
+    (@run [$($attribute:tt)*] $trait:ident, $reading:ident($target:ident => $into:expr)) => {
+        /// Runs family `F`'s verb between two reads of the seated board.
+        $($attribute)*
+        pub(crate) fn run<F: $trait, P: BoardProvider>(
+            arguments: &F::Arguments,
+            context: &mut Context<'_, P>,
+        ) -> super::super::read_back::Answered<F::Report> {
+            let operands = F::operands(arguments)?;
+            let target = <F::Library as mutation::$trait>::$target(&operands);
+            let before = super::super::read_back::Reading::$reading(($into)(target));
+            super::super::read_back::run::<F, _, P>(before, Issuing::<F>(&operands), context)
+        }
+    };
+    ($($(#[$attribute:meta])* $verb:ident: $trait:ident, $reading:ident($($read:tt)*);)*) => {$(
         #[doc = concat!("`object <family> ", stringify!($verb), "`.")]
         pub(crate) mod $verb {
             use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
             use dpaa2_tools::orchestration::mutation::{self, Reader, Verdict};
 
-            use super::super::read_back::{self, Act, Answered, Reading};
+            use super::super::read_back::Act;
             use super::super::verbs::$trait;
             use crate::board::BoardProvider;
             use crate::context::Context;
@@ -139,17 +170,7 @@ macro_rules! mutating_verbs {
             /// The operands of family `F`'s library verb.
             type Operands<F> = <<F as $trait>::Library as mutation::$trait>::Operands;
 
-            /// Runs family `F`'s verb between two reads of the seated board.
-            $(#[$attribute])*
-            pub(crate) fn run<F: $trait, P: BoardProvider>(
-                arguments: &F::Arguments,
-                context: &mut Context<'_, P>,
-            ) -> Answered<F::Report> {
-                let operands = F::operands(arguments)?;
-                let target = <F::Library as mutation::$trait>::$target(&operands);
-                let before = Reading::$reading(($into)(target));
-                read_back::run::<F, _, P>(before, Issuing::<F>(&operands), context)
-            }
+            mutating_verbs!(@run [$(#[$attribute])*] $trait, $reading($($read)*));
 
             /// The library's verb on the family's operands.
             struct Issuing<'a, F: $trait>(&'a Operands<F>);
@@ -169,32 +190,21 @@ macro_rules! mutating_verbs {
 }
 
 /// The container a create names, as the frontend reads it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no family offers this verb yet")
-)]
 fn container(container: Option<DprcId>) -> Option<Identity> {
     container.map(|dprc| Identity::of(ObjectRef::new(Family::Dprc, dprc.into_inner())))
 }
 
 // Each row's attribute goes with the first family that offers the verb.
 mutating_verbs! {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     create: Create, Container(container => super::container);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     destroy: Destroy, Listing(object => super::Identity::of);
     #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     connect: Connect, Object(object => super::Identity::of);
     #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     disconnect: Disconnect, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
-    assign: Assign, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
-    unassign: Unassign, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
+    assign: Assign, AnyFamily(object);
+    unassign: Unassign, AnyFamily(object);
     config: Config, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     bind: Bind, Object(object => super::Identity::of);
-    #[cfg_attr(not(test), expect(dead_code, reason = "no family offers this verb yet"))]
     unbind: Unbind, Object(object => super::Identity::of);
 }

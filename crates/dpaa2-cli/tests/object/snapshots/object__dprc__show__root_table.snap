@@ -5,6 +5,9 @@ expression: stdout
 id: dprc.1
 label: unknown
 state: unknown
+locked: unknown
+driver: unknown
+driver_override: unknown
 options:
   spawn: unknown
   alloc: unknown

@@ -178,7 +178,7 @@ impl<R: Record> Value for Rows<R> {
 }
 
 /// A field written in JSON only: the table form leaves it out.
-#[derive(serde::Serialize, Debug)]
+#[derive(serde::Serialize, PartialEq, Debug)]
 #[serde(transparent)]
 pub struct JsonOnly<T>(pub T);
 
@@ -192,6 +192,40 @@ impl<T> Value for JsonOnly<T> {
     }
 
     fn show(&self, _key: &str, _depth: usize, _color: bool, _out: &mut String) {}
+}
+
+/// A value that moves on its own, as a counter ticks with traffic: written as the value it
+/// holds, never counted as a change (object-mutations design D2).
+#[derive(serde::Serialize, Debug)]
+#[serde(transparent)]
+pub struct Volatile<T>(pub T);
+
+impl<T> PartialEq for Volatile<T> {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl<T: Value> Value for Volatile<T> {
+    fn cell(&self) -> String {
+        self.0.cell()
+    }
+
+    fn tone(&self) -> Tone {
+        self.0.tone()
+    }
+
+    fn numeric(&self) -> bool {
+        self.0.numeric()
+    }
+
+    fn json_only() -> bool {
+        T::json_only()
+    }
+
+    fn show(&self, key: &str, depth: usize, color: bool, out: &mut String) {
+        self.0.show(key, depth, color, out);
+    }
 }
 
 /// The name of a field as `report!` declares it: a raw identifier such as `r#in` is `in`.
@@ -544,6 +578,40 @@ mod tests {
             ]
         );
         assert!(text.contains("\"kind\": \"placed_object\""), "{text}");
+    }
+
+    crate::report::report! {
+        /// One counted object.
+        #[derive(PartialEq)]
+        show Counted("counted", 1) { identity: String, frames: super::Volatile<u64> }
+    }
+
+    #[test]
+    fn a_volatile_value_is_written_as_its_own_and_never_differs() {
+        let counted = |frames| Counted {
+            identity: "dpni.1".to_owned(),
+            frames: super::Volatile(frames),
+        };
+        assert_eq!(super::Volatile(1), super::Volatile(2));
+        assert_eq!(counted(1), counted(2));
+        assert_ne!(
+            counted(1),
+            Counted {
+                identity: "dpni.2".to_owned(),
+                ..counted(1)
+            }
+        );
+        let mut table = Vec::new();
+        write(&counted(7), Format::Table, false, &mut table).unwrap();
+        assert_eq!(
+            String::from_utf8(table).unwrap(),
+            "identity: dpni.1\nframes: 7\n"
+        );
+        let mut json = Vec::new();
+        write(&counted(7), Format::Json, false, &mut json).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(document["frames"], 7);
+        assert!(super::Volatile(7_u64).numeric());
     }
 
     #[test]

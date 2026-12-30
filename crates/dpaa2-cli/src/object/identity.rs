@@ -84,6 +84,18 @@ pub(crate) fn of(family: Family) -> impl Fn(&str) -> Result<Identity, String> + 
     }
 }
 
+/// Reads `text` as an object of any family, with no interface, for an argument that acts on
+/// an object of any family; clap reports its refusal as a usage error.
+pub(crate) fn any(text: &str) -> Result<Identity, String> {
+    let identity = Identity::parse(text)?;
+    if identity.interface.is_some() {
+        return Err(format!(
+            "{text} names an interface; an object is written family.N"
+        ));
+    }
+    Ok(identity)
+}
+
 impl fmt::Display for Identity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.interface {

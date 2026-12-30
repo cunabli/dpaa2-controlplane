@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+id: dprc.3
+listed: no

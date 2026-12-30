@@ -94,7 +94,10 @@ it, with no attribute.
 The two reads are compared as typed values, never as rendered text, the
 same way for every verb and family, and the comparison alone decides
 whether a refusal left the board unchanged (D5). A read compared with
-itself is unchanged. A model states the mutation and its verdict: the
+itself is unchanged. Statistics never count as a change: a frame counter
+ticks with traffic, so the report types mark their counters as volatile,
+shown and left out of the comparison. Configuration, connections and the
+fields read from the kernel count. A model states the mutation and its verdict: the
 firmware's answer and its effect vary independently, an outside event may
 land between the reads, and the read after may fail. When the read before the
 call finds no such object, the verb is refused and no act is sent.

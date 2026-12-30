@@ -2,14 +2,21 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the containers of the board
+Read and change the containers of the board
 
 Usage: dpaa2ctl object dprc [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the containers a container holds
-  show  Show one container as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list      List the containers a container holds
+  show      Show one container as the board reports it
+  create    Create a container and show it as the board reports it
+  destroy   Destroy a container and say whether it is still listed
+  assign    Move an object into a container, plug it, or both
+  unassign  Return an object from a container to the root
+  config    Set the label or the lock of a container
+  bind      Hand a container to a driver
+  unbind    Take a container from its driver
+  help      Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

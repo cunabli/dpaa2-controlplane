@@ -1,0 +1,23 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0400]: firmware-refused: The board's Management Complex refused a command with a status.
+  act: bind dprc.2
+standing:
+  id: dprc.2
+  label: neta
+  state: populated
+  locked: unknown
+  driver: -
+  driver_override: -
+  options:
+    spawn: no
+    alloc: yes
+    obj_create: yes
+    topology_changes: no
+  objects: 3
+    OBJECT  LABEL  PLUGGED
+    dpni.4  lan0   yes
+    dpbp.5  -      no
+    dpio.9  -      yes

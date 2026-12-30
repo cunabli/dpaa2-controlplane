@@ -962,11 +962,10 @@ mod tests {
     #[test]
     fn vfio_handoff_classifies_the_bound_driver() {
         // mc-backend req 3: the handoff drives override+bind and reports the read-back bind
-        // state. The FakeBackend reports an unbound child (that face is board-only), so the
-        // classification is Unbound — the kernel.rs sysfs fixture exercises the bound path.
+        // state. The FakeBackend shows the bind it was sent, so the classification is bound.
         let mc = FakeBackend::new();
         let bind = vfio_handoff(&mc, DprcId::new(2)).expect("handoff");
-        assert_eq!(bind, VfioBind::Unbound);
+        assert_eq!(bind, VfioBind::BoundVfioFslMc);
     }
 
     // ---- the dpni↔dpni link peer (cross-dprc-links task 5.2; design D2) ----

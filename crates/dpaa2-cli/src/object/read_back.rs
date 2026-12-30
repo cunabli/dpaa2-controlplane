@@ -20,7 +20,7 @@ use crate::commands::Outcome;
 use crate::context::Context;
 use crate::error::exit::Exit;
 use crate::error::mapping::{Code, Coded, OBJECT_NOT_FOUND};
-use crate::error::report::{ErrorReport, Failure, Standing};
+use crate::error::report::{ErrorReport, Failure, Reason, Standing};
 use crate::report::{self, Report};
 
 crate::report::report! {
@@ -209,8 +209,8 @@ fn answered<R: Report + Debug + 'static>(
     };
     // A refused create has no object to carry; its two lists judge it.
     let standing = |error: ActError, after| match shown(after) {
-        Answer::Objects(_) => ErrorReport::from(&error.cause),
-        object => ErrorReport::from(&error.cause).standing(Box::new(object)),
+        Answer::Objects(_) => ErrorReport::from(Reason::of_act(&error, root)),
+        object => ErrorReport::from(Reason::of_act(&error, root)).standing(Box::new(object)),
     };
     match verdict {
         Verdict::Done { after } => Ok((shown(after), Exit::Done)),
@@ -223,7 +223,9 @@ fn answered<R: Report + Debug + 'static>(
         Verdict::Unreadable { error: None, read } => Err(read.after_act()),
         Verdict::Unreadable {
             error: Some(error), ..
-        } => Err(Failure::while_acting(ErrorReport::from(&error.cause))),
+        } => Err(Failure::while_acting(ErrorReport::from(Reason::of_act(
+            &error, root,
+        )))),
     }
 }
 
@@ -489,11 +491,14 @@ mod tests {
             }
 
             // What every other verb of the family does: stamps the label given, destroys the
-            // object when asked to vanish, then refuses when asked to.
+            // object when asked to vanish, then refuses when asked to. `--on` names a dpdbg as
+            // the object the library verb acts on, in place of the dpbp.
             #[derive(clap::Args, Clone, Debug)]
             pub(crate) struct Acting {
                 #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
                 object: Identity,
+                #[arg(long, value_parser = identity::of(Family::Dpdbg))]
+                on: Option<Identity>,
                 #[arg(long)]
                 label: Option<ConstructName>,
                 #[arg(long)]
@@ -530,7 +535,7 @@ mod tests {
                         type Operands = Acting;
 
                         fn object(operands: &Acting) -> ObjectRef {
-                            operands.object.object
+                            operands.on.unwrap_or(operands.object).object
                         }
 
                         fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
@@ -719,7 +724,9 @@ mod tests {
         }
     }
 
-    /// The fake families' own `object` parent, every verb word in one row.
+    /// The fake families' own `object` parent, every verb word in one row. Its `assign` and
+    /// `unassign` read the object through the product table, so a fake dpbp is read as the
+    /// real one is, into the same report.
     mod table {
         use dpaa2_api::core::family::Family;
 
@@ -910,6 +917,19 @@ mod tests {
             let ran = run(Format::Json, &format!("dpbp {verb} dpbp.4 --label {verb}"));
             assert_eq!((ran.exit, ran.acts), (Exit::Done, 1), "{verb}");
             assert_eq!(document(&ran)["label"], verb, "{verb}");
+        }
+    }
+
+    // The object an assign or unassign acts on is read as its own family reads it, here a
+    // dpdbg, answered from its list, under a dpbp verb.
+    #[test]
+    fn an_object_of_another_family_answers_with_its_own_report() {
+        for verb in ["assign", "unassign"] {
+            let ran = run(Format::Json, &format!("dpbp {verb} dpbp.4 --on dpdbg.6"));
+            assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Done, ""), "{verb}");
+            let document = document(&ran);
+            assert_eq!(document["kind"], "object_presence", "{verb}");
+            assert_eq!(document["id"], "dpdbg.6", "{verb}");
         }
     }
 

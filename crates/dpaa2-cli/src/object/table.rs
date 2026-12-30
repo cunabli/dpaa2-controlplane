@@ -5,6 +5,8 @@ use dpaa2_api::core::family::Family;
 
 use super::dispatch;
 use super::families;
+use super::identity::Identity;
+use super::read_back::{self, Reading};
 use crate::board::BoardProvider;
 use crate::commands::{CommandResult, Outcome};
 use crate::context::Context;
@@ -13,8 +15,28 @@ use crate::context::Context;
 /// names a module under `families` that holds `FAMILY` and `Objects`, the type that implements
 /// each verb the row lists; a verb is a module of `dispatch` named by its word. The family is
 /// the subcommand named by its firmware name, and its verbs are its subcommands. `ROWS` keeps
-/// the rows as data.
+/// the rows as data. Led by `product`, the table also writes `run_on_object`, which reads an
+/// object of any row's family around an act; it needs a row for every family.
 macro_rules! families {
+    (product $($family:ident: [$($verb:ident),* $(,)?]),* $(,)?) => {
+        families!($($family: [$($verb),*]),*);
+
+        /// Runs `act` between two reads of `object`, each as the object's own family reads it,
+        /// and concludes its answer (object-mutations design D2).
+        pub(crate) fn run_on_object<A: read_back::Act, P: BoardProvider>(
+            object: Identity,
+            act: A,
+            context: &mut Context<'_, P>,
+        ) -> CommandResult {
+            let before = Reading::Object(object);
+            match object.object.family() {
+                $(families::$family::FAMILY => {
+                    read_back::run::<families::$family::Objects, A, P>(before, act, context)
+                        .map(|outcome| Outcome::conclude(outcome, context))
+                })*
+            }
+        }
+    };
     ($($family:ident: [$($verb:ident),* $(,)?]),* $(,)?) => {
         #[derive(clap::Args, Debug)]
         pub(crate) struct Arguments {
@@ -70,7 +92,8 @@ macro_rules! families {
 pub(super) use families as family_table;
 
 families! {
-    dprc: [list, show],
+    product
+    dprc: [list, show, create, destroy, assign, unassign, config, bind, unbind],
     dpni: [list, show],
     dpmac: [list, show],
     dpbp: [list, show],

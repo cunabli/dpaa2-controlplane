@@ -36,7 +36,7 @@ use crate::report::cell::{
     CommandLine, ContainerName, ConvergedHeadline, Disposition, InterfaceName, Label, Maybe,
     ObjectName, PruneKind,
 };
-use crate::report::journal::{Act, Unwind, act, attempted};
+use crate::report::journal::{Act, Unwind, act};
 
 #[derive(clap::Args, Debug)]
 pub(crate) struct Arguments {
@@ -185,18 +185,14 @@ fn stopped(by: &Stopped) -> Failure {
 /// The failure while acting: an overcommit by its own code, any other failure by the policy
 /// that ran; in the error's own words, after the step it happened in.
 fn failed(step: Step, error: &ActError, disposition: &FailureDisposition, root: &str) -> Failure {
-    let act = error.act.as_ref().map(|act| attempted(act, root));
-    let error = &error.cause;
-    let overcommit = code_while_acting(error);
-    let code = if overcommit == error.code() {
+    let overcommit = code_while_acting(&error.cause);
+    let code = if overcommit == error.cause.code() {
         disposition.code()
     } else {
         overcommit
     };
     Failure::while_acting(ErrorReport::from(
-        Reason::from(error)
-            .during(code, step.key(), step.words())
-            .attempting(act),
+        Reason::of_act(error, root).during(code, step.key(), step.words()),
     ))
         .acted(Unwind::of(disposition, root))
 }
