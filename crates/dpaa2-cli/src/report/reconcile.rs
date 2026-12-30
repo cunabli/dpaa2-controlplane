@@ -113,9 +113,10 @@ pub fn transitions(
         let object = match (standing, port) {
             (Some(dpni), _) => ObjectName::existing(Family::Dpni, dpni),
             (None, Some(port)) => ObjectName::planned(Family::Dpni, port.name.clone()),
-            (None, None) => {
-                ObjectName::existing(Family::Dpmac, dpmac.map_or_default(|d| d.to_string()))
-            }
+            (None, None) => ObjectName::existing(
+                Family::Dpmac,
+                dpmac.map(|d| d.to_string()).unwrap_or_default(),
+            ),
         };
         let mut change = row(
             transition.class(),

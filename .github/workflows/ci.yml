@@ -20,6 +20,24 @@ jobs:
       - name: Run tests
         run: cargo test --all-features --workspace
 
+  msrv:
+    name: MSRV (distro build)
+    runs-on: ubuntu-latest
+    env:
+      # Overrides rust-toolchain.toml; equals rust-version in Cargo.toml (ADR-0016).
+      RUSTUP_TOOLCHAIN: "1.96"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests
+        # The compile-fail suite's blessed stderr matches only the pin (ADR-0016).
+        run: cargo test --workspace --all-features -- --skip handle_misuse_does_not_compile
+
   rustfmt:
     name: Rustfmt
     runs-on: ubuntu-latest
