@@ -108,7 +108,8 @@ pub(crate) fn routes(forced: bool) -> Vec<Route> {
 pub(crate) fn word(value: &impl ValueEnum) -> String {
     value
         .to_possible_value()
-        .map_or_default(|value| value.get_name().to_owned())
+        .map(|value| value.get_name().to_owned())
+        .unwrap_or_default()
 }
 
 /// Every container the board shows with the objects it holds: the root first, then each child

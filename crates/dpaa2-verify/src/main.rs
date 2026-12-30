@@ -441,7 +441,8 @@ fn lines_from_marker(log: &str, marker: &str) -> String {
 fn kernel_log_window(marker: &str) -> String {
     let log = std::process::Command::new("dmesg")
         .output()
-        .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
     lines_from_marker(&log, marker)
 }
 
@@ -1792,7 +1793,7 @@ fn run_diff_transcript(transcript: &Path, args: &DiffArgs) -> Result<ExitCode, S
     let verdict_path = transcript.with_file_name(format!("{stem}.verdict.json"));
     write_verdict_file(&verdict_path, &v)?;
     let label = args.label.clone().unwrap_or_else(|| {
-        let dir = transcript.parent().map_or_default(base_name);
+        let dir = transcript.parent().map(base_name).unwrap_or_default();
         RunLabel::from(if dir.is_empty() {
             stem.clone()
         } else {

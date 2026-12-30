@@ -230,7 +230,8 @@ pub fn parse_suite_ledger(md: &str) -> Vec<(String, String)> {
     tables(md)
         .into_iter()
         .find(|(h, _)| h.first().is_some_and(|c| c == "Suite"))
-        .map_or_default(|(_, rows)| rows)
+        .map(|(_, rows)| rows)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|r| match &r[..] {
             [id, .., status] if is_scenario_id(id) => Some((id.clone(), status.clone())),
@@ -246,7 +247,8 @@ pub fn parse_roadmap(md: &str) -> Vec<(u32, String)> {
     tables(md)
         .into_iter()
         .find(|(h, _)| h.first().is_some_and(|c| c == "#"))
-        .map_or_default(|(_, rows)| rows)
+        .map(|(_, rows)| rows)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|r| {
             let n: u32 = r.first()?.parse().ok()?;
@@ -298,7 +300,8 @@ pub fn parse_register(md: &str) -> Vec<RegisterRow> {
     tables(md)
         .into_iter()
         .find(|(h, _)| h.first().is_some_and(|c| c == "Code") && h.iter().any(|c| c == "Evidence"))
-        .map_or_default(|(_, rows)| rows)
+        .map(|(_, rows)| rows)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|r| {
             let code_cell = r.first()?;

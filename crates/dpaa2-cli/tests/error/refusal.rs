@@ -50,7 +50,10 @@ fn slots(template: &str) -> Vec<&str> {
 fn problems(detail: &str, row: &Row) -> Vec<String> {
     let named = slots(detail);
     let mut out = Vec::new();
-    for slot in named.iter().chain(&row.object.map_or_default(slots)) {
+    for slot in named
+        .iter()
+        .chain(&row.object.map(slots).unwrap_or_default())
+    {
         if !row.slots.contains(slot) {
             out.push(format!(
                 "{}: names slot {slot} it does not offer",

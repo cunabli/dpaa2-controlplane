@@ -1,7 +1,10 @@
-# The one place the toolchain, its components, and targets are named
-# (ADR-0016); CI and the Debian image install exactly this set.
+# The exact development pin (ADR-0016): workstation, CI, and trybuild
+# blessing build with it, and Dependabot moves it. The MSRV (the
+# distro-build compiler) is the workspace `rust-version` in Cargo.toml,
+# which never exceeds this pin.
+# The one place the components and targets are named; CI and the Debian
+# image install exactly this set.
 # rust-src: compile-fail blessed stderr embeds std source snippets.
-# The pin is exact so trybuild output matches everywhere; Dependabot moves it.
 # The arm64 target: the Debian package cross-builds to it.
 [toolchain]
 channel = "1.100.1"

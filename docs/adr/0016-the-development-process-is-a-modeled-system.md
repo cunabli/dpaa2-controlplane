@@ -217,18 +217,33 @@ accumulated in-session judgment is re-derived from the written record or
 discarded. The gap between what the session believed and what a cold
 reader concludes is the measured drift.
 
-**The toolchain is pinned exactly, and its bump is the review point.**
-`rust-toolchain.toml` pins an exact stable release, and every
-environment (workstation, CI, board) builds with it, including the
-`aarch64-unknown-linux-gnu` target the Debian package cross-builds to.
-The toml also names the components (rust-src, clippy, rustfmt), and
-every environment installs exactly that set. The workspace
-`rust-version` equals the pin's minor and moves with it in the same
-change, so the MSRV claim holds by construction. Dependabot's
-`rust-toolchain` ecosystem proposes bumps. A bump PR is the single point
-where trybuild compile-fail output is reviewed and re-blessed by hand,
-never auto-blessed: blessing without review defeats the compile-fail
-suite.
+**The toolchain has an MSRV and a pin, and each moves for its own
+reason.** The workspace `rust-version` is the MSRV: the oldest compiler
+the project supports. `rust-toolchain.toml` is the pin: the exact stable
+release that development, CI, and trybuild blessing use. The MSRV never
+exceeds the pin. The toml also names the components (rust-src, clippy,
+rustfmt) and the `aarch64-unknown-linux-gnu` target the Debian package
+cross-builds to, and every environment that builds on the pin
+(workstation, CI, board) installs exactly that set.
+
+The MSRV is the distro-build compiler: it follows what upstream
+distributions ship, so the tool builds from a distro toolchain with no
+rustup. The anchor is Debian 13 trixie's `rustc-web`: stable main ships
+it, and it can stand in for `rustc`. An MSRV equal to the pin defeats
+this. Every pin bump would raise the MSRV past the distros, and a distro
+build would then need a toolchain the distro does not ship.
+
+Dependabot's `rust-toolchain` ecosystem moves only the pin. A pin bump PR
+is the single point where trybuild compile-fail output is reviewed and
+re-blessed by hand, never auto-blessed: blessing without review defeats
+the compile-fail suite. The MSRV moves only when the anchor distro ships
+a newer compiler, or by an explicit decision. A CI job builds and tests
+on the MSRV toolchain, so the MSRV claim holds by construction; it skips
+the compile-fail suite, whose blessed output matches only the pin. The
+job names the MSRV literally and moves together with `rust-version`.
+Clippy on the pin catches library APIs newer than the MSRV; the MSRV CI
+job catches the rest. Dependency resolution follows the MSRV, so the
+lock picks versions the MSRV compiler can build.
 
 ### 4. Did we do a good job (audit and revisit)
 
@@ -257,6 +272,12 @@ suite.
   rather than a split that leaves intermediate commits unbuildable.
   Validated as the only blocking rule before relaxing (bead
   `dpaa2-controlplane-sen`).
+- 2026-12-30 — the toolchain rule set the MSRV equal to the pin's minor,
+  so every Dependabot pin bump raised the MSRV past what distributions
+  ship (Debian 13 trixie `rustc-web` 1.96). §3 now separates the MSRV
+  (1.96, the distro-build compiler) from the exact development pin. A CI
+  job holds the MSRV, and dependency resolution follows it (bead
+  `dpaa2-controlplane-fsl1`).
 - At each phase close: the honesty check (per-gate catches, parcel
   economics, deviations flagged vs. discovered) is recorded on the epic.
 - The rule pile is re-triaged at each phase close, or immediately when
@@ -264,8 +285,10 @@ suite.
 - This ADR is revisited when: a relayed-authority attempt succeeds or a
   new automation channel appears; a bin-(a) promotion proves wrong (a hook
   blocks legitimate work); a horizon grant is widened without a recorded
-  decision; or two consecutive phase closes find the same gate vacuous and
-  still enthroned.
+  decision; two consecutive phase closes find the same gate vacuous and
+  still enthroned; the MSRV's distro anchor changes (for example,
+  Debian forky becomes stable); or a needed language or library feature
+  lands above the MSRV.
 
 ## Consequences
 

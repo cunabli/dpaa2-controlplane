@@ -429,9 +429,15 @@ pub fn parse(read: impl Fn(&str) -> Option<String>) -> Result<Snapshot, String> 
         }
     }
 
-    let mc_global = read("show-mc.global.txt").map_or_default(|s| redact(s.trim()));
-    let resources = read("show-mc.global-resources.txt").map_or_default(|s| parse_resources(&s));
-    let connections = read("dpl.dts").map_or_default(|s| parse_connections(&s));
+    let mc_global = read("show-mc.global.txt")
+        .map(|s| redact(s.trim()))
+        .unwrap_or_default();
+    let resources = read("show-mc.global-resources.txt")
+        .map(|s| parse_resources(&s))
+        .unwrap_or_default();
+    let connections = read("dpl.dts")
+        .map(|s| parse_connections(&s))
+        .unwrap_or_default();
 
     Ok(Snapshot {
         versions,

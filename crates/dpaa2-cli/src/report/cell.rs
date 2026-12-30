@@ -224,7 +224,9 @@ impl Value for ObjectName {
                 tenant,
                 qualified,
             } => {
-                let interface = interface.map_or_default(|interface| format!(".{interface}"));
+                let interface = interface
+                    .map(|interface| format!(".{interface}"))
+                    .unwrap_or_default();
                 let tenant = match tenant {
                     Some(tenant) if *qualified => format!("{}:", tenant.as_str()),
                     _ => String::new(),
