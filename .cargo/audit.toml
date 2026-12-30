@@ -1,0 +1,6 @@
+[advisories]
+# humantime (RUSTSEC-2026-0542) is a test-only dep via trycmd. Drop this once
+# trycmd stops depending on it (see crates/trycmd/Cargo.toml in
+# https://github.com/assert-rs/snapbox), or if `cargo tree -i humantime` shows
+# another path in.
+ignore = ["RUSTSEC-2026-0542"]
