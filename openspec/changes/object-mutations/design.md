@@ -51,13 +51,43 @@ generic code per verb is: parse, call, read back through the family's
 mutating verb the library carries for it: its answer falls back to the
 family list (D2).
 
+A verb is one act of the library, in the library's own shape. The frontend
+never splits, joins or reorders library calls to make an act fit the
+backend in use: an act that backend does not carry is refused by the
+backend, with its error code. The one compound verb is the container's
+VFIO bind, which the library itself carries as two calls (D4).
+
+The board seam hands a command the wire-primitive port beside the
+management and kernel ports, so every act the library carries on either
+seam is a verb. The library's fake board implements that port: a customer
+of the library testing on the fake gets what the frontend's tests get.
+This is a stated addition to the library's test support.
+
 ### D2. The answer is a read-back
 
-After the library call returns — success or refusal — the generic code
-reads the object and returns its `show` report. For `destroy` it reads the
-family list and reports the identity as absent, or as still present.
-A family the library has no read for answers every mutating verb the same
-way: the identity and whether the list holds it, with no attribute.
+The generic code reads the object before the library call and again after
+it returns — success or refusal — and returns the second `show` report.
+For `create` and `destroy` the read is the family list: `destroy` reports
+the identity as absent, or as still present. A family the library has no
+read for, or whose read the backend in use does not carry, is read the
+same way for every mutating verb: the identity and whether the list holds
+it, with no attribute.
+
+The two reads are compared, the same way for every verb and family, and
+the comparison alone decides whether a refusal left the board unchanged
+(D5). A read compared with itself is unchanged. When the read before the
+call finds no such object, the verb is refused and no act is sent.
+
+The cost is one more `show` per mutating command: a fixed number of reads
+that never grows with the board's population. The reads and the act run
+one after another in one process, and the root container's device admits
+one opener that a second one retries against (ADR-0006), so the extra read
+cannot deadlock.
+
+Fields read from the kernel (driver, interface name) follow the bus, not
+the firmware's answer. A kernel event from an earlier command that lands
+between the two reads shows as a change. The exit code reports what was
+read and claims no cause.
 `connect`, `disconnect`, `assign` and `unassign` answer with the report of
 the acted-on object, which carries the relation that changed.
 
@@ -80,15 +110,24 @@ Alternative: echo the request on success. Rejected by R10.
   `family.N.I`. The command is issued at the root the tool operates
   through (`--root`), as the library does today.
 - `disconnect <endpoint>`: one endpoint names the connection.
-- `dprc assign <object> --to <dprc> [--plugged <bool>]` and
-  `dprc unassign <object> --from <dprc>`: the object may be of any family;
-  direction is named.
+- `dprc assign <object> [--to <dprc>] [--plugged <bool>]` with at least
+  one of the two options, and `dprc unassign <object> --from <dprc>`: the
+  object may be of any family; a destination is always named, never
+  positional. `assign` is one library call carrying both operands as
+  given, so plugging an object where it stands is `assign` with
+  `--plugged` alone, and no family has a `config --plugged`. Moving and
+  plugging in one call is carried by one backend and refused by the
+  other; the refusal is the backend's own (D1).
 - `config <object> --<attribute> <value>…`: at least one attribute option;
   the options a family accepts are exactly the attributes the library can
-  set for it.
+  set for it. Every family accepts `--label`: the wire-primitive port
+  stamps a label on an object of any family.
 - `dpni bind`, `dpni unbind`: the kernel driver. `dprc bind <dprc>
   --driver kernel|vfio` and `dprc unbind <dprc>`; `--driver` has no
-  default.
+  default. `dpsw unbind <dpsw>` releases whatever driver holds the
+  switch, which a destroy of a bound switch needs first. The library can
+  release the driver of any root object; the other families do not expose
+  it, and that is a recorded gap.
 
 ### D4. No consent, no intent, no rollback
 
@@ -100,10 +139,12 @@ reports what stands; it does not undo the completed part.
 ### D5. Exit codes for a single act
 
 - 0: the act is done and the read-back shows it.
-- 3: the library or the firmware refused and the read-back shows the board
-  unchanged.
-- 4: the act failed and the read-back shows a change, or could not be
-  taken.
+- 3: the library or the firmware refused and the read after the call
+  equals the read before it; or the read before the call found no such
+  object and nothing was sent.
+- 4: the act failed and the two reads differ, or the read after the call
+  could not be taken; or a destroy the library accepted still shows the
+  identity listed.
 
 ### D6. Refusals keep their codes
 
@@ -113,11 +154,19 @@ in the exhaustive mapping `nested-cli` introduces. A firmware status with
 no typed refusal renders under the generic firmware-refusal code with the
 raw status.
 
+A failure partway through an intent run names the act and the object it
+was acting on, in the words of the object verbs. The engine's error
+carries the attempted act as a value beside the unchanged cause, so every
+caller of the engine gets it, the frontend included. One table of the
+mutating verbs attaches it; the engine's call sites and the run journal
+are unchanged. This is a stated change to the library's public error.
+
 ### D7. Family order
 
 `dprc`, `dpni`, the four pool families, `dpseci`, `dpsw`, `dpdmux`, then
-the remaining families. `dpmac` has no mutating verb of its own: it is
-only ever the second endpoint of a `connect`.
+the remaining families. `dpmac` is never created, destroyed or bound: its
+one mutating verb is `config --label`, and it is otherwise only ever the
+second endpoint of a `connect`.
 
 ## Risks / Trade-offs
 
@@ -138,13 +187,17 @@ only ever the second endpoint of a `connect`.
 
 Additive: no existing command changes. Rollback is reverting the change.
 
-## Open Questions
+## Answers from the code
 
-- Which pairings the wire seam's connect and disconnect accept beyond the
-  dpni-ended ones, and so which families get `disconnect`.
-- Whether `SetPlugged` is carried for every family or only inside
-  `assign`; this decides whether `config --plugged` exists.
-- Which create configurations define library defaults, and so which
-  `create` options are required.
-- Which of the remaining six families the library can create and destroy
-  from the CLI's seam on the board.
+- Connect and disconnect: the management port connects a dpni end, a
+  switch interface and a demux interface, and disconnects only by a dpni
+  end. The wire-primitive port disconnects by any endpoint, an interface
+  included, so `disconnect` exists for `dpni`, `dpsw` and `dpdmux`.
+- Plugged: the library sets it for an object of any family through the
+  container's assign, with or without a move. It is an operand of
+  `dprc assign`, not an attribute of `config`.
+- Create and destroy of `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and
+  `dpdbg` are carried by the wire-primitive port only.
+- Create defaults: `dpni` has a library default for every attribute;
+  `dpbp` and `dpmcp` take none. The other families' defaults are read
+  from their configuration types by the task that adds the family.

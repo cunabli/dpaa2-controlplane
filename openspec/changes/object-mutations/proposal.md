@@ -55,9 +55,11 @@ None.
 
 ## Impact
 
-- **Crates**: `crates/dpaa2-cli` only — verb traits, per-family argument
+- **Crates**: `crates/dpaa2-cli` — verb traits, per-family argument
   and report types, table rows, error-code mappings for refusals the
-  mutating paths can return. No library crate changes.
+  mutating paths can return. Two stated library exceptions: the library's
+  fake board implements the wire-primitive port (test support), and the
+  engine's error carries the act a run failed on.
 - **Data**: new document kinds and error codes under `api/`.
 - **Tests**: in-process runs on the fake board for every family and verb,
   `trycmd` cases for the usage surface. The fake board accepts what the

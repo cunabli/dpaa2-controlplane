@@ -1,8 +1,8 @@
 ## 1. Mutating dispatch
 
-- [ ] 1.1 Add the nine mutating verb traits, the generic call-then-read-back dispatch with the three exit outcomes, the mutating columns of the family table and their table-against-library test; settle the design's open questions from the code and record the answers; a test fails when an attribute option of an object verb has no equally named report key (design D1, D2, D5)
-- [ ] 1.1.1 A failure partway through a run names the act and the object it was acting on: the library carries the attempted act on its error or on the recording of the run, so the frontend can say which create, connect or config failed (a stated library exception to presentation only)
-- [ ] 1.2 Add the `dprc` verbs: `create`, `destroy`, `assign`, `unassign`, `config` (label, locked), `bind --driver kernel|vfio`, `unbind`; the help sentence of `object` (design D3, D4)
+- [ ] 1.1 Add the nine mutating verb traits, the generic call-then-read-back dispatch with the three exit outcomes, the mutating columns of the family table and their table-against-library test; the read before and after the call and their comparison; the wire-primitive port on the board seam and on the library's fake board; settle the design's open questions from the code and record the answers; a test fails when an attribute option of an object verb has no equally named report key (design D1, D2, D5)
+- [ ] 1.1.1 A failure partway through a run names the act and the object it was acting on: the engine's error carries the attempted act beside the unchanged cause, attached by one table of the mutating verbs with the engine's call sites and the run journal unchanged, so every caller of the engine, the frontend included, can say which create, connect or config failed (a stated library exception to presentation only)
+- [ ] 1.2 Add the `dprc` verbs: `create`, `destroy`, `assign` (`--to`, `--plugged`, at least one, one library call), `unassign`, `config` (label, locked), `bind --driver kernel|vfio`, `unbind`; the help sentence of `object` (design D3, D4)
 
 ## 2. Network interfaces
 
@@ -12,11 +12,11 @@
 
 ## 3. The other families
 
-- [ ] 3.1 Add `create` and `destroy` for `dpbp`, `dpio`, `dpcon` and `dpmcp`
-- [ ] 3.2 Add `create` and `destroy` for `dpseci`
-- [ ] 3.3 Add `create`, `destroy`, `connect` and, where the library carries it, `disconnect` for `dpsw`, with `family.N.I` endpoints
-- [ ] 3.4 Add `create`, `destroy`, `connect` and, where the library carries it, `disconnect` for `dpdmux`; the uplink pairing the firmware cannot undo is refused before any command
-- [ ] 3.5 Add `create` and `destroy` for the remaining families the library carries from the CLI's seam; record each family it does not
+- [ ] 3.1 Add `create`, `destroy` and `config` (label) for `dpbp`, `dpio`, `dpcon` and `dpmcp`
+- [ ] 3.2 Add `create`, `destroy` and `config` (label) for `dpseci`
+- [ ] 3.3 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpsw`, with `family.N.I` endpoints
+- [ ] 3.4 Add `create`, `destroy`, `connect`, `disconnect` and `config` (label) for `dpdmux`; the uplink pairing the firmware cannot undo is refused before any command
+- [ ] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, and `config` (label) for `dpmac`; record each act the library carries and no verb exposes
 
 ## 4. Close-out
 

@@ -40,11 +40,13 @@ refused with its error code before any command is sent.
   sends no command to the board
 
 ### Requirement: An object can be moved between containers
-`dpaa2ctl object dprc assign <object> --to <dprc>` SHALL move an object of
-any family into the named child container, and `dpaa2ctl object dprc
-unassign <object> --from <dprc>` SHALL return it to the parent. The
-direction SHALL always be named; neither verb SHALL take a second
-positional identity.
+`dpaa2ctl object dprc assign <object>` SHALL move an object of any family
+into the child container `--to` names, SHALL set its plugged state to the
+value `--plugged` gives, or both, as one act of the library; at least one
+of the two options SHALL be given. `dpaa2ctl object dprc unassign <object>
+--from <dprc>` SHALL return the object to the parent. A container SHALL
+always be named by its option; neither verb SHALL take a second positional
+identity.
 
 #### Scenario: The destination is named
 - **WHEN** the operator runs `object dprc assign dpni.3 --to dprc.2`
@@ -54,17 +56,34 @@ positional identity.
 - **WHEN** the operator runs `object dprc assign dpni.3 dprc.2`
 - **THEN** the tool reports a usage error and exits 2
 
+#### Scenario: An object is plugged where it stands
+- **WHEN** the operator runs `object dprc assign dpni.3 --plugged true`
+- **THEN** the report of `dpni.3` shows it plugged, in the container that
+  held it
+
+#### Scenario: An assign that names nothing to do is a usage error
+- **WHEN** the operator runs `object dprc assign dpni.3` with neither
+  `--to` nor `--plugged`
+- **THEN** the tool reports a usage error, exits 2, and sends nothing to
+  the board
+
 ### Requirement: Attributes are changed with config
 `dpaa2ctl object <family> config <identity>` SHALL change the attributes
 its named options give, several in one call. The options a family accepts
 SHALL be exactly the attributes the library can set for that family, each
-named as the attribute is named in the family's report. A call with no
-attribute option SHALL be a usage error.
+named as the attribute is named in the family's report. Every family
+SHALL accept `--label`. A call with no attribute option SHALL be a usage
+error.
 
 #### Scenario: Two attributes change in one call
 - **WHEN** the operator runs `object dpni config dpni.3` with both a
   `--mac` and a `--label` option
 - **THEN** the report of `dpni.3` shows both values as read from the board
+
+#### Scenario: A label is set on a family that has no other attribute to set
+- **WHEN** the operator runs `object dpbp config dpbp.4 --label spare`
+- **THEN** the report of `dpbp.4` shows the label `spare` as read from the
+  board
 
 #### Scenario: An attribute the family cannot set is refused by the parser
 - **WHEN** the operator gives `config` an option the family does not have
@@ -75,6 +94,8 @@ attribute option SHALL be a usage error.
 a network interface to the kernel driver and take it back. `dpaa2ctl
 object dprc bind <identity> --driver kernel|vfio` and `unbind <identity>`
 SHALL do the same for a container; `--driver` SHALL have no default.
+`dpaa2ctl object dpsw unbind <identity>` SHALL release whatever driver
+holds the switch.
 
 #### Scenario: A container is handed to VFIO
 - **WHEN** the operator runs `object dprc bind dprc.2 --driver vfio`
@@ -82,12 +103,16 @@ SHALL do the same for a container; `--driver` SHALL have no default.
   from the kernel
 
 ### Requirement: A mutating verb answers with what the board holds
-The tool SHALL read the object back from the board after a mutating
-verb's library call returns, with success or with a refusal, and SHALL
-answer with that report in the shape of `show`; `destroy` SHALL answer by
+The tool SHALL read the object from the board before a mutating verb's
+library call and again after it returns, with success or with a refusal,
+and SHALL answer with the second report in the shape of `show`; `create`
+and `destroy` SHALL read the family list, and `destroy` SHALL answer by
 reporting whether the identity is still listed. A family the library has
 no read for SHALL keep every mutating verb the library carries for it and
 SHALL answer each with the identity and whether the family list holds it.
+The tool SHALL judge a refusal by comparing the two reads, the same way
+for every verb and family. When the read before the call finds no such
+object, the tool SHALL refuse and SHALL send no act.
 The answer SHALL never be an echo of the request. When a refusal is followed by a read-back that
 shows a change, the error report SHALL carry the object as it stands.
 
@@ -101,6 +126,18 @@ shows a change, the error report SHALL carry the object as it stands.
 - **THEN** the report carries the assigned identity and states that the
   family list holds it, with no attribute
 
+#### Scenario: An absent object is refused before any act
+- **WHEN** the operator runs `object dpni config dpni.9 --label x` and no
+  container holds `dpni.9`
+- **THEN** the tool refuses with the not-found error code, exits 3, and
+  sends no act to the board
+
+#### Scenario: A refusal that left the board as it was says so
+- **WHEN** the firmware refuses a connect and the read after it equals
+  the read before it
+- **THEN** the tool reports the refusal with the object as it stands, and
+  the exit code is 3
+
 #### Scenario: A refusal that changed the board says so
 - **WHEN** the firmware refuses a connect and the read-back shows the
   endpoint connected
@@ -112,8 +149,10 @@ A mutating object verb SHALL consult no intent file, SHALL take no consent
 option and SHALL never prompt. A verb made of several library calls SHALL
 stop at the first failure and report what stands, and SHALL NOT undo the
 part already done. The exit code SHALL be 0 when the act is done and read
-back, 3 when it was refused and the board is unchanged, and 4 when it
-failed and the board changed or could not be read. The help of `object`
+back, 3 when it was refused and the read after the call equals the read
+before it, and 4 when it failed and the two reads differ, the board
+could not be read afterwards, or a destroy the library accepted still
+shows the identity listed. The help of `object`
 SHALL state that these commands act on the board directly and that a later
 `intent apply` may undo them or meet state it cannot converge from.
 
@@ -121,6 +160,12 @@ SHALL state that these commands act on the board directly and that a later
 - **WHEN** the operator runs `object dpni destroy dpni.3` with standard
   input closed
 - **THEN** the object is destroyed and the exit code is 0
+
+#### Scenario: A destroy that leaves the object listed is a failure
+- **WHEN** the library accepts a destroy and the read after it still
+  lists the identity
+- **THEN** the report states that the identity is still listed, and the
+  exit code is 4
 
 #### Scenario: A part-done bind is reported, not undone
 - **WHEN** binding a container to VFIO sets the override and the bind
@@ -132,3 +177,23 @@ SHALL state that these commands act on the board directly and that a later
 - **WHEN** the operator runs `dpaa2ctl object --help`
 - **THEN** the text states that the commands act directly on the board
   outside the declared intent
+
+### Requirement: A verb is one act of the library
+Each mutating object verb SHALL issue the act the library carries for it,
+in the library's own shape, and SHALL NOT split, join or replace library
+calls to fit the backend in use. An act the backend in use does not carry
+SHALL be refused by that backend and reported with its error code. The
+acts of both library seams, the management port and the wire-primitive
+port, SHALL be reachable.
+
+#### Scenario: A backend that cannot carry the act refuses it
+- **WHEN** the operator runs `object dprc assign dpni.3 --to dprc.2
+  --plugged true` on a backend that does not carry a move and a plug as
+  one act
+- **THEN** the tool reports that backend's refusal with its error code and
+  issues no other act in its place
+
+#### Scenario: A family carried only by the wire-primitive port is created
+- **WHEN** the operator runs `object dpdbg create`
+- **THEN** the report carries the assigned identity and states that the
+  family list holds it
