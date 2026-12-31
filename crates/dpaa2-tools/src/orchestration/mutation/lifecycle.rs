@@ -31,6 +31,39 @@ pub struct LabelOperands {
     pub label: ConstructName,
 }
 
+/// `label_config!(Family)` writes the config of the marker `Family` that sets only the label.
+macro_rules! label_config {
+    ($family:ident) => {
+        impl $crate::orchestration::mutation::Config for $family {
+            type Operands = $crate::orchestration::mutation::LabelOperands;
+
+            fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
+                operands.object
+            }
+
+            fn config<
+                M: ::dpaa2_api::contract::McControl
+                    + ::dpaa2_api::contract::WireRead
+                    + ::dpaa2_api::contract::WireControl,
+                K: ::dpaa2_api::contract::KernelControl,
+            >(
+                mc: &M,
+                _kernel: &K,
+                operands: &Self::Operands,
+            ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
+            {
+                $crate::orchestration::mutation::command::label_on_the_wire(
+                    mc,
+                    operands.object,
+                    &operands.label,
+                )
+            }
+        }
+    };
+}
+
+pub(super) use label_config;
+
 /// `lifecycle!(Family: Configuration => create |acting, container, operands| expr, destroy
 /// |mc, object| expr; ...)` writes each family's marker type and its create, destroy and
 /// label-only config; the create and destroy expressions are the family's own acts.
@@ -41,11 +74,29 @@ macro_rules! lifecycle {
             create |$acting:ident, $container:ident, $given:ident| $create:expr,
             destroy |$mc:ident, $object:ident| $destroy:expr;
     )*) => {$(
+        lifecycle!(@create $(#[$attribute])* $family:
+            $crate::orchestration::mutation::CreateOperands<$configuration> => |mc, operands| {
+                let $acting = ::dpaa2_api::contract::Acting::new(mc);
+                let $container =
+                    $crate::orchestration::mutation::command::child(operands.container);
+                let $given = operands;
+                let created = $create?;
+                let settled = $crate::orchestration::mutation::Accepted::<
+                    $crate::orchestration::mutation::command::Created,
+                >::new(::dpaa2_api::contract::ActVerb::Create, created)
+                .left_to_the_verdict();
+                Ok((created, settled))
+            });
+        lifecycle!(@destroy $family => |$mc, $object| $destroy);
+        $crate::orchestration::mutation::lifecycle::label_config!($family);
+    )*};
+    (@create $(#[$attribute:meta])* $family:ident: $operands:ty =>
+        |$mc:ident, $given:ident| $create:expr) => {
         $(#[$attribute])*
         pub struct $family;
 
         impl $crate::orchestration::mutation::Create for $family {
-            type Operands = $crate::orchestration::mutation::CreateOperands<$configuration>;
+            type Operands = $operands;
 
             fn container(operands: &Self::Operands) -> Option<::dpaa2_api::core::model::DprcId> {
                 $crate::orchestration::mutation::command::child(operands.container)
@@ -57,25 +108,18 @@ macro_rules! lifecycle {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
+                $mc: &M,
                 _kernel: &K,
-                operands: &Self::Operands,
+                $given: &Self::Operands,
             ) -> Result<
                 (::dpaa2_api::core::model::ObjectRef, $crate::orchestration::mutation::Settled),
                 ::dpaa2_api::contract::ActError,
             > {
-                let $acting = ::dpaa2_api::contract::Acting::new(mc);
-                let $container = $crate::orchestration::mutation::command::child(operands.container);
-                let $given = operands;
-                let created = $create?;
-                let settled = $crate::orchestration::mutation::Accepted::<
-                    $crate::orchestration::mutation::command::Created,
-                >::new(::dpaa2_api::contract::ActVerb::Create, created)
-                .left_to_the_verdict();
-                Ok((created, settled))
+                $create
             }
         }
-
+    };
+    (@destroy $family:ident => |$mc:ident, $object:ident| $destroy:expr) => {
         impl $crate::orchestration::mutation::Destroy for $family {
             type Operands = $crate::orchestration::mutation::DestroyOperands;
 
@@ -103,33 +147,7 @@ macro_rules! lifecycle {
                 .left_to_the_verdict())
             }
         }
-
-        impl $crate::orchestration::mutation::Config for $family {
-            type Operands = $crate::orchestration::mutation::LabelOperands;
-
-            fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
-                operands.object
-            }
-
-            fn config<
-                M: ::dpaa2_api::contract::McControl
-                    + ::dpaa2_api::contract::WireRead
-                    + ::dpaa2_api::contract::WireControl,
-                K: ::dpaa2_api::contract::KernelControl,
-            >(
-                mc: &M,
-                _kernel: &K,
-                operands: &Self::Operands,
-            ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
-            {
-                $crate::orchestration::mutation::command::label_on_the_wire(
-                    mc,
-                    operands.object,
-                    &operands.label,
-                )
-            }
-        }
-    )*};
+    };
 }
 
 pub(super) use lifecycle;

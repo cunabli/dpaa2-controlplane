@@ -144,10 +144,10 @@ macro_rules! object_arguments {
 
 pub(crate) use object_arguments;
 
-/// `lifecycle_verbs!(Library)`, written in a family's module, declares the arguments of
-/// `config`, and the family's `destroy` and label-only `config` onto the library family
-/// `Library`; the module's `FAMILY`, `Objects` and `ObjectArguments` are the family, its verbs
-/// and its one object (object-mutations task 3.2.1).
+/// `lifecycle_verbs!(Library)`, written in a family's module, declares the family's `destroy`
+/// and label-only `config` onto the library family `Library`; the module's `FAMILY`, `Objects`
+/// and `ObjectArguments` are the family, its verbs and its one object (object-mutations task
+/// 3.2.1).
 macro_rules! lifecycle_verbs {
     ($library:ty) => {
         impl $crate::object::verbs::Destroy for Objects {
@@ -166,6 +166,17 @@ macro_rules! lifecycle_verbs {
             }
         }
 
+        $crate::object::verbs::label_config!($library);
+    };
+}
+
+pub(crate) use lifecycle_verbs;
+
+/// `label_config!(Library)`, written in a family's module, declares the arguments of `config`
+/// and the family's label-only `config` onto the library family `Library`; the module's
+/// `FAMILY` and `Objects` are the family and its verbs (object-mutations task 3.5).
+macro_rules! label_config {
+    ($library:ty) => {
         // The arguments of `config`: the object and its label, the only attribute it sets.
         #[derive(clap::Args, Debug)]
         pub(crate) struct ConfigArguments {
@@ -194,7 +205,7 @@ macro_rules! lifecycle_verbs {
     };
 }
 
-pub(crate) use lifecycle_verbs;
+pub(crate) use label_config;
 
 /// `interface_verbs!(Library: "connect path", "disconnect path")`, written in a family's module,
 /// declares the arguments of `connect` and `disconnect`, and the family's `connect`,
@@ -254,7 +265,7 @@ macro_rules! interface_verbs {
                 Ok(dpaa2_tools::orchestration::mutation::ConnectOperands::new(
                     arguments.interface,
                     $crate::object::verbs::peer_of(arguments.peer),
-                    arguments.plug.unwrap_or(true),
+                    dpaa2_tools::orchestration::mutation::plug_by_default(arguments.plug),
                 )?)
             }
         }
@@ -285,6 +296,18 @@ macro_rules! interface_verbs {
             }
         }
 
+        $crate::object::verbs::object_unbind!($library);
+    };
+}
+
+pub(crate) use interface_verbs;
+
+/// `object_unbind!(Library)`, written in a family's module, declares the family's `unbind` onto
+/// the library family `Library`, which takes the object from whatever driver holds it; the
+/// module's `Objects` and `ObjectArguments` are the family's verbs and its one object
+/// (object-mutations task 3.5).
+macro_rules! object_unbind {
+    ($library:ty) => {
         impl $crate::object::verbs::Unbind for Objects {
             type Arguments = ObjectArguments;
             type Library = $library;
@@ -303,7 +326,7 @@ macro_rules! interface_verbs {
     };
 }
 
-pub(crate) use interface_verbs;
+pub(crate) use object_unbind;
 
 /// The arguments of a verb whose values must agree with one another, a mistake the command line
 /// alone shows.

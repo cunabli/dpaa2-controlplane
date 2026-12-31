@@ -10,9 +10,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, DpswIfFace, KernelControl, McControl, Primitive, WireControl,
-};
+use dpaa2_api::contract::{ActError, ActVerb, DpswIfFace, McControl, Primitive, WireControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
@@ -20,7 +18,7 @@ use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, edge_destroy_only};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::command::{
-    Connected, Disconnected, Peer, Plug, Released, held_for, peer_object, plug, released,
+    Connected, Disconnected, Peer, Plug, held_for, interface_object, peer_object, plug,
 };
 
 /// A family whose objects have interfaces: the family its marker names, and which peers its
@@ -131,12 +129,6 @@ pub struct DisconnectOperands<F> {
     pub interface: Interface<F>,
 }
 
-/// What an unbind acts with.
-pub struct UnbindOperands {
-    /// The object to take from its driver.
-    pub object: ObjectRef,
-}
-
 /// The object's `num_ifs`, `None` when unread, and the face of the asked interface, `None` when
 /// unread.
 type InterfacesRead = (Option<u32>, Option<DpswIfFace>);
@@ -228,7 +220,7 @@ pub(super) fn connect<F: InterfaceFamily, M: McControl + ?Sized>(
 ) -> Result<Settled, ActError> {
     prepare(ActVerb::Connect, mc, operands.interface, &read, &refuse)?;
     let peer = match operands.peer {
-        Peer::Interface(peer) => Some(plug(mc, peer, operands.plug)?),
+        Peer::Interface(peer) => Some(plug(mc, interface_object(peer), operands.plug)?),
         Peer::Port(_) => None,
     };
     connect_port(mc, operands, peer.as_ref(), &read, act)
@@ -269,18 +261,6 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized
         .map_err(|cause| ActError::acting(ActVerb::Disconnect, interface.object(), cause))?;
     Accepted::<Disconnected>::new(ActVerb::Disconnect, interface.object())
         .check(facing(ActVerb::Disconnect, mc, interface, None, &read))
-        .map(Shown::settled)
-}
-
-/// Takes the operands' object from its driver and checks it reads none.
-pub(super) fn unbind<K: KernelControl + ?Sized>(
-    kernel: &K,
-    operands: &UnbindOperands,
-) -> Result<Settled, ActError> {
-    let object = operands.object;
-    Acting::new(kernel).unbind_current(&object)?;
-    Accepted::<Released>::new(ActVerb::Unbind, object)
-        .check(released(object, kernel.driver_of(&object)))
         .map(Shown::settled)
 }
 
@@ -373,27 +353,7 @@ macro_rules! interfaces {
             }
         }
 
-        impl $crate::orchestration::mutation::Unbind for $family {
-            type Operands = $crate::orchestration::mutation::UnbindOperands;
-
-            fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
-                operands.object
-            }
-
-            fn unbind<
-                M: ::dpaa2_api::contract::McControl
-                    + ::dpaa2_api::contract::WireRead
-                    + ::dpaa2_api::contract::WireControl,
-                K: ::dpaa2_api::contract::KernelControl,
-            >(
-                _mc: &M,
-                kernel: &K,
-                operands: &Self::Operands,
-            ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
-            {
-                $crate::orchestration::mutation::interface::unbind(kernel, operands)
-            }
-        }
+        $crate::orchestration::mutation::command::object_unbind!($family);
     )*};
 }
 

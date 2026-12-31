@@ -11,10 +11,10 @@ mod verbs;
 mod verdict;
 
 pub use check::{Accepted, Finding, Settled, Shown};
-pub use command::{ContainerListing, Listing, Observed, Peer, Reader, holding};
-pub use interface::{
-    ConnectOperands, DisconnectOperands, Interface, InterfaceFamily, UnbindOperands,
+pub use command::{
+    ContainerListing, Listing, Observed, Peer, Reader, UnbindOperands, holding, plug_by_default,
 };
+pub use interface::{ConnectOperands, DisconnectOperands, Interface, InterfaceFamily};
 pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands};
 pub use table::TABLE;
 pub use verbs::{

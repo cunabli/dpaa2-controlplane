@@ -14,11 +14,11 @@ use dpaa2_api::families::dpni::{
     DistKeySize, DpniCfg, DpniObservation, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
     NumQueues, NumTcs, OptionMask, QosEntries, VlanFilterEntries,
 };
-use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpni::{
     BindOperands, ConfigOperands, ConnectOperands, DestroyOperands, DisconnectOperands,
     NetworkInterfaces, UnbindOperands,
 };
+use dpaa2_tools::orchestration::mutation::{CreateOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -241,7 +241,7 @@ impl Connect for Objects {
         Ok(ConnectOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
             peer: verbs::peer_of(arguments.peer),
-            plug: arguments.plug.unwrap_or(true),
+            plug: plug_by_default(arguments.plug),
         })
     }
 }

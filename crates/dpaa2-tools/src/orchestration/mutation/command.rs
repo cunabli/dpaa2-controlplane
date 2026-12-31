@@ -5,7 +5,9 @@
 //! The acts stop at the first failure and nothing is undone; the read after says what stands.
 //! The reads, checks and label set that more than one family's verbs share live here too.
 
-use dpaa2_api::contract::{ActError, ActVerb, Acting, McControl, Primitive, WireControl};
+use dpaa2_api::contract::{
+    ActError, ActVerb, Acting, KernelControl, McControl, Primitive, WireControl,
+};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
@@ -247,10 +249,10 @@ pub(super) fn interface_object(interface: DpniId) -> ObjectRef {
     ObjectRef::new(Family::Dpni, interface.into_inner())
 }
 
-/// What a plug leaves: the interface's row plugged.
+/// What a plug leaves: the object's row plugged.
 pub(super) struct Plugged;
 
-/// How the plug of one network interface of an edge was settled before the connect.
+/// How the plug of one object was settled before the act that follows it.
 pub(super) enum Plug {
     /// Plugged by this connect, and the board shows it.
     Shown(Shown<Plugged>),
@@ -260,16 +262,21 @@ pub(super) enum Plug {
     NotAsked,
 }
 
-/// Plugs `interface` where it is held when `asked` and its row reads unplugged.
+/// Whether to plug, given the caller's choice: plugged when the choice is not stated.
+#[must_use]
+pub fn plug_by_default(choice: Option<bool>) -> bool {
+    choice.unwrap_or(true)
+}
+
+/// Plugs `object` where it is held when `asked` and its row reads unplugged.
 pub(super) fn plug<M: McControl + ?Sized>(
     mc: &M,
-    interface: DpniId,
+    object: ObjectRef,
     asked: bool,
 ) -> Result<Plug, ActError> {
     if !asked {
         return Ok(Plug::NotAsked);
     }
-    let object = interface_object(interface);
     let (holder, row) = held_for(ActVerb::Assign, mc, object)?;
     if row.plugged {
         return Ok(Plug::AlreadyPlugged);
@@ -279,6 +286,54 @@ pub(super) fn plug<M: McControl + ?Sized>(
         .check(placement(mc, object, None, Some(true)))
         .map(Plug::Shown)
 }
+
+/// What an unbind acts with.
+pub struct UnbindOperands {
+    /// The object to take from its driver.
+    pub object: ObjectRef,
+}
+
+/// Takes the operands' object from its driver and checks it reads none.
+pub(super) fn unbind<K: KernelControl + ?Sized>(
+    kernel: &K,
+    operands: &UnbindOperands,
+) -> Result<Settled, ActError> {
+    let object = operands.object;
+    Acting::new(kernel).unbind_current(&object)?;
+    Accepted::<Released>::new(ActVerb::Unbind, object)
+        .check(released(object, kernel.driver_of(&object)))
+        .map(Shown::settled)
+}
+
+/// `object_unbind!(Family)` writes the unbind of the marker `Family`, which takes any object of
+/// the family from whatever driver holds it.
+macro_rules! object_unbind {
+    ($family:ident) => {
+        impl $crate::orchestration::mutation::Unbind for $family {
+            type Operands = $crate::orchestration::mutation::UnbindOperands;
+
+            fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
+                operands.object
+            }
+
+            fn unbind<
+                M: ::dpaa2_api::contract::McControl
+                    + ::dpaa2_api::contract::WireRead
+                    + ::dpaa2_api::contract::WireControl,
+                K: ::dpaa2_api::contract::KernelControl,
+            >(
+                _mc: &M,
+                kernel: &K,
+                operands: &Self::Operands,
+            ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
+            {
+                $crate::orchestration::mutation::command::unbind(kernel, operands)
+            }
+        }
+    };
+}
+
+pub(super) use object_unbind;
 
 /// Whether `object` reads no driver after its unbind, from the driver read `read`.
 pub(super) fn released(

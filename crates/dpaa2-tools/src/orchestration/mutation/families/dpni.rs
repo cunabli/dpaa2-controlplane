@@ -170,9 +170,9 @@ impl Connect for NetworkInterfaces {
         _kernel: &K,
         operands: &ConnectOperands,
     ) -> Result<Settled, ActError> {
-        let interface = plug(mc, operands.interface, operands.plug)?;
+        let interface = plug(mc, interface_object(operands.interface), operands.plug)?;
         let peer = match operands.peer {
-            Peer::Interface(peer) => Some(plug(mc, peer, operands.plug)?),
+            Peer::Interface(peer) => Some(plug(mc, interface_object(peer), operands.plug)?),
             Peer::Port(_) => None,
         };
         connect_edge(mc, operands, &interface, peer.as_ref())

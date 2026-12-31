@@ -22,6 +22,7 @@
 - [x] 3.3 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpsw`, with `family.N.I` endpoints
 - [x] 3.3.1 Families with interfaces share one form: the engine library writes connect, disconnect and unbind from one row per family, with one interface endpoint type typed by family; the frontend has the matching form; the switch is its first row; no behaviour changes
 - [x] 3.4 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpdmux`; the pairing the firmware cannot undo is a usage error, and an interface the demux does not have and the disconnect of a network interface are refused before any command
+- [x] 3.4.1 The shared forms take the pieces the remaining families need: the plug helper takes an object of any family, the unbind and the label-only config are written on their own in the engine library and the frontend, and the plug default of a connect is stated once in the library; no behaviour changes
 - [ ] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, and `config` (label) for `dpmac`; record each act the library carries and no verb exposes
 
 ## 4. Close-out
