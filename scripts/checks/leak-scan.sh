@@ -6,7 +6,8 @@
 #   - IPv4 addresses, except 0.0.0.0, 127.0.0.1, and the RFC 5737
 #     documentation ranges (192.0.2.x, 198.51.100.x, 203.0.113.x)
 #   - IPv6 literals, except the RFC 3849 documentation prefix 2001:db8::
-#   - MAC addresses (six colon/dash-separated hex octets)
+#   - MAC addresses (six colon/dash-separated hex octets), except the
+#     RFC 7042 documentation range 00:00:5e:00:53:xx
 #   - the board-vendor brand names solidrun and clearfog (case-insensitive)
 #
 # Prints "file:line: what leaked" and exits 1 on any hit. The escape for a
@@ -73,6 +74,7 @@ git diff --cached --unified=0 -- \
         base = base + RSTART + RLENGTH - 1
         t = substr(t, RSTART + RLENGTH)
         if (before ~ /[0-9A-Fa-f]/ || after ~ /[0-9A-Fa-f]/) continue
+        if (tolower(m) ~ /^00[:-]00[:-]5e[:-]00[:-]53[:-][0-9a-f][0-9a-f]$/) continue
         report("MAC address " m)
       }
     }

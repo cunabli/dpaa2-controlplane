@@ -159,8 +159,10 @@ leak_case() {
 leak_case fail crates/x/src/leak.rs '// mac 01:23:45:67:89:ab' "leak-scan missed a MAC address"
 leak_case fail crates/x/src/leak.rs '// host 10.0.0.1' "leak-scan missed a real IPv4"
 leak_case fail crates/x/src/leak.rs '# built for the ClearFog LX2160A' "leak-scan missed a brand name"
-# RFC 5737/3849 documentation addresses pass, as does plain text.
+# RFC 5737/3849/7042 documentation addresses pass, as does plain text.
 leak_case pass crates/x/src/leak.rs '// doc 192.0.2.1 and 2001:db8::1 are examples' "leak-scan flagged RFC docs"
+leak_case pass crates/x/src/leak.rs '// mac 00:00:5e:00:53:01' "leak-scan flagged an RFC 7042 doc MAC"
+leak_case pass crates/x/src/leak.rs '// mac 00-00-5E-00-53-FF' "leak-scan flagged an RFC 7042 doc MAC"
 leak_case pass crates/x/src/leak.rs '// ordinary prose with nothing to leak' "leak-scan flagged plain text"
 # The suite's own fixtures carry test IPs/MACs/brands; scripts/checks/ is skipped.
 leak_case pass scripts/checks/fixture.sh '// 01:23:45:67:89:ab 10.0.0.1 clearfog' "leak-scan scanned a scripts/checks/ fixture"
