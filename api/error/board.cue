@@ -498,3 +498,21 @@ E0428: {
 		Nothing is sent to the board, and the existing object is unchanged.
 		"""
 }
+
+E0429: {
+	name:    "priority-counts-differ"
+	summary: "The two communication interfaces have different numbers of priority levels."
+	detail:  "the priority level count of {object} is {priorities} and of {peer} is {peer_priorities}; the two ends of a connection must match"
+	explanation: """
+		The board accepts a connection between two communication interfaces
+		with different numbers of priority levels. Each end then reports its
+		own number as the other's, so nothing shows how many levels the
+		connection carries.
+
+		The tool reads both ends before it connects them, and refuses when
+		they differ.
+
+		Nothing is sent to the board, and both interfaces are unchanged.
+		Create both ends with the same --num-priorities.
+		"""
+}

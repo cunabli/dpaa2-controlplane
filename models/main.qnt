@@ -31,6 +31,7 @@ module main {
   import invariants as inv from "./core/invariants"
   import companions.* from "./core/companions"
   import params.* from "./families/params"
+  import dpci.* from "./families/dpci"
   // Flat import (not `as iop`): the Apalache verify-path flattener drops a
   // nested-qualified name, so `VERB_OK`/`accepted`/`PROBES` are unqualified.
   import ioctl_policy.* from "./core/ioctl_policy"
@@ -917,6 +918,16 @@ module main {
       .then(createObjectAt(Dpci, dprc1))
       .then(createObjectAt(Dpni, dprc1))
       .then(connectEdgeAt(ep(dpci0), ep(dpni0)).fail())
+
+  // …and the two ends carry one priority count (DPCI-I1 priority half;
+  // families/dpci.qnt pairPrioritiesAgree).
+  run DPCI_I1PrioritiesAgreeTest =
+    init.then(check(and {
+      pairPrioritiesAgree(1, 1),
+      pairPrioritiesAgree(2, 2),
+      not(pairPrioritiesAgree(1, 2)),
+      not(pairPrioritiesAgree(2, 1)),
+    }))
 
   // DPCI-I3 (Breaking): create performs no rescan — MC existence and
   // bus visibility diverge until an explicit rescan.

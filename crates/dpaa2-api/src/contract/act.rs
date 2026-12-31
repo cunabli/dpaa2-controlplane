@@ -129,7 +129,27 @@ impl ActError {
     /// `object`.
     #[must_use]
     pub fn acting(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
-        Self::naming(verb, object, cause)
+        Self::refused(verb, object, None, None, cause)
+    }
+
+    /// The error of an act the backend refused or failed: `cause`, beside the act `verb` on
+    /// `object`, which a connect wires to `peer`, issued in `container`, `None` when it names
+    /// none.
+    #[must_use]
+    pub fn refused(
+        verb: ActVerb,
+        object: ObjectRef,
+        peer: Option<ObjectRef>,
+        container: Option<DprcId>,
+        cause: Error,
+    ) -> Self {
+        Self {
+            act: Some(AttemptedAct {
+                peer,
+                ..on(verb, object, container)
+            }),
+            cause,
+        }
     }
 
     /// The error of a create the backend refused or failed: `cause`, beside the create of a

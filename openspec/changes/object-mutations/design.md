@@ -195,7 +195,13 @@ port reads for any object.
   takes a `dpmac` and every other interface a `dpni`; the other kind is a
   usage error (D5), because the firmware accepts it and cannot undo it.
   The operands of a connect exist only for a pair the family admits, so
-  the library cannot be handed one either.
+  the library cannot be handed one either. `dpci connect` takes two
+  communication interfaces and plugs each one that is not plugged, as
+  `dpni connect` does. The same interface named twice is a usage error
+  (D5). Two ends whose priority counts differ are refused before any act:
+  the firmware accepts the pair, and each end then reads its own count as
+  the other's, so the count the connection carries cannot be read. The
+  link stays down until a consumer enables it.
 - `disconnect <endpoint>`: one endpoint names the connection. A demux
   interface connected to a `dpni` is refused before any act: the firmware
   cannot break that connection, and only destroying an end removes it.
@@ -304,7 +310,8 @@ Additive: no existing command changes. Rollback is reverting the change.
 - Connect and disconnect: the management port connects a dpni end, a
   switch interface and a demux interface, and disconnects only by a dpni
   end. The wire-primitive port disconnects by any endpoint, an interface
-  included, so `disconnect` exists for `dpni`, `dpsw` and `dpdmux`.
+  included, and connects any two endpoints, so `disconnect` exists for
+  `dpni`, `dpsw`, `dpdmux` and `dpci`, and `connect` for a `dpci` pair.
 - The read of a network interface's connection gives the peer object
   without its interface, and both backends read a network interface
   wired to a switch or demux interface as disconnected. The report of the

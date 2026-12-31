@@ -1,0 +1,43 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0424",
+      "name": "still-connected",
+      "detail": "dpci.0 is still connected to dpci.1 after the disconnect",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "disconnect",
+        "object": {
+          "tenant": null,
+          "family": "dpci",
+          "label": null,
+          "interface": null,
+          "id": "dpci.0"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "connection": "connected",
+    "container": "dprc.1",
+    "family": "dpci",
+    "id": "dpci.0",
+    "kind": "dpci",
+    "label": "ipc0",
+    "link": "down",
+    "num_priorities": 2,
+    "peer": "dpci.1",
+    "peer_num_priorities": 2,
+    "plugged": true,
+    "schema_version": 1
+  }
+}

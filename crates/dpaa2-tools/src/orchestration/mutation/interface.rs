@@ -18,7 +18,8 @@ use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, edge_destroy_only};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::command::{
-    Connected, Disconnected, Peer, Plug, held_for, interface_object, peer_object, plug,
+    Connected, Disconnected, Peer, Plug, act_on_the_wire, held_for, interface_object, peer_object,
+    plug,
 };
 
 /// A family whose objects have interfaces: the family its marker names, and which peers its
@@ -255,10 +256,7 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized
         ancestor: CONNECT_ANCESTOR,
         endpoint: interface.endpoint(),
     };
-    mc.actuate(&step)
-        .outcome
-        .and_then(|refused| refused)
-        .map_err(|cause| ActError::acting(ActVerb::Disconnect, interface.object(), cause))?;
+    act_on_the_wire(mc, ActVerb::Disconnect, interface.object(), None, &step)?;
     Accepted::<Disconnected>::new(ActVerb::Disconnect, interface.object())
         .check(facing(ActVerb::Disconnect, mc, interface, None, &read))
         .map(Shown::settled)

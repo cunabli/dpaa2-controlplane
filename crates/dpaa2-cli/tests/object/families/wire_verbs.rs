@@ -1,15 +1,21 @@
 //! The verbs that create, destroy, label and unbind the families the wire seam alone creates:
 //! dpci, dpdcei, dpdmai, dprtc and dpdbg, on a board the test keeps, one loop where the families
-//! share a scenario (object-mutations task 3.5).
+//! share a scenario (object-mutations task 3.5), and the connect and disconnect of communication
+//! interfaces (object-mutations task 3.5.1).
 
 use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpci::Priorities;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_cli::error::exit::Exit;
+use dpaa2_tools::orchestration::mutation::families::dpci::{
+    CommunicationInterfaces, OtherEnd, PairEnd,
+};
+use dpaa2_tools::orchestration::mutation::{Connect, Create, CreateOperands, EdgeConnectOperands};
 
 use crate::common::board::Kept;
 use crate::common::run_on;
@@ -523,4 +529,172 @@ fn an_unbind_that_leaves_the_driver_is_refused_naming_it() {
         act(unbind_leaves_the_driver, "table", Family::Dprtc, &arguments);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     snapshot!("object__dprtc__unbind__still_bound_table", stderr);
+}
+
+/// An empty board holding dpci.0 and dpci.1, made by the family's create, unplugged and
+/// unconnected, of `priorities` and `peer_priorities` priority levels.
+fn ends(priorities: u8, peer_priorities: u8) -> FakeBackend {
+    let board = FakeBackend::new();
+    for (label, count) in [("ipc0", priorities), ("ipc1", peer_priorities)] {
+        let operands = CreateOperands {
+            container: None,
+            label: ConstructName::from(label),
+            configuration: Priorities::new(count).unwrap(),
+        };
+        CommunicationInterfaces::create(&board, &board, &operands).unwrap();
+    }
+    board
+}
+
+/// Two communication interfaces of two priority levels each.
+fn pair() -> FakeBackend {
+    ends(2, 2)
+}
+
+/// Two communication interfaces of one and two priority levels.
+fn mismatched() -> FakeBackend {
+    ends(1, 2)
+}
+
+/// The pair, dpci.0 connected to dpci.1 and both plugged.
+fn wired() -> FakeBackend {
+    let board = pair();
+    let (object, peer) = (PairEnd::new(0), PairEnd::new(1));
+    let operands = EdgeConnectOperands {
+        interface: object,
+        peer: OtherEnd::new(object, peer).unwrap(),
+        plug: true,
+    };
+    CommunicationInterfaces::connect(&board, &board, &operands).unwrap();
+    board
+}
+
+/// Whether `ordinal`, a communication interface of the root, is plugged on the kept board.
+fn plugged(kept: &Kept, ordinal: u32) -> bool {
+    listed(kept, None, Family::Dpci)
+        .iter()
+        .any(|row| row.object == ObjectRef::new(Family::Dpci, ordinal) && row.plugged)
+}
+
+#[test]
+fn a_connect_answers_with_both_interfaces_plugged_and_facing_each_other() {
+    let arguments = ["connect", "dpci.0", "dpci.1"];
+    let (code, stdout, stderr, kept) = act(pair, "json", Family::Dpci, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let connected = json(&stdout);
+    assert_eq!(connected["plugged"], true);
+    assert_eq!(connected["connection"], "connected");
+    assert_eq!(connected["peer"], "dpci.1");
+    assert!(plugged(&kept, 0) && plugged(&kept, 1));
+    snapshot!("object__dpci__connect__json", stdout);
+    let (code, stdout, _, _) = act(pair, "table", Family::Dpci, &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("object__dpci__connect__table", stdout);
+}
+
+#[test]
+fn a_connect_without_the_plug_leaves_both_interfaces_unplugged() {
+    let arguments = ["connect", "dpci.0", "dpci.1", "--plug", "false"];
+    let (code, stdout, stderr, kept) = act(pair, "json", Family::Dpci, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let connected = json(&stdout);
+    assert_eq!(connected["plugged"], false);
+    assert_eq!(connected["peer"], "dpci.1");
+    assert!(!plugged(&kept, 0) && !plugged(&kept, 1));
+    snapshot!("object__dpci__connect__unplugged_json", stdout);
+    let (code, stdout, _, _) = act(pair, "table", Family::Dpci, &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("object__dpci__connect__unplugged_table", stdout);
+}
+
+#[test]
+fn a_disconnect_answers_with_the_interface_disconnected() {
+    let (code, stdout, stderr, _) = act(wired, "json", Family::Dpci, &["disconnect", "dpci.0"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let disconnected = json(&stdout);
+    assert_eq!(disconnected["connection"], "disconnected");
+    assert_eq!(disconnected["peer"], serde_json::Value::Null);
+    snapshot!("object__dpci__disconnect__json", stdout);
+    let (code, stdout, _, _) = act(wired, "table", Family::Dpci, &["disconnect", "dpci.0"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("object__dpci__disconnect__table", stdout);
+}
+
+// The library reads both priority counts before it acts, so nothing is sent.
+#[test]
+fn a_connect_of_differing_priority_counts_is_refused_before_any_act() {
+    let arguments = ["connect", "dpci.0", "dpci.1"];
+    let (code, stdout, stderr, kept) = act(mismatched, "json", Family::Dpci, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = json(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0429");
+    assert_eq!(refused["errors"][0]["act"]["action"], "connect");
+    assert!(!plugged(&kept, 0) && !plugged(&kept, 1));
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("object__dpci__connect__priorities_differ_json", stdout);
+    let (code, stdout, stderr, _) = act(mismatched, "table", Family::Dpci, &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("object__dpci__connect__priorities_differ_table", stderr);
+}
+
+#[test]
+fn a_connect_naming_one_interface_twice_is_a_usage_error() {
+    let stderr = usage_error(Family::Dpci, &["connect", "dpci.1", "dpci.1"]);
+    assert!(
+        stderr.starts_with(
+            "error: dpci.1 cannot be connected to itself; name another communication interface\n"
+        ),
+        "{stderr}"
+    );
+    snapshot!("object__dpci__connect__same_table", stderr);
+    let stderr = usage_error(Family::Dpci, &["connect", "dpci.1", "dpni.2"]);
+    assert!(
+        stderr.contains("dpni.2 is a dpni; it must be a dpci"),
+        "{stderr}"
+    );
+}
+
+/// The pair, whose connect is accepted and not applied.
+fn connect_not_taken() -> FakeBackend {
+    pair().with_connect_that_does_not_take()
+}
+
+/// The wired pair, whose disconnect is accepted and not applied.
+fn disconnect_not_taken() -> FakeBackend {
+    wired().with_disconnect_that_does_not_take()
+}
+
+// The connect plugs both ends before the act that does not show, so its two reads differ and it
+// fails; the disconnect changes nothing, so it is refused.
+#[test]
+fn a_wiring_act_the_board_does_not_show_names_the_interface() {
+    for (name, fresh, arguments, exit_code, code, action) in [
+        (
+            "connect__not_set_",
+            connect_not_taken as fn() -> FakeBackend,
+            &["connect", "dpci.0", "dpci.1"][..],
+            Exit::Failed,
+            "E0423",
+            "connect",
+        ),
+        (
+            "disconnect__not_set_",
+            disconnect_not_taken,
+            &["disconnect", "dpci.0"],
+            Exit::Refused,
+            "E0424",
+            "disconnect",
+        ),
+    ] {
+        let (exit, stdout, stderr, _) = act(fresh, "json", Family::Dpci, arguments);
+        assert_eq!((exit, stderr.as_str()), (exit_code, ""), "{name}");
+        let refused = json(&stdout);
+        assert_eq!(refused["errors"][0]["code"], code, "{name}");
+        assert_eq!(refused["errors"][0]["act"]["action"], action, "{name}");
+        snapshot!(format!("object__dpci__{name}json"), stdout);
+        let (exit, stdout, stderr, _) = act(fresh, "table", Family::Dpci, arguments);
+        assert_eq!((exit, stdout.as_str()), (exit_code, ""), "{name}");
+        assert!(stderr.contains("dpci.0"), "{name}: {stderr}");
+        snapshot!(format!("object__dpci__{name}table"), stderr);
+    }
 }

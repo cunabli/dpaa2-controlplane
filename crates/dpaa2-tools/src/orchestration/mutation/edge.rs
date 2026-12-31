@@ -78,15 +78,19 @@ fn connect_edge<F: EdgeFamily>(
         .map(Shown::settled)
 }
 
-/// Plugs each unplugged end of the edge where it is held, then connects with the family's `act`
-/// and checks the family's `read`; the firmware refuses what it cannot connect
-/// (object-mutations design D3).
+/// Refuses a pair the family's `admit` does not take before any act, then plugs each unplugged
+/// end of the edge where it is held, connects with the family's `act` and checks the family's
+/// `read`; the firmware refuses what it cannot connect (object-mutations design D3).
 pub(super) fn connect<F: EdgeFamily, M: McControl + ?Sized>(
     mc: &M,
     operands: &EdgeConnectOperands<F>,
+    admit: impl FnOnce(F::Object, &F::Peer) -> Result<(), Error>,
     read: impl Fn(F::Object) -> Result<Option<ObjectRef>, Error>,
     act: impl FnOnce(F::Object, ObjectRef) -> Result<(), ActError>,
 ) -> Result<Settled, ActError> {
+    admit(operands.interface, &operands.peer).map_err(|cause| {
+        ActError::preparing(ActVerb::Connect, F::object(operands.interface), cause)
+    })?;
     let object = plug(mc, F::object(operands.interface), operands.plug)?;
     let peer = F::plugged_peer(&operands.peer)
         .map(|peer| plug(mc, peer, operands.plug))
@@ -108,17 +112,19 @@ pub(super) fn disconnect<F: EdgeFamily>(
 }
 
 /// `edges!(Family: Object, Peer => object |object| expr, peer |peer| expr, plugged |peer| expr,
-/// connection |mc, object| expr, connect |mc, object, peer| expr, disconnect |mc, object| expr;
-/// ...)` writes each family's connect and disconnect onto the marker `Family`, which names its
-/// objects by `Object` and connects them to a `Peer`. The plugged peer is the peer's object when
-/// the connect plugs it too; the connection is the peer the object reads connected to; the
-/// connect and disconnect are the family's acts.
+/// admit |mc, object, peer| expr, connection |mc, object| expr, connect |mc, object, peer| expr,
+/// disconnect |mc, object| expr; ...)` writes each family's connect and disconnect onto the
+/// marker `Family`, which names its objects by `Object` and connects them to a `Peer`. The
+/// plugged peer is the peer's object when the connect plugs it too; the admission refuses a pair
+/// before any act, the plugs included; the connection is the peer the object reads connected
+/// to; the connect and disconnect are the family's acts.
 macro_rules! edges {
     ($(
         $family:ident: $object:ty, $peer:ty =>
             object |$named:ident| $object_of:expr,
             peer |$offered:ident| $peer_of:expr,
             plugged |$plugged:ident| $plugged_of:expr,
+            admit |$admit_mc:ident, $admitted:ident, $admitted_peer:ident| $admit:expr,
             connection |$read_mc:ident, $read:ident| $connection:expr,
             connect |$connect_mc:ident, $connected:ident, $to:ident| $connect:expr,
             disconnect |$disconnect_mc:ident, $disconnected:ident| $disconnect:expr;
@@ -163,6 +169,10 @@ macro_rules! edges {
                 $crate::orchestration::mutation::edge::connect(
                     mc,
                     operands,
+                    |$admitted, $admitted_peer| {
+                        let $admit_mc = mc;
+                        $admit
+                    },
                     |$read| {
                         let $read_mc = mc;
                         $connection

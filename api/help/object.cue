@@ -548,13 +548,31 @@ _from_one: "{value} is outside 1 to {high}"
 
 "object dpci create": {
 	short: "Create a communication interface and show what the board reports"
-	long:  "The communication interface is created unplugged; plug it with object dprc assign."
+	long:  "The communication interface is created unplugged; its connect plugs it."
 	options: "num-priorities": {
 		short: "The number of priority levels, 1 to 2"
 		invalid: range: _from_one
 	}
 }
 "object dpci destroy": short: "Destroy a communication interface and say if it is still listed"
+"object dpci connect": {
+	short: "Connect two communication interfaces"
+	long: """
+		An interface that is not plugged is plugged first, where it is held.
+		The link stays down until a consumer enables it.
+		"""
+	// Why one interface named twice is refused.
+	invalid: same: "{object} cannot be connected to itself; name another communication interface"
+	options: {
+		object: short: "The communication interface to connect, written dpci.N"
+		other: short:  "The other end, written dpci.N"
+		plug: _plug
+	}
+}
+"object dpci disconnect": {
+	short: "Break the connection a communication interface holds"
+	options: object: short: "The communication interface to disconnect, written dpci.N"
+}
 
 "object dpdcei create": options: {
 	engine: short: "The engine, compression or decompression"

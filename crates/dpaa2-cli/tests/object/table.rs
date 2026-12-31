@@ -77,7 +77,17 @@ const EXPECTED: [(Family, &[&str]); 16] = [
         ],
     ),
     (Family::Dpaiop, &[]),
-    (Family::Dpci, &["show", "create", "destroy", "config"]),
+    (
+        Family::Dpci,
+        &[
+            "show",
+            "create",
+            "destroy",
+            "connect",
+            "disconnect",
+            "config",
+        ],
+    ),
     (Family::Dpdcei, &["show", "create", "destroy", "config"]),
     (Family::Dpdmai, &["show", "create", "destroy", "config"]),
     (

@@ -1,6 +1,6 @@
 //! `dpaa2ctl object dpci`: the communication interfaces of the board (nested-cli task 5.1;
 //! nested-cli task 5.8), and the verbs that create, destroy and label them
-//! (object-mutations task 3.5).
+//! (object-mutations task 3.5), and connect and disconnect them (object-mutations task 3.5.1).
 
 use std::path::Path;
 
@@ -10,15 +10,18 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpci::{DpciPeer, Priorities};
 use dpaa2_api::families::dpni::LinkState;
-use dpaa2_tools::orchestration::mutation::CreateOperands;
-use dpaa2_tools::orchestration::mutation::families::dpci::CommunicationInterfaces;
+use dpaa2_tools::orchestration::mutation::families::dpci::{
+    CommunicationInterfaces, OtherEnd, PairEnd,
+};
+use dpaa2_tools::orchestration::mutation::{CreateOperands, EdgeConnectOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
-    self, Create, List, ListArguments, ObjectList, ReadBack, Show, lifecycle_verbs,
-    object_arguments, ranged,
+    self, Checked, Connect, Create, CrossChecked, List, ListArguments, ObjectList, ReadBack, Show,
+    edge_disconnect, lifecycle_verbs, object_arguments, ranged,
 };
 use crate::error::report::Failure;
+use crate::help;
 use crate::report::cell::{Connection, Label, Link, Maybe};
 
 /// The family this module reads.
@@ -118,6 +121,58 @@ impl Create for Objects {
 }
 
 lifecycle_verbs!(CommunicationInterfaces);
+
+/// The catalogue path of `connect`, which holds why one interface named twice is refused.
+const CONNECT_PATH: &str = "object dpci connect";
+
+// The arguments of `connect`: the communication interface, the one it faces, and whether both
+// are plugged first.
+#[derive(clap::Args, Debug)]
+pub(crate) struct ConnectArguments {
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+    object: Identity,
+    #[arg(value_name = "OTHER", value_parser = identity::of(FAMILY))]
+    other: Identity,
+    #[arg(long)]
+    plug: Option<bool>,
+}
+
+impl ConnectArguments {
+    /// The interface to connect, and the other end, `None` when both name the same interface.
+    fn ends(&self) -> (PairEnd, Option<OtherEnd>) {
+        let interface = PairEnd::new(self.object.object.ordinal());
+        let other = PairEnd::new(self.other.object.ordinal());
+        (interface, OtherEnd::new(interface, other))
+    }
+}
+
+impl CrossChecked for ConnectArguments {
+    fn check(&self) -> Result<(), String> {
+        self.ends().1.map(drop).ok_or_else(|| {
+            let slots = [("object", self.object.to_string())];
+            help::invalid(CONNECT_PATH, None, "same", &slots)
+        })
+    }
+}
+
+impl Connect for Objects {
+    type Arguments = Checked<ConnectArguments>;
+    type Library = CommunicationInterfaces;
+
+    fn operands(
+        arguments: &Checked<ConnectArguments>,
+    ) -> Result<EdgeConnectOperands<CommunicationInterfaces>, Failure> {
+        let Checked(arguments) = arguments;
+        let (interface, peer) = arguments.ends();
+        Ok(EdgeConnectOperands {
+            interface,
+            peer: peer.expect("the cross-check refuses one interface named twice"),
+            plug: plug_by_default(arguments.plug),
+        })
+    }
+}
+
+edge_disconnect!(CommunicationInterfaces, |ordinal| { PairEnd::new(ordinal) });
 
 impl CommunicationInterface {
     /// The communication interface `id`, read from `mc` under the root container `root`.

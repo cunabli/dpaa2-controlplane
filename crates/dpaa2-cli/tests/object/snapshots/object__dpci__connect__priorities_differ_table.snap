@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0429]: priority-counts-differ: the priority level count of dpci.0 is 1 and of dpci.1 is 2; the two ends of a connection must match
+  act: connect dpci.0 in dprc.1
+standing:
+  id: dpci.0
+  container: dprc.1
+  label: ipc0
+  plugged: no
+  num_priorities: 1
+  connection: disconnected
+  peer: -
+  peer_num_priorities: -
+  link: down

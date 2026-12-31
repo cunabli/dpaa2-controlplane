@@ -171,9 +171,11 @@ enum Undone {
     Assign,
     /// A [`McControl::dprc_unassign`] that leaves the object where it was.
     Unassign,
-    /// A [`McControl::dprc_connect`] that records no edge.
+    /// An edge family's connect, [`McControl::dprc_connect`] or a wire [`Primitive::Connect`] of
+    /// a dpci pair, that records no edge.
     Connect,
-    /// A [`McControl::dprc_disconnect`] that leaves the edge.
+    /// An edge family's disconnect, [`McControl::dprc_disconnect`] or a wire
+    /// [`Primitive::Disconnect`] of a dpci, that leaves the edge.
     Disconnect,
     /// A [`McControl::dprc_set_label`] that leaves the container's label.
     ContainerLabelSet,
@@ -578,14 +580,16 @@ impl FakeBackend {
         self
     }
 
-    /// Makes every [`McControl::dprc_connect`] accepted without recording the edge.
+    /// Makes every edge family's connect, [`McControl::dprc_connect`] or a wire
+    /// [`Primitive::Connect`] of a dpci pair, accepted without recording the edge.
     #[must_use]
     pub fn with_connect_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::Connect);
         self
     }
 
-    /// Makes every [`McControl::dprc_disconnect`] accepted without dropping the edge.
+    /// Makes every edge family's disconnect, [`McControl::dprc_disconnect`] or a wire
+    /// [`Primitive::Disconnect`] of a dpci, accepted without dropping the edge.
     #[must_use]
     pub fn with_disconnect_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::Disconnect);
@@ -1835,7 +1839,7 @@ impl WireRead for FakeBackend {
 
 impl FakeBackend {
     /// What `probe` reads of an object a wire create made, from the shape it was created with:
-    /// a dpci with no peer and its link down, a dpdmai with two priorities and no option set,
+    /// a dpci with the peer a wire connect gave it, or none, and its link down, a dpdmai with two priorities and no option set,
     /// and a dprtc as the board's own clock reads; `None` for any other object.
     fn created_read(&self, probe: &Probe) -> Option<Readback> {
         let object = match probe {
@@ -1856,8 +1860,24 @@ impl FakeBackend {
                     num_priorities: Some(priorities.get()),
                 })
             }
-            (Probe::DpciPeer { .. }, CreateShape::Dpci(_)) => {
-                Readback::DpciPeer(Some(DpciPeer::NoPeer))
+            // A wired dpci reads its own count as the peer's, as the board does
+            // (`docs/baseline/dpci.md` unknown 5).
+            (Probe::DpciPeer { .. }, CreateShape::Dpci(priorities)) => {
+                let peer = state.wires.iter().find_map(|(a, b)| {
+                    if a.object() == *object {
+                        Some(b.object())
+                    } else if b.object() == *object {
+                        Some(a.object())
+                    } else {
+                        None
+                    }
+                });
+                Readback::DpciPeer(Some(peer.map_or(DpciPeer::NoPeer, |peer| {
+                    DpciPeer::Connected {
+                        id: peer.ordinal(),
+                        num_priorities: Some(priorities.get()),
+                    }
+                })))
             }
             (Probe::DpciLinkState { .. }, CreateShape::Dpci(_)) => {
                 Readback::DpciLinkState(Some(false))
@@ -1990,6 +2010,13 @@ impl FakeBackend {
                 .dprc_assign(*container, *object, None, Some(*plugged))
                 .map(|()| Applied::Done),
             Primitive::Connect { ancestor, a, b } => {
+                if [a, b]
+                    .iter()
+                    .all(|end| end.object().family() == Family::Dpci)
+                    && self.state.borrow().undone.contains(&Undone::Connect)
+                {
+                    return Ok(Applied::Done);
+                }
                 let ends = [(a, b), (b, a)];
                 if let Some((dpni, peer)) = ends
                     .iter()
@@ -2019,6 +2046,11 @@ impl FakeBackend {
                 Ok(Applied::Done)
             }
             Primitive::Disconnect { ancestor, endpoint } => {
+                if endpoint.object().family() == Family::Dpci
+                    && self.state.borrow().undone.contains(&Undone::Disconnect)
+                {
+                    return Ok(Applied::Done);
+                }
                 if matches!(endpoint.object().family(), Family::Dpsw | Family::Dpdmux)
                     && self
                         .state

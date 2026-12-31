@@ -648,7 +648,7 @@
                 }
             }
         },
-        "long": "The communication interface is created unplugged; plug it with object dprc assign."
+        "long": "The communication interface is created unplugged; its connect plugs it."
     },
     "object dpcon destroy": {
         "short": "Destroy a concentrator and say whether it is still listed",
@@ -1317,6 +1317,33 @@
         "options": {
             "object": {
                 "short": "The network interface to unbind, written dpni.N"
+            }
+        }
+    },
+    "object dpci connect": {
+        "short": "Connect two communication interfaces",
+        "long": "An interface that is not plugged is plugged first, where it is held.\nThe link stays down until a consumer enables it.",
+        "invalid": {
+            "same": "{object} cannot be connected to itself; name another communication interface"
+        },
+        "options": {
+            "object": {
+                "short": "The communication interface to connect, written dpci.N"
+            },
+            "other": {
+                "short": "The other end, written dpci.N"
+            },
+            "plug": {
+                "short": "Whether to plug the interfaces before connecting them",
+                "long": "True when omitted."
+            }
+        }
+    },
+    "object dpci disconnect": {
+        "short": "Break the connection a communication interface holds",
+        "options": {
+            "object": {
+                "short": "The communication interface to disconnect, written dpci.N"
             }
         }
     },

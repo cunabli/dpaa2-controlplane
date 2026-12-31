@@ -17,15 +17,13 @@ use dpaa2_api::families::dpni::{
 use dpaa2_tools::orchestration::mutation::families::dpni::{
     BindOperands, ConfigOperands, DestroyOperands, NetworkInterfaces, UnbindOperands,
 };
-use dpaa2_tools::orchestration::mutation::{
-    CreateOperands, EdgeConnectOperands, EdgeDisconnectOperands, plug_by_default,
-};
+use dpaa2_tools::orchestration::mutation::{CreateOperands, EdgeConnectOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
 use super::super::verbs::{
-    self, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList,
-    ReadBack, Show, Unbind, object_arguments, ranged,
+    self, Bind, Config, Connect, Create, Destroy, List, ListArguments, ObjectList, ReadBack, Show,
+    Unbind, edge_disconnect, object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -249,18 +247,7 @@ impl Connect for Objects {
     }
 }
 
-impl Disconnect for Objects {
-    type Arguments = ObjectArguments;
-    type Library = NetworkInterfaces;
-
-    fn operands(
-        arguments: &ObjectArguments,
-    ) -> Result<EdgeDisconnectOperands<NetworkInterfaces>, Failure> {
-        Ok(EdgeDisconnectOperands {
-            interface: DpniId::new(arguments.object.object.ordinal()),
-        })
-    }
-}
+edge_disconnect!(NetworkInterfaces, |ordinal| DpniId::new(ordinal));
 
 /// The catalogue path of `config`, which holds why a MAC is refused.
 const CONFIG_PATH: &str = "object dpni config";

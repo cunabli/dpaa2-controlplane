@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0423]: connection-not-set: dpci.0 is not connected to dpci.1; the board accepted the connect and did not apply it
+  act: connect dpci.0 in dprc.1
+standing:
+  id: dpci.0
+  container: dprc.1
+  label: ipc0
+  plugged: yes
+  num_priorities: 2
+  connection: disconnected
+  peer: -
+  peer_num_priorities: -
+  link: down

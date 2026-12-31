@@ -1,0 +1,46 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0423",
+      "name": "connection-not-set",
+      "detail": "dpci.0 is not connected to dpci.1; the board accepted the connect and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "connect",
+        "object": {
+          "tenant": null,
+          "family": "dpci",
+          "label": null,
+          "interface": null,
+          "id": "dpci.0"
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "standing": {
+    "connection": "disconnected",
+    "container": "dprc.1",
+    "family": "dpci",
+    "id": "dpci.0",
+    "kind": "dpci",
+    "label": "ipc0",
+    "link": "down",
+    "num_priorities": 2,
+    "peer": null,
+    "peer_num_priorities": null,
+    "plugged": true,
+    "schema_version": 1
+  }
+}

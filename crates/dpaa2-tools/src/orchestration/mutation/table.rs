@@ -35,7 +35,7 @@ families! {
     Dpsw as super::families::dpsw::Switches: [Create, Destroy, Connect, Disconnect, Config, Unbind],
     Dpdmux as super::families::dpdmux::Demuxes: [Create, Destroy, Connect, Disconnect, Config, Unbind],
     Dpaiop: [],
-    Dpci as super::families::dpci::CommunicationInterfaces: [Create, Destroy, Config],
+    Dpci as super::families::dpci::CommunicationInterfaces: [Create, Destroy, Connect, Disconnect, Config],
     Dpdcei as super::families::dpdcei::CompressionEngines: [Create, Destroy, Config],
     Dpdmai as super::families::dpdmai::DmaInterfaces: [Create, Destroy, Config],
     Dprtc as super::families::dprtc::Clocks: [Create, Destroy, Config, Unbind],

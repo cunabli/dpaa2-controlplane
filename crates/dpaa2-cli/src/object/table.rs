@@ -104,7 +104,7 @@ families! {
     dpsw: [list, show, create, destroy, connect, disconnect, config, unbind],
     dpdmux: [list, show, create, destroy, connect, disconnect, config, unbind],
     dpaiop: [list],
-    dpci: [list, show, create, destroy, config],
+    dpci: [list, show, create, destroy, connect, disconnect, config],
     dpdcei: [list, show, create, destroy, config],
     dpdmai: [list, show, create, destroy, config],
     dprtc: [list, show, create, destroy, config, unbind],

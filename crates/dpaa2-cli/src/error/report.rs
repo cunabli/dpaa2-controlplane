@@ -674,6 +674,18 @@ mod tests {
                 },
                 Some("the board holds one dprtc and dprtc.0 exists"),
             ),
+            (
+                Error::PriorityCountsDiffer {
+                    object: ObjectRef::new(Family::Dpci, 0),
+                    priorities: 1,
+                    peer: ObjectRef::new(Family::Dpci, 1),
+                    peer_priorities: 2,
+                },
+                Some(
+                    "the priority level count of dpci.0 is 1 and of dpci.1 is 2; the two ends \
+                     of a connection must match",
+                ),
+            ),
         ]
     }
 

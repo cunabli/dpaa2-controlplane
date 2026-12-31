@@ -90,6 +90,16 @@ pub fn dpdmux_port_bound(port: u32, num_ifs: u32) -> bool {
     port <= num_ifs
 }
 
+/// Whether the two ends of a dpci pair carry the same priority count
+/// (`families/dpci.qnt` `pairPrioritiesAgree`; DPCI-I1). The board accepts a pair whose counts
+/// differ, and then each end reads its own count as the peer's, so the effective count cannot
+/// be read back (`docs/baseline/dpci.md` unknown 5); a connect is refused ahead of the firmware
+/// instead (object-mutations task 3.5.1).
+#[must_use]
+pub fn dpci_pair_priorities_agree(priorities: u8, peer_priorities: u8) -> bool {
+    priorities == peer_priorities
+}
+
 /// Judges one demux edge against the connect table: the pair ([`legal_pair`]) and the port
 /// law ([`legal_ports`]) (object-mutations task 3.4).
 ///
@@ -1043,6 +1053,15 @@ mod tests {
         assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpdmux));
         assert!(!edge_demands_severed_witness(Family::Dpni, Family::Dpsw));
         assert!(!edge_demands_severed_witness(Family::Dpsw, Family::Dpmac));
+    }
+
+    #[test]
+    fn dpci_pair_priorities_agree_only_on_one_count() {
+        // DPCI-I1 priority half (`families/dpci.qnt` `pairPrioritiesAgree`).
+        assert!(dpci_pair_priorities_agree(1, 1));
+        assert!(dpci_pair_priorities_agree(2, 2));
+        assert!(!dpci_pair_priorities_agree(1, 2));
+        assert!(!dpci_pair_priorities_agree(2, 1));
     }
 
     #[test]

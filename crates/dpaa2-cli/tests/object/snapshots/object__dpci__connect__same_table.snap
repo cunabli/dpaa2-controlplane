@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error: dpci.1 cannot be connected to itself; name another communication interface
+
+Usage: dpaa2ctl object dpci connect [OPTIONS] <OBJECT> <OTHER>
+
+For more information, try '--help'.

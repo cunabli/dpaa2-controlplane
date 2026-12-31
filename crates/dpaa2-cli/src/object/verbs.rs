@@ -302,6 +302,35 @@ macro_rules! interface_verbs {
 
 pub(crate) use interface_verbs;
 
+/// `edge_disconnect!(Library, |ordinal| interface)`, written in a family's module, declares the
+/// family's `disconnect` onto the edge library family `Library`; `interface` is the library's
+/// interface of the object numbered `ordinal`. The module's `Objects` and `ObjectArguments` are
+/// the family's verbs and its one object (object-mutations task 3.5.1).
+macro_rules! edge_disconnect {
+    ($library:ty, |$ordinal:ident| $interface:expr) => {
+        impl $crate::object::verbs::Disconnect for Objects {
+            type Arguments = ObjectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ObjectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::EdgeDisconnectOperands<$library>,
+                $crate::error::report::Failure,
+            > {
+                let $ordinal = arguments.object.object.ordinal();
+                Ok(
+                    dpaa2_tools::orchestration::mutation::EdgeDisconnectOperands {
+                        interface: $interface,
+                    },
+                )
+            }
+        }
+    };
+}
+
+pub(crate) use edge_disconnect;
+
 /// `object_unbind!(Library)`, written in a family's module, declares the family's `unbind` onto
 /// the library family `Library`, which takes the object from whatever driver holds it; the
 /// module's `Objects` and `ObjectArguments` are the family's verbs and its one object

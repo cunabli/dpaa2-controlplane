@@ -208,10 +208,7 @@ pub(super) fn label_on_the_wire<M: McControl + WireControl + ?Sized>(
         object,
         label: label.clone(),
     };
-    mc.actuate(&step)
-        .outcome
-        .and_then(|refused| refused)
-        .map_err(|cause| ActError::acting(ActVerb::Config, object, cause))?;
+    act_on_the_wire(mc, ActVerb::Config, object, None, &step)?;
     Accepted::<Labelled>::new(ActVerb::Config, object)
         .check(listed_label(mc, object, label))
         .map(Shown::settled)
@@ -350,6 +347,33 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
     Ok((object, settled))
 }
 
+/// Sends `step` on the wire as the `verb` on `object`, which a connect wires to `peer`.
+///
+/// # Errors
+/// The `verb` on `object`, naming `peer` and the ancestor a connect or disconnect is issued
+/// against, as [`Acting`] names them, beside the backend's refusal or failure.
+pub(super) fn act_on_the_wire<M: WireControl + ?Sized>(
+    mc: &M,
+    verb: ActVerb,
+    object: ObjectRef,
+    peer: Option<ObjectRef>,
+    step: &Primitive,
+) -> Result<(), ActError> {
+    mc.actuate(step)
+        .outcome
+        .and_then(|refused| refused)
+        .map(drop)
+        .map_err(|cause| {
+            let container = match step {
+                Primitive::Connect { ancestor, .. } | Primitive::Disconnect { ancestor, .. } => {
+                    Some(*ancestor)
+                }
+                _ => None,
+            };
+            ActError::refused(verb, object, peer, container, cause)
+        })
+}
+
 /// Destroys `object` on the wire.
 ///
 /// # Errors
@@ -358,11 +382,13 @@ pub(super) fn destroy_on_the_wire<M: WireControl + ?Sized>(
     mc: &M,
     object: ObjectRef,
 ) -> Result<(), ActError> {
-    mc.actuate(&Primitive::Destroy { object })
-        .outcome
-        .and_then(|refused| refused)
-        .map(drop)
-        .map_err(|cause| ActError::acting(ActVerb::Destroy, object, cause))
+    act_on_the_wire(
+        mc,
+        ActVerb::Destroy,
+        object,
+        None,
+        &Primitive::Destroy { object },
+    )
 }
 
 /// What an unbind acts with.

@@ -620,6 +620,13 @@
         "detail": "the board holds one {family} and {object} exists",
         "explanation": "The firmware keeps one real-time clock and one debug object per\nboard, so a second object of either family cannot be created.\n\nThe tool reads the containers before it creates one of these\nobjects, and refuses when one is already listed.\n\nNothing is sent to the board, and the existing object is unchanged."
     },
+    "E0429": {
+        "code": "E0429",
+        "name": "priority-counts-differ",
+        "summary": "The two communication interfaces have different numbers of priority levels.",
+        "detail": "the priority level count of {object} is {priorities} and of {peer} is {peer_priorities}; the two ends of a connection must match",
+        "explanation": "The board accepts a connection between two communication interfaces\nwith different numbers of priority levels. Each end then reports its\nown number as the other's, so nothing shows how many levels the\nconnection carries.\n\nThe tool reads both ends before it connects them, and refuses when\nthey differ.\n\nNothing is sent to the board, and both interfaces are unchanged.\nCreate both ends with the same --num-priorities."
+    },
     "steps": {
         "pool-grow": "growing the root container's object pools",
         "ports": "setting up the ports",

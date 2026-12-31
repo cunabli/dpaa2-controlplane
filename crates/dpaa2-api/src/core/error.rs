@@ -270,6 +270,21 @@ pub enum Error {
         /// The object of the family the board already holds.
         object: ObjectRef,
     },
+
+    /// A connect of two dpcis whose priority counts differ, refused before any act (DPCI-I1).
+    #[error(
+        "{object} carries {priorities} priorities and {peer} carries {peer_priorities}; the two ends of a dpci pair carry one priority count"
+    )]
+    PriorityCountsDiffer {
+        /// The dpci asked to connect.
+        object: ObjectRef,
+        /// Its priority count.
+        priorities: u8,
+        /// The dpci it is asked to face.
+        peer: ObjectRef,
+        /// The peer's priority count.
+        peer_priorities: u8,
+    },
 }
 
 /// The family names, separated by ", ".
@@ -281,7 +296,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 31] = [
+pub const ERROR_VARIANTS: [&str; 32] = [
     "Backend",
     "Parse",
     "Config",
@@ -313,6 +328,7 @@ pub const ERROR_VARIANTS: [&str; 31] = [
     "DriverNotTaken",
     "DriverOverrideNotTaken",
     "SingleObjectExists",
+    "PriorityCountsDiffer",
 ];
 
 impl Error {
@@ -353,6 +369,7 @@ impl Error {
             Self::DriverNotTaken { .. } => "DriverNotTaken",
             Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
             Self::SingleObjectExists { .. } => "SingleObjectExists",
+            Self::PriorityCountsDiffer { .. } => "PriorityCountsDiffer",
         }
     }
 }

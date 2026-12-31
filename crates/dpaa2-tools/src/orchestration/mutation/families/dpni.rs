@@ -119,6 +119,7 @@ edges! {
             Peer::Interface(interface) => Some(interface_object(*interface)),
             Peer::Port(_) => None,
         },
+        admit |_mc, _interface, _peer| Ok(()),
         connection |mc, interface| mc.dprc_get_connection(interface),
         connect |mc, interface, peer| Acting::new(mc).dprc_connect(CONNECT_ANCESTOR, interface, peer),
         disconnect |mc, interface| Acting::new(mc).dprc_disconnect(CONNECT_ANCESTOR, interface);

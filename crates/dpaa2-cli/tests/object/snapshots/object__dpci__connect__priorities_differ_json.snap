@@ -1,0 +1,46 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0429",
+      "name": "priority-counts-differ",
+      "detail": "the priority level count of dpci.0 is 1 and of dpci.1 is 2; the two ends of a connection must match",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "connect",
+        "object": {
+          "tenant": null,
+          "family": "dpci",
+          "label": null,
+          "interface": null,
+          "id": "dpci.0"
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "standing": {
+    "connection": "disconnected",
+    "container": "dprc.1",
+    "family": "dpci",
+    "id": "dpci.0",
+    "kind": "dpci",
+    "label": "ipc0",
+    "link": "down",
+    "num_priorities": 1,
+    "peer": null,
+    "peer_num_priorities": null,
+    "plugged": false,
+    "schema_version": 1
+  }
+}

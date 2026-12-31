@@ -77,7 +77,12 @@ error, because the firmware accepts that pairing and cannot undo it. An
 interface the demux does not have SHALL be refused before any command is
 sent. `object dpdmux disconnect` SHALL refuse, before any command is
 sent, to break the connection of a demux interface to a `dpni`, which the
-firmware cannot break.
+firmware cannot break. `object dpci connect` SHALL take two communication
+interfaces, SHALL plug each one that is not plugged the same way, and
+SHALL refuse the same interface named twice as a usage error. A connect
+of two communication interfaces whose priority counts differ SHALL be
+refused before any command is sent, because the firmware accepts it and
+the count the connection then carries cannot be read.
 
 #### Scenario: A network interface is connected to a port
 - **WHEN** the operator runs `object dpni connect dpni.3 dpmac.7`
@@ -121,6 +126,23 @@ firmware cannot break.
   that interface is connected to a `dpni`
 - **THEN** the tool refuses with the connection's error code, exits 3,
   and sends no command to the board
+
+#### Scenario: Two communication interfaces are connected
+- **WHEN** the operator runs `object dpci connect dpci.0 dpci.1` and
+  neither is plugged
+- **THEN** the report of `dpci.0` shows it plugged and connected to
+  `dpci.1`
+
+#### Scenario: Ends with different priority counts are refused
+- **WHEN** the operator runs `object dpci connect dpci.0 dpci.1` and
+  `dpci.0` has one priority level and `dpci.1` has two
+- **THEN** the tool refuses with an error that names both interfaces and
+  their counts, exits 3, and sends no command to the board
+
+#### Scenario: A communication interface cannot face itself
+- **WHEN** the operator runs `object dpci connect dpci.0 dpci.0`
+- **THEN** the tool exits 2 with a usage error and sends no command to
+  the board
 
 ### Requirement: An object can be moved between containers
 `dpaa2ctl object dprc assign <object>` SHALL move an object of any family

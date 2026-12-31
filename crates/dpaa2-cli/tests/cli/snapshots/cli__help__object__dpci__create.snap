@@ -4,7 +4,7 @@ expression: text
 ---
 Create a communication interface and show what the board reports
 
-The communication interface is created unplugged; plug it with object dprc assign.
+The communication interface is created unplugged; its connect plugs it.
 
 Usage: dpaa2ctl object dpci create [OPTIONS] --label <LABEL> --num-priorities <NUM_PRIORITIES>
 

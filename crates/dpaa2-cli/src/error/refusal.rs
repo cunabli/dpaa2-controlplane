@@ -72,7 +72,8 @@ displayed!(
     Family,
     i64,
     u32,
-    u16
+    u16,
+    u8
 );
 
 /// A label the board reads is its text, or the word `empty` when it has none.
@@ -456,6 +457,7 @@ enum Error {
     DriverNotTaken { dprc, asked };
     DriverOverrideNotTaken { dprc, asked };
     SingleObjectExists { object } derived { family = object.family().as_str() };
+    PriorityCountsDiffer { object, priorities, peer, peer_priorities };
 }
 enum Attribution {
     PermissionGap { bit as permission };
