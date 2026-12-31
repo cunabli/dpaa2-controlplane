@@ -196,6 +196,92 @@ macro_rules! lifecycle_verbs {
 
 pub(crate) use lifecycle_verbs;
 
+/// `interface_verbs!(Library: "connect path", "disconnect path")`, written in a family's module,
+/// declares the arguments of `connect` and `disconnect`, and the family's `connect`,
+/// `disconnect` and `unbind` onto the library family `Library`; each path is the catalogue path
+/// that holds why its verb's arguments are refused. The module's `FAMILY`, `Objects` and
+/// `ObjectArguments` are the family, its verbs and its one object (object-mutations task 3.3.1).
+macro_rules! interface_verbs {
+    ($library:ty: $connect:literal, $disconnect:literal) => {
+        // The arguments of `connect`: the interface, the interface or port it connects to, and
+        // whether a network interface peer is plugged first.
+        #[derive(clap::Args, Debug)]
+        pub(crate) struct ConnectArguments {
+            #[arg(
+                        value_name = "INTERFACE",
+                        value_parser = $crate::object::verbs::interface::<$library>($connect)
+                    )]
+            interface: dpaa2_tools::orchestration::mutation::Interface<$library>,
+            #[arg(value_name = "PEER", value_parser = $crate::object::verbs::peer($connect))]
+            peer: $crate::object::identity::Identity,
+            #[arg(long)]
+            plug: Option<bool>,
+        }
+
+        impl $crate::object::verbs::Connect for Objects {
+            type Arguments = ConnectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ConnectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::ConnectOperands<$library>,
+                $crate::error::report::Failure,
+            > {
+                Ok(dpaa2_tools::orchestration::mutation::ConnectOperands {
+                    interface: arguments.interface,
+                    peer: $crate::object::verbs::peer_of(arguments.peer),
+                    plug: arguments.plug.unwrap_or(true),
+                })
+            }
+        }
+
+        // The arguments of `disconnect`: the interface whose connection is broken.
+        #[derive(clap::Args, Debug)]
+        pub(crate) struct DisconnectArguments {
+            #[arg(
+                        value_name = "INTERFACE",
+                        value_parser = $crate::object::verbs::interface::<$library>($disconnect)
+                    )]
+            interface: dpaa2_tools::orchestration::mutation::Interface<$library>,
+        }
+
+        impl $crate::object::verbs::Disconnect for Objects {
+            type Arguments = DisconnectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &DisconnectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::DisconnectOperands<$library>,
+                $crate::error::report::Failure,
+            > {
+                Ok(dpaa2_tools::orchestration::mutation::DisconnectOperands {
+                    interface: arguments.interface,
+                })
+            }
+        }
+
+        impl $crate::object::verbs::Unbind for Objects {
+            type Arguments = ObjectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ObjectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::UnbindOperands,
+                $crate::error::report::Failure,
+            > {
+                Ok(dpaa2_tools::orchestration::mutation::UnbindOperands {
+                    object: arguments.object.object,
+                })
+            }
+        }
+    };
+}
+
+pub(crate) use interface_verbs;
+
 /// The arguments of a verb whose values must agree with one another, a mistake the command line
 /// alone shows.
 pub(crate) trait CrossChecked {
@@ -268,9 +354,33 @@ pub(crate) fn ranged<T>(
     }
 }
 
-/// The parser of what a network interface or a switch interface connects to, a `dpmac.N` or a
-/// `dpni.N`, for the `connect` at catalogue path `path`, which holds why a peer is refused; clap
-/// reports its refusal as a usage error.
+/// The parser of an interface of the library family `F`, `family.N.I`, for the positional of
+/// the command at catalogue path `path`, which holds why one is refused; clap reports its
+/// refusal as a usage error.
+pub(crate) fn interface<F: mutation::InterfaceFamily>(
+    path: &'static str,
+) -> impl Fn(&str) -> Result<mutation::Interface<F>, String> + Clone {
+    move |text: &str| {
+        let identity = Identity::parse(text)?;
+        let own = identity.object.family();
+        if own != F::FAMILY {
+            let slots = [
+                ("object", identity.object.to_string()),
+                ("own", own.to_string()),
+            ];
+            return Err(help::invalid(path, Some("interface"), "family", &slots));
+        }
+        let Some(index) = identity.interface else {
+            let slots = [("value", text.to_owned())];
+            return Err(help::invalid(path, Some("interface"), "index", &slots));
+        };
+        Ok(mutation::Interface::new(identity.object.ordinal(), index))
+    }
+}
+
+/// The parser of what a network interface or an interface of another object connects to, a
+/// `dpmac.N` or a `dpni.N`, for the `connect` at catalogue path `path`, which holds why a peer is
+/// refused; clap reports its refusal as a usage error.
 pub(crate) fn peer(path: &'static str) -> impl Fn(&str) -> Result<Identity, String> + Clone {
     move |text: &str| {
         let identity = Identity::parse(text)?;

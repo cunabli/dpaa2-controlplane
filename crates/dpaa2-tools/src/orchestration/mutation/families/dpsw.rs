@@ -9,13 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, DpswDetail, DpswIfFace, KernelControl, McControl, Primitive,
-    WireControl, WireRead,
-};
+use dpaa2_api::contract::{ActVerb, Acting};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{Endpoint, ObjectRef};
 use dpaa2_api::families::dpsw::{
     BroadcastCfg, ComponentType, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_ENTRIES,
     DEFAULT_MAX_FDB_MC_GROUPS, DEFAULT_MAX_VLANS, DpswCfg, DpswCreate, DpswOpt, FdbAgingTime,
@@ -24,13 +20,9 @@ use dpaa2_api::families::dpsw::{
 use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, dpsw_port_bound};
 use dpaa2_api::plan::dpsw::PortOverflow;
 
-use crate::orchestration::mutation::command::{
-    Connected, Disconnected, Plug, Released, child, held_for, peer_object, plug, ranged, released,
-};
+use crate::orchestration::mutation::command::{child, held_for, ranged};
+use crate::orchestration::mutation::interface::interfaces;
 use crate::orchestration::mutation::lifecycle::lifecycle;
-use crate::orchestration::mutation::{
-    Accepted, Connect, Disconnect, Finding, Peer, Settled, Shown, Unbind,
-};
 
 lifecycle! {
     /// The switch family, `dpsw`.
@@ -110,216 +102,39 @@ impl SwitchCreate {
     }
 }
 
-/// One interface of a switch, `dpsw.N.I`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SwitchInterface {
-    /// The switch's number, `N`.
-    pub switch: u32,
-    /// The interface's index, `I`.
-    pub interface: u32,
-}
-
-impl SwitchInterface {
-    fn object(self) -> ObjectRef {
-        ObjectRef::new(Family::Dpsw, self.switch)
-    }
-
-    fn endpoint(self) -> Endpoint {
-        Endpoint::new(self.object(), Some(self.interface))
-    }
-}
-
-/// What a switch connect acts with.
-pub struct ConnectOperands {
-    /// The switch interface to connect.
-    pub interface: SwitchInterface,
-    /// What the interface is connected to.
-    pub peer: Peer,
-    /// Whether a network interface peer not yet plugged is plugged before the connect.
-    pub plug: bool,
-}
-
-/// What a switch disconnect acts with.
-pub struct DisconnectOperands {
-    /// The switch interface whose connection is broken.
-    pub interface: SwitchInterface,
-}
-
-/// What a switch unbind acts with.
-pub struct UnbindOperands {
-    /// The switch to take from its driver.
-    pub switch: ObjectRef,
-}
-
-/// The switch read through the container that holds it.
-fn switch_detail<M: McControl + ?Sized>(
-    verb: ActVerb,
-    mc: &M,
-    object: ObjectRef,
-) -> Result<DpswDetail, ActError> {
-    let (holder, _) = held_for(verb, mc, object)?;
-    mc.observe_dpsw(holder, object)
-        .map_err(|cause| ActError::preparing(verb, object, cause))
-}
-
-/// Reads the switch before the `verb` on `interface`, and refuses an interface the switch does
-/// not have; no act is sent.
-fn prepare<M: McControl + ?Sized>(
-    verb: ActVerb,
-    mc: &M,
-    interface: SwitchInterface,
-) -> Result<(), ActError> {
-    let object = interface.object();
-    let detail = switch_detail(verb, mc, object)?;
-    let cause = match detail.num_ifs {
-        None => Error::Backend(format!("{object} reads no interface count")),
-        Some(num_ifs) => {
-            let num_ifs = u32::from(num_ifs.get());
-            if dpsw_port_bound(Family::Dpsw, interface.interface, num_ifs) {
-                return Ok(());
-            }
+interfaces! {
+    Switches: Family::Dpsw =>
+        read |mc, holder, object, index| mc.observe_dpsw(holder, object).map(|detail| {
+            let count = detail.num_ifs.map(|num_ifs| u32::from(num_ifs.get()));
+            (count, detail.ifaces.get(&index).map(|read| read.face.clone()))
+        }),
+        refuse |index, num_ifs| (!dpsw_port_bound(Family::Dpsw, index, num_ifs)).then(|| {
             Error::SwitchPortOverflow(PortOverflow {
                 num_ifs,
-                offending: BTreeSet::from([interface.interface]),
+                offending: BTreeSet::from([index]),
             })
-        }
-    };
-    Err(ActError::preparing(verb, object, cause))
-}
-
-/// Whether `interface` reads facing `asked`, or facing nothing when `asked` is `None`.
-fn facing<M: McControl + ?Sized>(
-    verb: ActVerb,
-    mc: &M,
-    interface: SwitchInterface,
-    asked: Option<ObjectRef>,
-) -> Result<Finding, Error> {
-    let detail = switch_detail(verb, mc, interface.object()).map_err(|error| error.cause)?;
-    let face = detail
-        .ifaces
-        .get(&interface.interface)
-        .map_or(DpswIfFace::Unobservable, |read| read.face.clone());
-    let object = interface.endpoint();
-    Ok(match (asked, face) {
-        (None, DpswIfFace::Disconnected) => Finding::Shows,
-        (None, DpswIfFace::Connected(peer)) => {
-            Finding::Differs(Error::StillConnected { object, peer })
-        }
-        (None, DpswIfFace::Unobservable) => {
-            Finding::Differs(Error::Backend(format!("{object} reads no connection")))
-        }
-        (Some(asked), DpswIfFace::Connected(read)) if read == asked => Finding::Shows,
-        (Some(asked), _) => Finding::Differs(Error::ConnectionNotTaken { object, asked }),
-    })
-}
-
-/// The connect act, which takes the plug of a network interface peer: it cannot be sent before
-/// that plug is settled (models/orchestration/mutation.qnt invariant (h)).
-fn connect_port<M: McControl + ?Sized>(
-    mc: &M,
-    operands: &ConnectOperands,
-    _peer: Option<&Plug>,
-) -> Result<Settled, ActError> {
-    let interface = operands.interface;
-    let peer = peer_object(&operands.peer);
-    Acting::new(mc).connect_switch_port(
-        CONNECT_ANCESTOR,
-        interface.object(),
-        interface.interface,
-        peer,
-    )?;
-    Accepted::<Connected>::new(ActVerb::Connect, interface.object())
-        .check(facing(ActVerb::Connect, mc, interface, Some(peer)))
-        .map(Shown::settled)
-}
-
-// The switch is never plugged here; a network interface peer is, unless told not to
-// (object-mutations design D3).
-impl Connect for Switches {
-    type Operands = ConnectOperands;
-
-    fn object(operands: &ConnectOperands) -> ObjectRef {
-        operands.interface.object()
-    }
-
-    fn connect<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &ConnectOperands,
-    ) -> Result<Settled, ActError> {
-        prepare(ActVerb::Connect, mc, operands.interface)?;
-        let peer = match operands.peer {
-            Peer::Interface(peer) => Some(plug(mc, peer, operands.plug)?),
-            Peer::Port(_) => None,
-        };
-        connect_port(mc, operands, peer.as_ref())
-    }
-}
-
-// The management port disconnects only by a network interface end, so the switch interface
-// is disconnected on the wire (object-mutations design D1).
-impl Disconnect for Switches {
-    type Operands = DisconnectOperands;
-
-    fn object(operands: &DisconnectOperands) -> ObjectRef {
-        operands.interface.object()
-    }
-
-    fn disconnect<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &DisconnectOperands,
-    ) -> Result<Settled, ActError> {
-        let interface = operands.interface;
-        prepare(ActVerb::Disconnect, mc, interface)?;
-        let step = Primitive::Disconnect {
-            ancestor: CONNECT_ANCESTOR,
-            endpoint: interface.endpoint(),
-        };
-        mc.actuate(&step)
-            .outcome
-            .and_then(|refused| refused)
-            .map_err(|cause| ActError::acting(ActVerb::Disconnect, interface.object(), cause))?;
-        Accepted::<Disconnected>::new(ActVerb::Disconnect, interface.object())
-            .check(facing(ActVerb::Disconnect, mc, interface, None))
-            .map(Shown::settled)
-    }
-}
-
-impl Unbind for Switches {
-    type Operands = UnbindOperands;
-
-    fn object(operands: &UnbindOperands) -> ObjectRef {
-        operands.switch
-    }
-
-    fn unbind<M: McControl + WireRead + WireControl, K: KernelControl>(
-        _mc: &M,
-        kernel: &K,
-        operands: &UnbindOperands,
-    ) -> Result<Settled, ActError> {
-        let switch = operands.switch;
-        Acting::new(kernel).unbind_current(&switch)?;
-        Accepted::<Released>::new(ActVerb::Unbind, switch)
-            .check(released(switch, kernel.driver_of(&switch)))
-            .map(Shown::settled)
-    }
+        }),
+        connect |acting, interface, peer|
+            acting.connect_switch_port(CONNECT_ANCESTOR, interface.object(), interface.index, peer);
 }
 
 #[cfg(test)]
 mod tests {
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::contract::{ActObject, AttemptedAct};
-    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId};
+    use dpaa2_api::contract::{
+        ActError, ActObject, AttemptedAct, DpswDetail, DpswIfFace, KernelControl, McControl,
+    };
+    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpni::DpniCfg;
     use dpaa2_api::families::pool_lifecycle::RawDriver;
 
     use super::*;
-    use crate::orchestration::mutation::command::interface_object;
+    use crate::orchestration::mutation::command::{interface_object, peer_object};
     use crate::orchestration::mutation::{
-        Config, ContainerListing, Create, CreateOperands, Destroy, DestroyOperands, LabelOperands,
-        Listing, Reading, Verdict, create, destroy, holding,
+        Config, Connect, ConnectOperands, ContainerListing, Create, CreateOperands, Destroy,
+        DestroyOperands, Disconnect, DisconnectOperands, Interface, LabelOperands, Listing, Peer,
+        Reading, Settled, Unbind, UnbindOperands, Verdict, create, destroy, holding,
     };
 
     fn failed(result: Result<Settled, ActError>, expected: &str) -> ActError {
@@ -371,8 +186,8 @@ mod tests {
         fake.observe_dpsw(DprcId::ROOT, object).expect("the detail")
     }
 
-    fn face(fake: &FakeBackend, interface: SwitchInterface) -> DpswIfFace {
-        detail(fake, interface.object()).ifaces[&interface.interface]
+    fn face(fake: &FakeBackend, interface: Interface<Switches>) -> DpswIfFace {
+        detail(fake, interface.object()).ifaces[&interface.index]
             .face
             .clone()
     }
@@ -532,11 +347,8 @@ mod tests {
     }
 
     /// Interface `interface` of the switch `object`.
-    fn at(object: ObjectRef, interface: u32) -> SwitchInterface {
-        SwitchInterface {
-            switch: object.ordinal(),
-            interface,
-        }
+    fn at(object: ObjectRef, interface: u32) -> Interface<Switches> {
+        Interface::new(object.ordinal(), interface)
     }
 
     /// A root network interface, listed unplugged.
@@ -554,7 +366,7 @@ mod tests {
 
     fn connected(
         fake: &FakeBackend,
-        interface: SwitchInterface,
+        interface: Interface<Switches>,
         peer: Peer,
         plug: bool,
     ) -> Result<Settled, ActError> {
@@ -640,11 +452,14 @@ mod tests {
         ));
         assert_eq!(
             interface.endpoint().to_string(),
-            format!("dpsw.{}.2", interface.switch)
+            format!("dpsw.{}.2", interface.ordinal)
         );
     }
 
-    fn disconnected(fake: &FakeBackend, interface: SwitchInterface) -> Result<Settled, ActError> {
+    fn disconnected(
+        fake: &FakeBackend,
+        interface: Interface<Switches>,
+    ) -> Result<Settled, ActError> {
         Switches::disconnect(fake, fake, &DisconnectOperands { interface })
     }
 
@@ -680,8 +495,8 @@ mod tests {
         assert!(matches!(error.cause, Error::SwitchPortOverflow(_)));
     }
 
-    fn unbound(fake: &FakeBackend, switch: ObjectRef) -> Result<Settled, ActError> {
-        Switches::unbind(fake, fake, &UnbindOperands { switch })
+    fn unbound(fake: &FakeBackend, object: ObjectRef) -> Result<Settled, ActError> {
+        Switches::unbind(fake, fake, &UnbindOperands { object })
     }
 
     #[test]

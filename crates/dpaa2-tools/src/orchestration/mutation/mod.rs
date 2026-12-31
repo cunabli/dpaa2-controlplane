@@ -4,6 +4,7 @@
 mod check;
 mod command;
 pub mod families;
+mod interface;
 mod lifecycle;
 mod table;
 mod verbs;
@@ -11,6 +12,9 @@ mod verdict;
 
 pub use check::{Accepted, Finding, Settled, Shown};
 pub use command::{ContainerListing, Listing, Observed, Peer, Reader, holding};
+pub use interface::{
+    ConnectOperands, DisconnectOperands, Interface, InterfaceFamily, UnbindOperands,
+};
 pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands};
 pub use table::TABLE;
 pub use verbs::{

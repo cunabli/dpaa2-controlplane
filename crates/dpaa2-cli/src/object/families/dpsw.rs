@@ -16,15 +16,14 @@ use dpaa2_api::families::dpsw::{
 };
 use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpsw::{
-    ConnectOperands, DisconnectOperands, InterfaceCount, SwitchCreate,
-    SwitchInterface as Interface, Switches, UnbindOperands,
+    InterfaceCount, SwitchCreate, Switches,
 };
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
 use super::super::verbs::{
-    self, Checked, Connect, Counter, Create, CrossChecked, Disconnect, InterfaceCounter, List,
-    ListArguments, ObjectList, ReadBack, Show, Unbind, lifecycle_verbs, object_arguments, ranged,
+    self, Checked, Counter, Create, CrossChecked, InterfaceCounter, List, ListArguments,
+    ObjectList, ReadBack, Show, interface_verbs, lifecycle_verbs, object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -222,84 +221,7 @@ impl Create for Objects {
 }
 
 lifecycle_verbs!(Switches);
-
-/// The parser of a switch interface, `dpsw.N.I`, for the positional of the command at catalogue
-/// path `path`, which holds why one is refused; clap reports its refusal as a usage error.
-fn interface(path: &'static str) -> impl Fn(&str) -> Result<Interface, String> + Clone {
-    move |text: &str| {
-        let identity = Identity::parse(text)?;
-        let own = identity.object.family();
-        if own != FAMILY {
-            let slots = [
-                ("object", identity.object.to_string()),
-                ("own", own.to_string()),
-            ];
-            return Err(help::invalid(path, Some("interface"), "family", &slots));
-        }
-        let Some(index) = identity.interface else {
-            let slots = [("value", text.to_owned())];
-            return Err(help::invalid(path, Some("interface"), "index", &slots));
-        };
-        Ok(Interface {
-            switch: identity.object.ordinal(),
-            interface: index,
-        })
-    }
-}
-
-// The arguments of `connect`: the switch interface, the interface or port it connects to, and
-// whether a network interface peer is plugged first.
-#[derive(clap::Args, Debug)]
-pub(crate) struct ConnectArguments {
-    #[arg(value_name = "INTERFACE", value_parser = interface("object dpsw connect"))]
-    interface: Interface,
-    #[arg(value_name = "PEER", value_parser = verbs::peer("object dpsw connect"))]
-    peer: Identity,
-    #[arg(long)]
-    plug: Option<bool>,
-}
-
-impl Connect for Objects {
-    type Arguments = ConnectArguments;
-    type Library = Switches;
-
-    fn operands(arguments: &ConnectArguments) -> Result<ConnectOperands, Failure> {
-        Ok(ConnectOperands {
-            interface: arguments.interface,
-            peer: verbs::peer_of(arguments.peer),
-            plug: arguments.plug.unwrap_or(true),
-        })
-    }
-}
-
-// The arguments of `disconnect`: the switch interface whose connection is broken.
-#[derive(clap::Args, Debug)]
-pub(crate) struct DisconnectArguments {
-    #[arg(value_name = "INTERFACE", value_parser = interface("object dpsw disconnect"))]
-    interface: Interface,
-}
-
-impl Disconnect for Objects {
-    type Arguments = DisconnectArguments;
-    type Library = Switches;
-
-    fn operands(arguments: &DisconnectArguments) -> Result<DisconnectOperands, Failure> {
-        Ok(DisconnectOperands {
-            interface: arguments.interface,
-        })
-    }
-}
-
-impl Unbind for Objects {
-    type Arguments = ObjectArguments;
-    type Library = Switches;
-
-    fn operands(arguments: &ObjectArguments) -> Result<UnbindOperands, Failure> {
-        Ok(UnbindOperands {
-            switch: arguments.object.object,
-        })
-    }
-}
+interface_verbs!(Switches: "object dpsw connect", "object dpsw disconnect");
 
 impl Switch {
     /// The switch `id`, read from `mc` and its host `kernel` under the root container `root`.

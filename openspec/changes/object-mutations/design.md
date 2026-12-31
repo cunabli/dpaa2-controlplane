@@ -61,6 +61,11 @@ Families of one shape, a create with a create block, a destroy of one act
 and a config that sets only the label, are written from one row each by
 one form in the engine library. The frontend has the matching form for
 that destroy and config, and one structure for a family's option words.
+Families whose objects have interfaces share a second form the same way:
+one row per family gives the read of its interfaces, the refusal of an
+interface the object does not have and the connect act, and the form
+writes connect, disconnect and unbind over one interface endpoint typed
+by family.
 
 The frontend parses a command's options into the verb's operands, hands
 them to the library's mutation (D2) and renders its answer. It
