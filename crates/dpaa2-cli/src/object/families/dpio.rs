@@ -10,12 +10,14 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_mc::pool::default_dpio_cfg;
-use dpaa2_tools::orchestration::mutation::families::pool::{IoPortalCreateOperands, IoPortals};
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::pool::IoPortals;
 
 use super::super::identity::{self, Identity};
-use super::super::pool::{PoolObject, pool_verbs, priorities};
+use super::super::pool::{PoolObject, priorities};
 use super::super::verbs::{
-    Create, List, ListArguments, ObjectList, ReadBack, Show, object_arguments, ranged,
+    Create, List, ListArguments, ObjectList, ReadBack, Show, lifecycle_verbs, object_arguments,
+    ranged,
 };
 use crate::error::report::Failure;
 
@@ -36,7 +38,7 @@ impl List for Objects {
 
 object_arguments!();
 
-pool_verbs!(IoPortals);
+lifecycle_verbs!(IoPortals);
 
 crate::report::report! {
     /// One I/O portal: what every pool object reports, then its create attributes, which no
@@ -130,9 +132,9 @@ impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = IoPortals;
 
-    fn operands(arguments: &CreateArguments) -> Result<IoPortalCreateOperands, Failure> {
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<DpioCfg>, Failure> {
         let default = default_dpio_cfg();
-        Ok(IoPortalCreateOperands {
+        Ok(CreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),

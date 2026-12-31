@@ -240,6 +240,10 @@ pub(super) fn nothing_asked(object: ObjectRef) -> ActError {
     ActError::preparing(ActVerb::Config, object, cause)
 }
 
+/// What a create leaves: a new object, left to the verdict.
+pub(super) struct Created;
+/// What a destroy leaves: no object, left to the verdict.
+pub(super) struct Destroyed;
 /// What a label set leaves: the label on the object's listing row.
 struct Labelled;
 

@@ -4,12 +4,14 @@
 mod check;
 mod command;
 pub mod families;
+mod lifecycle;
 mod table;
 mod verbs;
 mod verdict;
 
 pub use check::{Accepted, Finding, Settled, Shown};
 pub use command::{ContainerListing, Listing, Observed, Reader, holding};
+pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands};
 pub use table::TABLE;
 pub use verbs::{
     Assign, Bind, Config, Connect, Create, Destroy, Disconnect, Unassign, Unbind, assign, bind,

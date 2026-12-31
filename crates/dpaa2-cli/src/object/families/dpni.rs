@@ -4,7 +4,6 @@
 //! them (object-mutations task 2.3).
 
 use std::path::Path;
-use std::sync::LazyLock;
 
 use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
@@ -12,15 +11,17 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
-    DistKeySize, DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh,
-    NumCgs, NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
+    DistKeySize, DpniCfg, DpniObservation, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
+    NumQueues, NumTcs, OptionMask, QosEntries, VlanFilterEntries,
 };
+use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpni::{
-    BindOperands, ConfigOperands, ConnectOperands, CreateOperands, DestroyOperands,
-    DisconnectOperands, NetworkInterfaces, Peer, UnbindOperands,
+    BindOperands, ConfigOperands, ConnectOperands, DestroyOperands, DisconnectOperands,
+    NetworkInterfaces, Peer, UnbindOperands,
 };
 
 use super::super::identity::{self, Identity};
+use super::super::options::{OptionWords, mask};
 use super::super::verbs::{
     self, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList,
     ReadBack, Show, Unbind, object_arguments, ranged,
@@ -28,7 +29,7 @@ use super::super::verbs::{
 use crate::error::report::Failure;
 use crate::help;
 use crate::report::cell::{
-    Connection, Driver, InterfaceName, Label, Link, MacAddress, Maybe, ObjectOptions, snake_case,
+    Connection, Driver, InterfaceName, Label, Link, MacAddress, Maybe, ObjectOptions,
 };
 
 /// The family this module reads.
@@ -136,39 +137,6 @@ impl ReadBack for Objects {
 /// The catalogue path of `create`, which holds why a create number is refused.
 const CREATE_PATH: &str = "object dpni create";
 
-/// The raw bits `--options` accepts.
-const ESCAPES: [RawEscape; 2] = [RawEscape::PfdrInPeb, RawEscape::HasReplication];
-
-/// A raw bit as the report prints it.
-fn escape_word(escape: RawEscape) -> String {
-    format!("{:#x}", escape.raw_value())
-}
-
-/// Each word `--options` accepts, as the report prints it: the named flags, then the raw bits.
-static OPTION_WORDS: LazyLock<Vec<String>> = LazyLock::new(|| {
-    DpniOpt::MC_VOCABULARY
-        .into_iter()
-        .map(|flag| snake_case(flag.name()))
-        .chain(ESCAPES.into_iter().map(escape_word))
-        .collect()
-});
-
-/// The mask of the accepted `words`.
-fn option_mask(words: &[String]) -> OptionMask {
-    let mut mask = OptionMask::empty();
-    for flag in DpniOpt::MC_VOCABULARY {
-        if words.contains(&snake_case(flag.name())) {
-            mask = mask.with_flag(flag);
-        }
-    }
-    for escape in ESCAPES {
-        if words.contains(&escape_word(escape)) {
-            mask = mask.with_escape(escape);
-        }
-    }
-    mask
-}
-
 // The arguments of `create`: where the interface goes, its label, and its create attributes,
 // each named as the report names it and left to the firmware when omitted.
 #[derive(clap::Args, Debug)]
@@ -183,7 +151,7 @@ pub(crate) struct CreateArguments {
         action = clap::ArgAction::Set,
         hide_possible_values = true,
         value_delimiter = ',',
-        value_parser = PossibleValuesParser::new(OPTION_WORDS.iter().map(String::as_str))
+        value_parser = PossibleValuesParser::new(OptionMask::words().iter().map(String::as_str))
     )]
     options: Vec<String>,
     #[arg(long, value_parser = ranged(CREATE_PATH, "num-queues", NumQueues::new, NumQueues::HI))]
@@ -213,7 +181,7 @@ impl Create for Objects {
     type Library = NetworkInterfaces;
 
     // The library sets the placement in the create block (object-mutations design D1).
-    fn operands(arguments: &CreateArguments) -> Result<CreateOperands, Failure> {
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<DpniCfg>, Failure> {
         let default = DpniCfg::defaults();
         Ok(CreateOperands {
             container: arguments
@@ -221,7 +189,7 @@ impl Create for Objects {
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
             configuration: DpniCfg {
-                options: option_mask(&arguments.options),
+                options: mask::<OptionMask>(&arguments.options),
                 num_queues: arguments.num_queues.unwrap_or(default.num_queues),
                 num_tcs: arguments.num_tcs.unwrap_or(default.num_tcs),
                 mac_filter_entries: arguments
@@ -435,24 +403,14 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
     use super::super::super::identity::Identity;
+    use super::super::super::options::OptionWords;
     use super::super::super::verbs::ReadBack;
-    use super::{ESCAPES, FAMILY, OPTION_WORDS, Objects, option_mask};
-    use crate::report::Value;
-    use crate::report::cell::ObjectOptions;
+    use super::{FAMILY, Objects, OptionMask};
 
     // `--options` accepts every raw bit the library carries.
     #[test]
     fn every_raw_bit_of_the_library_is_accepted() {
-        assert_eq!(ESCAPES.len(), RAW_ESCAPE_VARIANTS.len());
-    }
-
-    // Each word `--options` accepts names one option, which the report prints as that word.
-    #[test]
-    fn every_accepted_option_word_prints_back_as_itself() {
-        for word in OPTION_WORDS.iter() {
-            let mask = option_mask(std::slice::from_ref(word));
-            assert_eq!(ObjectOptions::dpni(&mask).cell(), *word);
-        }
+        assert_eq!(OptionMask::ESCAPES.len(), RAW_ESCAPE_VARIANTS.len());
     }
 
     // The read of an unchanged board, taken twice, is the same report.

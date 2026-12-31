@@ -5,102 +5,66 @@
 //! attribute that changes after create, and checks it on the listing row
 //! (object-mutations design D5).
 
-use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
-};
-use dpaa2_api::core::model::{DprcId, ObjectRef};
-use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpseci::DpseciCfg;
+use dpaa2_api::contract::{ActVerb, Acting};
+use dpaa2_api::core::error::Error;
+use dpaa2_api::families::dpseci::{DpseciCfg, Refusal};
 
-use crate::orchestration::mutation::command::{child, held_for, label_on_the_wire};
-use crate::orchestration::mutation::{Accepted, Config, Create, Destroy, Settled};
+use crate::orchestration::mutation::command::{child, held_for};
+use crate::orchestration::mutation::lifecycle::lifecycle;
 
-/// The crypto interface family, `dpseci`.
-pub struct CryptoInterfaces;
-
-/// What a crypto interface create acts with.
-pub struct CreateOperands {
-    /// The container the interface is created in; `None` for the root.
-    pub container: Option<DprcId>,
-    /// The label the new interface is stamped with.
-    pub label: ConstructName,
-    /// The create block: the options, the queue count and each queue's priority.
-    pub configuration: DpseciCfg,
+lifecycle! {
+    /// The crypto interface family, `dpseci`.
+    CryptoInterfaces: DpseciCfg =>
+        create |acting, container, operands|
+            acting.create_dpseci_in(container, &operands.configuration, &operands.label),
+        destroy |mc, object| {
+            let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
+            Acting::new(mc).destroy_dpseci(child(Some(holder)), object)
+        };
 }
 
-/// What a crypto interface destroy acts with.
-pub struct DestroyOperands {
-    /// The interface to destroy.
-    pub object: ObjectRef,
+/// `ranged!(Name: Type, low, high, refusal)` mints a number of one create field that takes only
+/// the library's range `low..=high`, refused with the library's own `refusal`.
+macro_rules! ranged {
+    ($(#[$attribute:meta])* $name:ident: $type:ty, $low:expr, $high:expr, $refusal:expr;) => {
+        $(#[$attribute])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name($type);
+
+        impl $name {
+            /// The highest number the library takes; the bound tests pin that it fits.
+            #[allow(clippy::cast_possible_truncation, reason = "a library bound fits a create number")]
+            pub const HI: u16 = $high as u16;
+
+            /// The number `number` names.
+            ///
+            /// # Errors
+            /// Refuses a number outside the library's range.
+            pub fn new(number: u16) -> Result<Self, Error> {
+                <$type>::try_from(number)
+                    .ok()
+                    .filter(|value| ($low..=$high).contains(value))
+                    .map(Self)
+                    .ok_or_else(|| $refusal.into())
+            }
+
+            /// The number in the library's type.
+            #[must_use]
+            pub const fn get(self) -> $type {
+                self.0
+            }
+        }
+    };
 }
 
-/// What a crypto interface config acts with.
-pub struct ConfigOperands {
-    /// The interface to configure.
-    pub object: ObjectRef,
-    /// The label to stamp.
-    pub label: ConstructName,
+ranged! {
+    /// The queue count of a crypto interface create.
+    QueueCount: usize, 1, DpseciCfg::MAX_QUEUE_NUM, Refusal::QueueCountOutOfRange;
 }
 
-/// What a create leaves: a new interface, left to the verdict.
-struct Created;
-/// What a destroy leaves: no interface, left to the verdict.
-struct Destroyed;
-
-impl Create for CryptoInterfaces {
-    type Operands = CreateOperands;
-
-    fn container(operands: &CreateOperands) -> Option<DprcId> {
-        child(operands.container)
-    }
-
-    fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &CreateOperands,
-    ) -> Result<(ObjectRef, Settled), ActError> {
-        let created = Acting::new(mc).create_dpseci_in(
-            child(operands.container),
-            &operands.configuration,
-            &operands.label,
-        )?;
-        let settled = Accepted::<Created>::new(ActVerb::Create, created).left_to_the_verdict();
-        Ok((created, settled))
-    }
-}
-
-impl Destroy for CryptoInterfaces {
-    type Operands = DestroyOperands;
-
-    fn object(operands: &DestroyOperands) -> ObjectRef {
-        operands.object
-    }
-
-    fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &DestroyOperands,
-    ) -> Result<Settled, ActError> {
-        let (holder, _) = held_for(ActVerb::Destroy, mc, operands.object)?;
-        Acting::new(mc).destroy_dpseci(child(Some(holder)), &operands.object)?;
-        Ok(Accepted::<Destroyed>::new(ActVerb::Destroy, operands.object).left_to_the_verdict())
-    }
-}
-
-impl Config for CryptoInterfaces {
-    type Operands = ConfigOperands;
-
-    fn object(operands: &ConfigOperands) -> ObjectRef {
-        operands.object
-    }
-
-    fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &ConfigOperands,
-    ) -> Result<Settled, ActError> {
-        label_on_the_wire(mc, operands.object, &operands.label)
-    }
+ranged! {
+    /// The priority of one queue of a crypto interface create.
+    Priority: u8, DpseciCfg::MIN_PRIORITY, DpseciCfg::MAX_PRIORITY, Refusal::PriorityOutOfRange;
 }
 
 #[cfg(test)]
@@ -113,9 +77,14 @@ mod tests {
     use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 
+    use dpaa2_api::contract::{ActError, McControl};
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
+
     use super::*;
     use crate::orchestration::mutation::{
-        ContainerListing, Listing, Reading, Verdict, create, destroy, holding,
+        Config, ContainerListing, Create, CreateOperands, Destroy, DestroyOperands, LabelOperands,
+        Listing, Reading, Settled, Verdict, create, destroy, holding,
     };
 
     const CHILD: DprcId = DprcId::new(2);
@@ -178,7 +147,7 @@ mod tests {
         object: ObjectRef,
         label: ConstructName,
     ) -> Result<Settled, ActError> {
-        CryptoInterfaces::config(fake, fake, &ConfigOperands { object, label })
+        CryptoInterfaces::config(fake, fake, &LabelOperands { object, label })
     }
 
     fn failed(result: Result<Settled, ActError>) -> ActError {
@@ -190,6 +159,50 @@ mod tests {
 
     fn act_of(error: &ActError) -> &AttemptedAct {
         error.act.as_ref().expect("a failed verb names its act")
+    }
+
+    fn refused<T: std::fmt::Debug>(number: Result<T, Error>) -> Refusal {
+        match number {
+            Err(Error::DpseciRefusal(refusal)) => refusal,
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_lowest_queue_count_is_one() {
+        assert_eq!(QueueCount::new(1).map(QueueCount::get).ok(), Some(1));
+        assert_eq!(refused(QueueCount::new(0)), Refusal::QueueCountOutOfRange);
+    }
+
+    #[test]
+    fn the_highest_queue_count_is_the_library_ceiling() {
+        assert_eq!(usize::from(QueueCount::HI), DpseciCfg::MAX_QUEUE_NUM);
+        let count = QueueCount::new(QueueCount::HI).map(QueueCount::get).ok();
+        assert_eq!(count, Some(DpseciCfg::MAX_QUEUE_NUM));
+        let refusal = refused(QueueCount::new(QueueCount::HI + 1));
+        assert_eq!(refusal, Refusal::QueueCountOutOfRange);
+    }
+
+    #[test]
+    fn the_lowest_priority_is_the_library_floor() {
+        let lowest = u16::from(DpseciCfg::MIN_PRIORITY);
+        let priority = Priority::new(lowest).map(Priority::get).ok();
+        assert_eq!(priority, Some(DpseciCfg::MIN_PRIORITY));
+        assert_eq!(
+            refused(Priority::new(lowest - 1)),
+            Refusal::PriorityOutOfRange
+        );
+    }
+
+    #[test]
+    fn the_highest_priority_is_the_library_ceiling() {
+        assert_eq!(Priority::HI, u16::from(DpseciCfg::MAX_PRIORITY));
+        let priority = Priority::new(Priority::HI).map(Priority::get).ok();
+        assert_eq!(priority, Some(DpseciCfg::MAX_PRIORITY));
+        assert_eq!(
+            refused(Priority::new(Priority::HI + 1)),
+            Refusal::PriorityOutOfRange
+        );
     }
 
     #[test]

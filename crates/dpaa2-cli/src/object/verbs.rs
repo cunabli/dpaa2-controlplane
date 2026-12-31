@@ -144,6 +144,58 @@ macro_rules! object_arguments {
 
 pub(crate) use object_arguments;
 
+/// `lifecycle_verbs!(Library)`, written in a family's module, declares the arguments of
+/// `config`, and the family's `destroy` and label-only `config` onto the library family
+/// `Library`; the module's `FAMILY`, `Objects` and `ObjectArguments` are the family, its verbs
+/// and its one object (object-mutations task 3.2.1).
+macro_rules! lifecycle_verbs {
+    ($library:ty) => {
+        impl $crate::object::verbs::Destroy for Objects {
+            type Arguments = ObjectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ObjectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::DestroyOperands,
+                $crate::error::report::Failure,
+            > {
+                Ok(dpaa2_tools::orchestration::mutation::DestroyOperands {
+                    object: arguments.object.object,
+                })
+            }
+        }
+
+        // The arguments of `config`: the object and its label, the only attribute it sets.
+        #[derive(clap::Args, Debug)]
+        pub(crate) struct ConfigArguments {
+            #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
+            object: $crate::object::identity::Identity,
+            #[arg(long)]
+            label: dpaa2_api::core::types::ConstructName,
+        }
+
+        impl $crate::object::verbs::Config for Objects {
+            type Arguments = ConfigArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ConfigArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::LabelOperands,
+                $crate::error::report::Failure,
+            > {
+                Ok(dpaa2_tools::orchestration::mutation::LabelOperands {
+                    object: arguments.object.object,
+                    label: arguments.label.clone(),
+                })
+            }
+        }
+    };
+}
+
+pub(crate) use lifecycle_verbs;
+
 /// The arguments of a verb whose values must agree with one another, a mistake the command line
 /// alone shows.
 pub(crate) trait CrossChecked {

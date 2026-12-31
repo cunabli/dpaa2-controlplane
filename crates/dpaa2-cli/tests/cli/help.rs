@@ -527,82 +527,62 @@ struct Plain;
     );
 }
 
-// The table in the help of `object dpni create --options` lists each word the parser takes, in
-// its order, with the bit the word sets (object-mutations task 2.1).
+// The table in the help of each `create --options` lists each word the parser takes, in its
+// order, with the bit the word sets (object-mutations task 2.1; object-mutations task 3.2).
 #[test]
-fn the_dpni_option_table_names_each_accepted_word_and_its_bit() {
-    let root = root();
-    let create = ["object", "dpni", "create"]
-        .into_iter()
-        .try_fold(&root, |command, name| command.find_subcommand(name))
-        .unwrap();
-    let options = create
-        .get_arguments()
-        .find(|argument| argument.get_long() == Some("options"))
-        .unwrap();
-    let words = options
-        .get_possible_values()
-        .into_iter()
-        .map(|value| value.get_name().to_owned());
+fn each_option_table_names_each_accepted_word_and_its_bit() {
     let escapes = [RawEscape::PfdrInPeb, RawEscape::HasReplication];
     assert_eq!(escapes.len(), RAW_ESCAPE_VARIANTS.len());
-    let bits = DpniOpt::MC_VOCABULARY
-        .into_iter()
-        .map(dpni_opt_bit)
-        .chain(escapes.map(RawEscape::raw_value))
-        .map(|bit| format!("{bit:#x}"));
-    let expected: Vec<(String, String)> = words.zip(bits).collect();
-    let long = catalogue()["object dpni create"]["options"]["options"]["long"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let rows: Vec<(String, String)> = long
-        .lines()
-        .filter(|line| line.starts_with("  "))
-        .map(|line| {
-            let mut columns = line.split_whitespace().map(str::to_owned);
-            (columns.next().unwrap(), columns.next().unwrap())
-        })
-        .collect();
-    assert_eq!(expected.len(), DpniOpt::MC_VOCABULARY.len() + escapes.len());
-    assert_eq!(rows, expected);
-}
-
-// The table in the help of `object dpseci create --options` lists each word the parser takes,
-// in its order, with the bit the word sets (object-mutations task 3.2).
-#[test]
-fn the_dpseci_option_table_names_each_accepted_word_and_its_bit() {
+    let tables: [(&str, Vec<u32>); 2] = [
+        (
+            "object dpni create",
+            DpniOpt::MC_VOCABULARY
+                .into_iter()
+                .map(dpni_opt_bit)
+                .chain(escapes.map(RawEscape::raw_value))
+                .collect(),
+        ),
+        (
+            "object dpseci create",
+            DpseciOpt::MC_VOCABULARY
+                .into_iter()
+                .map(dpseci_opt_bit)
+                .collect(),
+        ),
+    ];
     let root = root();
-    let create = ["object", "dpseci", "create"]
-        .into_iter()
-        .try_fold(&root, |command, name| command.find_subcommand(name))
-        .unwrap();
-    let options = create
-        .get_arguments()
-        .find(|argument| argument.get_long() == Some("options"))
-        .unwrap();
-    let words = options
-        .get_possible_values()
-        .into_iter()
-        .map(|value| value.get_name().to_owned());
-    let bits = DpseciOpt::MC_VOCABULARY
-        .into_iter()
-        .map(|flag| format!("{:#x}", dpseci_opt_bit(flag)));
-    let expected: Vec<(String, String)> = words.zip(bits).collect();
-    let long = catalogue()["object dpseci create"]["options"]["options"]["long"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let rows: Vec<(String, String)> = long
-        .lines()
-        .filter(|line| line.starts_with("  "))
-        .map(|line| {
-            let mut columns = line.split_whitespace().map(str::to_owned);
-            (columns.next().unwrap(), columns.next().unwrap())
-        })
-        .collect();
-    assert_eq!(expected.len(), DpseciOpt::MC_VOCABULARY.len());
-    assert_eq!(rows, expected);
+    let catalogue = catalogue();
+    for (path, bits) in tables {
+        let create = path
+            .split(' ')
+            .try_fold(&root, |command, name| command.find_subcommand(name))
+            .unwrap();
+        let options = create
+            .get_arguments()
+            .find(|argument| argument.get_long() == Some("options"))
+            .unwrap();
+        let words = options
+            .get_possible_values()
+            .into_iter()
+            .map(|value| value.get_name().to_owned());
+        let count = bits.len();
+        let bits = bits.into_iter().map(|bit| format!("{bit:#x}"));
+        let expected: Vec<(String, String)> = words.zip(bits).collect();
+        let long = catalogue[path]["options"]["options"]["long"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let rows: Vec<(String, String)> = long
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .map(|line| {
+                let mut columns = line.split_whitespace().map(str::to_owned);
+                (columns.next().unwrap(), columns.next().unwrap())
+            })
+            .collect();
+        assert_eq!(expected.len(), count, "{path}");
+        assert_eq!(rows, expected, "{path}");
+    }
 }
 
 // The help of a pool create names the library's own range and defaults

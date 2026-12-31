@@ -10,14 +10,14 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::Priorities;
 use dpaa2_mc::pool::dpcon_default_priorities;
-use dpaa2_tools::orchestration::mutation::families::pool::{
-    ConcentratorCreateOperands, Concentrators,
-};
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::pool::Concentrators;
 
 use super::super::identity::{self, Identity};
-use super::super::pool::{PoolObject, pool_verbs, priorities};
+use super::super::pool::{PoolObject, priorities};
 use super::super::verbs::{
-    Create, List, ListArguments, ObjectList, ReadBack, Show, object_arguments, ranged,
+    Create, List, ListArguments, ObjectList, ReadBack, Show, lifecycle_verbs, object_arguments,
+    ranged,
 };
 use crate::error::report::Failure;
 
@@ -38,7 +38,7 @@ impl List for Objects {
 
 object_arguments!();
 
-pool_verbs!(Concentrators);
+lifecycle_verbs!(Concentrators);
 
 crate::report::report! {
     /// One concentrator: what every pool object reports, then its priority count, which no
@@ -116,13 +116,13 @@ impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = Concentrators;
 
-    fn operands(arguments: &CreateArguments) -> Result<ConcentratorCreateOperands, Failure> {
-        Ok(ConcentratorCreateOperands {
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<Priorities>, Failure> {
+        Ok(CreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
-            priorities: arguments
+            configuration: arguments
                 .num_priorities
                 .unwrap_or_else(dpcon_default_priorities),
         })

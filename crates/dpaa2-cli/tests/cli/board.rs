@@ -2,6 +2,7 @@
 //! root container's device does not open (nested-cli task 5.5.1), the verbs that change it
 //! included (object-mutations task 1.2).
 
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use dpaa2_cli::board::SystemBoard;
 use dpaa2_cli::error::exit::Exit;
 
@@ -29,28 +30,59 @@ fn leaves() -> Vec<String> {
         .collect()
 }
 
-/// The words an object verb takes after its path, so the command line parses.
-fn operands(family: &str, verb: &str) -> Vec<String> {
-    let object = format!("{family}.1");
-    let words: &[&str] = match verb {
-        "create" if family == "dpseci" => &[
-            "--label",
-            "spare",
-            "--num-queues",
-            "1",
-            "--tx-priorities",
-            "1",
-        ],
-        "create" => &["--label", "spare"],
-        "assign" => &[&object, "--plugged", "true"],
-        "unassign" => &[&object, "--from", "dprc.2"],
-        "config" => &[&object, "--label", "spare"],
-        "bind" if family == "dprc" => &[&object, "--driver", "kernel"],
-        "connect" => &[&object, "dpmac.1"],
-        "list" => &[],
-        _ => &[&object],
-    };
-    words.iter().map(|word| (*word).to_owned()).collect()
+/// One sample value per argument name, given when a command line needs that argument.
+const SAMPLES: [(&str, &str); 7] = [
+    ("label", "spare"),
+    ("num_queues", "1"),
+    ("tx_priorities", "1"),
+    ("to", "dprc.2"),
+    ("from", "dprc.2"),
+    ("driver", "kernel"),
+    ("peer", "dpmac.1"),
+];
+
+/// The words `leaf` takes after its path so the command line parses: each argument clap names
+/// missing, one at a time, takes its sample, and the object positional takes `<family>.1`.
+fn operands(root: &clap::Command, leaf: &str) -> Vec<String> {
+    let path: Vec<&str> = leaf.split(' ').collect();
+    let command = path
+        .iter()
+        .try_fold(root, |command, name| command.find_subcommand(name))
+        .unwrap();
+    let mut words: Vec<String> = Vec::new();
+    loop {
+        let line = std::iter::once(leaf.to_owned()).chain(words.iter().cloned());
+        let Err(error) = command.clone().try_get_matches_from(line) else {
+            return words;
+        };
+        assert_eq!(
+            error.kind(),
+            ErrorKind::MissingRequiredArgument,
+            "{leaf}: {error}"
+        );
+        let Some(ContextValue::Strings(missing)) = error.get(ContextKind::InvalidArg) else {
+            panic!("{leaf}: {error}");
+        };
+        let argument = command
+            .get_arguments()
+            .find(|argument| argument.to_string() == missing[0])
+            .unwrap();
+        let name = argument.get_id().as_str();
+        let sample = match name {
+            "object" => format!("{}.1", path[1]),
+            _ => SAMPLES
+                .iter()
+                .find(|(sampled, _)| *sampled == name)
+                .map_or_else(
+                    || panic!("{leaf}: no sample for {name}"),
+                    |(_, sample)| (*sample).to_owned(),
+                ),
+        };
+        if let Some(long) = argument.get_long() {
+            words.push(format!("--{long}"));
+        }
+        words.push(sample);
+    }
 }
 
 #[test]
@@ -62,6 +94,8 @@ fn a_board_command_is_refused_when_the_device_does_not_open() {
             "{free} is not a command"
         );
     }
+    let mut root = dpaa2_cli::command();
+    root.build();
     let config = intent_file(ONE_PORT);
     let links = std::env::temp_dir().join(format!("dpaa2ctl-board-{}", std::process::id()));
     let links = links.display().to_string();
@@ -73,10 +107,7 @@ fn a_board_command_is_refused_when_the_device_does_not_open() {
             let mut arguments = vec!["dpaa2ctl", "--format", "json", "--backend", backend];
             arguments.extend(["--root", ROOT, "--config", &config]);
             arguments.extend(leaf.split(' '));
-            let operands = match leaf.split(' ').collect::<Vec<_>>()[..] {
-                ["object", family, verb] => operands(family, verb),
-                _ => Vec::new(),
-            };
+            let operands = operands(&root, leaf);
             arguments.extend(operands.iter().map(String::as_str));
             if leaf.starts_with("systemd ") {
                 arguments.extend(["--link-dir", &links]);

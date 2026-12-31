@@ -16,7 +16,9 @@ use dpaa2_api::families::dprc::{self, VfioBind};
 use dpaa2_api::families::pool_lifecycle::{RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::BindingRegime;
 
-use crate::orchestration::mutation::command::{held_for, nothing_asked, placement, released};
+use crate::orchestration::mutation::command::{
+    Created, Destroyed, held_for, nothing_asked, placement, released,
+};
 use crate::orchestration::mutation::{
     Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
 };
@@ -86,10 +88,6 @@ fn container_object(container: DprcId) -> ObjectRef {
     ObjectRef::new(Family::Dprc, container.into_inner())
 }
 
-/// What a create leaves: a new container, left to the verdict.
-struct Created;
-/// What a destroy leaves: no container, left to the verdict.
-struct Destroyed;
 /// What an assign leaves: the object held and plugged as asked.
 struct Placed;
 /// What an unassign leaves: the object back in the root.

@@ -53,6 +53,11 @@ issues on the backend ports, in order. One table in the library states
 which family offers which verb; the frontend's family table reads it, so
 the two cannot disagree.
 
+Families of one shape, a create with a create block, a destroy of one act
+and a config that sets only the label, are written from one row each by
+one form in the engine library. The frontend has the matching form for
+that destroy and config, and one structure for a family's option words.
+
 The frontend parses a command's options into the verb's operands, hands
 them to the library's mutation (D2) and renders its answer. It
 holds no act, no order of acts and no judgment. A family without a read

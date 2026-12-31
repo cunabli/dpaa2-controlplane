@@ -5,144 +5,30 @@
 //! label, the only attribute a pool object's config sets, and checks it on the object's
 //! listing row (object-mutations design D5).
 
-use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
-};
-use dpaa2_api::core::model::{DprcId, ObjectRef};
-use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::contract::Acting;
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 
-use crate::orchestration::mutation::command::{child, label_on_the_wire};
-use crate::orchestration::mutation::{Accepted, Config, Create, Destroy, Settled};
+use crate::orchestration::mutation::lifecycle::lifecycle;
 
-/// The buffer pool family, `dpbp`.
-pub struct BufferPools;
-
-/// The I/O portal family, `dpio`.
-pub struct IoPortals;
-
-/// The concentrator family, `dpcon`.
-pub struct Concentrators;
-
-/// The command portal family, `dpmcp`.
-pub struct CommandPortals;
-
-/// What a buffer pool or command portal create acts with.
-pub struct CreateOperands {
-    /// The container the object is created in; `None` for the root.
-    pub container: Option<DprcId>,
-    /// The label the new object is stamped with.
-    pub label: ConstructName,
-}
-
-/// What a concentrator create acts with.
-pub struct ConcentratorCreateOperands {
-    /// The container the concentrator is created in; `None` for the root.
-    pub container: Option<DprcId>,
-    /// The label the new concentrator is stamped with.
-    pub label: ConstructName,
-    /// The number of priority levels.
-    pub priorities: Priorities,
-}
-
-/// What an I/O portal create acts with.
-pub struct IoPortalCreateOperands {
-    /// The container the portal is created in; `None` for the root.
-    pub container: Option<DprcId>,
-    /// The label the new portal is stamped with.
-    pub label: ConstructName,
-    /// The create block: the channel mode and the number of priority levels.
-    pub configuration: DpioCfg,
-}
-
-/// What a pool object destroy acts with.
-pub struct DestroyOperands {
-    /// The object to destroy.
-    pub object: ObjectRef,
-}
-
-/// What a pool object config acts with.
-pub struct ConfigOperands {
-    /// The object to configure.
-    pub object: ObjectRef,
-    /// The label to stamp.
-    pub label: ConstructName,
-}
-
-/// What a create leaves: a new object, left to the verdict.
-struct Created;
-/// What a destroy leaves: no object, left to the verdict.
-struct Destroyed;
-
-/// `pool_families!(Family: Operands => |acting, container, operands| create; ...)` writes each
-/// family's create from its one create call, and the destroy and config the four share.
-macro_rules! pool_families {
-    ($($family:ident: $operands:ty => |$acting:ident, $container:ident, $given:ident| $create:expr;)*) => {$(
-        impl Create for $family {
-            type Operands = $operands;
-
-            fn container(operands: &$operands) -> Option<DprcId> {
-                child(operands.container)
-            }
-
-            fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-                mc: &M,
-                _kernel: &K,
-                operands: &$operands,
-            ) -> Result<(ObjectRef, Settled), ActError> {
-                let $acting = Acting::new(mc);
-                let $container = child(operands.container);
-                let $given = operands;
-                let created = $create?;
-                let settled = Accepted::<Created>::new(ActVerb::Create, created).left_to_the_verdict();
-                Ok((created, settled))
-            }
-        }
-
-        impl Destroy for $family {
-            type Operands = DestroyOperands;
-
-            fn object(operands: &DestroyOperands) -> ObjectRef {
-                operands.object
-            }
-
-            fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-                mc: &M,
-                _kernel: &K,
-                operands: &DestroyOperands,
-            ) -> Result<Settled, ActError> {
-                Acting::new(mc).pool_destroy(&operands.object)?;
-                Ok(Accepted::<Destroyed>::new(ActVerb::Destroy, operands.object).left_to_the_verdict())
-            }
-        }
-
-        impl Config for $family {
-            type Operands = ConfigOperands;
-
-            fn object(operands: &ConfigOperands) -> ObjectRef {
-                operands.object
-            }
-
-            fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-                mc: &M,
-                _kernel: &K,
-                operands: &ConfigOperands,
-            ) -> Result<Settled, ActError> {
-                label_on_the_wire(mc, operands.object, &operands.label)
-            }
-        }
-    )*};
-}
-
-pool_families! {
-    BufferPools: CreateOperands => |acting, container, operands|
-        acting.dpbp_create(container, &operands.label);
-    IoPortals: IoPortalCreateOperands => |acting, container, operands|
-        acting.dpio_create(container, operands.configuration, &operands.label);
-    Concentrators: ConcentratorCreateOperands => |acting, container, operands|
-        acting.dpcon_create(container, operands.priorities, &operands.label);
-    CommandPortals: CreateOperands => |acting, container, operands|
-        acting.dpmcp_create(container, &operands.label);
+lifecycle! {
+    /// The buffer pool family, `dpbp`.
+    BufferPools: () =>
+        create |acting, container, operands| acting.dpbp_create(container, &operands.label),
+        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+    /// The I/O portal family, `dpio`.
+    IoPortals: DpioCfg =>
+        create |acting, container, operands|
+            acting.dpio_create(container, operands.configuration, &operands.label),
+        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+    /// The concentrator family, `dpcon`.
+    Concentrators: Priorities =>
+        create |acting, container, operands|
+            acting.dpcon_create(container, operands.configuration, &operands.label),
+        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+    /// The command portal family, `dpmcp`.
+    CommandPortals: () =>
+        create |acting, container, operands| acting.dpmcp_create(container, &operands.label),
+        destroy |mc, object| Acting::new(mc).pool_destroy(object);
 }
 
 #[cfg(test)]
@@ -155,9 +41,14 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
     use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
 
+    use dpaa2_api::contract::{ActError, ActVerb, McControl};
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
+
     use super::*;
     use crate::orchestration::mutation::{
-        ContainerListing, Listing, Reading, Verdict, create, destroy, holding,
+        Config, ContainerListing, Create, CreateOperands, DestroyOperands, LabelOperands, Listing,
+        Reading, Settled, Verdict, create, destroy, holding,
     };
 
     const CHILD: DprcId = DprcId::new(2);
@@ -202,12 +93,13 @@ mod tests {
         let plain = CreateOperands {
             container,
             label: label(),
+            configuration: (),
         };
         [
             created::<BufferPools>(fake, &plain, Family::Dpbp),
             created::<IoPortals>(
                 fake,
-                &IoPortalCreateOperands {
+                &CreateOperands {
                     container,
                     label: label(),
                     configuration: default_dpio_cfg(),
@@ -216,10 +108,10 @@ mod tests {
             ),
             created::<Concentrators>(
                 fake,
-                &ConcentratorCreateOperands {
+                &CreateOperands {
                     container,
                     label: label(),
-                    priorities: dpcon_default_priorities(),
+                    configuration: dpcon_default_priorities(),
                 },
                 Family::Dpcon,
             ),
@@ -251,7 +143,7 @@ mod tests {
         object: ObjectRef,
         label: ConstructName,
     ) -> Result<Settled, ActError> {
-        let operands = ConfigOperands { object, label };
+        let operands = LabelOperands { object, label };
         match object.family() {
             Family::Dpbp => BufferPools::config(fake, fake, &operands),
             Family::Dpio => IoPortals::config(fake, fake, &operands),
@@ -294,6 +186,7 @@ mod tests {
         let operands = CreateOperands {
             container: Some(DprcId::ROOT),
             label: label(),
+            configuration: (),
         };
         assert_eq!(BufferPools::container(&operands), None);
         for object in each(&fake, Some(DprcId::ROOT)) {

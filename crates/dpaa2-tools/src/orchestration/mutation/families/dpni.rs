@@ -19,24 +19,15 @@ use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
 use crate::orchestration::mutation::command::{
-    held_for, listed_label, nothing_asked, placement, released,
+    Created, Destroyed, held_for, listed_label, nothing_asked, placement, released,
 };
 use crate::orchestration::mutation::{
-    Accepted, Bind, Config, Connect, Create, Destroy, Disconnect, Finding, Settled, Shown, Unbind,
+    Accepted, Bind, Config, Connect, Create, CreateOperands, Destroy, Disconnect, Finding, Settled,
+    Shown, Unbind,
 };
 
 /// The network interface family, `dpni`.
 pub struct NetworkInterfaces;
-
-/// What a network interface create acts with.
-pub struct CreateOperands {
-    /// The container the interface is created in; `None` for the root.
-    pub container: Option<DprcId>,
-    /// The label the new interface is stamped with.
-    pub label: ConstructName,
-    /// The create block; its `root_container` is set from the placement, never read.
-    pub configuration: DpniCfg,
-}
 
 /// What a network interface destroy acts with.
 pub struct DestroyOperands {
@@ -105,16 +96,12 @@ fn interface_object(interface: DpniId) -> ObjectRef {
 }
 
 /// The child container the operands name; `None` when the placement is the root.
-fn child(operands: &CreateOperands) -> Option<DprcId> {
+fn child(operands: &CreateOperands<DpniCfg>) -> Option<DprcId> {
     operands
         .container
         .filter(|container| *container != DprcId::ROOT)
 }
 
-/// What a create leaves: a new interface, left to the verdict.
-struct Created;
-/// What a destroy leaves: no interface, left to the verdict.
-struct Destroyed;
 /// What a plug leaves: the interface's row plugged.
 struct Plugged;
 /// What a connect leaves: the interface connected to the peer.
@@ -141,9 +128,9 @@ enum Plug {
 }
 
 impl Create for NetworkInterfaces {
-    type Operands = CreateOperands;
+    type Operands = CreateOperands<DpniCfg>;
 
-    fn container(operands: &CreateOperands) -> Option<DprcId> {
+    fn container(operands: &CreateOperands<DpniCfg>) -> Option<DprcId> {
         child(operands)
     }
 
@@ -152,7 +139,7 @@ impl Create for NetworkInterfaces {
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        operands: &CreateOperands,
+        operands: &CreateOperands<DpniCfg>,
     ) -> Result<(ObjectRef, Settled), ActError> {
         let placement = child(operands);
         let configuration = DpniCfg {
@@ -435,7 +422,7 @@ mod tests {
         fake
     }
 
-    fn operands(container: Option<DprcId>, configuration: DpniCfg) -> CreateOperands {
+    fn operands(container: Option<DprcId>, configuration: DpniCfg) -> CreateOperands<DpniCfg> {
         CreateOperands {
             container,
             label: ConstructName::from("eth0"),
@@ -444,7 +431,7 @@ mod tests {
     }
 
     /// Creates through the verb, reading `container`'s listing, and gives the one object it adds.
-    fn created(fake: &FakeBackend, operands: &CreateOperands) -> ObjectRef {
+    fn created(fake: &FakeBackend, operands: &CreateOperands<DpniCfg>) -> ObjectRef {
         let listing =
             ContainerListing::new(fake, NetworkInterfaces::container(operands), Family::Dpni);
         let verdict = create::<NetworkInterfaces, _, _, _>(listing, fake, fake, operands);

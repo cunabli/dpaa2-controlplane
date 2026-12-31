@@ -18,6 +18,7 @@
 - [x] 3.1 Add `create`, `destroy` and `config` (label) for `dpbp`, `dpio`, `dpcon` and `dpmcp`
 - [x] 3.1.1 Tidy what the first family tasks left: the helpers every family uses leave the `dprc` family file of the library, the one-object arguments type has one name and one body in the frontend, and the code only the pool families use leaves the frontend's generic verb file; no behaviour changes
 - [x] 3.2 Add `create`, `destroy` and `config` (label) for `dpseci`
+- [x] 3.2.1 Families of one shape share one form: the engine library writes create, destroy and label-only config from one row per family; the frontend has the matching form, one structure for a family's option words, and typed ranges for the crypto interface's queue count and priorities; the board-access test derives each command's operands from the command tree
 - [ ] 3.3 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpsw`, with `family.N.I` endpoints
 - [ ] 3.4 Add `create`, `destroy`, `connect`, `disconnect` and `config` (label) for `dpdmux`; the uplink pairing the firmware cannot undo is refused before any command
 - [ ] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, and `config` (label) for `dpmac`; record each act the library carries and no verb exposes

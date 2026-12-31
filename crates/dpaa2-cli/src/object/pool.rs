@@ -1,6 +1,5 @@
-//! What the pool families share: the record every pool object reports, the `destroy` and
-//! `config` they write alike, and the parser of a priority count (nested-cli task 5.4;
-//! object-mutations task 3.1).
+//! What the pool families share: the record every pool object reports and the parser of a
+//! priority count (nested-cli task 5.4; object-mutations task 3.1).
 
 use std::path::Path;
 
@@ -57,61 +56,6 @@ impl PoolObject {
         })
     }
 }
-
-/// `pool_verbs!(Library)`, written in a pool family's module, declares the arguments of `config`,
-/// and the family's `destroy` and `config` onto the library family `Library`; the module's
-/// `FAMILY`, `Objects` and `ObjectArguments` are the family, its verbs and its one object.
-macro_rules! pool_verbs {
-    ($library:ty) => {
-        impl $crate::object::verbs::Destroy for Objects {
-            type Arguments = ObjectArguments;
-            type Library = $library;
-
-            fn operands(
-                arguments: &ObjectArguments,
-            ) -> Result<
-                dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands,
-                $crate::error::report::Failure,
-            > {
-                Ok(
-                    dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands {
-                        object: arguments.object.object,
-                    },
-                )
-            }
-        }
-
-        // The arguments of `config`: the object and its label, the only attribute it sets.
-        #[derive(clap::Args, Debug)]
-        pub(crate) struct ConfigArguments {
-            #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
-            object: $crate::object::identity::Identity,
-            #[arg(long)]
-            label: dpaa2_api::core::types::ConstructName,
-        }
-
-        impl $crate::object::verbs::Config for Objects {
-            type Arguments = ConfigArguments;
-            type Library = $library;
-
-            fn operands(
-                arguments: &ConfigArguments,
-            ) -> Result<
-                dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands,
-                $crate::error::report::Failure,
-            > {
-                Ok(
-                    dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands {
-                        object: arguments.object.object,
-                        label: arguments.label.clone(),
-                    },
-                )
-            }
-        }
-    };
-}
-
-pub(crate) use pool_verbs;
 
 /// The priority count of a dpio or dpcon create that `number` names; a number past `u8` is out of
 /// range as well.

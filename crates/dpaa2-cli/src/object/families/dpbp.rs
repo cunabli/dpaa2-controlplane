@@ -8,12 +8,13 @@ use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_tools::orchestration::mutation::families::pool::{BufferPools, CreateOperands};
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::pool::BufferPools;
 
 use super::super::identity::{self, Identity};
-use super::super::pool::{PoolObject, pool_verbs};
+use super::super::pool::PoolObject;
 use super::super::verbs::{
-    Create, List, ListArguments, ObjectList, ReadBack, Show, object_arguments,
+    Create, List, ListArguments, ObjectList, ReadBack, Show, lifecycle_verbs, object_arguments,
 };
 use crate::error::report::Failure;
 
@@ -57,7 +58,7 @@ impl BufferPool {
 
 object_arguments!();
 
-pool_verbs!(BufferPools);
+lifecycle_verbs!(BufferPools);
 
 impl Show for Objects {
     type Arguments = ObjectArguments;
@@ -102,12 +103,13 @@ impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = BufferPools;
 
-    fn operands(arguments: &CreateArguments) -> Result<CreateOperands, Failure> {
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<()>, Failure> {
         Ok(CreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
+            configuration: (),
         })
     }
 }
