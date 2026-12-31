@@ -65,7 +65,11 @@ Families whose objects have interfaces share a second form the same way:
 one row per family gives the read of its interfaces, the refusal of an
 interface the object does not have and the connect act, and the form
 writes connect, disconnect and unbind over one interface endpoint typed
-by family.
+by family. Edge families, whose objects are connection ends themselves,
+share a third form: one row per family gives the peers it takes, its
+connect and disconnect acts and the read of its connection, and the form
+writes the connect, which plugs each unplugged end first, and the
+disconnect.
 
 The frontend parses a command's options into the verb's operands, hands
 them to the library's mutation (D2) and renders its answer. It

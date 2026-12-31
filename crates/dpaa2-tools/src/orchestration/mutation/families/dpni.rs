@@ -10,7 +10,7 @@ use dpaa2_api::contract::{
     ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::{BindProbe, DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+use dpaa2_api::core::model::{BindProbe, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::mac_read_back_observed;
 use dpaa2_api::families::dpni::DpniCfg;
@@ -18,12 +18,12 @@ use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
 use crate::orchestration::mutation::command::{
-    Connected, Created, Destroyed, Disconnected, Labelled, Plug, Released, child, held_for,
-    interface_object, listed_label, nothing_asked, peer_object, plug, released,
+    Created, Destroyed, Labelled, Released, child, held_for, interface_object, listed_label,
+    nothing_asked, peer_object, released,
 };
+use crate::orchestration::mutation::edge::edges;
 use crate::orchestration::mutation::{
-    Accepted, Bind, Config, Connect, Create, CreateOperands, Destroy, Disconnect, Finding, Peer,
-    Settled, Shown, Unbind,
+    Accepted, Bind, Config, Create, CreateOperands, Destroy, Finding, Peer, Settled, Shown, Unbind,
 };
 
 /// The network interface family, `dpni`.
@@ -32,22 +32,6 @@ pub struct NetworkInterfaces;
 /// What a network interface destroy acts with.
 pub struct DestroyOperands {
     /// The interface to destroy.
-    pub interface: DpniId,
-}
-
-/// What a network interface connect acts with.
-pub struct ConnectOperands {
-    /// The interface to connect.
-    pub interface: DpniId,
-    /// What the interface is connected to.
-    pub peer: Peer,
-    /// Whether the interfaces not yet plugged are plugged before the connect.
-    pub plug: bool,
-}
-
-/// What a network interface disconnect acts with.
-pub struct DisconnectOperands {
-    /// The interface whose connection is broken.
     pub interface: DpniId,
 }
 
@@ -125,78 +109,19 @@ impl Destroy for NetworkInterfaces {
     }
 }
 
-/// Whether `interface` reads connected to `asked`, or to nothing when `asked` is `None`.
-fn connection<M: McControl + ?Sized>(
-    mc: &M,
-    interface: DpniId,
-    asked: Option<ObjectRef>,
-) -> Result<Finding, Error> {
-    let read = mc.dprc_get_connection(interface)?;
-    let object = Endpoint::new(interface_object(interface), None);
-    Ok(match (asked, read) {
-        (None, None) => Finding::Shows,
-        (None, Some(peer)) => Finding::Differs(Error::StillConnected { object, peer }),
-        (Some(asked), read) if read == Some(asked) => Finding::Shows,
-        (Some(asked), _) => Finding::Differs(Error::ConnectionNotTaken { object, asked }),
-    })
-}
-
-/// The connect act, which takes the plug of each interface of the edge: it cannot be sent
-/// before the plug is settled (models/orchestration/mutation.qnt invariant (h)).
-fn connect_edge<M: McControl + ?Sized>(
-    mc: &M,
-    operands: &ConnectOperands,
-    _interface: &Plug,
-    _peer: Option<&Plug>,
-) -> Result<Settled, ActError> {
-    let peer = peer_object(&operands.peer);
-    Acting::new(mc).dprc_connect(CONNECT_ANCESTOR, operands.interface, peer)?;
-    Accepted::<Connected>::new(ActVerb::Connect, interface_object(operands.interface))
-        .check(connection(mc, operands.interface, Some(peer)))
-        .map(Shown::settled)
-}
-
 // Each unplugged interface of the edge is plugged where it is held, then one connect is issued;
 // the firmware refuses what it cannot connect (object-mutations design D3).
-impl Connect for NetworkInterfaces {
-    type Operands = ConnectOperands;
-
-    fn object(operands: &ConnectOperands) -> ObjectRef {
-        interface_object(operands.interface)
-    }
-
-    fn connect<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &ConnectOperands,
-    ) -> Result<Settled, ActError> {
-        let interface = plug(mc, interface_object(operands.interface), operands.plug)?;
-        let peer = match operands.peer {
-            Peer::Interface(peer) => Some(plug(mc, interface_object(peer), operands.plug)?),
+edges! {
+    NetworkInterfaces: DpniId, Peer =>
+        object |interface| interface_object(interface),
+        peer |peer| peer_object(peer),
+        plugged |peer| match peer {
+            Peer::Interface(interface) => Some(interface_object(*interface)),
             Peer::Port(_) => None,
-        };
-        connect_edge(mc, operands, &interface, peer.as_ref())
-    }
-}
-
-impl Disconnect for NetworkInterfaces {
-    type Operands = DisconnectOperands;
-
-    fn object(operands: &DisconnectOperands) -> ObjectRef {
-        interface_object(operands.interface)
-    }
-
-    fn disconnect<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
-        operands: &DisconnectOperands,
-    ) -> Result<Settled, ActError> {
-        let interface = operands.interface;
-        Acting::new(mc).dprc_disconnect(CONNECT_ANCESTOR, interface)?;
-        Accepted::<Disconnected>::new(ActVerb::Disconnect, interface_object(interface))
-            .check(connection(mc, interface, None))
-            .map(Shown::settled)
-    }
+        },
+        connection |mc, interface| mc.dprc_get_connection(interface),
+        connect |mc, interface, peer| Acting::new(mc).dprc_connect(CONNECT_ANCESTOR, interface, peer),
+        disconnect |mc, interface| Acting::new(mc).dprc_disconnect(CONNECT_ANCESTOR, interface);
 }
 
 /// Whether `interface` reads the MAC `mac`; a child's interface reports no MAC, so an unreadable
@@ -330,8 +255,8 @@ mod tests {
 
     use super::*;
     use crate::orchestration::mutation::{
-        ContainerListing, Listing, Reading, Verdict, config, connect, create, destroy, disconnect,
-        holding,
+        Connect, ContainerListing, Disconnect, EdgeConnectOperands, EdgeDisconnectOperands,
+        Listing, Reading, Verdict, config, connect, create, destroy, disconnect, holding,
     };
 
     /// The error of a verb expected to fail for the reason `expected`.
@@ -525,7 +450,7 @@ mod tests {
             Listing::new(fake, None, interface_object(interface)),
             fake,
             fake,
-            &ConnectOperands {
+            &EdgeConnectOperands {
                 interface,
                 peer,
                 plug: true,
@@ -561,7 +486,7 @@ mod tests {
         let fake = board();
         let interface =
             DpniId::new(created(&fake, &operands(Some(CHILD), DpniCfg::defaults())).ordinal());
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
             plug: true,
@@ -575,7 +500,7 @@ mod tests {
     fn a_connect_without_the_plug_leaves_the_interface_unplugged() {
         let fake = FakeBackend::new();
         let interface = interface(&fake);
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
             plug: false,
@@ -590,7 +515,7 @@ mod tests {
         let fake = FakeBackend::new();
         let interface = interface(&fake);
         let absent = DpniId::new(9);
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Interface(absent),
             plug: true,
@@ -639,7 +564,7 @@ mod tests {
     fn a_refused_connect_that_connects_returns_the_error_and_leaves_the_edge() {
         let fake = FakeBackend::new().with_connect_refusal_that_connects(refused);
         let interface = interface(&fake);
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
             plug: true,
@@ -665,7 +590,7 @@ mod tests {
             Listing::new(&fake, None, interface_object(first)),
             &fake,
             &fake,
-            &DisconnectOperands { interface: first },
+            &EdgeDisconnectOperands { interface: first },
         );
         assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
         assert_eq!(connection(&fake, first), None);
@@ -877,7 +802,7 @@ mod tests {
     fn a_plug_that_does_not_take_sends_no_connect() {
         let fake = FakeBackend::new().with_assign_that_does_not_take();
         let interface = interface(&fake);
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
             plug: true,
@@ -898,7 +823,7 @@ mod tests {
     fn a_connect_that_does_not_take_fails_naming_the_connect() {
         let fake = FakeBackend::new().with_connect_that_does_not_take();
         let interface = interface(&fake);
-        let operands = ConnectOperands {
+        let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
             plug: false,
@@ -920,7 +845,7 @@ mod tests {
         let interface = interface(&fake);
         connected(&fake, interface, Peer::Port(PORT)).expect("the connect");
         let error = failed(
-            NetworkInterfaces::disconnect(&fake, &fake, &DisconnectOperands { interface }),
+            NetworkInterfaces::disconnect(&fake, &fake, &EdgeDisconnectOperands { interface }),
             "still connected",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Disconnect);

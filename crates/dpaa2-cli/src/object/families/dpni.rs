@@ -15,10 +15,11 @@ use dpaa2_api::families::dpni::{
     NumQueues, NumTcs, OptionMask, QosEntries, VlanFilterEntries,
 };
 use dpaa2_tools::orchestration::mutation::families::dpni::{
-    BindOperands, ConfigOperands, ConnectOperands, DestroyOperands, DisconnectOperands,
-    NetworkInterfaces, UnbindOperands,
+    BindOperands, ConfigOperands, DestroyOperands, NetworkInterfaces, UnbindOperands,
 };
-use dpaa2_tools::orchestration::mutation::{CreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::mutation::{
+    CreateOperands, EdgeConnectOperands, EdgeDisconnectOperands, plug_by_default,
+};
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -237,8 +238,10 @@ impl Connect for Objects {
     type Arguments = ConnectArguments;
     type Library = NetworkInterfaces;
 
-    fn operands(arguments: &ConnectArguments) -> Result<ConnectOperands, Failure> {
-        Ok(ConnectOperands {
+    fn operands(
+        arguments: &ConnectArguments,
+    ) -> Result<EdgeConnectOperands<NetworkInterfaces>, Failure> {
+        Ok(EdgeConnectOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
             peer: verbs::peer_of(arguments.peer),
             plug: plug_by_default(arguments.plug),
@@ -250,8 +253,10 @@ impl Disconnect for Objects {
     type Arguments = ObjectArguments;
     type Library = NetworkInterfaces;
 
-    fn operands(arguments: &ObjectArguments) -> Result<DisconnectOperands, Failure> {
-        Ok(DisconnectOperands {
+    fn operands(
+        arguments: &ObjectArguments,
+    ) -> Result<EdgeDisconnectOperands<NetworkInterfaces>, Failure> {
+        Ok(EdgeDisconnectOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
         })
     }

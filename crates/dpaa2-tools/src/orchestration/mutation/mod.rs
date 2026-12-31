@@ -3,6 +3,7 @@
 
 mod check;
 mod command;
+mod edge;
 pub mod families;
 mod interface;
 mod lifecycle;
@@ -14,6 +15,7 @@ pub use check::{Accepted, Finding, Settled, Shown};
 pub use command::{
     ContainerListing, Listing, Observed, Peer, Reader, UnbindOperands, holding, plug_by_default,
 };
+pub use edge::{EdgeConnectOperands, EdgeDisconnectOperands, EdgeFamily};
 pub use interface::{ConnectOperands, DisconnectOperands, Interface, InterfaceFamily};
 pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands, LeafCreateOperands};
 pub use table::TABLE;

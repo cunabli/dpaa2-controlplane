@@ -26,6 +26,7 @@
 - [x] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, `unbind` for `dprtc`, and `config` (label) for `dpmac`; `dpaiop` stays list only and its help says why; a family's endpoint role is stated in the model and the library, and a create plugs by it (ADR-0030); record each act the library carries and no verb exposes
 - [ ] 3.5.1 Add `connect` and `disconnect` for `dpci`: the connect plugs each unplugged end, with `--plug false` as the opt-out, as an edge family's connect does (ADR-0030)
 - [ ] 3.5.2 Every family follows the plug rule: the creates of the pool families and of `dpseci` take `--plug false`, a `dpni` created in a child container lands unplugged like one created in the root, and the family-by-verb matrix with each family's role and the verb that plugs is printed in the design
+- [x] 3.5.3 Edge families share one connect form: the engine library writes connect, which plugs each unplugged end first, and disconnect from one row per family that gives the peers it takes, its two acts and the read of its connection; the network interface is its first row; no behaviour changes
 
 ## 4. Close-out
 
