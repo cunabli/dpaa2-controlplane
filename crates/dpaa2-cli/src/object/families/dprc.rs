@@ -17,7 +17,7 @@ use dpaa2_tools::orchestration::mutation::families::dprc::{
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
     Assign, Bind, Config, Create, Destroy, List, ListArguments, ListedObject, ObjectList, ReadBack,
-    Show, Unassign, Unbind,
+    Show, Unassign, Unbind, object_arguments,
 };
 use crate::error::mapping::OBJECT_NOT_FOUND;
 use crate::error::refusal::ObjectNotFound;
@@ -39,11 +39,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ObjectArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// What the board reports of a container's options; `unknown` where it reports nothing.

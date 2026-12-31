@@ -1,6 +1,5 @@
-//! One trait per object verb, what every family's `list` shares, the lookup every `show`
-//! shares, and the `show` of the pool families (nested-cli task 5.1; nested-cli design D4;
-//! nested-cli task 5.4).
+//! One trait per object verb, what every family's `list` shares, and the lookup every `show`
+//! shares (nested-cli task 5.1; nested-cli design D4).
 //!
 //! A family implements a verb by calling the library on the seated board; the generic code in
 //! `dispatch` does the rest. A mutating verb's trait only turns its arguments into the library
@@ -14,18 +13,16 @@ use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
-use dpaa2_api::families::dpio::Priorities;
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, label_membership};
+use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_tools::orchestration::mutation;
 
 use super::identity::{self, Identity};
-use crate::configuration;
 use crate::error::mapping::{Coded, OBJECT_NOT_FOUND};
 use crate::error::refusal::{ObjectNotFound, ReadNotSupported};
 use crate::error::report::{ErrorReport, Failure, Reason};
 use crate::help;
 use crate::report::Report;
-use crate::report::cell::{Custody, Label, Maybe};
+use crate::report::cell::{Label, Maybe};
 
 /// `object <family> list`: the family's objects in one container.
 pub(crate) trait List {
@@ -133,66 +130,19 @@ object_verbs! {
     Unbind;
 }
 
-/// `pool_verbs!(Library)`, written in a pool family's module, declares the arguments of one
-/// object and of `config`, and the family's `destroy` and `config` onto the library family
-/// `Library`; the module's `FAMILY` and `Objects` are the family and its verbs.
-macro_rules! pool_verbs {
-    ($library:ty) => {
+/// `object_arguments!()`, written in a family's module, declares `ObjectArguments`: the one
+/// object a verb acts on, of the module's `FAMILY`.
+macro_rules! object_arguments {
+    () => {
         #[derive(clap::Args, Debug)]
         pub(crate) struct ObjectArguments {
             #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
             object: $crate::object::identity::Identity,
         }
-
-        impl $crate::object::verbs::Destroy for Objects {
-            type Arguments = ObjectArguments;
-            type Library = $library;
-
-            fn operands(
-                arguments: &ObjectArguments,
-            ) -> Result<
-                dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands,
-                $crate::error::report::Failure,
-            > {
-                Ok(
-                    dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands {
-                        object: arguments.object.object,
-                    },
-                )
-            }
-        }
-
-        // The arguments of `config`: the object and its label, the only attribute it sets.
-        #[derive(clap::Args, Debug)]
-        pub(crate) struct ConfigArguments {
-            #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
-            object: $crate::object::identity::Identity,
-            #[arg(long)]
-            label: dpaa2_api::core::types::ConstructName,
-        }
-
-        impl $crate::object::verbs::Config for Objects {
-            type Arguments = ConfigArguments;
-            type Library = $library;
-
-            fn operands(
-                arguments: &ConfigArguments,
-            ) -> Result<
-                dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands,
-                $crate::error::report::Failure,
-            > {
-                Ok(
-                    dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands {
-                        object: arguments.object.object,
-                        label: arguments.label.clone(),
-                    },
-                )
-            }
-        }
     };
 }
 
-pub(crate) use pool_verbs;
+pub(crate) use object_arguments;
 
 /// The parser of the create number `option` of the command at catalogue path `path`, which
 /// takes only what the library's range type `new` takes; `high` is the type's upper bound. Each
@@ -217,15 +167,6 @@ pub(crate) fn ranged<T>(
             help::invalid(path, Some(option), "range", &slots)
         })
     }
-}
-
-/// The priority count of a dpio or dpcon create that `number` names; a number past `u8` is out of
-/// range as well.
-///
-/// # Errors
-/// Refuses a count outside the library's range.
-pub(crate) fn priorities(number: u16) -> Result<Priorities, Error> {
-    Priorities::new(u8::try_from(number).unwrap_or(u8::MAX))
 }
 
 // The arguments of every family's `list`; the root container when none is given.
@@ -258,19 +199,6 @@ crate::report::report! {
     /// The objects of one family a container holds, in the order the board lists them.
     #[derive(PartialEq)]
     list ObjectList("object_list", 1) of ListedObject;
-    /// What every object of a pool family reports: where it is held, its label, whether it is
-    /// plugged, and its custody as the library judges the label against the names the intent
-    /// declares; custody is `unknown` when the configuration file is absent. Each pool family's
-    /// report extends it.
-    #[derive(PartialEq)]
-    record PoolObject {
-        #[serde(flatten)]
-        id: Identity,
-        container: String,
-        label: Maybe<Label>,
-        plugged: bool,
-        custody: Option<Custody>,
-    }
 }
 
 /// Finds `id` in the root container `root`, then in each of the root's children: the holding
@@ -351,33 +279,6 @@ impl ObjectList {
         let mut items = ListedObject::all(mc.observe_objects(container)?);
         items.retain(|item| item.object.object.family() == family);
         Ok(Self { items })
-    }
-}
-
-impl PoolObject {
-    /// The pool object `id`, read from `mc` under the root container `root`; `config` is the
-    /// configuration file whose declared names judge the object's custody.
-    ///
-    /// # Errors
-    /// Propagates a backend read error, and refuses an object no container holds.
-    pub(crate) fn read<M: McControl>(
-        mc: &M,
-        id: Identity,
-        root: &str,
-        config: &Path,
-    ) -> Result<Self, Failure> {
-        let (holder, row) = held(mc, id, root)?;
-        // An absent file leaves custody unknown.
-        let declared =
-            configuration::load_if_present(config)?.map(|intent| intent.declared_names());
-        let label = row.label.as_str();
-        Ok(Self {
-            id,
-            container: container_text(holder, root),
-            label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
-            plugged: row.plugged,
-            custody: declared.map(|names| Custody(label_membership(&row.label, &names))),
-        })
     }
 }
 

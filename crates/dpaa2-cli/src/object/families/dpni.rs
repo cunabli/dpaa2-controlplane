@@ -23,7 +23,7 @@ use dpaa2_tools::orchestration::mutation::families::dpni::{
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
     self, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList,
-    ReadBack, Show, Unbind, ranged,
+    ReadBack, Show, Unbind, object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -46,11 +46,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ObjectArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// The attributes the board reports of a network interface.

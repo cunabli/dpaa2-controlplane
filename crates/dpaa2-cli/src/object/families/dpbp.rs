@@ -11,8 +11,9 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_tools::orchestration::mutation::families::pool::{BufferPools, CreateOperands};
 
 use super::super::identity::{self, Identity};
+use super::super::pool::{PoolObject, pool_verbs};
 use super::super::verbs::{
-    Create, List, ListArguments, ObjectList, PoolObject, ReadBack, Show, pool_verbs,
+    Create, List, ListArguments, ObjectList, ReadBack, Show, object_arguments,
 };
 use crate::error::report::Failure;
 
@@ -53,6 +54,8 @@ impl BufferPool {
         })
     }
 }
+
+object_arguments!();
 
 pool_verbs!(BufferPools);
 

@@ -9,8 +9,10 @@ use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::families::dpci::DpciPeer;
 use dpaa2_api::families::dpni::LinkState;
 
-use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, ReadBack, Show};
+use super::super::identity::Identity;
+use super::super::verbs::{
+    self, List, ListArguments, ObjectList, ReadBack, Show, object_arguments,
+};
 use crate::error::report::Failure;
 use crate::report::cell::{Connection, Label, Link, Maybe};
 
@@ -29,11 +31,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// One communication interface: where it is held, its label, whether it is plugged, its
@@ -55,13 +53,13 @@ crate::report::report! {
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = CommunicationInterface;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<CommunicationInterface, Failure> {

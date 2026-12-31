@@ -6,19 +6,19 @@
 //! next (object-mutations design D5).
 
 use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, Primitive, WireControl, WireRead,
+    ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{self, VfioBind};
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
+use dpaa2_api::families::pool_lifecycle::{RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::BindingRegime;
 
+use crate::orchestration::mutation::command::{held_for, nothing_asked, placement, released};
 use crate::orchestration::mutation::{
     Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
-    holding,
 };
 
 /// The container family, `dprc`.
@@ -170,98 +170,6 @@ impl Assign for Containers {
     }
 }
 
-/// The container that holds `object`, the root included, and the board's row of it, read for
-/// a verb about to act on it or checking its act.
-///
-/// # Errors
-/// The `verb` on `object`, beside the failed read or the missing holder.
-pub(super) fn held_for<M: McControl + ?Sized>(
-    verb: ActVerb,
-    mc: &M,
-    object: ObjectRef,
-) -> Result<(DprcId, ObservedPoolObject), ActError> {
-    match holding(mc, object) {
-        Ok(Some((holder, row))) => Ok((holder.unwrap_or(DprcId::ROOT), row)),
-        Ok(None) => {
-            let cause = Error::Backend(format!("no container holds {object}"));
-            Err(ActError::preparing(verb, object, cause))
-        }
-        Err(cause) => Err(ActError::preparing(verb, object, cause)),
-    }
-}
-
-/// Whether the row of `object` reads the label `label`.
-pub(super) fn listed_label<M: McControl + ?Sized>(
-    mc: &M,
-    object: ObjectRef,
-    label: &ConstructName,
-) -> Result<Finding, Error> {
-    let (_, row) = held_for(ActVerb::Config, mc, object).map_err(|error| error.cause)?;
-    if row.label.as_str() == label.as_str() {
-        return Ok(Finding::Shows);
-    }
-    Ok(Finding::Differs(Error::LabelNotTaken {
-        object,
-        asked: label.clone(),
-        read: row.label,
-    }))
-}
-
-/// Stamps `label` on `object` through its holding container on the wire, and checks the label
-/// on the object's listing row.
-///
-/// # Errors
-/// The config on `object`, beside the failed read, the backend's refusal or failure, or the
-/// label the row does not show.
-pub(super) fn label_on_the_wire<M: McControl + WireControl + ?Sized>(
-    mc: &M,
-    object: ObjectRef,
-    label: &ConstructName,
-) -> Result<Settled, ActError> {
-    let (holder, _) = held_for(ActVerb::Config, mc, object)?;
-    let step = Primitive::SetLabel {
-        container: holder,
-        object,
-        label: label.clone(),
-    };
-    mc.actuate(&step)
-        .outcome
-        .and_then(|refused| refused)
-        .map_err(|cause| ActError::acting(ActVerb::Config, object, cause))?;
-    Accepted::<Labelled>::new(ActVerb::Config, object)
-        .check(listed_label(mc, object, label))
-        .map(Shown::settled)
-}
-
-/// Whether `object` reads held in `to` and plugged as `plugged`, each only when asked.
-pub(super) fn placement<M: McControl + ?Sized>(
-    mc: &M,
-    object: ObjectRef,
-    to: Option<DprcId>,
-    plugged: Option<bool>,
-) -> Result<Finding, Error> {
-    let (holder, row) = held_for(ActVerb::Assign, mc, object).map_err(|error| error.cause)?;
-    if to.is_none_or(|to| to == holder) && plugged.is_none_or(|plugged| plugged == row.plugged) {
-        return Ok(Finding::Shows);
-    }
-    Ok(Finding::Differs(Error::PlacementNotTaken {
-        object,
-        container: holder,
-        plugged: row.plugged,
-    }))
-}
-
-/// Whether `object` reads no driver after its unbind, from the driver read `read`.
-pub(super) fn released(
-    object: ObjectRef,
-    read: Result<Option<RawDriver>, Error>,
-) -> Result<Finding, Error> {
-    Ok(match read? {
-        None => Finding::Shows,
-        Some(driver) => Finding::Differs(Error::StillBound { object, driver }),
-    })
-}
-
 impl Unassign for Containers {
     type Operands = UnassignOperands;
 
@@ -280,12 +188,6 @@ impl Unassign for Containers {
             .check(placement(mc, object, Some(DprcId::ROOT), None))
             .map(Shown::settled)
     }
-}
-
-/// The refusal of a config that sets no attribute; no act was sent.
-pub(super) fn nothing_asked(object: ObjectRef) -> ActError {
-    let cause = Error::Config(format!("a config of {object} sets no attribute"));
-    ActError::preparing(ActVerb::Config, object, cause)
 }
 
 impl Config for Containers {
@@ -462,7 +364,7 @@ mod tests {
     use super::*;
     use crate::orchestration::mutation::{
         ContainerListing, Listing, Reader, Reading, Verdict, assign, bind, config, create, destroy,
-        unassign, unbind,
+        holding, unassign, unbind,
     };
 
     /// The error of a verb expected to fail for the reason `expected`.

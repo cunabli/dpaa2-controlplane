@@ -7,6 +7,7 @@
 mod dispatch;
 mod families;
 mod identity;
+mod pool;
 mod read_back;
 mod table;
 mod verbs;

@@ -11,8 +11,8 @@ use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, RootPeer};
 use dpaa2_tools::engine;
 use dpaa2_tools::status::{self, PortMacFace};
 
-use super::super::identity::{self, Identity};
-use super::super::verbs::{List, ListArguments, ObjectList, ReadBack, Show};
+use super::super::identity::Identity;
+use super::super::verbs::{List, ListArguments, ObjectList, ReadBack, Show, object_arguments};
 use crate::configuration;
 use crate::error::mapping::OBJECT_NOT_FOUND;
 use crate::error::refusal::ObjectNotFound;
@@ -38,11 +38,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// How many counter rows the board printed, and how many its firmware has.
@@ -143,13 +139,13 @@ fn uplinks<M: McControl>(mc: &M) -> Result<BTreeMap<DpmacId, ObjectRef>, Error> 
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = Port;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         config: &Path,
     ) -> Result<Port, Failure> {

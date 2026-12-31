@@ -9,9 +9,10 @@ use dpaa2_api::families::dpsw::{
     DpswCounterRead, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
 
-use super::super::identity::{self, Identity};
+use super::super::identity::Identity;
 use super::super::verbs::{
     self, Counter, InterfaceCounter, List, ListArguments, ObjectList, ReadBack, Show,
+    object_arguments,
 };
 use crate::error::report::Failure;
 use crate::report::cell::{
@@ -34,11 +35,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// One switch interface: its peer, link, taildrop, largest frame and counters; `unknown`
@@ -85,13 +82,13 @@ crate::report::report! {
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = Switch;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Switch, Failure> {

@@ -7,8 +7,10 @@ use dpaa2_api::contract::{DpseciPortalReadout, KernelControl, McControl, WireRea
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 
-use super::super::identity::{self, Identity};
-use super::super::verbs::{self, List, ListArguments, ObjectList, ReadBack, Show};
+use super::super::identity::Identity;
+use super::super::verbs::{
+    self, List, ListArguments, ObjectList, ReadBack, Show, object_arguments,
+};
 use crate::error::mapping::BOARD_NOT_ACCESSIBLE;
 use crate::error::refusal::BoardNotAccessible;
 use crate::error::report::{ErrorReport, Failure, Reason};
@@ -29,11 +31,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// One crypto interface: where it is held, its label, whether it is plugged, its queues and
@@ -55,13 +53,13 @@ crate::report::report! {
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = CryptoInterface;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<CryptoInterface, Failure> {

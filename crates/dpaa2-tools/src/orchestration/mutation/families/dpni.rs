@@ -18,7 +18,9 @@ use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
-use super::dprc::{held_for, listed_label, nothing_asked, placement, released};
+use crate::orchestration::mutation::command::{
+    held_for, listed_label, nothing_asked, placement, released,
+};
 use crate::orchestration::mutation::{
     Accepted, Bind, Config, Connect, Create, Destroy, Disconnect, Finding, Settled, Shown, Unbind,
 };

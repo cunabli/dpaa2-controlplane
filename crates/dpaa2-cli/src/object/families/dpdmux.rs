@@ -7,9 +7,10 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::dpsw::DpswCounterRead;
 
-use super::super::identity::{self, Identity};
+use super::super::identity::Identity;
 use super::super::verbs::{
     self, Counter, InterfaceCounter, List, ListArguments, ObjectList, ReadBack, Show,
+    object_arguments,
 };
 use crate::error::report::Failure;
 use crate::report::cell::{Connection, Label, Maybe, ObjectOptions, SwitchLink};
@@ -30,11 +31,7 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
-}
+object_arguments!();
 
 crate::report::report! {
     /// One demultiplexer interface: its peer, link, largest frame and counters; `unknown` where
@@ -75,13 +72,13 @@ crate::report::report! {
 }
 
 impl Show for Objects {
-    type Arguments = ShowArguments;
+    type Arguments = ObjectArguments;
     type Report = Demux;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Demux, Failure> {

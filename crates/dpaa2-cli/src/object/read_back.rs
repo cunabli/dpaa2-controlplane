@@ -386,7 +386,7 @@ mod tests {
     }
 
     mod families {
-        use super::super::super::verbs::PoolObject;
+        use super::super::super::pool::PoolObject;
 
         crate::report::report! {
             /// What a fake family reads of a pool object.
@@ -408,9 +408,10 @@ mod tests {
             use dpaa2_tools::orchestration::mutation::{self, Settled};
 
             use super::super::super::super::identity::{self, Identity};
+            use super::super::super::super::pool::PoolObject;
             use super::super::super::super::verbs::{
                 Assign, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments,
-                ObjectList, PoolObject, ReadBack, Show, Unassign, Unbind,
+                ObjectList, ReadBack, Show, Unassign, Unbind, object_arguments,
             };
             use crate::error::report::Failure;
 
@@ -430,20 +431,16 @@ mod tests {
                 }
             }
 
-            #[derive(clap::Args, Debug)]
-            pub(crate) struct ShowArguments {
-                #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-                object: Identity,
-            }
+            object_arguments!();
 
             impl Show for Objects {
-                type Arguments = ShowArguments;
+                type Arguments = ObjectArguments;
                 type Report = super::Pooled;
 
                 fn show<M: McControl + WireRead, K: KernelControl>(
                     mc: &M,
                     _kernel: &K,
-                    arguments: &ShowArguments,
+                    arguments: &ObjectArguments,
                     root: &str,
                     config: &Path,
                 ) -> Result<super::Pooled, Failure> {

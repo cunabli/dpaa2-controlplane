@@ -12,7 +12,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 
-use super::dprc::label_on_the_wire;
+use crate::orchestration::mutation::command::label_on_the_wire;
 use crate::orchestration::mutation::{Accepted, Config, Create, Destroy, Settled};
 
 /// The buffer pool family, `dpbp`.
