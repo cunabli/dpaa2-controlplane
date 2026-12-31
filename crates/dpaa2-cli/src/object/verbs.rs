@@ -14,6 +14,7 @@ use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
+use dpaa2_api::families::dpio::Priorities;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, label_membership};
 use dpaa2_tools::orchestration::mutation;
 
@@ -22,6 +23,7 @@ use crate::configuration;
 use crate::error::mapping::{Coded, OBJECT_NOT_FOUND};
 use crate::error::refusal::{ObjectNotFound, ReadNotSupported};
 use crate::error::report::{ErrorReport, Failure, Reason};
+use crate::help;
 use crate::report::Report;
 use crate::report::cell::{Custody, Label, Maybe};
 
@@ -131,6 +133,101 @@ object_verbs! {
     Unbind;
 }
 
+/// `pool_verbs!(Library)`, written in a pool family's module, declares the arguments of one
+/// object and of `config`, and the family's `destroy` and `config` onto the library family
+/// `Library`; the module's `FAMILY` and `Objects` are the family and its verbs.
+macro_rules! pool_verbs {
+    ($library:ty) => {
+        #[derive(clap::Args, Debug)]
+        pub(crate) struct ObjectArguments {
+            #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
+            object: $crate::object::identity::Identity,
+        }
+
+        impl $crate::object::verbs::Destroy for Objects {
+            type Arguments = ObjectArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ObjectArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands,
+                $crate::error::report::Failure,
+            > {
+                Ok(
+                    dpaa2_tools::orchestration::mutation::families::pool::DestroyOperands {
+                        object: arguments.object.object,
+                    },
+                )
+            }
+        }
+
+        // The arguments of `config`: the object and its label, the only attribute it sets.
+        #[derive(clap::Args, Debug)]
+        pub(crate) struct ConfigArguments {
+            #[arg(value_name = "OBJECT", value_parser = $crate::object::identity::of(FAMILY))]
+            object: $crate::object::identity::Identity,
+            #[arg(long)]
+            label: dpaa2_api::core::types::ConstructName,
+        }
+
+        impl $crate::object::verbs::Config for Objects {
+            type Arguments = ConfigArguments;
+            type Library = $library;
+
+            fn operands(
+                arguments: &ConfigArguments,
+            ) -> Result<
+                dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands,
+                $crate::error::report::Failure,
+            > {
+                Ok(
+                    dpaa2_tools::orchestration::mutation::families::pool::ConfigOperands {
+                        object: arguments.object.object,
+                        label: arguments.label.clone(),
+                    },
+                )
+            }
+        }
+    };
+}
+
+pub(crate) use pool_verbs;
+
+/// The parser of the create number `option` of the command at catalogue path `path`, which
+/// takes only what the library's range type `new` takes; `high` is the type's upper bound. Each
+/// refusal is a catalogue sentence.
+pub(crate) fn ranged<T>(
+    path: &'static str,
+    option: &'static str,
+    new: fn(u16) -> Result<T, Error>,
+    high: u16,
+) -> impl Fn(&str) -> Result<T, String> + Clone {
+    move |text: &str| {
+        let Ok(number) = text.parse::<u16>() else {
+            return Err(help::invalid(
+                help::ROOT,
+                None,
+                "number",
+                &[("value", text.to_owned())],
+            ));
+        };
+        new(number).map_err(|_| {
+            let slots = [("value", number.to_string()), ("high", high.to_string())];
+            help::invalid(path, Some(option), "range", &slots)
+        })
+    }
+}
+
+/// The priority count of a dpio or dpcon create that `number` names; a number past `u8` is out of
+/// range as well.
+///
+/// # Errors
+/// Refuses a count outside the library's range.
+pub(crate) fn priorities(number: u16) -> Result<Priorities, Error> {
+    Priorities::new(u8::try_from(number).unwrap_or(u8::MAX))
+}
+
 // The arguments of every family's `list`; the root container when none is given.
 #[derive(clap::Args, Debug)]
 pub(crate) struct ListArguments {
@@ -161,11 +258,12 @@ crate::report::report! {
     /// The objects of one family a container holds, in the order the board lists them.
     #[derive(PartialEq)]
     list ObjectList("object_list", 1) of ListedObject;
-    /// One object of a pool family: where it is held, its label, whether it is plugged, and its
-    /// custody as the library judges the label against the names the intent declares; custody
-    /// is `unknown` when the configuration file is absent.
+    /// What every object of a pool family reports: where it is held, its label, whether it is
+    /// plugged, and its custody as the library judges the label against the names the intent
+    /// declares; custody is `unknown` when the configuration file is absent. Each pool family's
+    /// report extends it.
     #[derive(PartialEq)]
-    show PoolObject("pool_object", 1) {
+    record PoolObject {
         #[serde(flatten)]
         id: Identity,
         container: String,

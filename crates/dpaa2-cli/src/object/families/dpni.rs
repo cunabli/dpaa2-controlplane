@@ -8,7 +8,6 @@ use std::sync::LazyLock;
 
 use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
-use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
@@ -24,7 +23,7 @@ use dpaa2_tools::orchestration::mutation::families::dpni::{
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
     self, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList,
-    ReadBack, Show, Unbind,
+    ReadBack, Show, Unbind, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -174,29 +173,6 @@ fn option_mask(words: &[String]) -> OptionMask {
     mask
 }
 
-/// The parser of the create number `option`, which takes only what the library's range type
-/// `new` takes; `high` is the type's upper bound. Each refusal is a catalogue sentence.
-fn ranged<T>(
-    option: &'static str,
-    new: fn(u16) -> Result<T, Error>,
-    high: u16,
-) -> impl Fn(&str) -> Result<T, String> + Clone {
-    move |text: &str| {
-        let Ok(number) = text.parse::<u16>() else {
-            return Err(help::invalid(
-                help::ROOT,
-                None,
-                "number",
-                &[("value", text.to_owned())],
-            ));
-        };
-        new(number).map_err(|_| {
-            let slots = [("value", number.to_string()), ("high", high.to_string())];
-            help::invalid(CREATE_PATH, Some(option), "range", &slots)
-        })
-    }
-}
-
 // The arguments of `create`: where the interface goes, its label, and its create attributes,
 // each named as the report names it and left to the firmware when omitted.
 #[derive(clap::Args, Debug)]
@@ -214,25 +190,25 @@ pub(crate) struct CreateArguments {
         value_parser = PossibleValuesParser::new(OPTION_WORDS.iter().map(String::as_str))
     )]
     options: Vec<String>,
-    #[arg(long, value_parser = ranged("num-queues", NumQueues::new, NumQueues::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-queues", NumQueues::new, NumQueues::HI))]
     num_queues: Option<NumQueues>,
-    #[arg(long, value_parser = ranged("num-tcs", NumTcs::new, NumTcs::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-tcs", NumTcs::new, NumTcs::HI))]
     num_tcs: Option<NumTcs>,
-    #[arg(long, value_parser = ranged("mac-filter-entries", MacFilterEntries::new, MacFilterEntries::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "mac-filter-entries", MacFilterEntries::new, MacFilterEntries::HI))]
     mac_filter_entries: Option<MacFilterEntries>,
-    #[arg(long, value_parser = ranged("vlan-filter-entries", VlanFilterEntries::new, VlanFilterEntries::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "vlan-filter-entries", VlanFilterEntries::new, VlanFilterEntries::HI))]
     vlan_filter_entries: Option<VlanFilterEntries>,
-    #[arg(long, value_parser = ranged("qos-entries", QosEntries::new, QosEntries::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "qos-entries", QosEntries::new, QosEntries::HI))]
     qos_entries: Option<QosEntries>,
-    #[arg(long, value_parser = ranged("fs-entries", FsEntries::new, FsEntries::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "fs-entries", FsEntries::new, FsEntries::HI))]
     fs_entries: Option<FsEntries>,
-    #[arg(long, value_parser = ranged("num-cgs", NumCgs::new, NumCgs::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-cgs", NumCgs::new, NumCgs::HI))]
     num_cgs: Option<NumCgs>,
-    #[arg(long, value_parser = ranged("dist-key-size", DistKeySize::new, DistKeySize::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "dist-key-size", DistKeySize::new, DistKeySize::HI))]
     dist_key_size: Option<DistKeySize>,
-    #[arg(long, value_parser = ranged("num-ceetm-ch", NumCeetmCh::new, NumCeetmCh::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-ceetm-ch", NumCeetmCh::new, NumCeetmCh::HI))]
     num_ceetm_ch: Option<NumCeetmCh>,
-    #[arg(long, value_parser = ranged("num-opr", NumOpr::new, NumOpr::HI))]
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-opr", NumOpr::new, NumOpr::HI))]
     num_opr: Option<NumOpr>,
 }
 

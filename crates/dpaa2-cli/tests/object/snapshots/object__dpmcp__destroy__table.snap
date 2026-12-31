@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+id: dpmcp.4
+listed: no

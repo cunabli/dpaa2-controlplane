@@ -14,10 +14,10 @@ Commands:
   dprc    Read and change the containers of the board
   dpni    Read and change the network interfaces of the board
   dpmac   Read the MAC ports of the board
-  dpbp    Read the buffer pools of the board
-  dpio    Read the I/O portals of the board
-  dpcon   Read the concentrators of the board
-  dpmcp   Read the command portals of the board
+  dpbp    Read and change the buffer pools of the board
+  dpio    Read and change the I/O portals of the board
+  dpcon   Read and change the concentrators of the board
+  dpmcp   Read and change the command portals of the board
   dpseci  Read the crypto interfaces of the board
   dpsw    Read the switches of the board
   dpdmux  Read the demultiplexers of the board

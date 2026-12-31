@@ -265,5 +265,8 @@ Additive: no existing command changes. Rollback is reverting the change.
 - Create and destroy of `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and
   `dpdbg` are carried by the wire-primitive port only.
 - Create defaults: `dpni` has a library default for every attribute;
-  `dpbp` and `dpmcp` take none. The other families' defaults are read
+  `dpbp` and `dpmcp` take none; `dpio` and `dpcon` take the defaults
+  the engine grows pools with, and their reports show the priority count
+  and the channel mode as unknown, because no backend reads them back.
+  The other families' defaults are read
   from their configuration types by the task that adds the family.

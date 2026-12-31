@@ -18,7 +18,7 @@ use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
-use super::dprc::{held_for, nothing_asked, placement, released};
+use super::dprc::{held_for, listed_label, nothing_asked, placement, released};
 use crate::orchestration::mutation::{
     Accepted, Bind, Config, Connect, Create, Destroy, Disconnect, Finding, Settled, Shown, Unbind,
 };
@@ -273,23 +273,6 @@ impl Disconnect for NetworkInterfaces {
             .check(connection(mc, interface, None))
             .map(Shown::settled)
     }
-}
-
-/// Whether the row of `object` reads the label `label`.
-fn listed_label<M: McControl + ?Sized>(
-    mc: &M,
-    object: ObjectRef,
-    label: &ConstructName,
-) -> Result<Finding, Error> {
-    let (_, row) = held_for(ActVerb::Config, mc, object).map_err(|error| error.cause)?;
-    if row.label.as_str() == label.as_str() {
-        return Ok(Finding::Shows);
-    }
-    Ok(Finding::Differs(Error::LabelNotTaken {
-        object,
-        asked: label.clone(),
-        read: row.label,
-    }))
 }
 
 /// Whether `interface` reads the MAC `mac`; a child's interface reports no MAC, so an unreadable

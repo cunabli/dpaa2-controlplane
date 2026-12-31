@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+{
+  "kind": "object_presence",
+  "schema_version": 1,
+  "family": "dpio",
+  "id": "dpio.4",
+  "listed": false
+}

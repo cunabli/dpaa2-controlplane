@@ -3,12 +3,14 @@ source: crates/dpaa2-cli/tests/object/families/dprc.rs
 expression: stdout
 ---
 {
-  "kind": "pool_object",
+  "kind": "dpio",
   "schema_version": 1,
   "family": "dpio",
   "id": "dpio.9",
   "container": "dprc.1",
   "label": null,
   "plugged": true,
-  "custody": null
+  "custody": null,
+  "num_priorities": null,
+  "channel_mode": null
 }

@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/tests/object/families/pools.rs
 expression: stdout
 ---
 {
-  "kind": "pool_object",
+  "kind": "dpmcp",
   "schema_version": 1,
   "family": "dpmcp",
   "id": "dpmcp.3",

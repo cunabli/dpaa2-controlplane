@@ -1,0 +1,15 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+{
+  "kind": "dpcon",
+  "schema_version": 1,
+  "family": "dpcon",
+  "id": "dpcon.0",
+  "container": "dprc.2",
+  "label": "pool0",
+  "plugged": true,
+  "custody": null,
+  "num_priorities": null
+}

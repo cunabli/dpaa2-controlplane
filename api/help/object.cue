@@ -54,6 +54,65 @@ for name, family in _families {
 	}
 }
 
+// The pool families, which the commands also create, destroy and label, each with the article
+// its one object takes.
+_pools: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a"}
+
+for name, article in _pools {
+	let one = _families[name].one
+	"object \(name)": short: "Read and change the \(_families[name].many) of the board"
+	"object \(name) create": {
+		short: "Create \(article) \(one) and show it as the board reports it"
+		options: {
+			label: short:     "The label the new \(one) carries"
+			container: short: "The container to hold it, written dprc.N; root if omitted"
+		}
+	}
+	"object \(name) destroy": {
+		short: "Destroy \(article) \(one) and say whether it is still listed"
+		options: object: short: "The \(one) to destroy, written \(name).N"
+	}
+	"object \(name) config": {
+		short: "Set the label of \(article) \(one)"
+		options: {
+			object: short: "The \(one) to change, written \(name).N"
+			label: short:  "The label the \(one) carries"
+		}
+	}
+}
+
+// Why a priority count is refused.
+_priorities: {
+	short: "The number of priority levels, 1 to 8"
+	invalid: range: "{value} is outside 1 to {high}"
+}
+
+"object dpio create": options: {
+	"num-priorities": _priorities & {
+		long: """
+			8 when omitted. The board does not report it back, so the answer
+			shows it as unknown.
+			"""
+	}
+	"channel-mode": {
+		short: "The channel mode, local-channel or no-channel"
+		long: """
+			local-channel when omitted. The board does not report it back, so
+			the answer shows it as unknown.
+			"""
+	}
+}
+"object dpcon create": options: "num-priorities": _priorities & {
+	long: """
+		2 when omitted. The board does not report it back, so the answer
+		shows it as unknown.
+		"""
+}
+"object dpmcp destroy": long: """
+	The firmware does not return a destroyed command portal to its pool
+	until the board reboots.
+	"""
+
 "object dprc": short: "Read and change the containers of the board"
 "object dprc create": {
 	short: "Create a container and show it as the board reports it"

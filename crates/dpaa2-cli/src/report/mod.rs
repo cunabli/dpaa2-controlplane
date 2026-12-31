@@ -273,9 +273,9 @@ pub(crate) fn document<R: Report>(report: &R) -> serde_json::Value {
 /// - `show Name("kind", version) { field: Type, ... }` — a report written as `key: value` lines.
 /// - `list Name("kind", version) of Row;` — a report written as a table of `Row`, under `items`
 ///   in JSON.
-/// - `show Name("kind", version) extends Base { field: Type, ... }` — the report `Base` under a
+/// - `show Name("kind", version) extends Base { field: Type, ... }` — the record `Base` under a
 ///   kind of its own, followed by more fields: its JSON keys sit beside `Base`'s, and its lines
-///   follow `Base`'s table. `Base`'s fields are not stated again.
+///   follow `Base`'s. `Base`'s fields are not stated again.
 ///
 /// Doc attributes on items and fields pass through. A field named by a keyword is declared raw,
 /// as `r#in`, and keeps its plain name, `in`, in all three forms.
@@ -316,7 +316,7 @@ macro_rules! report {
             const SCHEMA_VERSION: u32 = $version;
 
             fn table(&self, color: bool, out: &mut String) {
-                $crate::report::Report::table(&self.base, color, out);
+                $crate::report::table::show(&self.base, 0, color, out);
                 $($crate::report::Value::show(
                     &self.$field,
                     $crate::report::field_name(stringify!($field)),

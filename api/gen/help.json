@@ -169,7 +169,7 @@
         }
     },
     "object dpbp": {
-        "short": "Read the buffer pools of the board"
+        "short": "Read and change the buffer pools of the board"
     },
     "object dpbp list": {
         "short": "List the buffer pools a container holds",
@@ -188,7 +188,7 @@
         }
     },
     "object dpio": {
-        "short": "Read the I/O portals of the board"
+        "short": "Read and change the I/O portals of the board"
     },
     "object dpio list": {
         "short": "List the I/O portals a container holds",
@@ -207,7 +207,7 @@
         }
     },
     "object dpcon": {
-        "short": "Read the concentrators of the board"
+        "short": "Read and change the concentrators of the board"
     },
     "object dpcon list": {
         "short": "List the concentrators a container holds",
@@ -226,7 +226,7 @@
         }
     },
     "object dpmcp": {
-        "short": "Read the command portals of the board"
+        "short": "Read and change the command portals of the board"
     },
     "object dpmcp list": {
         "short": "List the command portals a container holds",
@@ -396,6 +396,145 @@
         "options": {
             "container": {
                 "short": "The container to list, written dprc.N; the root if omitted"
+            }
+        }
+    },
+    "object dpio create": {
+        "short": "Create an I/O portal and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new I/O portal carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "num-priorities": {
+                "short": "The number of priority levels, 1 to 8",
+                "long": "8 when omitted. The board does not report it back, so the answer\nshows it as unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "channel-mode": {
+                "short": "The channel mode, local-channel or no-channel",
+                "long": "local-channel when omitted. The board does not report it back, so\nthe answer shows it as unknown."
+            }
+        }
+    },
+    "object dpmcp destroy": {
+        "short": "Destroy a command portal and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The command portal to destroy, written dpmcp.N"
+            }
+        },
+        "long": "The firmware does not return a destroyed command portal to its pool\nuntil the board reboots."
+    },
+    "object dpbp config": {
+        "short": "Set the label of a buffer pool",
+        "options": {
+            "object": {
+                "short": "The buffer pool to change, written dpbp.N"
+            },
+            "label": {
+                "short": "The label the buffer pool carries"
+            }
+        }
+    },
+    "object dpcon create": {
+        "short": "Create a concentrator and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new concentrator carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "num-priorities": {
+                "short": "The number of priority levels, 1 to 8",
+                "long": "2 when omitted. The board does not report it back, so the answer\nshows it as unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            }
+        }
+    },
+    "object dpbp destroy": {
+        "short": "Destroy a buffer pool and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The buffer pool to destroy, written dpbp.N"
+            }
+        }
+    },
+    "object dpio config": {
+        "short": "Set the label of an I/O portal",
+        "options": {
+            "object": {
+                "short": "The I/O portal to change, written dpio.N"
+            },
+            "label": {
+                "short": "The label the I/O portal carries"
+            }
+        }
+    },
+    "object dpbp create": {
+        "short": "Create a buffer pool and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new buffer pool carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            }
+        }
+    },
+    "object dpio destroy": {
+        "short": "Destroy an I/O portal and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The I/O portal to destroy, written dpio.N"
+            }
+        }
+    },
+    "object dpcon config": {
+        "short": "Set the label of a concentrator",
+        "options": {
+            "object": {
+                "short": "The concentrator to change, written dpcon.N"
+            },
+            "label": {
+                "short": "The label the concentrator carries"
+            }
+        }
+    },
+    "object dpmcp create": {
+        "short": "Create a command portal and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new command portal carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            }
+        }
+    },
+    "object dpcon destroy": {
+        "short": "Destroy a concentrator and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The concentrator to destroy, written dpcon.N"
+            }
+        }
+    },
+    "object dpmcp config": {
+        "short": "Set the label of a command portal",
+        "options": {
+            "object": {
+                "short": "The command portal to change, written dpmcp.N"
+            },
+            "label": {
+                "short": "The label the command portal carries"
             }
         }
     },

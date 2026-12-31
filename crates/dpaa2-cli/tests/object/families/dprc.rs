@@ -290,7 +290,7 @@ fn an_assign_moves_an_object_into_the_container_named() {
     let (code, stdout, stderr, _) = act(acting, "json", &["assign", "dpbp.1", "--to", "dprc.2"]);
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     let moved = document(&stdout);
-    assert_eq!(moved["kind"], "pool_object");
+    assert_eq!(moved["kind"], "dpbp");
     assert_eq!(moved["container"], "dprc.2");
     snapshot!("assign__json", stdout);
     let (code, stdout, _, _) = act(acting, "table", &["assign", "dpbp.1", "--to", "dprc.2"]);

@@ -3,7 +3,7 @@ source: crates/dpaa2-cli/src/object/read_back.rs
 expression: json.stdout
 ---
 {
-  "kind": "pool_object",
+  "kind": "dpbp",
   "schema_version": 1,
   "family": "dpbp",
   "id": "dpbp.4",

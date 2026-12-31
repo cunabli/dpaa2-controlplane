@@ -2,14 +2,17 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the command portals of the board
+Read and change the command portals of the board
 
 Usage: dpaa2ctl object dpmcp [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the command portals a container holds
-  show  Show one command portal as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list     List the command portals a container holds
+  show     Show one command portal as the board reports it
+  create   Create a command portal and show it as the board reports it
+  destroy  Destroy a command portal and say whether it is still listed
+  config   Set the label of a command portal
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

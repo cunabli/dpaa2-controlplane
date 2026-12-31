@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0415",
+      "name": "object-not-found",
+      "detail": "dpbp.9 is not held by dprc.1",
+      "object": "dpbp.9",
+      "firmware_status": null
+    }
+  ]
+}

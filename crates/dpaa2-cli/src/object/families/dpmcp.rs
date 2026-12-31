@@ -1,13 +1,19 @@
 //! `dpaa2ctl object dpmcp`: the command portals of the board (nested-cli task 5.1;
-//! nested-cli task 5.4).
+//! nested-cli task 5.4), and the verbs that create, destroy and set them
+//! (object-mutations task 3.1).
 
 use std::path::Path;
 
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::DprcId;
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_tools::orchestration::mutation::families::pool::{CommandPortals, CreateOperands};
 
 use super::super::identity::{self, Identity};
-use super::super::verbs::{List, ListArguments, ObjectList, PoolObject, ReadBack, Show};
+use super::super::verbs::{
+    Create, List, ListArguments, ObjectList, PoolObject, ReadBack, Show, pool_verbs,
+};
 use crate::error::report::Failure;
 
 /// The family this module reads.
@@ -25,30 +31,49 @@ impl List for Objects {
     }
 }
 
-#[derive(clap::Args, Debug)]
-pub(crate) struct ShowArguments {
-    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
-    object: Identity,
+crate::report::report! {
+    /// One command portal: what every pool object reports.
+    #[derive(PartialEq)]
+    show CommandPortal("dpmcp", 1) extends PoolObject {}
 }
 
+impl CommandPortal {
+    /// The command portal `id`, read as [`PoolObject::read`] reads it.
+    ///
+    /// # Errors
+    /// Propagates a backend read error, and refuses an object no container holds.
+    fn read<M: McControl>(
+        mc: &M,
+        id: Identity,
+        root: &str,
+        config: &Path,
+    ) -> Result<Self, Failure> {
+        Ok(Self {
+            base: PoolObject::read(mc, id, root, config)?,
+        })
+    }
+}
+
+pool_verbs!(CommandPortals);
+
 impl Show for Objects {
-    type Arguments = ShowArguments;
-    type Report = PoolObject;
+    type Arguments = ObjectArguments;
+    type Report = CommandPortal;
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
-        arguments: &ShowArguments,
+        arguments: &ObjectArguments,
         root: &str,
         config: &Path,
-    ) -> Result<PoolObject, Failure> {
-        PoolObject::read(mc, arguments.object, root, config)
+    ) -> Result<CommandPortal, Failure> {
+        CommandPortal::read(mc, arguments.object, root, config)
     }
 }
 
 impl ReadBack for Objects {
     const FAMILY: Family = FAMILY;
-    type Report = PoolObject;
+    type Report = CommandPortal;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
         mc: &M,
@@ -56,7 +81,30 @@ impl ReadBack for Objects {
         object: Identity,
         root: &str,
         config: &Path,
-    ) -> Result<Option<PoolObject>, Failure> {
-        PoolObject::read(mc, object, root, config).map(Some)
+    ) -> Result<Option<CommandPortal>, Failure> {
+        CommandPortal::read(mc, object, root, config).map(Some)
+    }
+}
+
+// The arguments of `create`: the label of the command portal and where it goes.
+#[derive(clap::Args, Debug)]
+pub(crate) struct CreateArguments {
+    #[arg(long)]
+    label: ConstructName,
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
+    container: Option<Identity>,
+}
+
+impl Create for Objects {
+    type Arguments = CreateArguments;
+    type Library = CommandPortals;
+
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands, Failure> {
+        Ok(CreateOperands {
+            container: arguments
+                .container
+                .map(|container| DprcId::new(container.object.ordinal())),
+            label: arguments.label.clone(),
+        })
     }
 }

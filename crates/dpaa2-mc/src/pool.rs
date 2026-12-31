@@ -49,7 +49,11 @@ use dpaa2_api::families::pool_lifecycle::{
 /// The dpcon default priority count (`docs/baseline/dpcon.md` "Option inventory": 1–8,
 /// **default 2**). Counts are the only plan input in phase 3.1, so a grown dpcon takes the
 /// baseline default; a plan-carried priorities value is a later phase's concern.
-fn dpcon_default_priorities() -> Priorities {
+///
+/// # Panics
+/// Never in practice: the fixed priority count 2 is within the MC create range 1..=8.
+#[must_use]
+pub fn dpcon_default_priorities() -> Priorities {
     Priorities::new(2).expect("the dpcon baseline default 2 is within the MC create range 1..=8")
 }
 

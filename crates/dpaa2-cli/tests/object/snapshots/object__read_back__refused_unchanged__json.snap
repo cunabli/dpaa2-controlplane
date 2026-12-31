@@ -19,7 +19,7 @@ expression: json.stdout
     "custody": null,
     "family": "dpbp",
     "id": "dpbp.4",
-    "kind": "pool_object",
+    "kind": "dpbp",
     "label": null,
     "plugged": true,
     "schema_version": 1

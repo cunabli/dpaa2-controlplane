@@ -7,3 +7,5 @@ container: dprc.2
 label: neta
 plugged: yes
 custody: managed
+num_priorities: unknown
+channel_mode: unknown

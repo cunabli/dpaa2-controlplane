@@ -27,12 +27,14 @@ expression: stdout
     }
   ],
   "standing": {
+    "channel_mode": null,
     "container": "dprc.2",
     "custody": null,
     "family": "dpio",
     "id": "dpio.9",
-    "kind": "pool_object",
+    "kind": "dpio",
     "label": null,
+    "num_priorities": null,
     "plugged": true,
     "schema_version": 1
   }

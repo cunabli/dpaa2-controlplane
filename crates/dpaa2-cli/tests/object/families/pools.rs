@@ -1,17 +1,22 @@
 //! `object <family> show` for the pool families, one loop over the families, on one fake board
-//! (nested-cli task 5.4).
+//! (nested-cli task 5.4), and the verbs that create, destroy and label them on a board the test
+//! keeps (object-mutations task 3.1).
 
 use std::collections::BTreeMap;
 
+use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpio::Priorities;
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
 
+use crate::common::board::Kept;
 use crate::common::{BoardOf, intent_file, run_on};
 
 /// The families whose `show` reads custody.
@@ -91,6 +96,16 @@ fn show(format: &str, family: Family, object: &str, config: &str) -> (Exit, Stri
     run_on(&command, BoardOf(board))
 }
 
+/// The keys the report of an object of `family` adds to a pool object's, which no backend reads
+/// back.
+fn unknown_keys(family: Family) -> &'static [&'static str] {
+    match family {
+        Family::Dpio => &["num_priorities", "channel_mode"],
+        Family::Dpcon => &["num_priorities"],
+        _ => &[],
+    }
+}
+
 fn json(stdout: &str) -> serde_json::Value {
     serde_json::from_str(stdout).unwrap()
 }
@@ -103,30 +118,35 @@ fn show_of_a_declared_label_reads_managed_custody() {
         let object = format!("{name}.3");
         let (code, stdout, stderr) = show("table", family, &object, &config);
         assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
+        let unknown: String = unknown_keys(family)
+            .iter()
+            .flat_map(|key| [key, ": unknown\n"])
+            .collect();
         assert_eq!(
             stdout,
             format!(
-                "id: {object}\ncontainer: dprc.2\nlabel: neta\nplugged: yes\ncustody: managed\n"
+                "id: {object}\ncontainer: dprc.2\nlabel: neta\nplugged: yes\ncustody: managed\n\
+                 {unknown}"
             ),
             "{family}"
         );
         snapshot!(format!("object__{name}__show__table"), stdout);
         let (code, stdout, stderr) = show("json", family, &object, &config);
         assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
-        assert_eq!(
-            json(&stdout),
-            serde_json::json!({
-                "kind": "pool_object",
-                "schema_version": 1,
-                "family": name,
-                "id": object,
-                "container": "dprc.2",
-                "label": "neta",
-                "plugged": true,
-                "custody": "managed",
-            }),
-            "{family}"
-        );
+        let mut expected = serde_json::json!({
+            "kind": name,
+            "schema_version": 1,
+            "family": name,
+            "id": object,
+            "container": "dprc.2",
+            "label": "neta",
+            "plugged": true,
+            "custody": "managed",
+        });
+        for key in unknown_keys(family) {
+            expected[key] = serde_json::Value::Null;
+        }
+        assert_eq!(json(&stdout), expected, "{family}");
         snapshot!(format!("object__{name}__show__json"), stdout);
     }
 }
@@ -204,4 +224,234 @@ fn show_of_an_absent_pool_object_is_a_coded_refusal() {
 fn show_takes_only_an_object_of_its_family() {
     let (code, stdout, _) = show("table", Family::Dpbp, "dpio.3", NO_FILE);
     assert_eq!((code, stdout.as_str()), (Exit::Usage, ""));
+}
+
+/// An empty board with one child container, `dprc.2`, made by the board's own create.
+fn with_child() -> FakeBackend {
+    let board = FakeBackend::new();
+    let child = board
+        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .unwrap();
+    assert_eq!(child, DprcId::new(2));
+    board
+}
+
+/// Runs `object <family>` with `arguments`, in `format`, on a fresh board `fresh` builds and the
+/// test keeps: the exit, stdout, stderr and the board as the run left it.
+fn act(
+    fresh: fn() -> FakeBackend,
+    format: &str,
+    family: Family,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::new(fresh());
+    let mut command = vec!["dpaa2ctl", "--format", format, "object", family.as_str()];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, board.clone());
+    (code, stdout, stderr, board)
+}
+
+/// The row `container`, the root when `None`, lists for `object` on the kept board.
+fn listed(kept: &Kept, container: Option<DprcId>, object: &str) -> Option<ObservedPoolObject> {
+    kept.0
+        .observe_objects(container)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.object.to_string() == object)
+}
+
+/// Runs a create of each pool family with `arguments` on a fresh board `fresh` builds: the new
+/// object is read back as `container` holds it, labelled pool0 and plugged.
+fn creates(fresh: fn() -> FakeBackend, arguments: &[&str], container: Option<DprcId>, case: &str) {
+    let holder = container.map_or_else(|| "dprc.1".to_owned(), |child| child.to_string());
+    for family in POOLS {
+        let name = family.as_str();
+        let (code, stdout, stderr, kept) = act(fresh, "json", family, arguments);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
+        let created = json(&stdout);
+        assert_eq!(created["kind"], name, "{family}");
+        assert_eq!(created["container"], holder.as_str(), "{family}");
+        assert_eq!(created["label"], "pool0", "{family}");
+        assert_eq!(created["plugged"], true, "{family}");
+        for key in unknown_keys(family) {
+            assert_eq!(created[key], serde_json::Value::Null, "{family} {key}");
+        }
+        let id = created["id"].as_str().unwrap();
+        let row = listed(&kept, container, id).expect("the holder lists the object");
+        assert_eq!(
+            (row.label.as_str(), row.plugged),
+            ("pool0", true),
+            "{family}"
+        );
+        if container.is_some() {
+            assert_eq!(listed(&kept, None, id), None, "{family}");
+        }
+        snapshot!(format!("object__{name}__create__{case}json"), stdout);
+        let (code, stdout, _, _) = act(fresh, "table", family, arguments);
+        assert_eq!(code, Exit::Done, "{family}");
+        snapshot!(format!("object__{name}__create__{case}table"), stdout);
+    }
+}
+
+#[test]
+fn a_root_create_answers_with_the_new_object_labelled_and_plugged() {
+    creates(FakeBackend::new, &["create", "--label", "pool0"], None, "");
+}
+
+#[test]
+fn a_create_in_a_child_is_held_there() {
+    let arguments = ["create", "--label", "pool0", "--container", "dprc.2"];
+    creates(with_child, &arguments, Some(DprcId::new(2)), "child_");
+}
+
+#[test]
+fn a_create_without_its_label_is_a_usage_error_that_creates_nothing() {
+    for family in POOLS {
+        let (code, stdout, stderr, kept) = act(FakeBackend::new, "table", family, &["create"]);
+        assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{family}");
+        assert!(stderr.contains("--label"), "{stderr}");
+        assert_eq!(
+            kept.0.observe_objects(None).unwrap(),
+            Vec::new(),
+            "{family}"
+        );
+    }
+}
+
+#[test]
+fn a_create_giving_every_attribute_reads_each_back_as_unknown() {
+    for (family, arguments) in [
+        (Family::Dpcon, &["--num-priorities", "4"][..]),
+        (
+            Family::Dpio,
+            &["--num-priorities", "4", "--channel-mode", "no-channel"][..],
+        ),
+    ] {
+        let name = family.as_str();
+        let mut words = vec!["create", "--label", "pool0"];
+        words.extend_from_slice(arguments);
+        let (code, stdout, stderr, _) = act(FakeBackend::new, "json", family, &words);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
+        let created = json(&stdout);
+        for key in unknown_keys(family) {
+            assert_eq!(created[key], serde_json::Value::Null, "{family} {key}");
+        }
+        snapshot!(format!("object__{name}__create__every_option_json"), stdout);
+        let (code, stdout, _, _) = act(FakeBackend::new, "table", family, &words);
+        assert_eq!(code, Exit::Done, "{family}");
+        snapshot!(
+            format!("object__{name}__create__every_option_table"),
+            stdout
+        );
+    }
+}
+
+#[test]
+fn a_priority_count_out_of_range_or_an_unknown_channel_mode_is_a_usage_error() {
+    for family in [Family::Dpcon, Family::Dpio] {
+        for count in ["0", "9"] {
+            let words = ["create", "--label", "pool0", "--num-priorities", count];
+            let (code, stdout, stderr, kept) = act(FakeBackend::new, "table", family, &words);
+            assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{family}");
+            let sentence = format!("{count} is outside 1 to {}", Priorities::MAX);
+            assert!(stderr.contains(&sentence), "{stderr}");
+            assert_eq!(
+                kept.0.observe_objects(None).unwrap(),
+                Vec::new(),
+                "{family}"
+            );
+        }
+    }
+    let words = ["create", "--label", "pool0", "--channel-mode", "bogus"];
+    let (code, stdout, stderr, _) = act(FakeBackend::new, "table", Family::Dpio, &words);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""));
+    assert!(stderr.contains("bogus"), "{stderr}");
+}
+
+#[test]
+fn a_destroy_unlists_the_object() {
+    for family in POOLS {
+        let name = family.as_str();
+        let object = format!("{name}.4");
+        let (code, stdout, stderr, kept) = act(board, "json", family, &["destroy", &object]);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
+        let destroyed = json(&stdout);
+        assert_eq!(destroyed["kind"], "object_presence", "{family}");
+        assert_eq!(destroyed["listed"], false, "{family}");
+        assert_eq!(listed(&kept, None, &object), None, "{family}");
+        snapshot!(format!("object__{name}__destroy__json"), stdout);
+        let (code, stdout, _, _) = act(board, "table", family, &["destroy", &object]);
+        assert_eq!(code, Exit::Done, "{family}");
+        snapshot!(format!("object__{name}__destroy__table"), stdout);
+    }
+}
+
+#[test]
+fn a_destroy_of_an_absent_object_is_refused_before_any_act() {
+    let arguments = ["destroy", "dpbp.9"];
+    let (code, stdout, stderr, kept) = act(board, "json", Family::Dpbp, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("object__dpbp__destroy__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(board, "table", Family::Dpbp, &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("object__dpbp__destroy__absent_table", stderr);
+}
+
+#[test]
+fn a_config_sets_the_label_and_reads_it_back() {
+    for family in POOLS {
+        let name = family.as_str();
+        let object = format!("{name}.3");
+        let arguments = ["config", object.as_str(), "--label", "lan1"];
+        let (code, stdout, stderr, kept) = act(board, "json", family, &arguments);
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{family}");
+        assert_eq!(json(&stdout)["label"], "lan1", "{family}");
+        let row = listed(&kept, Some(DprcId::new(2)), &object).unwrap();
+        assert_eq!(row.label.as_str(), "lan1", "{family}");
+        snapshot!(format!("object__{name}__config__json"), stdout);
+        let (code, stdout, _, _) = act(board, "table", family, &arguments);
+        assert_eq!(code, Exit::Done, "{family}");
+        snapshot!(format!("object__{name}__config__table"), stdout);
+    }
+}
+
+#[test]
+fn a_config_needs_its_label() {
+    let (code, stdout, stderr, _) = act(board, "table", Family::Dpbp, &["config", "dpbp.3"]);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""));
+    assert!(stderr.contains("--label"), "{stderr}");
+}
+
+#[test]
+fn a_config_of_an_absent_object_is_refused_before_any_act() {
+    let arguments = ["config", "dpbp.9", "--label", "lan1"];
+    let (code, stdout, stderr, kept) = act(board, "json", Family::Dpbp, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("object__dpbp__config__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(board, "table", Family::Dpbp, &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("object__dpbp__config__absent_table", stderr);
+}
+
+/// The shown board, whose wire label set is accepted and not applied.
+fn label_not_set() -> FakeBackend {
+    board().with_wire_label_set_that_does_not_take()
+}
+
+#[test]
+fn a_label_the_board_does_not_apply_is_refused_with_what_it_reads() {
+    let arguments = ["config", "dpbp.3", "--label", "lan1"];
+    let (code, stdout, stderr, _) = act(label_not_set, "json", Family::Dpbp, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = json(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0421");
+    assert_eq!(refused["standing"]["label"], "neta");
+    snapshot!("object__dpbp__config__label_not_set_json", stdout);
+    let (code, stdout, stderr, _) = act(label_not_set, "table", Family::Dpbp, &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("object__dpbp__config__label_not_set_table", stderr);
 }

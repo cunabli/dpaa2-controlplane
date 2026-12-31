@@ -386,6 +386,14 @@ mod tests {
     }
 
     mod families {
+        use super::super::super::verbs::PoolObject;
+
+        crate::report::report! {
+            /// What a fake family reads of a pool object.
+            #[derive(PartialEq)]
+            show Pooled("dpbp", 1) extends PoolObject {}
+        }
+
         /// A family with a `show` and every verb.
         pub(crate) mod dpbp {
             use std::path::Path;
@@ -430,7 +438,7 @@ mod tests {
 
             impl Show for Objects {
                 type Arguments = ShowArguments;
-                type Report = PoolObject;
+                type Report = super::Pooled;
 
                 fn show<M: McControl + WireRead, K: KernelControl>(
                     mc: &M,
@@ -438,14 +446,15 @@ mod tests {
                     arguments: &ShowArguments,
                     root: &str,
                     config: &Path,
-                ) -> Result<PoolObject, Failure> {
+                ) -> Result<super::Pooled, Failure> {
                     PoolObject::read(mc, arguments.object, root, config)
+                        .map(|base| super::Pooled { base })
                 }
             }
 
             impl ReadBack for Objects {
                 const FAMILY: Family = FAMILY;
-                type Report = PoolObject;
+                type Report = super::Pooled;
 
                 fn read_back<M: McControl + WireRead, K: KernelControl>(
                     mc: &M,
@@ -453,8 +462,9 @@ mod tests {
                     object: Identity,
                     root: &str,
                     config: &Path,
-                ) -> Result<Option<PoolObject>, Failure> {
-                    PoolObject::read(mc, object, root, config).map(Some)
+                ) -> Result<Option<super::Pooled>, Failure> {
+                    PoolObject::read(mc, object, root, config)
+                        .map(|base| Some(super::Pooled { base }))
                 }
             }
 
@@ -687,7 +697,7 @@ mod tests {
             use dpaa2_tools::orchestration::mutation::{self, Settled};
 
             use super::super::super::super::identity::{self, Identity};
-            use super::super::super::super::verbs::{Config, PoolObject, ReadBack};
+            use super::super::super::super::verbs::{Config, ReadBack};
             use crate::error::report::Failure;
 
             pub(crate) const FAMILY: Family = Family::Dpcon;
@@ -696,7 +706,7 @@ mod tests {
 
             impl ReadBack for Objects {
                 const FAMILY: Family = FAMILY;
-                type Report = PoolObject;
+                type Report = super::Pooled;
 
                 fn read_back<M: McControl + WireRead, K: KernelControl>(
                     _mc: &M,
@@ -704,7 +714,7 @@ mod tests {
                     _object: Identity,
                     _root: &str,
                     _config: &Path,
-                ) -> Result<Option<PoolObject>, Failure> {
+                ) -> Result<Option<super::Pooled>, Failure> {
                     Err(Error::NotCarried { method: "read" }.into())
                 }
             }
@@ -961,7 +971,7 @@ mod tests {
             (ran.exit, ran.acts, ran.stderr.as_str()),
             (Exit::Done, 1, "")
         );
-        assert_eq!(document(&ran)["kind"], "pool_object");
+        assert_eq!(document(&ran)["kind"], "dpbp");
         snapshot!("create__json", ran.stdout);
     }
 
@@ -980,7 +990,7 @@ mod tests {
         assert_eq!((json.exit, json.acts), (Exit::Refused, 0));
         let document = document(&json);
         assert_eq!(document["errors"][0]["code"], "E0400");
-        assert_eq!(document["standing"]["kind"], "pool_object");
+        assert_eq!(document["standing"]["kind"], "dpbp");
         assert_eq!(document["standing"]["label"], serde_json::Value::Null);
         snapshot!("refused_unchanged__json", json.stdout);
         let table = run(Format::Table, "dpbp config dpbp.4 --refuse");

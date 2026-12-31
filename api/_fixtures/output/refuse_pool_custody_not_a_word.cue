@@ -4,8 +4,8 @@ package fixtures
 
 import "cunabli.dev/dpaa2/api/output"
 
-document: output.#PoolObject & {
-	kind:           "pool_object"
+document: output.#DpbpObject & {
+	kind:           "dpbp"
 	schema_version: 1
 	family:         "dpbp"
 	id:             "dpbp.4"

@@ -109,17 +109,53 @@ package output
 	}]
 }
 
-// One object of a pool family as the board reports it; custody is null without a
-// configuration file.
-#PoolObject: {
-	kind:           "pool_object"
+// What every object of a pool family reports; custody is null without a configuration file.
+// Each pool family's definition embeds it.
+_#PoolObject: {
 	schema_version: 1
 	family:         "dpbp" | "dpio" | "dpcon" | "dpmcp"
-	id:             =~"^(dpbp|dpio|dpcon|dpmcp)\\.[0-9]+$"
+	id:             #Identity
 	container:      #Dprc
 	label:          string | null
 	plugged:        bool
 	custody:        "managed" | "dpl-born" | "foreign" | null
+}
+
+// One buffer pool as the board reports it.
+#DpbpObject: {
+	_#PoolObject
+	kind:   "dpbp"
+	family: "dpbp"
+	id:     =~"^dpbp\\.[0-9]+$"
+}
+
+// One command portal as the board reports it.
+#DpmcpObject: {
+	_#PoolObject
+	kind:   "dpmcp"
+	family: "dpmcp"
+	id:     =~"^dpmcp\\.[0-9]+$"
+}
+
+// One I/O portal: what a pool object reports, then its create attributes. num_priorities and
+// channel_mode are always null: no backend reads them back.
+#DpioObject: {
+	_#PoolObject
+	kind:           "dpio"
+	family:         "dpio"
+	id:             =~"^dpio\\.[0-9]+$"
+	num_priorities: null
+	channel_mode:   null
+}
+
+// One concentrator: what a pool object reports, then its priority count. num_priorities is
+// always null: no backend reads it back.
+#DpconObject: {
+	_#PoolObject
+	kind:           "dpcon"
+	family:         "dpcon"
+	id:             =~"^dpcon\\.[0-9]+$"
+	num_priorities: null
 }
 
 // One crypto interface as the board reports it; a queue count is null when restool reports

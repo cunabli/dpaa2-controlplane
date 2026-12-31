@@ -10,3 +10,5 @@ standing:
   label: -
   plugged: yes
   custody: unknown
+  num_priorities: unknown
+  channel_mode: unknown

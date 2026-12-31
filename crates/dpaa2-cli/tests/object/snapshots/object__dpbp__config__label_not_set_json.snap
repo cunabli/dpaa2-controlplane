@@ -1,0 +1,39 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0421",
+      "name": "label-not-set",
+      "detail": "dpbp.3 still reads its label as neta; the board accepted lan1 and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "config",
+        "object": {
+          "tenant": null,
+          "family": "dpbp",
+          "label": null,
+          "interface": null,
+          "id": "dpbp.3"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.2",
+    "custody": null,
+    "family": "dpbp",
+    "id": "dpbp.3",
+    "kind": "dpbp",
+    "label": "neta",
+    "plugged": true,
+    "schema_version": 1
+  }
+}

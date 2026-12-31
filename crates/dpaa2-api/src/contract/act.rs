@@ -125,6 +125,13 @@ impl ActError {
         Self::naming(verb, object, cause)
     }
 
+    /// The error of an act the backend refused or failed: `cause`, beside the act `verb` on
+    /// `object`.
+    #[must_use]
+    pub fn acting(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
+        Self::naming(verb, object, cause)
+    }
+
     fn naming(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
         Self {
             act: Some(on(verb, object, None)),
@@ -633,6 +640,26 @@ mod tests {
             ))
         );
         assert!(matches!(&error.cause, Error::Backend(detail) if detail == "read"));
+    }
+
+    #[test]
+    fn a_refused_act_names_the_act() {
+        let object = ObjectRef::new(Family::Dpio, 2);
+        let error = ActError::acting(
+            ActVerb::Config,
+            object,
+            Error::Backend("refused".to_owned()),
+        );
+        assert_eq!(
+            error.act,
+            Some(expected(
+                ActVerb::Config,
+                existing(Family::Dpio, 2),
+                None,
+                None
+            ))
+        );
+        assert!(matches!(&error.cause, Error::Backend(detail) if detail == "refused"));
     }
 
     #[test]

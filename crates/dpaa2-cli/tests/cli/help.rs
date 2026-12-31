@@ -7,7 +7,9 @@ use std::path::Path;
 use std::process;
 
 use clap::ColorChoice;
+use dpaa2_api::families::dpio::{ChannelMode, Priorities};
 use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
+use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
 use dpaa2_mc::restool::dpni_opt_bit;
 use serde_json::Value;
 
@@ -529,6 +531,44 @@ fn the_dpni_option_table_names_each_accepted_word_and_its_bit() {
         .collect();
     assert_eq!(expected.len(), DpniOpt::MC_VOCABULARY.len() + escapes.len());
     assert_eq!(rows, expected);
+}
+
+// The help of a pool create names the library's own range and defaults
+// (object-mutations task 3.1).
+#[test]
+fn the_pool_create_help_names_the_library_range_and_defaults() {
+    let catalogue = catalogue();
+    let option = |family: &str, name: &str| {
+        catalogue[format!("object {family} create")]["options"][name].clone()
+    };
+    let starts = |text: &Value, word: String| {
+        text["long"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{word} when omitted."))
+    };
+    let range = format!("1 to {}", Priorities::MAX);
+    let dpio = default_dpio_cfg();
+    for family in ["dpio", "dpcon"] {
+        let short = option(family, "num-priorities")["short"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(short.ends_with(&range), "{short}");
+    }
+    assert!(starts(
+        &option("dpio", "num-priorities"),
+        dpio.priorities.get().to_string()
+    ));
+    assert!(starts(
+        &option("dpcon", "num-priorities"),
+        dpcon_default_priorities().get().to_string()
+    ));
+    assert_eq!(dpio.mode, ChannelMode::LocalChannel);
+    assert!(starts(
+        &option("dpio", "channel-mode"),
+        "local-channel".to_owned()
+    ));
 }
 
 /// Every `invalid` sentence of the catalogue, of commands and of options.

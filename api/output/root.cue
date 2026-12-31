@@ -19,7 +19,7 @@ import "cunabli.dev/dpaa2/api/error"
 	errors: [#ErrorEntry, ...#ErrorEntry]
 	undone?: [...#Act]
 	remains?: [...#Remaining]
-	standing?: #ObjectPresence | #DprcObject | #DpniObject | #DpmacObject | #PoolObject | #DpseciObject | #DpswObject | #DpdmuxObject | #DpciObject | #DpdceiObject | #DpdmaiObject | #DprtcObject
+	standing?: #ObjectPresence | #DprcObject | #DpniObject | #DpmacObject | #DpbpObject | #DpmcpObject | #DpioObject | #DpconObject | #DpseciObject | #DpswObject | #DpdmuxObject | #DpciObject | #DpdceiObject | #DpdmaiObject | #DprtcObject
 	if undone != _|_ {remains: _}
 	if remains != _|_ {undone: _}
 }

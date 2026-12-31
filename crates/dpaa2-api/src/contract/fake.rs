@@ -112,6 +112,8 @@ enum Undone {
     MacSet,
     /// A [`McControl::set_label`] that leaves the label unchanged.
     LabelSet,
+    /// A wire [`Primitive::SetLabel`] that leaves the listing row's label unchanged.
+    WireLabelSet,
     /// A [`McControl::dprc_assign`] that leaves the object where and as it was.
     Assign,
     /// A [`McControl::dprc_unassign`] that leaves the object where it was.
@@ -472,6 +474,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_label_set_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::LabelSet);
+        self
+    }
+
+    /// Makes every wire [`Primitive::SetLabel`] accepted without changing the label the
+    /// object's listing row reads.
+    #[must_use]
+    pub fn with_wire_label_set_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::WireLabelSet);
         self
     }
 
@@ -1826,12 +1836,15 @@ impl FakeBackend {
                 .map(|()| Applied::Done),
             Primitive::SetLabel { object, label, .. } => {
                 let mut state = self.state.borrow_mut();
+                let takes = !state.undone.contains(&Undone::WireLabelSet);
                 let (_, row) = state
                     .pool_objects
                     .iter_mut()
                     .find(|(_, row)| row.object == *object)
                     .ok_or_else(|| Error::Backend(format!("{object} does not exist")))?;
-                row.label = RawLabel::from(label.as_str());
+                if takes {
+                    row.label = RawLabel::from(label.as_str());
+                }
                 Ok(Applied::Done)
             }
             Primitive::Destroy { object } => {
@@ -2397,6 +2410,24 @@ mod tests {
         let listed = row(&backend, container, object).expect("listed");
         assert!(listed.plugged);
         assert_eq!(listed.label, RawLabel::from("debug"));
+    }
+
+    #[test]
+    fn a_wire_label_set_that_does_not_take_keeps_the_label() {
+        let backend = FakeBackend::new().with_wire_label_set_that_does_not_take();
+        let container = DprcId::new(2);
+        let object = create(&backend, Family::Dpdbg, container);
+        take(
+            &backend,
+            &Primitive::SetLabel {
+                container,
+                object,
+                label: ConstructName::from("debug"),
+            },
+        )
+        .expect("label");
+        let listed = row(&backend, container, object).expect("listed");
+        assert_eq!(listed.label, RawLabel::from(""));
     }
 
     #[test]

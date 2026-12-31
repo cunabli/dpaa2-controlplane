@@ -6,7 +6,7 @@
 //! next (object-mutations design D5).
 
 use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
+    ActError, ActVerb, Acting, KernelControl, McControl, Primitive, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -188,6 +188,49 @@ pub(super) fn held_for<M: McControl + ?Sized>(
         }
         Err(cause) => Err(ActError::preparing(verb, object, cause)),
     }
+}
+
+/// Whether the row of `object` reads the label `label`.
+pub(super) fn listed_label<M: McControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+    label: &ConstructName,
+) -> Result<Finding, Error> {
+    let (_, row) = held_for(ActVerb::Config, mc, object).map_err(|error| error.cause)?;
+    if row.label.as_str() == label.as_str() {
+        return Ok(Finding::Shows);
+    }
+    Ok(Finding::Differs(Error::LabelNotTaken {
+        object,
+        asked: label.clone(),
+        read: row.label,
+    }))
+}
+
+/// Stamps `label` on `object` through its holding container on the wire, and checks the label
+/// on the object's listing row.
+///
+/// # Errors
+/// The config on `object`, beside the failed read, the backend's refusal or failure, or the
+/// label the row does not show.
+pub(super) fn label_on_the_wire<M: McControl + WireControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+    label: &ConstructName,
+) -> Result<Settled, ActError> {
+    let (holder, _) = held_for(ActVerb::Config, mc, object)?;
+    let step = Primitive::SetLabel {
+        container: holder,
+        object,
+        label: label.clone(),
+    };
+    mc.actuate(&step)
+        .outcome
+        .and_then(|refused| refused)
+        .map_err(|cause| ActError::acting(ActVerb::Config, object, cause))?;
+    Accepted::<Labelled>::new(ActVerb::Config, object)
+        .check(listed_label(mc, object, label))
+        .map(Shown::settled)
 }
 
 /// Whether `object` reads held in `to` and plugged as `plugged`, each only when asked.
