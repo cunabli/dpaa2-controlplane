@@ -1,0 +1,8 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error: invalid value 'ctrl_if_dis' for '--options <LIST>'
+  [possible values: flooding_dis, multicast_dis, flooding_metering_dis, metering_en, bp_per_if, lag_dis]
+
+For more information, try '--help'.

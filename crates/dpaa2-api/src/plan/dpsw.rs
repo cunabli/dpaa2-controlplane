@@ -19,8 +19,9 @@ use crate::core::family::Family;
 use crate::core::model::{DpmacId, DpniId, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::dpsw::{
-    BroadcastCfg, ComponentType, DpswCfg, DpswCreate, DpswOpt, FdbAgingTime, FloodingCfg,
-    MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
+    BroadcastCfg, ComponentType, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_MC_GROUPS,
+    DEFAULT_MAX_VLANS, DpswCfg, DpswCreate, DpswOpt, FdbAgingTime, FloodingCfg, MaxFdbEntries,
+    MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
 use crate::intent::compiled::Attributes;
 use crate::plan::connect::dpsw_port_bound;
@@ -206,13 +207,6 @@ pub fn judge_census(planned: &[ObservableSig], faces: &[ObservedFace]) -> Family
 }
 
 // ---- the switched-domain plan surface (dpsw-typestate task 3.2) ----
-
-/// Create-block fields the intent does not carry; the dpsw planner fills them with the
-/// family create defaults (`dpsw.qnt` `BINDABLE_CFG`). They enter the census signature, so
-/// a board switch created outside these defaults reads as drift (dpsw-typestate design D6).
-const DEFAULT_MAX_VLANS: u16 = 16;
-const DEFAULT_FDB_AGING_TIME: u16 = 300;
-const DEFAULT_MAX_FDB_MC_GROUPS: u16 = 32;
 
 /// Builds the immutable [`DpswCfg`] the planner reconciles from a compiled
 /// [`Attributes::Dpsw`], routing it through the gated constructor [`DpswCfg::new`] so the

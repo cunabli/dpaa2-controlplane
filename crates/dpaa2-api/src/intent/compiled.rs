@@ -864,7 +864,7 @@ impl Fabric {
         // EmptyFabric (refuse.qnt emptyFabricRefusals) refuses the 0-interface path upstream.
         let max_fdb_entries = match self.mac_table_size {
             Some(b) => u32::from(b) * num_ifs,
-            None => 1024,
+            None => u32::from(crate::families::dpsw::DEFAULT_MAX_FDB_ENTRIES),
         };
         PlannedObject {
             key: ObjectKey::new(self.forwarded_by.clone(), Family::Dpsw, ordinal),

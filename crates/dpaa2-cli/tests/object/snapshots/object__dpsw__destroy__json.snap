@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+{
+  "kind": "object_presence",
+  "schema_version": 1,
+  "family": "dpsw",
+  "id": "dpsw.0",
+  "listed": false
+}

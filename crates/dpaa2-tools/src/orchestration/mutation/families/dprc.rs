@@ -17,7 +17,7 @@ use dpaa2_api::families::pool_lifecycle::{RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::BindingRegime;
 
 use crate::orchestration::mutation::command::{
-    Created, Destroyed, held_for, nothing_asked, placement, released,
+    Created, Destroyed, Labelled, Released, held_for, nothing_asked, placement, released,
 };
 use crate::orchestration::mutation::{
     Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
@@ -92,8 +92,6 @@ fn container_object(container: DprcId) -> ObjectRef {
 struct Placed;
 /// What an unassign leaves: the object back in the root.
 struct Returned;
-/// What a label set leaves: the label read back.
-struct Labelled;
 /// What a lock set leaves: nothing a backend reads back.
 struct Locked;
 /// What a kernel bind leaves: the kernel container driver bound.
@@ -102,8 +100,6 @@ struct BoundToKernel;
 struct Overridden;
 /// What a VFIO bind leaves: the VFIO driver bound.
 struct BoundToVfio;
-/// What an unbind leaves: no driver.
-struct Released;
 
 impl Create for Containers {
     type Operands = CreateOperands;

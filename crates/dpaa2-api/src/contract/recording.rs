@@ -506,6 +506,10 @@ impl<B: KernelControl> KernelControl for Recording<B> {
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
         self.backend.unbind_current(object)
     }
+
+    fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error> {
+        self.backend.driver_of(object)
+    }
 }
 
 #[cfg(test)]

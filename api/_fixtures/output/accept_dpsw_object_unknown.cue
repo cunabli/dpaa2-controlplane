@@ -12,6 +12,7 @@ document: output.#Document & {
 	container:         "dprc.1"
 	label:             null
 	plugged:           true
+	driver:            null
 	num_ifs:           null
 	max_vlans:         null
 	max_fdbs:          null

@@ -10,7 +10,7 @@ mod verbs;
 mod verdict;
 
 pub use check::{Accepted, Finding, Settled, Shown};
-pub use command::{ContainerListing, Listing, Observed, Reader, holding};
+pub use command::{ContainerListing, Listing, Observed, Peer, Reader, holding};
 pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands};
 pub use table::TABLE;
 pub use verbs::{

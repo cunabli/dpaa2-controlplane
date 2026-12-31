@@ -1,22 +1,35 @@
-//! `dpaa2ctl object dpsw`: the switches of the board (nested-cli task 5.1; nested-cli task 5.6).
+//! `dpaa2ctl object dpsw`: the switches of the board (nested-cli task 5.1; nested-cli task 5.6),
+//! and the verbs that create, destroy, label, connect, disconnect and unbind them
+//! (object-mutations task 3.3).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
+use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{DpswIfFace, KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
+use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpsw::{
-    DpswCounterRead, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
+    ComponentType, DpswCfg, DpswCounterRead, DpswOpt, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups,
+    MaxFdbs, MaxVlans, NumIfs,
+};
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::dpsw::{
+    ConnectOperands, DisconnectOperands, InterfaceCount, SwitchCreate,
+    SwitchInterface as Interface, Switches, UnbindOperands,
 };
 
-use super::super::identity::Identity;
+use super::super::identity::{self, Identity};
+use super::super::options::{OptionWords, mask};
 use super::super::verbs::{
-    self, Counter, InterfaceCounter, List, ListArguments, ObjectList, ReadBack, Show,
-    object_arguments,
+    self, Checked, Connect, Counter, Create, CrossChecked, Disconnect, InterfaceCounter, List,
+    ListArguments, ObjectList, ReadBack, Show, Unbind, lifecycle_verbs, object_arguments, ranged,
 };
 use crate::error::report::Failure;
+use crate::help;
 use crate::report::cell::{
-    Connection, Label, Maybe, ObjectOptions, SwitchLink, Taildrop, snake_case,
+    Connection, Driver, Label, Maybe, ObjectOptions, SwitchLink, Taildrop, snake_case,
 };
 use crate::report::{JsonOnly, Volatile};
 
@@ -54,8 +67,9 @@ crate::report::report! {
         max_frame_length: Option<u32>,
         counters: JsonOnly<Volatile<Vec<Counter>>>,
     }
-    /// One switch: where it is held, its label, whether it is plugged, its attributes, its
-    /// interfaces and their counters; `unknown` where the board printed no line.
+    /// One switch: where it is held, its label, whether it is plugged, the driver that holds
+    /// it, its attributes, its interfaces and their counters; `unknown` where the board printed
+    /// no line.
     #[derive(PartialEq)]
     show Switch("dpsw", 1) {
         #[serde(flatten)]
@@ -63,6 +77,7 @@ crate::report::report! {
         container: String,
         label: Maybe<Label>,
         plugged: bool,
+        driver: Maybe<Driver>,
         num_ifs: Option<u16>,
         max_vlans: Option<u16>,
         max_fdbs: Option<u16>,
@@ -87,12 +102,12 @@ impl Show for Objects {
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Switch, Failure> {
-        Switch::read(mc, arguments.object, root)
+        Switch::read(mc, kernel, arguments.object, root)
     }
 }
 
@@ -102,21 +117,201 @@ impl ReadBack for Objects {
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<Switch>, Failure> {
-        Switch::read(mc, object, root).map(Some)
+        Switch::read(mc, kernel, object, root).map(Some)
+    }
+}
+
+/// The catalogue path of `create`, which holds why a create value is refused.
+const CREATE_PATH: &str = "object dpsw create";
+
+/// The VLAN component type `create` gives a switch. A variant's doc is for the code; its help
+/// lives in the help catalogue.
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+pub(crate) enum ComponentTypeChoice {
+    /// A customer-VLAN bridge component.
+    #[value(help = None)]
+    CVlan,
+    /// A service-VLAN bridge component.
+    #[value(help = None)]
+    SVlan,
+}
+
+// The arguments of `create`: the label of the switch, where it goes, its interface count, and
+// its create attributes, each taking the engine's value when omitted.
+#[derive(clap::Args, Debug)]
+pub(crate) struct CreateArguments {
+    #[arg(long)]
+    label: ConstructName,
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
+    container: Option<Identity>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-ifs", InterfaceCount::new, InterfaceCount::HI))]
+    num_ifs: InterfaceCount,
+    #[arg(
+        long,
+        value_name = "LIST",
+        action = clap::ArgAction::Set,
+        hide_possible_values = true,
+        value_delimiter = ',',
+        value_parser = PossibleValuesParser::new(
+            BTreeSet::<DpswOpt>::words().iter().map(String::as_str)
+        )
+    )]
+    options: Vec<String>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-vlans", MaxVlans::new, MaxVlans::HI))]
+    max_vlans: Option<MaxVlans>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdbs", MaxFdbs::new, MaxFdbs::HI))]
+    max_fdbs: Option<MaxFdbs>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdb-entries", MaxFdbEntries::new, MaxFdbEntries::HI))]
+    max_fdb_entries: Option<MaxFdbEntries>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "fdb-aging-time", FdbAgingTime::new, FdbAgingTime::HI))]
+    fdb_aging_time: Option<FdbAgingTime>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdb-mc-groups", MaxFdbMcGroups::new, MaxFdbMcGroups::HI))]
+    max_fdb_mc_groups: Option<MaxFdbMcGroups>,
+    #[arg(long, value_enum)]
+    component_type: Option<ComponentTypeChoice>,
+}
+
+impl CrossChecked for CreateArguments {
+    fn check(&self) -> Result<(), String> {
+        let interfaces = self.num_ifs.get();
+        match self.max_fdbs {
+            Some(tables) if tables.get() < interfaces => {
+                let slots = [
+                    ("tables", tables.get().to_string()),
+                    ("interfaces", interfaces.to_string()),
+                ];
+                Err(help::invalid(CREATE_PATH, None, "tables", &slots))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Create for Objects {
+    type Arguments = Checked<CreateArguments>;
+    type Library = Switches;
+
+    fn operands(arguments: &Checked<CreateArguments>) -> Result<CreateOperands<DpswCfg>, Failure> {
+        let Checked(arguments) = arguments;
+        let values = SwitchCreate {
+            num_ifs: arguments.num_ifs,
+            options: mask::<BTreeSet<DpswOpt>>(&arguments.options),
+            max_vlans: arguments.max_vlans,
+            max_fdbs: arguments.max_fdbs,
+            max_fdb_entries: arguments.max_fdb_entries,
+            fdb_aging_time: arguments.fdb_aging_time,
+            max_fdb_mc_groups: arguments.max_fdb_mc_groups,
+            component_type: arguments.component_type.map(|choice| match choice {
+                ComponentTypeChoice::CVlan => ComponentType::CVlan,
+                ComponentTypeChoice::SVlan => ComponentType::SVlan,
+            }),
+        };
+        Ok(CreateOperands {
+            container: arguments
+                .container
+                .map(|container| DprcId::new(container.object.ordinal())),
+            label: arguments.label.clone(),
+            configuration: values.configuration()?,
+        })
+    }
+}
+
+lifecycle_verbs!(Switches);
+
+/// The parser of a switch interface, `dpsw.N.I`, for the positional of the command at catalogue
+/// path `path`, which holds why one is refused; clap reports its refusal as a usage error.
+fn interface(path: &'static str) -> impl Fn(&str) -> Result<Interface, String> + Clone {
+    move |text: &str| {
+        let identity = Identity::parse(text)?;
+        let own = identity.object.family();
+        if own != FAMILY {
+            let slots = [
+                ("object", identity.object.to_string()),
+                ("own", own.to_string()),
+            ];
+            return Err(help::invalid(path, Some("interface"), "family", &slots));
+        }
+        let Some(index) = identity.interface else {
+            let slots = [("value", text.to_owned())];
+            return Err(help::invalid(path, Some("interface"), "index", &slots));
+        };
+        Ok(Interface {
+            switch: identity.object.ordinal(),
+            interface: index,
+        })
+    }
+}
+
+// The arguments of `connect`: the switch interface, the interface or port it connects to, and
+// whether a network interface peer is plugged first.
+#[derive(clap::Args, Debug)]
+pub(crate) struct ConnectArguments {
+    #[arg(value_name = "INTERFACE", value_parser = interface("object dpsw connect"))]
+    interface: Interface,
+    #[arg(value_name = "PEER", value_parser = verbs::peer("object dpsw connect"))]
+    peer: Identity,
+    #[arg(long)]
+    plug: Option<bool>,
+}
+
+impl Connect for Objects {
+    type Arguments = ConnectArguments;
+    type Library = Switches;
+
+    fn operands(arguments: &ConnectArguments) -> Result<ConnectOperands, Failure> {
+        Ok(ConnectOperands {
+            interface: arguments.interface,
+            peer: verbs::peer_of(arguments.peer),
+            plug: arguments.plug.unwrap_or(true),
+        })
+    }
+}
+
+// The arguments of `disconnect`: the switch interface whose connection is broken.
+#[derive(clap::Args, Debug)]
+pub(crate) struct DisconnectArguments {
+    #[arg(value_name = "INTERFACE", value_parser = interface("object dpsw disconnect"))]
+    interface: Interface,
+}
+
+impl Disconnect for Objects {
+    type Arguments = DisconnectArguments;
+    type Library = Switches;
+
+    fn operands(arguments: &DisconnectArguments) -> Result<DisconnectOperands, Failure> {
+        Ok(DisconnectOperands {
+            interface: arguments.interface,
+        })
+    }
+}
+
+impl Unbind for Objects {
+    type Arguments = ObjectArguments;
+    type Library = Switches;
+
+    fn operands(arguments: &ObjectArguments) -> Result<UnbindOperands, Failure> {
+        Ok(UnbindOperands {
+            switch: arguments.object.object,
+        })
     }
 }
 
 impl Switch {
-    /// The switch `id`, read from `mc` under the root container `root`.
+    /// The switch `id`, read from `mc` and its host `kernel` under the root container `root`.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses an object no container holds.
-    pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
+    pub(crate) fn read<M: McControl, K: KernelControl>(
+        mc: &M,
+        kernel: &K,
+        id: Identity,
+        root: &str,
+    ) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
         let detail = mc.observe_dpsw(holder.unwrap_or(DprcId::ROOT), id.object)?;
         let interfaces: Vec<SwitchInterface> = detail
@@ -182,6 +377,7 @@ impl Switch {
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
             plugged: row.plugged,
+            driver: Maybe(kernel.driver_of(&id.object)?.map(Driver)),
             num_ifs: detail.num_ifs.map(NumIfs::get),
             max_vlans: detail.max_vlans.map(MaxVlans::get),
             max_fdbs: detail.max_fdbs.map(MaxFdbs::get),
@@ -218,6 +414,7 @@ mod tests {
             container: "dprc.1".to_owned(),
             label: Maybe(None),
             plugged: true,
+            driver: Maybe(None),
             num_ifs: Some(1),
             max_vlans: None,
             max_fdbs: None,

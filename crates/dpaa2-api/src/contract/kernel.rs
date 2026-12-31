@@ -159,4 +159,12 @@ pub trait KernelControl {
     /// # Errors
     /// Returns an error if the bound-driver read or the unbind write fails.
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error>;
+
+    /// Observes the driver bound to a root fsl-mc device `object`, the read
+    /// [`unbind_current`](Self::unbind_current) takes first, or `None` when it has no driver.
+    /// Reported verbatim; the caller judges it.
+    ///
+    /// # Errors
+    /// Returns an error only if the kernel state cannot be read at all.
+    fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error>;
 }

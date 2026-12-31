@@ -8,7 +8,7 @@ use std::path::Path;
 use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr};
+use dpaa2_api::core::model::{DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
     DistKeySize, DpniCfg, DpniObservation, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
@@ -17,7 +17,7 @@ use dpaa2_api::families::dpni::{
 use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpni::{
     BindOperands, ConfigOperands, ConnectOperands, DestroyOperands, DisconnectOperands,
-    NetworkInterfaces, Peer, UnbindOperands,
+    NetworkInterfaces, UnbindOperands,
 };
 
 use super::super::identity::{self, Identity};
@@ -221,39 +221,13 @@ impl Destroy for Objects {
     }
 }
 
-/// The catalogue path of `connect`, which holds why a peer is refused.
-const CONNECT_PATH: &str = "object dpni connect";
-
-/// Reads `text` as what a network interface connects to, a `dpmac.N` or a `dpni.N`; clap
-/// reports its refusal as a usage error.
-fn peer(text: &str) -> Result<Identity, String> {
-    let identity = Identity::parse(text)?;
-    let own = identity.object.family();
-    if identity.interface.is_some() {
-        if matches!(own, Family::Dpsw | Family::Dpdmux) {
-            let slots = [("value", text.to_owned()), ("family", own.to_string())];
-            return Err(help::invalid(CONNECT_PATH, None, "interface", &slots));
-        }
-        let slots = [("family", own.to_string())];
-        return Err(help::invalid("object", None, "no_interfaces", &slots));
-    }
-    if !matches!(own, Family::Dpmac | Family::Dpni) {
-        let slots = [
-            ("object", identity.object.to_string()),
-            ("own", own.to_string()),
-        ];
-        return Err(help::invalid(CONNECT_PATH, None, "family", &slots));
-    }
-    Ok(identity)
-}
-
 // The arguments of `connect`: the interface, the port or interface it connects to, and whether
 // the interfaces are plugged first.
 #[derive(clap::Args, Debug)]
 pub(crate) struct ConnectArguments {
     #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
-    #[arg(value_name = "PEER", value_parser = peer)]
+    #[arg(value_name = "PEER", value_parser = verbs::peer("object dpni connect"))]
     peer: Identity,
     #[arg(long)]
     plug: Option<bool>,
@@ -264,14 +238,9 @@ impl Connect for Objects {
     type Library = NetworkInterfaces;
 
     fn operands(arguments: &ConnectArguments) -> Result<ConnectOperands, Failure> {
-        let ordinal = arguments.peer.object.ordinal();
         Ok(ConnectOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
-            // The peer parser takes only a dpmac or a dpni.
-            peer: match arguments.peer.object.family() {
-                Family::Dpmac => Peer::Port(DpmacId::new(ordinal)),
-                _ => Peer::Interface(DpniId::new(ordinal)),
-            },
+            peer: verbs::peer_of(arguments.peer),
             plug: arguments.plug.unwrap_or(true),
         })
     }

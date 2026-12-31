@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+id: dpsw.0
+listed: no

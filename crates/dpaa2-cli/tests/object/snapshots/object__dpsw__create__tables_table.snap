@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error: --max-fdbs says 1 and --num-ifs says 2; give one forwarding table per interface or more
+
+Usage: dpaa2ctl object dpsw create [OPTIONS] --label <LABEL> --num-ifs <NUM_IFS>
+
+For more information, try '--help'.

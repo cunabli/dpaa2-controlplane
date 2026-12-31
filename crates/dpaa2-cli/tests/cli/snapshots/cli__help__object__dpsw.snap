@@ -2,14 +2,20 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the switches of the board
+Read and change the switches of the board
 
 Usage: dpaa2ctl object dpsw [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the switches a container holds
-  show  Show one switch as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list        List the switches a container holds
+  show        Show one switch as the board reports it
+  create      Create a switch and show it as the board reports it
+  destroy     Destroy a switch and say whether it is still listed
+  connect     Connect a switch interface to a network interface or a port
+  disconnect  Break the connection a switch interface holds
+  config      Set the label of a switch
+  unbind      Take a switch from the driver that holds it
+  help        Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

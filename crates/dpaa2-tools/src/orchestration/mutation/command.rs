@@ -5,10 +5,10 @@
 //! The acts stop at the first failure and nothing is undone; the read after says what stands.
 //! The reads, checks and label set that more than one family's verbs share live here too.
 
-use dpaa2_api::contract::{ActError, ActVerb, McControl, Primitive, WireControl};
+use dpaa2_api::contract::{ActError, ActVerb, Acting, McControl, Primitive, WireControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 
@@ -223,6 +223,63 @@ pub(super) fn placement<M: McControl + ?Sized>(
     }))
 }
 
+/// What a network interface or a switch interface can be connected to from its own verb.
+///
+/// A switch or demux port is not a peer here: a bare demux name is the uplink the firmware
+/// cannot undo (ADR-0009).
+pub enum Peer {
+    /// A port, `dpmac.N`.
+    Port(DpmacId),
+    /// A network interface, `dpni.N`.
+    Interface(DpniId),
+}
+
+/// The object `peer` names.
+pub(super) fn peer_object(peer: &Peer) -> ObjectRef {
+    match peer {
+        Peer::Port(port) => ObjectRef::new(Family::Dpmac, port.into_inner()),
+        Peer::Interface(interface) => interface_object(*interface),
+    }
+}
+
+/// The object of the network interface `interface`.
+pub(super) fn interface_object(interface: DpniId) -> ObjectRef {
+    ObjectRef::new(Family::Dpni, interface.into_inner())
+}
+
+/// What a plug leaves: the interface's row plugged.
+pub(super) struct Plugged;
+
+/// How the plug of one network interface of an edge was settled before the connect.
+pub(super) enum Plug {
+    /// Plugged by this connect, and the board shows it.
+    Shown(Shown<Plugged>),
+    /// Read plugged already; no plug was sent.
+    AlreadyPlugged,
+    /// The operands asked for no plug.
+    NotAsked,
+}
+
+/// Plugs `interface` where it is held when `asked` and its row reads unplugged.
+pub(super) fn plug<M: McControl + ?Sized>(
+    mc: &M,
+    interface: DpniId,
+    asked: bool,
+) -> Result<Plug, ActError> {
+    if !asked {
+        return Ok(Plug::NotAsked);
+    }
+    let object = interface_object(interface);
+    let (holder, row) = held_for(ActVerb::Assign, mc, object)?;
+    if row.plugged {
+        return Ok(Plug::AlreadyPlugged);
+    }
+    Acting::new(mc).dprc_assign(holder, object, None, Some(true))?;
+    Accepted::<Plugged>::new(ActVerb::Assign, object)
+        .check(placement(mc, object, None, Some(true)))
+        .map(Plug::Shown)
+}
+
 /// Whether `object` reads no driver after its unbind, from the driver read `read`.
 pub(super) fn released(
     object: ObjectRef,
@@ -240,12 +297,54 @@ pub(super) fn nothing_asked(object: ObjectRef) -> ActError {
     ActError::preparing(ActVerb::Config, object, cause)
 }
 
+/// `ranged!(Name: Type, low, high, refusal)` mints a number of one create field that takes only
+/// the library's range `low..=high`, refused with the library's own `refusal`.
+macro_rules! ranged {
+    ($(#[$attribute:meta])* $name:ident: $type:ty, $low:expr, $high:expr, $refusal:expr;) => {
+        $(#[$attribute])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name($type);
+
+        impl $name {
+            /// The highest number the library takes; the bound tests pin that it fits.
+            #[allow(clippy::cast_possible_truncation, reason = "a library bound fits a create number")]
+            pub const HI: u16 = $high as u16;
+
+            /// The number `number` names.
+            ///
+            /// # Errors
+            /// Refuses a number outside the library's range.
+            pub fn new(number: u16) -> Result<Self, ::dpaa2_api::core::error::Error> {
+                <$type>::try_from(number)
+                    .ok()
+                    .filter(|value| ($low..=$high).contains(value))
+                    .map(Self)
+                    .ok_or_else(|| $refusal.into())
+            }
+
+            /// The number in the library's type.
+            #[must_use]
+            pub const fn get(self) -> $type {
+                self.0
+            }
+        }
+    };
+}
+
+pub(super) use ranged;
+
 /// What a create leaves: a new object, left to the verdict.
 pub(super) struct Created;
 /// What a destroy leaves: no object, left to the verdict.
 pub(super) struct Destroyed;
-/// What a label set leaves: the label on the object's listing row.
-struct Labelled;
+/// What a label set leaves: the label read back.
+pub(super) struct Labelled;
+/// What a connect leaves: the object facing the peer.
+pub(super) struct Connected;
+/// What a disconnect leaves: the object facing nothing.
+pub(super) struct Disconnected;
+/// What an unbind leaves: no driver.
+pub(super) struct Released;
 
 /// The objects of one family a container lists, in listing order: the read the library ships
 /// for a create, whose object has no number before it (object-mutations design D2).

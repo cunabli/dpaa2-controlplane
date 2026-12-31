@@ -1,0 +1,45 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+{
+  "kind": "dpsw",
+  "schema_version": 1,
+  "family": "dpsw",
+  "id": "dpsw.0",
+  "container": "dprc.1",
+  "label": "sw1",
+  "plugged": false,
+  "driver": null,
+  "num_ifs": 2,
+  "max_vlans": 16,
+  "max_fdbs": 2,
+  "max_fdb_entries": 1024,
+  "fdb_aging_time": 300,
+  "max_fdb_mc_groups": 32,
+  "component_type": "c_vlan",
+  "flooding_cfg": "per_fdb",
+  "broadcast_cfg": "per_fdb",
+  "mem_size": null,
+  "options": [],
+  "interfaces": [
+    {
+      "interface": "dpsw.0.0",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "taildrop": null,
+      "max_frame_length": null,
+      "counters": []
+    },
+    {
+      "interface": "dpsw.0.1",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "taildrop": null,
+      "max_frame_length": null,
+      "counters": []
+    }
+  ]
+}

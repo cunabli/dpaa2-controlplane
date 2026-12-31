@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error[E0401]: refused-before-firmware: the backend refused it by its own check: dpsw.0 cannot be destroyed because it is bound to driver fsl_dpaa2_switch
+  act: destroy dpsw.0
+standing:
+  id: dpsw.0
+  listed: yes

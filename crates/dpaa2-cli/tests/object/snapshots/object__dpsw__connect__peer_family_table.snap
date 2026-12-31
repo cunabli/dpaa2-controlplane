@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error: invalid value 'dpsw.1' for '<PEER>': dpsw.1 is a dpsw; a switch interface connects to a dpni or to a dpmac
+
+For more information, try '--help'.

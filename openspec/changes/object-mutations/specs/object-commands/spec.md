@@ -32,7 +32,11 @@ endpoint: `object dpni connect` SHALL take a `dpmac` or another `dpni` as
 its second endpoint and SHALL refuse any other as a usage error. `object
 dpni connect` SHALL first plug each network interface of the edge that is
 not plugged, in the container that holds it, unless `--plug false` is
-given; `--plug false` SHALL NOT unplug. A pairing the library refuses
+given; `--plug false` SHALL NOT unplug. `object dpsw connect` SHALL take
+a switch interface and a `dpni` or a `dpmac`, SHALL plug an unplugged
+network interface the same way, and SHALL NOT plug the switch. An
+interface the switch does not have SHALL be refused before any command is
+sent. A pairing the library refuses
 SHALL be refused with its error code before any command is sent.
 
 #### Scenario: A network interface is connected to a port
@@ -54,6 +58,12 @@ SHALL be refused with its error code before any command is sent.
 #### Scenario: A switch interface is connected to a port
 - **WHEN** the operator runs `object dpsw connect dpsw.0.2 dpni.5`
 - **THEN** the report of `dpsw.0` shows interface 2 connected to `dpni.5`
+
+#### Scenario: An interface the switch does not have is refused
+- **WHEN** the operator runs `object dpsw connect dpsw.0.4 dpni.5` and
+  `dpsw.0` has four interfaces
+- **THEN** the tool refuses with the interface's error code, exits 3, and
+  sends no command to the board
 
 #### Scenario: The pairing the firmware cannot undo is refused
 - **WHEN** the operator asks to connect a dpni to a demux uplink
@@ -117,6 +127,10 @@ object dprc bind <identity> --driver kernel|vfio` and `unbind <identity>`
 SHALL do the same for a container; `--driver` SHALL have no default.
 `dpaa2ctl object dpsw unbind <identity>` SHALL release whatever driver
 holds the switch.
+
+#### Scenario: A switch is taken from its driver
+- **WHEN** the operator runs `object dpsw unbind dpsw.0`
+- **THEN** the report of `dpsw.0` shows no driver, as read from the kernel
 
 #### Scenario: A container is handed to VFIO
 - **WHEN** the operator runs `object dprc bind dprc.2 --driver vfio`

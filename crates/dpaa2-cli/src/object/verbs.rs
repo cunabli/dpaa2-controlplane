@@ -12,7 +12,7 @@ use std::path::Path;
 use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::DprcId;
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_tools::orchestration::mutation;
 
@@ -265,6 +265,41 @@ pub(crate) fn ranged<T>(
             let slots = [("value", number.to_string()), ("high", high.to_string())];
             help::invalid(path, Some(option), "range", &slots)
         })
+    }
+}
+
+/// The parser of what a network interface or a switch interface connects to, a `dpmac.N` or a
+/// `dpni.N`, for the `connect` at catalogue path `path`, which holds why a peer is refused; clap
+/// reports its refusal as a usage error.
+pub(crate) fn peer(path: &'static str) -> impl Fn(&str) -> Result<Identity, String> + Clone {
+    move |text: &str| {
+        let identity = Identity::parse(text)?;
+        let own = identity.object.family();
+        if identity.interface.is_some() {
+            if matches!(own, Family::Dpsw | Family::Dpdmux) {
+                let slots = [("value", text.to_owned()), ("family", own.to_string())];
+                return Err(help::invalid(path, None, "interface", &slots));
+            }
+            let slots = [("family", own.to_string())];
+            return Err(help::invalid("object", None, "no_interfaces", &slots));
+        }
+        if !matches!(own, Family::Dpmac | Family::Dpni) {
+            let slots = [
+                ("object", identity.object.to_string()),
+                ("own", own.to_string()),
+            ];
+            return Err(help::invalid(path, None, "family", &slots));
+        }
+        Ok(identity)
+    }
+}
+
+/// The library peer `identity` names; the peer parser takes only a dpmac or a dpni.
+pub(crate) fn peer_of(identity: Identity) -> mutation::Peer {
+    let ordinal = identity.object.ordinal();
+    match identity.object.family() {
+        Family::Dpmac => mutation::Peer::Port(DpmacId::new(ordinal)),
+        _ => mutation::Peer::Interface(DpniId::new(ordinal)),
     }
 }
 

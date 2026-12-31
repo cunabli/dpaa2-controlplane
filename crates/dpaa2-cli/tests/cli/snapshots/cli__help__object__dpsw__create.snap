@@ -1,0 +1,124 @@
+---
+source: crates/dpaa2-cli/tests/cli/help.rs
+expression: text
+---
+Create a switch and show it as the board reports it
+
+The switch is created unplugged. Connect its interfaces, then plug it
+with object dprc assign; the kernel driver takes a plugged switch.
+
+Usage: dpaa2ctl object dpsw create [OPTIONS] --label <LABEL> --num-ifs <NUM_IFS>
+
+Options:
+      --config <CONFIG>
+          Read the intent from this file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --label <LABEL>
+          The label the new switch carries
+
+      --container <CONTAINER>
+          The container to hold it, written dprc.N; root if omitted
+
+      --root <ROOT>
+          Act within this root container
+          
+          [default: dprc.1]
+
+      --backend <BACKEND>
+          Choose how commands reach the Management Complex
+          
+          With auto, each family takes the backend this build of the tool
+          assigns to it: the Management Complex portal or restool. With
+          restool, every family goes through restool and the portal is
+          never opened. mc backend shows the backend each family takes.
+          
+          [default: auto]
+          [possible values: auto, restool]
+
+      --num-ifs <NUM_IFS>
+          The number of interfaces of the switch, 1 to 255
+
+      --format <FORMAT>
+          Choose the form of the output
+          
+          Table prints text for a person to read. Json prints one JSON
+          document for a program to read.
+          
+          [default: table]
+          [possible values: table, json]
+
+      --options <LIST>
+          The options of the switch, as a comma-separated list
+          
+          Each option is written as the show report prints it. None when omitted.
+          
+            flooding_dis           0x1    Flooding is disabled
+            multicast_dis          0x4    Multicast is disabled
+            flooding_metering_dis  0x20   Flooding is not metered
+            metering_en            0x40   Metering is enabled
+            bp_per_if              0x80   One buffer pool per interface
+            lag_dis                0x100  Link aggregation is disabled
+
+      --color <COLOR>
+          Choose when to color the output
+          
+          With auto, output is colored only on a terminal that declares
+          color support. Always colors even into a pipe or a file. Never
+          does not color.
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+      --max-vlans <MAX_VLANS>
+          The number of VLANs the switch can hold, up to 65535
+          
+          16 when omitted.
+
+      --max-fdbs <MAX_FDBS>
+          The number of forwarding tables, from --num-ifs up to 255
+          
+          The same as --num-ifs when omitted.
+
+  -v, --verbose...
+          Print more diagnostics on stderr; repeat for more
+          
+          Once prints progress, twice adds debugging detail, and three
+          times adds each exchange with the Management Complex.
+
+      --max-fdb-entries <MAX_FDB_ENTRIES>
+          The number of forwarding entries, up to 65535
+          
+          1024 when omitted.
+
+  -q, --quiet
+          Print only errors on stderr
+
+      --explain <CODE>
+          Explain an error code, such as E0001, and exit
+          
+          Give it without a command; it needs no board.
+
+      --fdb-aging-time <FDB_AGING_TIME>
+          The seconds a learned address is kept, up to 65535
+          
+          300 when omitted.
+
+      --max-fdb-mc-groups <MAX_FDB_MC_GROUPS>
+          The number of multicast groups, up to 65535
+          
+          32 when omitted.
+
+      --trace <FILE>
+          Write each exchange with the Management Complex to FILE
+
+      --component-type <COMPONENT_TYPE>
+          The VLAN component type, c-vlan or s-vlan
+          
+          c-vlan when omitted.
+          
+          [possible values: c-vlan, s-vlan]
+
+  -h, --help
+          Print help (see a summary with '-h')

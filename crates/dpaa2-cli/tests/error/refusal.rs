@@ -665,8 +665,8 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "reading dprtc attributes is not supported yet",
             "'crypto': the tool cannot create a dpseci yet, and building the rest would leave it \
              out.",
-            "the plan wires switch interfaces 4, 5, but the switch was created with 4 and that \
-             count cannot change.",
+            "the switch was created with 4 interfaces, numbered from 0, and that count cannot \
+             change; asked for: 4, 5",
             "option num_rx_tcs cannot be set when a network interface is created.",
             "demux interface 0 would connect to dpni.3, but interface 0 takes only a dpmac and the \
              others only a dpni.",

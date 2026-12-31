@@ -6,10 +6,9 @@
 //! (object-mutations design D5).
 
 use dpaa2_api::contract::{ActVerb, Acting};
-use dpaa2_api::core::error::Error;
 use dpaa2_api::families::dpseci::{DpseciCfg, Refusal};
 
-use crate::orchestration::mutation::command::{child, held_for};
+use crate::orchestration::mutation::command::{child, held_for, ranged};
 use crate::orchestration::mutation::lifecycle::lifecycle;
 
 lifecycle! {
@@ -21,40 +20,6 @@ lifecycle! {
             let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
             Acting::new(mc).destroy_dpseci(child(Some(holder)), object)
         };
-}
-
-/// `ranged!(Name: Type, low, high, refusal)` mints a number of one create field that takes only
-/// the library's range `low..=high`, refused with the library's own `refusal`.
-macro_rules! ranged {
-    ($(#[$attribute:meta])* $name:ident: $type:ty, $low:expr, $high:expr, $refusal:expr;) => {
-        $(#[$attribute])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub struct $name($type);
-
-        impl $name {
-            /// The highest number the library takes; the bound tests pin that it fits.
-            #[allow(clippy::cast_possible_truncation, reason = "a library bound fits a create number")]
-            pub const HI: u16 = $high as u16;
-
-            /// The number `number` names.
-            ///
-            /// # Errors
-            /// Refuses a number outside the library's range.
-            pub fn new(number: u16) -> Result<Self, Error> {
-                <$type>::try_from(number)
-                    .ok()
-                    .filter(|value| ($low..=$high).contains(value))
-                    .map(Self)
-                    .ok_or_else(|| $refusal.into())
-            }
-
-            /// The number in the library's type.
-            #[must_use]
-            pub const fn get(self) -> $type {
-                self.0
-            }
-        }
-    };
 }
 
 ranged! {

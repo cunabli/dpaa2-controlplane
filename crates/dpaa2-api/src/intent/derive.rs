@@ -993,7 +993,7 @@ fn mac_table_node(intent: &Intent, tenant: &TenantName, f: &Fabric) -> Provenanc
     let ni = i64::try_from(hw_fabric_attach_points(intent, f).len()).unwrap_or(0);
     let v = match f.mac_table_size {
         Some(b) => i64::from(b) * ni,
-        None => 1024,
+        None => i64::from(crate::families::dpsw::DEFAULT_MAX_FDB_ENTRIES),
     };
     let dpsw_key = BTreeSet::from([ProvenanceKey::new(tenant.clone(), "dpsw", f.name.clone())]);
     let (rule, anchor) = match f.mac_table_size {

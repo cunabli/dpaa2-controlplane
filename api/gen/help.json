@@ -266,7 +266,7 @@
         }
     },
     "object dpsw": {
-        "short": "Read the switches of the board"
+        "short": "Read and change the switches of the board"
     },
     "object dpsw list": {
         "short": "List the switches a container holds",
@@ -529,15 +529,68 @@
             }
         }
     },
-    "object dpbp create": {
-        "short": "Create a buffer pool and show it as the board reports it",
+    "object dpsw create": {
+        "short": "Create a switch and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new buffer pool carries"
+                "short": "The label the new switch carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "num-ifs": {
+                "short": "The number of interfaces of the switch, 1 to 255",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "options": {
+                "short": "The options of the switch, as a comma-separated list",
+                "long": "Each option is written as the show report prints it. None when omitted.\n\n  flooding_dis           0x1    Flooding is disabled\n  multicast_dis          0x4    Multicast is disabled\n  flooding_metering_dis  0x20   Flooding is not metered\n  metering_en            0x40   Metering is enabled\n  bp_per_if              0x80   One buffer pool per interface\n  lag_dis                0x100  Link aggregation is disabled"
+            },
+            "max-vlans": {
+                "short": "The number of VLANs the switch can hold, up to 65535",
+                "long": "16 when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "max-fdbs": {
+                "short": "The number of forwarding tables, from --num-ifs up to 255",
+                "long": "The same as --num-ifs when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "max-fdb-entries": {
+                "short": "The number of forwarding entries, up to 65535",
+                "long": "1024 when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "fdb-aging-time": {
+                "short": "The seconds a learned address is kept, up to 65535",
+                "long": "300 when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "max-fdb-mc-groups": {
+                "short": "The number of multicast groups, up to 65535",
+                "long": "32 when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "component-type": {
+                "short": "The VLAN component type, c-vlan or s-vlan",
+                "long": "c-vlan when omitted."
             }
+        },
+        "long": "The switch is created unplugged. Connect its interfaces, then plug it\nwith object dprc assign; the kernel driver takes a plugged switch.",
+        "invalid": {
+            "tables": "--max-fdbs says {tables} and --num-ifs says {interfaces}; give one forwarding table per interface or more"
         }
     },
     "object dpcon destroy": {
@@ -559,11 +612,11 @@
             }
         }
     },
-    "object dpmcp create": {
-        "short": "Create a command portal and show it as the board reports it",
+    "object dpbp create": {
+        "short": "Create a buffer pool and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new command portal carries"
+                "short": "The label the new buffer pool carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
@@ -586,6 +639,36 @@
             },
             "label": {
                 "short": "The label the crypto interface carries"
+            }
+        }
+    },
+    "object dpmcp create": {
+        "short": "Create a command portal and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new command portal carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            }
+        }
+    },
+    "object dpsw destroy": {
+        "short": "Destroy a switch and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The switch to destroy, written dpsw.N"
+            }
+        }
+    },
+    "object dpsw config": {
+        "short": "Set the label of a switch",
+        "options": {
+            "object": {
+                "short": "The switch to change, written dpsw.N"
+            },
+            "label": {
+                "short": "The label the switch carries"
             }
         }
     },
@@ -853,6 +936,51 @@
         "options": {
             "object": {
                 "short": "The network interface to unbind, written dpni.N"
+            }
+        }
+    },
+    "object dpsw connect": {
+        "short": "Connect a switch interface to a network interface or a port",
+        "long": "A network interface that is not plugged is plugged first, where it\nis held. The switch itself is not plugged.",
+        "invalid": {
+            "family": "{object} is a {own}; a switch interface connects to a dpni or to a dpmac",
+            "interface": "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
+        },
+        "options": {
+            "interface": {
+                "short": "The switch interface to connect, written dpsw.N.I",
+                "invalid": {
+                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
+                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
+                }
+            },
+            "peer": {
+                "short": "What to connect it to, written dpni.N or dpmac.N"
+            },
+            "plug": {
+                "short": "Whether to plug the interfaces before connecting them",
+                "long": "True when omitted."
+            }
+        }
+    },
+    "object dpsw disconnect": {
+        "short": "Break the connection a switch interface holds",
+        "options": {
+            "interface": {
+                "short": "The switch interface to disconnect, written dpsw.N.I",
+                "invalid": {
+                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
+                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
+                }
+            }
+        }
+    },
+    "object dpsw unbind": {
+        "short": "Take a switch from the driver that holds it",
+        "long": "A switch bound to a driver cannot be destroyed; unbind it first.",
+        "options": {
+            "object": {
+                "short": "The switch to unbind, written dpsw.N"
             }
         }
     },

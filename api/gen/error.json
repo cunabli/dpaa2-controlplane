@@ -333,9 +333,9 @@
     "E0142": {
         "code": "E0142",
         "name": "switch-port-out-of-range",
-        "summary": "A fabric wires a member to a switch port beyond the switch's interface count.",
-        "detail": "the plan wires switch interfaces {offending}, but the switch was created with {num_ifs} and that count cannot change.",
-        "explanation": "The plan wires a fabric member to a switch interface at or beyond the\nswitch's interface count.\n\nA switch's interface count is fixed when it is created and cannot\nchange afterwards, so an interface beyond it does not exist.\n\nThe plan for that switch is refused before any step; nothing is sent\nfor it."
+        "summary": "A switch interface beyond the switch's interface count was named.",
+        "detail": "the switch was created with {num_ifs} interfaces, numbered from 0, and that count cannot change; asked for: {offending}",
+        "explanation": "A plan or a command names a switch interface at or beyond the\nswitch's interface count.\n\nA switch's interface count is fixed when it is created and cannot\nchange afterwards, so an interface beyond it does not exist.\n\nThe plan or the command is refused before any step; nothing is sent\nfor that switch."
     },
     "E0143": {
         "code": "E0143",

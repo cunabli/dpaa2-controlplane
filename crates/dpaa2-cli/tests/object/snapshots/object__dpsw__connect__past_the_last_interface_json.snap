@@ -1,0 +1,73 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0142",
+      "name": "switch-port-out-of-range",
+      "detail": "the switch was created with 2 interfaces, numbered from 0, and that count cannot change; asked for: 2",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "connect",
+        "object": {
+          "tenant": null,
+          "family": "dpsw",
+          "label": null,
+          "interface": null,
+          "id": "dpsw.0"
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "standing": {
+    "broadcast_cfg": "per_fdb",
+    "component_type": "c_vlan",
+    "container": "dprc.1",
+    "driver": null,
+    "family": "dpsw",
+    "fdb_aging_time": 300,
+    "flooding_cfg": "per_fdb",
+    "id": "dpsw.0",
+    "interfaces": [
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpsw.0.0",
+        "link": null,
+        "max_frame_length": null,
+        "taildrop": null
+      },
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpsw.0.1",
+        "link": null,
+        "max_frame_length": null,
+        "taildrop": null
+      }
+    ],
+    "kind": "dpsw",
+    "label": "sw0",
+    "max_fdb_entries": 1024,
+    "max_fdb_mc_groups": 32,
+    "max_fdbs": 2,
+    "max_vlans": 16,
+    "mem_size": null,
+    "num_ifs": 2,
+    "options": [],
+    "plugged": false,
+    "schema_version": 1
+  }
+}

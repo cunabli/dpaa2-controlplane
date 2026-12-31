@@ -31,14 +31,16 @@ fn leaves() -> Vec<String> {
 }
 
 /// One sample value per argument name, given when a command line needs that argument.
-const SAMPLES: [(&str, &str); 7] = [
+const SAMPLES: [(&str, &str); 9] = [
     ("label", "spare"),
     ("num_queues", "1"),
+    ("num_ifs", "2"),
     ("tx_priorities", "1"),
     ("to", "dprc.2"),
     ("from", "dprc.2"),
     ("driver", "kernel"),
     ("peer", "dpmac.1"),
+    ("interface", "dpsw.1.0"),
 ];
 
 /// The words `leaf` takes after its path so the command line parses: each argument clap names

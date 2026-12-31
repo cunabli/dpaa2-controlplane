@@ -369,7 +369,7 @@ mod tests {
 
     use dpaa2_api::core::error::{ERROR_VARIANTS, Error};
     use dpaa2_api::core::family::Family;
-    use dpaa2_api::core::model::{DpniId, DprcId, MacAddr, ObjectRef};
+    use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
     use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
     use dpaa2_api::families::dpni::Unrepresentable;
     use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
@@ -527,8 +527,8 @@ mod tests {
                     offending: [4, 5].into(),
                 }),
                 Some(
-                    "the plan wires switch interfaces 4, 5, but the switch was created with 4 \
-                     and that count cannot change.",
+                    "the switch was created with 4 interfaces, numbered from 0, and that count \
+                     cannot change; asked for: 4, 5",
                 ),
             ),
             (
@@ -602,7 +602,7 @@ mod tests {
             ),
             (
                 Error::ConnectionNotTaken {
-                    object: ObjectRef::new(Family::Dpni, 3),
+                    object: Endpoint::new(ObjectRef::new(Family::Dpni, 3), None),
                     asked: ObjectRef::new(Family::Dpmac, 8),
                 },
                 Some(
@@ -612,7 +612,7 @@ mod tests {
             ),
             (
                 Error::StillConnected {
-                    object: ObjectRef::new(Family::Dpni, 3),
+                    object: Endpoint::new(ObjectRef::new(Family::Dpni, 3), None),
                     peer: ObjectRef::new(Family::Dpmac, 8),
                 },
                 Some("dpni.3 is still connected to dpmac.8 after the disconnect"),

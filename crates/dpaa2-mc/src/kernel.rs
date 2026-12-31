@@ -232,6 +232,13 @@ impl KernelControl for SysfsKernel {
             None => Ok(()),
         }
     }
+
+    fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error> {
+        self.bus
+            .bound_driver(&object.to_string())
+            .map(|d| d.map(RawDriver::from))
+            .map_err(Error::Io)
+    }
 }
 
 /// Writes the `vfio-fsl-mc` override once the child's device node is on the bus. The kernel

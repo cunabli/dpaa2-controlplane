@@ -675,7 +675,7 @@ pub trait McControl {
     /// error.
     fn observe_dpsw(&self, container: DprcId, dpsw: ObjectRef) -> Result<DpswDetail, Error>;
 
-    /// Creates one dpsw in `container` (`None` ⇒ the shim root), stamped `label` and plugged,
+    /// Creates one dpsw in `container` (`None` ⇒ the shim root), stamped `label` and unplugged,
     /// rendering the typed [`DpswCfg`] verbatim — the compiled block the plan carries, never
     /// re-derived; the dpsw-typestate task 4.1 render must emit exactly what
     /// [`crate::plan::dpsw::cfg_from_attributes`] built (dpsw-typestate design D6). The create

@@ -10,8 +10,13 @@ use clap::ColorChoice;
 use dpaa2_api::families::dpio::{ChannelMode, Priorities};
 use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
 use dpaa2_api::families::dpseci::DpseciOpt;
+use dpaa2_api::families::dpsw::{
+    ComponentType, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_ENTRIES, DEFAULT_MAX_FDB_MC_GROUPS,
+    DEFAULT_MAX_VLANS, DpswOpt,
+};
 use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
-use dpaa2_mc::restool::{dpni_opt_bit, dpseci_opt_bit};
+use dpaa2_mc::restool::{dpni_opt_bit, dpseci_opt_bit, dpsw_opt_bit};
+use dpaa2_tools::orchestration::mutation::families::dpsw::{InterfaceCount, SwitchCreate};
 use serde_json::Value;
 
 /// The root command, built and rendered at a fixed width without color.
@@ -528,12 +533,13 @@ struct Plain;
 }
 
 // The table in the help of each `create --options` lists each word the parser takes, in its
-// order, with the bit the word sets (object-mutations task 2.1; object-mutations task 3.2).
+// order, with the bit the word sets (object-mutations task 2.1; object-mutations task 3.2;
+// object-mutations task 3.3).
 #[test]
 fn each_option_table_names_each_accepted_word_and_its_bit() {
     let escapes = [RawEscape::PfdrInPeb, RawEscape::HasReplication];
     assert_eq!(escapes.len(), RAW_ESCAPE_VARIANTS.len());
-    let tables: [(&str, Vec<u32>); 2] = [
+    let tables: [(&str, Vec<u32>); 3] = [
         (
             "object dpni create",
             DpniOpt::MC_VOCABULARY
@@ -547,6 +553,14 @@ fn each_option_table_names_each_accepted_word_and_its_bit() {
             DpseciOpt::MC_VOCABULARY
                 .into_iter()
                 .map(dpseci_opt_bit)
+                .collect(),
+        ),
+        (
+            "object dpsw create",
+            DpswOpt::MC_VOCABULARY
+                .into_iter()
+                .filter(|flag| *flag != DpswOpt::CtrlIfDis)
+                .map(dpsw_opt_bit)
                 .collect(),
         ),
     ];
@@ -585,10 +599,10 @@ fn each_option_table_names_each_accepted_word_and_its_bit() {
     }
 }
 
-// The help of a pool create names the library's own range and defaults
-// (object-mutations task 3.1).
+// The help of a pool create and of a switch create names the library's own range and defaults
+// (object-mutations task 3.1; object-mutations task 3.3).
 #[test]
-fn the_pool_create_help_names_the_library_range_and_defaults() {
+fn the_pool_and_switch_create_help_names_the_library_ranges_and_defaults() {
     let catalogue = catalogue();
     let option = |family: &str, name: &str| {
         catalogue[format!("object {family} create")]["options"][name].clone()
@@ -621,6 +635,38 @@ fn the_pool_create_help_names_the_library_range_and_defaults() {
         &option("dpio", "channel-mode"),
         "local-channel".to_owned()
     ));
+    for (name, default) in [
+        ("max-vlans", DEFAULT_MAX_VLANS),
+        ("max-fdb-entries", DEFAULT_MAX_FDB_ENTRIES),
+        ("fdb-aging-time", DEFAULT_FDB_AGING_TIME),
+        ("max-fdb-mc-groups", DEFAULT_MAX_FDB_MC_GROUPS),
+    ] {
+        assert!(starts(&option("dpsw", name), default.to_string()), "{name}");
+    }
+    let switch = SwitchCreate {
+        num_ifs: InterfaceCount::new(1).unwrap(),
+        options: BTreeSet::new(),
+        max_vlans: None,
+        max_fdbs: None,
+        max_fdb_entries: None,
+        fdb_aging_time: None,
+        max_fdb_mc_groups: None,
+        component_type: None,
+    };
+    let switch = switch.configuration().unwrap();
+    assert_eq!(switch.component_type(), ComponentType::CVlan);
+    assert!(starts(
+        &option("dpsw", "component-type"),
+        "c-vlan".to_owned()
+    ));
+    let short = option("dpsw", "num-ifs")["short"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        short.ends_with(&format!("1 to {}", InterfaceCount::HI)),
+        "{short}"
+    );
 }
 
 /// Every `invalid` sentence of the catalogue, of commands and of options.

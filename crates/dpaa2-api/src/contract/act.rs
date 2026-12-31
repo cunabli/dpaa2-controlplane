@@ -307,6 +307,7 @@ macro_rules! verbs {
                 read iommu_group(container: DprcId) -> Option<u32>;
                 act unbind_current(object: &ObjectRef) -> ()
                     => on(ActVerb::Unbind, *object, None);
+                read driver_of(object: &ObjectRef) -> Option<RawDriver>;
             }
         }
     };

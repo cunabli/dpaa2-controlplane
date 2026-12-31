@@ -56,7 +56,7 @@ for name, family in _families {
 
 // The families that share one wording for create, destroy and config, each with the article
 // its one object takes.
-_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a"}
+_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a", dpsw: "a"}
 
 for name, article in _articles {
 	let one = _families[name].one
@@ -309,21 +309,27 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 	short: "Destroy an interface and say whether it is still listed"
 	options: object: short: "The network interface to destroy, written dpni.N"
 }
+// Why a peer written as an interface is refused, for every connect.
+_peer_interface: "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
+
+// Whether a connect plugs first, for every connect.
+_plug: {
+	short: "Whether to plug the interfaces before connecting them"
+	long:  "True when omitted."
+}
+
 "object dpni connect": {
 	short: "Connect a network interface to a port or another interface"
 	long:  "An interface that is not plugged is plugged first, where it is held."
 	// Why a peer is refused.
 	invalid: {
 		family:    "{object} is a {own}; a network interface connects to a dpmac or to another dpni"
-		interface: "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
+		interface: _peer_interface
 	}
 	options: {
 		object: short: "The network interface to connect, written dpni.N"
 		peer: short:   "What to connect it to, written dpmac.N or dpni.N"
-		plug: {
-			short: "Whether to plug the interfaces before connecting them"
-			long:  "True when omitted."
-		}
+		plug: _plug
 	}
 }
 "object dpni disconnect": {
@@ -356,4 +362,101 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 "object dpni unbind": {
 	short: "Take a network interface from the kernel driver"
 	options: object: short: "The network interface to unbind, written dpni.N"
+}
+
+// Why a switch interface is refused.
+_switch_interface: {
+	family: "{object} is a {own}; write a switch interface as dpsw.N.I"
+	index:  "{value} names no interface; write a switch interface as dpsw.N.I"
+}
+
+// Why a switch create number is refused; 0 is in range.
+_from_zero: "{value} is outside 0 to {high}"
+
+"object dpsw create": {
+	long: """
+		The switch is created unplugged. Connect its interfaces, then plug it
+		with object dprc assign; the kernel driver takes a plugged switch.
+		"""
+	invalid: tables: "--max-fdbs says {tables} and --num-ifs says {interfaces}; give one forwarding table per interface or more"
+	options: {
+		"num-ifs": {
+			short: "The number of interfaces of the switch, 1 to 255"
+			invalid: range: "{value} is outside 1 to {high}"
+		}
+		options: {
+			short: "The options of the switch, as a comma-separated list"
+			long: """
+				Each option is written as the show report prints it. None when omitted.
+
+				  flooding_dis           0x1    Flooding is disabled
+				  multicast_dis          0x4    Multicast is disabled
+				  flooding_metering_dis  0x20   Flooding is not metered
+				  metering_en            0x40   Metering is enabled
+				  bp_per_if              0x80   One buffer pool per interface
+				  lag_dis                0x100  Link aggregation is disabled
+				"""
+		}
+		"max-vlans": {
+			short: "The number of VLANs the switch can hold, up to 65535"
+			long:  "16 when omitted."
+			invalid: range: _from_zero
+		}
+		"max-fdbs": {
+			short: "The number of forwarding tables, from --num-ifs up to 255"
+			long:  "The same as --num-ifs when omitted."
+			invalid: range: _from_zero
+		}
+		"max-fdb-entries": {
+			short: "The number of forwarding entries, up to 65535"
+			long:  "1024 when omitted."
+			invalid: range: _from_zero
+		}
+		"fdb-aging-time": {
+			short: "The seconds a learned address is kept, up to 65535"
+			long:  "300 when omitted."
+			invalid: range: _from_zero
+		}
+		"max-fdb-mc-groups": {
+			short: "The number of multicast groups, up to 65535"
+			long:  "32 when omitted."
+			invalid: range: _from_zero
+		}
+		"component-type": {
+			short: "The VLAN component type, c-vlan or s-vlan"
+			long:  "c-vlan when omitted."
+		}
+	}
+}
+"object dpsw connect": {
+	short: "Connect a switch interface to a network interface or a port"
+	long: """
+		A network interface that is not plugged is plugged first, where it
+		is held. The switch itself is not plugged.
+		"""
+	// Why a peer is refused.
+	invalid: {
+		family:    "{object} is a {own}; a switch interface connects to a dpni or to a dpmac"
+		interface: _peer_interface
+	}
+	options: {
+		interface: {
+			short:   "The switch interface to connect, written dpsw.N.I"
+			invalid: _switch_interface
+		}
+		peer: short: "What to connect it to, written dpni.N or dpmac.N"
+		plug: _plug
+	}
+}
+"object dpsw disconnect": {
+	short: "Break the connection a switch interface holds"
+	options: interface: {
+		short:   "The switch interface to disconnect, written dpsw.N.I"
+		invalid: _switch_interface
+	}
+}
+"object dpsw unbind": {
+	short: "Take a switch from the driver that holds it"
+	long:  "A switch bound to a driver cannot be destroyed; unbind it first."
+	options: object: short: "The switch to unbind, written dpsw.N"
 }

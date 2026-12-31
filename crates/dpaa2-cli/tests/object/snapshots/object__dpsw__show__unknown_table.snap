@@ -6,6 +6,7 @@ id: dpsw.7
 container: dprc.1
 label: -
 plugged: yes
+driver: -
 num_ifs: unknown
 max_vlans: unknown
 max_fdbs: unknown

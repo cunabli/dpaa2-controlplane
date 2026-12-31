@@ -179,8 +179,9 @@ _#PoolObject: {
 	}
 }
 
-// One switch as the board reports it; null where restool printed no line. An interface's
-// endpoint is null when it has none or when its face cannot be judged.
+// One switch as the board reports it; null where restool printed no line. driver is null when
+// no driver holds the switch. An interface's endpoint is null when it has none or when its face
+// cannot be judged.
 #DpswObject: {
 	kind:              "dpsw"
 	schema_version:    1
@@ -189,6 +190,7 @@ _#PoolObject: {
 	container:         #Dprc
 	label:             string | null
 	plugged:           bool
+	driver:            string | null
 	num_ifs:           int & >=0 | null
 	max_vlans:         int & >=0 | null
 	max_fdbs:          int & >=0 | null

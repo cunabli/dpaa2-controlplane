@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
     Actuated, Applied, CreateShape, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpswDetail,
-    DpswIfFace, McControl, McFirmwareVersion, Primitive, Probe, Readback, WireControl, WireRead,
+    DpswIfDetail, DpswIfFace, McControl, McFirmwareVersion, Primitive, Probe, Readback,
+    WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -20,7 +21,7 @@ use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, LinkState};
 use dpaa2_api::families::dprc;
 use dpaa2_api::families::dpseci::DpseciCfg;
-use dpaa2_api::families::dpsw::DpswCfg;
+use dpaa2_api::families::dpsw::{CounterReadout, DpswCfg};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_trace::{Attempt, Capture, CaptureSource};
@@ -511,8 +512,33 @@ impl<
         self.owner(Family::Dpseci).destroy_dpseci(container, dpseci)
     }
 
+    // On restool, dpsw's one `info` spawn answers whole, interfaces included, whatever dprc
+    // rides. On the portal, the attributes come from the portal and each interface's far end
+    // and link from the dprc facts on dprc's backend, with nothing else read of the interface
+    // (portal-carried-surface design D4).
     fn observe_dpsw(&self, container: DprcId, dpsw: ObjectRef) -> Result<DpswDetail, Error> {
-        self.owner(Family::Dpsw).observe_dpsw(container, dpsw)
+        if !self.on_portal(Family::Dpsw) {
+            return self.restool.observe_dpsw(container, dpsw);
+        }
+        let mut detail = self.portal.observe_dpsw(container, dpsw)?;
+        let facts = Probe::DprcFacts {
+            object: dpsw,
+            interfaces: detail.num_ifs.map_or(0, |n| u32::from(n.get())),
+        };
+        let Readback::DprcFacts { ports, .. } = self.read(&facts)? else {
+            return Err(Error::Backend("a read answered another probe".to_owned()));
+        };
+        for (k, port) in ports {
+            let iface = DpswIfDetail {
+                face: port.face,
+                link: port.link,
+                taildrop: None,
+                max_frame_length: None,
+                counters: CounterReadout::new(Vec::new()),
+            };
+            detail.ifaces.insert(k, iface);
+        }
+        Ok(detail)
     }
 
     fn create_dpsw_in(
@@ -521,8 +547,7 @@ impl<
         cfg: &DpswCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        // Create and label, no plug: `connect_switch_port` plugs
-        // (portal-carried-surface design D4).
+        // Create and label, no plug (portal-carried-surface design D4).
         if !self.on_portal(Family::Dpsw) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpsw_in(container, cfg, label);
         }
@@ -1285,6 +1310,64 @@ mod tests {
                 ("portal", Some(Family::Dpdmux)),
             ]
         );
+    }
+
+    // With dpsw on the portal and dprc on restool, the attributes ride the portal and each
+    // interface's face and link the dprc facts on restool (portal-carried-surface design D4).
+    #[test]
+    fn a_flipped_dpsw_observes_its_interfaces_from_the_dprc_facts() {
+        let cfg = dpaa2_api::plan::dpsw::cfg_from_attributes(&Attributes::Dpsw {
+            num_ifs: 2,
+            max_fdbs: 2,
+            max_fdb_entries: 1024,
+            per_fdb_flooding: true,
+            per_fdb_broadcast: true,
+            ctrl_if: true,
+        })
+        .unwrap();
+        let portal = dpaa2_api::contract::fake::FakeBackend::new();
+        let dpsw = portal
+            .create_dpsw_in(None, &cfg, &ConstructName::from("x"))
+            .unwrap();
+        let restool = Tag("restool", Log::default(), RefCell::default());
+        let projection = [(Family::Dpsw, Backend::Portal)];
+        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
+        let detail = mc.observe_dpsw(DprcId::ROOT, dpsw).unwrap();
+        let faces: Vec<_> = detail.ifaces.values().map(|iface| &iface.face).collect();
+        let peer = |k| DpswIfFace::Connected(ObjectRef::new(Family::Dpni, k));
+        assert_eq!(faces, [&peer(0), &peer(1)]);
+        assert!(detail.ifaces.values().all(|iface| iface.taildrop.is_none()));
+        assert_eq!(
+            mc.restool.1.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [("restool", Some(Family::Dprc))]
+        );
+    }
+
+    // With dpsw on restool and dprc on the portal, restool's own read answers whole: no
+    // interface detail is replaced by the dprc facts (portal-carried-surface design D4).
+    #[test]
+    fn a_dpsw_on_restool_keeps_its_own_interface_detail_with_dprc_on_the_portal() {
+        let cfg = dpaa2_api::plan::dpsw::cfg_from_attributes(&Attributes::Dpsw {
+            num_ifs: 2,
+            max_fdbs: 2,
+            max_fdb_entries: 1024,
+            per_fdb_flooding: true,
+            per_fdb_broadcast: true,
+            ctrl_if: true,
+        })
+        .unwrap();
+        let restool = dpaa2_api::contract::fake::FakeBackend::new();
+        let dpsw = restool
+            .create_dpsw_in(None, &cfg, &ConstructName::from("x"))
+            .unwrap();
+        let mut own = restool.observe_dpsw(DprcId::ROOT, dpsw).unwrap();
+        own.ifaces.get_mut(&0).unwrap().max_frame_length = Some(1536);
+        let restool = restool.with_dpsw_detail(dpsw, own.clone());
+        let portal = Tag("portal", Log::default(), RefCell::default());
+        let projection = [(Family::Dprc, Backend::Portal)];
+        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
+        assert_eq!(mc.observe_dpsw(DprcId::ROOT, dpsw).unwrap(), own);
+        assert!(mc.portal().1.borrow().is_empty());
     }
 
     // A wire read reaches the backend its family rides, and no other.

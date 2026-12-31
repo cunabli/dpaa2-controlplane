@@ -308,6 +308,9 @@ impl KernelControl for Shared {
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
         self.0.unbind_current(object)
     }
+    fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error> {
+        self.0.driver_of(object)
+    }
 }
 
 impl WireRead for Shared {

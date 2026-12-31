@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error: invalid value 'dpsw.0' for '<INTERFACE>': dpsw.0 names no interface; write a switch interface as dpsw.N.I
+
+For more information, try '--help'.

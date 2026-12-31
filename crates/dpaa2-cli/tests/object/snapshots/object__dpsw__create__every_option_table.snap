@@ -1,0 +1,27 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stdout
+---
+id: dpsw.0
+container: dprc.1
+label: sw0
+plugged: no
+driver: -
+num_ifs: 4
+max_vlans: 8
+max_fdbs: 6
+max_fdb_entries: 2048
+fdb_aging_time: 100
+max_fdb_mc_groups: 16
+component_type: s_vlan
+flooding_cfg: per_fdb
+broadcast_cfg: per_fdb
+mem_size: unknown
+options: flooding_dis,lag_dis
+interfaces: 4
+  INTERFACE  ENDPOINT  LINK     TAILDROP  TAILDROP_THRESHOLD  TAILDROP_UNITS  MAX_FRAME_LENGTH
+  dpsw.0.0   -         unknown  unknown   unknown             unknown         unknown
+  dpsw.0.1   -         unknown  unknown   unknown             unknown         unknown
+  dpsw.0.2   -         unknown  unknown   unknown             unknown         unknown
+  dpsw.0.3   -         unknown  unknown   unknown             unknown         unknown
+counters: none

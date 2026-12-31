@@ -120,6 +120,19 @@ ranged! {
     MaxFdbMcGroups, 0, 65535, "max_fdb_mc_groups"
 }
 
+// Create-block fields the intent does not carry; the dpsw planner fills them with the
+// family create defaults (`dpsw.qnt` `BINDABLE_CFG`). They enter the census signature, so
+// a board switch created outside these defaults reads as drift (dpsw-typestate design D6).
+
+/// The family create default of `max_vlans`.
+pub const DEFAULT_MAX_VLANS: u16 = 16;
+/// The family create default of `fdb_aging_time`, in seconds.
+pub const DEFAULT_FDB_AGING_TIME: u16 = 300;
+/// The family create default of `max_fdb_mc_groups`.
+pub const DEFAULT_MAX_FDB_MC_GROUPS: u16 = 32;
+/// The family default of `max_fdb_entries` when a fabric declares no MAC table size.
+pub const DEFAULT_MAX_FDB_ENTRIES: u16 = 1024;
+
 // ---- the option vocabulary and the enumerated create fields (`dpsw.qnt` `type DpswOpt` /
 //      `ComponentType` / `FloodingCfg` / `BroadcastCfg`) ----
 

@@ -10,8 +10,7 @@ use dpaa2_api::contract::{
     ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{BindProbe, DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
+use dpaa2_api::core::model::{BindProbe, DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::mac_read_back_observed;
 use dpaa2_api::families::dpni::DpniCfg;
@@ -19,11 +18,12 @@ use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
 use crate::orchestration::mutation::command::{
-    Created, Destroyed, held_for, listed_label, nothing_asked, placement, released,
+    Connected, Created, Destroyed, Disconnected, Labelled, Plug, Released, child, held_for,
+    interface_object, listed_label, nothing_asked, peer_object, plug, released,
 };
 use crate::orchestration::mutation::{
-    Accepted, Bind, Config, Connect, Create, CreateOperands, Destroy, Disconnect, Finding, Settled,
-    Shown, Unbind,
+    Accepted, Bind, Config, Connect, Create, CreateOperands, Destroy, Disconnect, Finding, Peer,
+    Settled, Shown, Unbind,
 };
 
 /// The network interface family, `dpni`.
@@ -33,17 +33,6 @@ pub struct NetworkInterfaces;
 pub struct DestroyOperands {
     /// The interface to destroy.
     pub interface: DpniId,
-}
-
-/// What a network interface can be connected to from its own verb.
-///
-/// A switch or demux port is not a peer here: a bare demux name is the uplink the firmware
-/// cannot undo (ADR-0009).
-pub enum Peer {
-    /// A port, `dpmac.N`.
-    Port(DpmacId),
-    /// Another network interface, `dpni.N`.
-    Interface(DpniId),
 }
 
 /// What a network interface connect acts with.
@@ -84,54 +73,16 @@ pub struct UnbindOperands {
     pub interface: DpniId,
 }
 
-fn peer_object(peer: &Peer) -> ObjectRef {
-    match peer {
-        Peer::Port(port) => ObjectRef::new(Family::Dpmac, port.into_inner()),
-        Peer::Interface(interface) => interface_object(*interface),
-    }
-}
-
-fn interface_object(interface: DpniId) -> ObjectRef {
-    ObjectRef::new(Family::Dpni, interface.into_inner())
-}
-
-/// The child container the operands name; `None` when the placement is the root.
-fn child(operands: &CreateOperands<DpniCfg>) -> Option<DprcId> {
-    operands
-        .container
-        .filter(|container| *container != DprcId::ROOT)
-}
-
-/// What a plug leaves: the interface's row plugged.
-struct Plugged;
-/// What a connect leaves: the interface connected to the peer.
-struct Connected;
-/// What a disconnect leaves: the interface connected to nothing.
-struct Disconnected;
-/// What a label set leaves: the label on the interface's row.
-struct Labelled;
 /// What a MAC set leaves: the MAC the interface reads.
 struct Addressed;
 /// What a bind leaves: the kernel driver bound.
 struct Bound;
-/// What an unbind leaves: no driver.
-struct Released;
-
-/// How the plug of one interface of an edge was settled before the connect.
-enum Plug {
-    /// Plugged by this connect, and the board shows it.
-    Shown(Shown<Plugged>),
-    /// Read plugged already; no plug was sent.
-    AlreadyPlugged,
-    /// The operands asked for no plug.
-    NotAsked,
-}
 
 impl Create for NetworkInterfaces {
     type Operands = CreateOperands<DpniCfg>;
 
     fn container(operands: &CreateOperands<DpniCfg>) -> Option<DprcId> {
-        child(operands)
+        child(operands.container)
     }
 
     // A root interface lands labelled and unplugged; a child's lands labelled and plugged in
@@ -141,7 +92,7 @@ impl Create for NetworkInterfaces {
         _kernel: &K,
         operands: &CreateOperands<DpniCfg>,
     ) -> Result<(ObjectRef, Settled), ActError> {
-        let placement = child(operands);
+        let placement = child(operands.container);
         let configuration = DpniCfg {
             root_container: placement.is_none(),
             ..operands.configuration.clone()
@@ -174,22 +125,6 @@ impl Destroy for NetworkInterfaces {
     }
 }
 
-/// Plugs `interface` where it is held when `asked` and its row reads unplugged.
-fn plug<M: McControl + ?Sized>(mc: &M, interface: DpniId, asked: bool) -> Result<Plug, ActError> {
-    if !asked {
-        return Ok(Plug::NotAsked);
-    }
-    let object = interface_object(interface);
-    let (holder, row) = held_for(ActVerb::Assign, mc, object)?;
-    if row.plugged {
-        return Ok(Plug::AlreadyPlugged);
-    }
-    Acting::new(mc).dprc_assign(holder, object, None, Some(true))?;
-    Accepted::<Plugged>::new(ActVerb::Assign, object)
-        .check(placement(mc, object, None, Some(true)))
-        .map(Plug::Shown)
-}
-
 /// Whether `interface` reads connected to `asked`, or to nothing when `asked` is `None`.
 fn connection<M: McControl + ?Sized>(
     mc: &M,
@@ -197,7 +132,7 @@ fn connection<M: McControl + ?Sized>(
     asked: Option<ObjectRef>,
 ) -> Result<Finding, Error> {
     let read = mc.dprc_get_connection(interface)?;
-    let object = interface_object(interface);
+    let object = Endpoint::new(interface_object(interface), None);
     Ok(match (asked, read) {
         (None, None) => Finding::Shows,
         (None, Some(peer)) => Finding::Differs(Error::StillConnected { object, peer }),
@@ -386,7 +321,8 @@ impl Unbind for NetworkInterfaces {
 mod tests {
     use dpaa2_api::contract::fake::FakeBackend;
     use dpaa2_api::contract::{ActObject, AttemptedAct};
-    use dpaa2_api::core::model::LinkType;
+    use dpaa2_api::core::family::Family;
+    use dpaa2_api::core::model::{DpmacId, LinkType};
     use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
     use dpaa2_api::families::dpni::{DpniObservation, NumTcs};
     use dpaa2_api::families::dprc;

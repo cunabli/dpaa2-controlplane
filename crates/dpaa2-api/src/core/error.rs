@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 use crate::core::family::Family;
-use crate::core::model::{DpniId, DprcId, MacAddr, ObjectRef};
+use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::pool_lifecycle::{RawDriver, RawLabel};
 use crate::families::{dpio, dpni, dpseci, dpsw, pool_lifecycle};
@@ -212,8 +212,8 @@ pub enum Error {
     /// An object does not read connected to the peer after a connect the board accepted.
     #[error("{object} is not connected to {asked} after the board accepted the connect")]
     ConnectionNotTaken {
-        /// The object connected.
-        object: ObjectRef,
+        /// The object connected, or the interface of a switch.
+        object: Endpoint,
         /// The peer asked for.
         asked: ObjectRef,
     },
@@ -221,8 +221,8 @@ pub enum Error {
     /// An object still reads a peer after a disconnect the board accepted.
     #[error("{object} still reads the peer {peer} after its disconnect was accepted")]
     StillConnected {
-        /// The object disconnected.
-        object: ObjectRef,
+        /// The object disconnected, or the interface of a switch.
+        object: Endpoint,
         /// The peer it still reads.
         peer: ObjectRef,
     },

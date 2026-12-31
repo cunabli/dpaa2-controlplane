@@ -560,7 +560,8 @@ pub(crate) fn read_dpseci_over_portal(
 /// `FLOODING_METERING_DIS` 0x20 :60, `METERING_EN` 0x40 :63, `BP_PER_IF` 0x80 :72,
 /// `LAG_DIS` 0x100 :68). Adapter policy stays in the southbound (ADR-0018); the
 /// wildcard-free match forces a new [`DpswOpt`] variant to state its bit before it compiles.
-const fn dpsw_opt_bit(opt: DpswOpt) -> u32 {
+#[must_use]
+pub const fn dpsw_opt_bit(opt: DpswOpt) -> u32 {
     match opt {
         DpswOpt::FloodingDis => 0x1,
         DpswOpt::MulticastDis => 0x4,
@@ -968,7 +969,7 @@ fn absorb_dpsw_attr(detail: &mut DpswDetail, line: &str) {
 /// dpsw-typestate design D6). Non-indented lines are top-level attributes; a `interface N:` header opens a
 /// tab-indented per-interface block that runs until the next non-indented line. Every absent
 /// line is an honest unknown, never a defaulted value (DPSW-I7).
-fn assemble_dpsw_detail(raw: &parse::RawDpswInfo) -> DpswDetail {
+pub(crate) fn assemble_dpsw_detail(raw: &parse::RawDpswInfo) -> DpswDetail {
     let mut detail = DpswDetail {
         num_ifs: None,
         max_vlans: None,
@@ -5028,10 +5029,37 @@ mod tests {
         }
         assert_eq!(detail, whole);
         let other = Probe::DprcFacts {
-            object: ObjectRef::new(Family::Dpsw, 0),
+            object: ObjectRef::new(Family::Dpni, 0),
             interfaces: 1,
         };
         assert!(matches!(mc.read(&other), Err(Error::NotCarried { .. })));
+    }
+
+    // A switch's dprc facts project the faces and links of its one `dpsw info` spawn
+    // (portal-carried-surface design D4).
+    #[test]
+    fn the_dpsw_facts_answer_its_interface_faces() {
+        use dpaa2_api::contract::{PortFace, Probe, Readback, WireRead};
+        let capture = v_dpsw_4_capture();
+        let runner = ScriptedRunner::canned(&[("dpsw info dpsw.0", capture.as_str())]);
+        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let facts = Probe::DprcFacts {
+            object: ObjectRef::new(Family::Dpsw, 0),
+            interfaces: 2,
+        };
+        let Ok(Readback::DprcFacts { plugged, ports }) = mc.read(&facts) else {
+            panic!("facts");
+        };
+        assert_eq!(plugged, None);
+        let uplink = PortFace {
+            face: DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 5)),
+            link: Some(IfLinkState::Down),
+        };
+        let free = PortFace {
+            face: DpswIfFace::Disconnected,
+            link: Some(IfLinkState::NotApplicable),
+        };
+        assert_eq!(ports, BTreeMap::from([(0, uplink), (1, free)]));
     }
 
     // ---- DPMAC-I7: a deviating counter row set keeps its rows (dpmac.qnt readoutKeepsRows) ----

@@ -5,7 +5,10 @@ dispatch, a family table macro, typed reports with table and JSON forms,
 and coded errors (nested-cli design D3, D4, D7). This change extends that
 machinery in the frontend. In the library it adds one thing: the
 mutation, which runs a verb's acts between two reads of the board and
-judges the result (D1, D2, D5). No backend gains an operation.
+judges the result (D1, D2, D5). No backend gains an act. Two reads are
+added so that an act can be checked: the kernel port reads the driver of
+any object, and the backend dispatch fills a switch's interfaces from a
+read the backends already carry (D2).
 
 The library operations the mutating verbs call exist on three seams:
 
@@ -36,8 +39,9 @@ input documents), R17 (table from both seams), R27 (traits and one table).
 
 **Non-Goals:**
 
-- Adding any operation to the backends or their ports. The library gains
-  the mutation over the operations the ports already carry.
+- Adding any act to the backends or their ports. The library gains the
+  mutation over the acts the ports already carry, and the two reads its
+  checks need (D2).
 - Consent gates, confirmation, dry-run or rollback for plumbing verbs.
 - Coordination with the reconciler: the plumbing does not mark, protect or
   adopt what it creates.
@@ -138,6 +142,12 @@ on the backend's word and reported as unknown. The model states the
 check, and the library's types force it: a verb answers only with the
 proof a check gives.
 
+A check needs a read. A switch's connect and disconnect are checked on
+the switch's own interface, so the backend dispatch fills the interfaces
+of a switch on every backend, as it does for a demux. An unbind is
+checked on the driver the kernel shows for the object, which the kernel
+port reads for any object.
+
 ### D3. Arguments
 
 - `create`: no positional; `--container <dprc>` (default root), `--label`,
@@ -160,7 +170,12 @@ proof a check gives.
   taking the interface, and so does a primary MAC set before it; once
   connected and bound, the MAC follows the port's when the port has one.
   The command is issued at the root the tool operates through
-  (`--root`), as the library does today.
+  (`--root`), as the library does today. `dpsw connect` takes a switch
+  interface first and a `dpni` or a `dpmac` second, and plugs an
+  unplugged network interface the same way, with the same `--plug`. It
+  never plugs the switch: a switch is plugged last, once its interfaces
+  are connected, with `dprc assign`. An interface the switch does not
+  have is refused before any act.
 - `disconnect <endpoint>`: one endpoint names the connection.
 - `dprc assign <object> [--to <dprc>] [--plugged <bool>]` with at least
   one of the two options, and `dprc unassign <object> --from <dprc>`: the
@@ -265,8 +280,8 @@ Additive: no existing command changes. Rollback is reverting the change.
   end. The wire-primitive port disconnects by any endpoint, an interface
   included, so `disconnect` exists for `dpni`, `dpsw` and `dpdmux`.
 - The read of a network interface's connection gives the peer object
-  without its interface, and one backend reads a network interface wired
-  to a switch or demux interface as disconnected. The report of the
+  without its interface, and both backends read a network interface
+  wired to a switch or demux interface as disconnected. The report of the
   switch or demux shows that edge, so the interface endpoint comes first
   (D3).
 - Plugged: the library sets it for an object of any family through the
@@ -278,5 +293,9 @@ Additive: no existing command changes. Rollback is reverting the change.
   `dpbp` and `dpmcp` take none; `dpio` and `dpcon` take the defaults
   the engine grows pools with, and their reports show the priority count
   and the channel mode as unknown, because no backend reads them back.
+  A `dpsw` has no library default in its configuration type; its create
+  requires the interface count and takes the values the engine creates a
+  switch with for the rest. The flooding and broadcast domains are always
+  per forwarding table, the one shape the library accepts.
   The other families' defaults are read
   from their configuration types by the task that adds the family.

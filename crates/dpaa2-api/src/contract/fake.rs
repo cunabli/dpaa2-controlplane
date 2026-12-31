@@ -72,8 +72,8 @@ fn dpseci_detail_of(cfg: &DpseciCfg) -> DpseciDetail {
 
 /// The read-back detail a freshly-created dpsw reads back (dpsw-typestate task 3.3): every
 /// observable-signature line present verbatim and the named options decoded, so the census
-/// judges the created object's true signature on the next pass. The per-interface faces are
-/// empty — connection faces are not part of the census signature.
+/// judges the created object's true signature on the next pass. Each of its `num_ifs`
+/// interfaces reads disconnected, as a board's new switch does.
 fn dpsw_detail_of(cfg: &DpswCfg) -> DpswDetail {
     DpswDetail {
         num_ifs: NumIfs::new(cfg.num_ifs()).ok(),
@@ -91,7 +91,20 @@ fn dpsw_detail_of(cfg: &DpswCfg) -> DpswDetail {
                 .iter()
                 .fold(ObservedOpts::empty(), |opts, &flag| opts.with_named(flag)),
         ),
-        ifaces: BTreeMap::new(),
+        ifaces: (0..u32::from(cfg.num_ifs()))
+            .map(|interface| (interface, switch_interface(DpswIfFace::Disconnected)))
+            .collect(),
+    }
+}
+
+/// One switch interface facing `face`, with nothing else read.
+fn switch_interface(face: DpswIfFace) -> DpswIfDetail {
+    DpswIfDetail {
+        face,
+        link: None,
+        taildrop: None,
+        max_frame_length: None,
+        counters: crate::families::dpsw::CounterReadout::new(Vec::new()),
     }
 }
 
@@ -130,6 +143,12 @@ enum Undone {
     ContainerBind,
     /// A container unbind, VFIO or generic, that leaves the container's driver.
     ContainerUnbind,
+    /// An interface connect, [`McControl::connect_switch_port`], that records no edge.
+    InterfaceConnect,
+    /// A wire [`Primitive::Disconnect`] of an interface that leaves the edge.
+    InterfaceDisconnect,
+    /// A [`KernelControl::unbind_current`] that leaves the object's driver.
+    ObjectUnbind,
 }
 
 struct FakeState {
@@ -206,6 +225,9 @@ struct FakeState {
     /// `vfio_bind` and `dprc_kernel_bind`, cleared by `vfio_unbind` and `unbind_current`
     /// (object-mutations design D2).
     bound: HashMap<DprcId, RawDriver>,
+    /// The driver bound to an object, read by [`KernelControl::driver_of`]: seeded by
+    /// [`FakeBackend::with_bound_object`], cleared by `unbind_current`.
+    drivers: HashMap<ObjectRef, RawDriver>,
     /// The `driver_override` of a child dprc, read by [`KernelControl::driver_override`]: set by
     /// `vfio_set_override` and `dprc_kernel_bind`, cleared by `vfio_unbind`
     /// (object-mutations design D2).
@@ -286,6 +308,7 @@ impl FakeBackend {
                 endpoints: HashMap::new(),
                 wires: Vec::new(),
                 bound: HashMap::new(),
+                drivers: HashMap::new(),
                 overrides: HashMap::new(),
                 audit: Vec::new(),
                 readback_drift: false,
@@ -550,6 +573,36 @@ impl FakeBackend {
         self
     }
 
+    /// Makes every interface connect, [`McControl::connect_switch_port`], accepted without
+    /// recording the edge.
+    #[must_use]
+    pub fn with_interface_connect_that_does_not_take(self) -> Self {
+        self.state
+            .borrow_mut()
+            .undone
+            .insert(Undone::InterfaceConnect);
+        self
+    }
+
+    /// Makes every wire [`Primitive::Disconnect`] of an interface accepted without dropping the
+    /// edge.
+    #[must_use]
+    pub fn with_interface_disconnect_that_does_not_take(self) -> Self {
+        self.state
+            .borrow_mut()
+            .undone
+            .insert(Undone::InterfaceDisconnect);
+        self
+    }
+
+    /// Makes every [`KernelControl::unbind_current`] accepted without leaving the object's
+    /// driver.
+    #[must_use]
+    pub fn with_object_unbind_that_leaves_the_driver(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::ObjectUnbind);
+        self
+    }
+
     /// Seeds the MC-global free counter for `family` (plan-rollback design D11): the second
     /// ledger a pool-family create debits, beside the census. EMPTY by default, so an unseeded
     /// family models no global budget and creates unlimited as today; a seeded `free` refuses
@@ -602,6 +655,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_bound_dprc(self, id: DprcId, driver: RawDriver) -> Self {
         self.state.borrow_mut().bound.insert(id, driver);
+        self
+    }
+
+    /// Seeds `object` as bound to `driver`: [`KernelControl::driver_of`] reads it and
+    /// [`McControl::destroy_dpsw`] refuses it until its unbind.
+    #[must_use]
+    pub fn with_bound_object(self, object: ObjectRef, driver: RawDriver) -> Self {
+        self.state.borrow_mut().drivers.insert(object, driver);
         self
     }
 
@@ -1483,24 +1544,29 @@ impl McControl for FakeBackend {
         let mut st = self.state.borrow_mut();
         st.audit
             .push(format!("connect_switch_port:{dpsw}.{ifx}->{peer}"));
+        if st.undone.contains(&Undone::InterfaceConnect) {
+            return Ok(());
+        }
         if let Some(detail) = st.dpsw_details.get_mut(&dpsw) {
-            detail.ifaces.insert(
-                ifx,
-                DpswIfDetail {
-                    face: DpswIfFace::Connected(peer),
-                    link: None,
-                    taildrop: None,
-                    max_frame_length: None,
-                    counters: crate::families::dpsw::CounterReadout::new(Vec::new()),
-                },
-            );
+            detail
+                .ifaces
+                .insert(ifx, switch_interface(DpswIfFace::Connected(peer)));
         }
         Ok(())
     }
 
     // Removes the object from the pool rows and detail map, auditing like the dpseci destroy (dpsw-typestate task 3.3).
+    // A bound switch is refused as the portal refuses it.
     fn destroy_dpsw(&self, _container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        if let Some(driver) = st.drivers.get(dpsw) {
+            return Err(Error::RestoolGuard {
+                detail: format!(
+                    "{dpsw} cannot be destroyed because it is bound to driver {}",
+                    driver.as_str()
+                ),
+            });
+        }
         st.audit.push(format!("destroy:{dpsw}"));
         st.pool_objects.retain(|(_, o)| &o.object != dpsw);
         st.dpsw_details.remove(dpsw);
@@ -1795,6 +1861,15 @@ impl FakeBackend {
                 Ok(Applied::Done)
             }
             Primitive::Disconnect { ancestor, endpoint } => {
+                if endpoint.object().family() == Family::Dpsw
+                    && self
+                        .state
+                        .borrow()
+                        .undone
+                        .contains(&Undone::InterfaceDisconnect)
+                {
+                    return Ok(Applied::Done);
+                }
                 let ends = {
                     let mut state = self.state.borrow_mut();
                     match state
@@ -1822,7 +1897,9 @@ impl FakeBackend {
                         continue;
                     };
                     if let Some(detail) = state.dpsw_details.get_mut(&end.object()) {
-                        detail.ifaces.remove(&interface);
+                        detail
+                            .ifaces
+                            .insert(interface, switch_interface(DpswIfFace::Disconnected));
                     }
                     if let Some(detail) = state.dpdmux_details.get_mut(&end.object()) {
                         detail.ifaces.remove(&interface);
@@ -2024,7 +2101,19 @@ impl KernelControl for FakeBackend {
         if object.family() == Family::Dprc && !st.undone.contains(&Undone::ContainerUnbind) {
             st.bound.remove(&DprcId::new(object.ordinal()));
         }
+        if !st.undone.contains(&Undone::ObjectUnbind) {
+            st.drivers.remove(object);
+        }
         Ok(())
+    }
+
+    // A container reads its bound driver, the same device read as the real adapter's; any
+    // other object the driver seated on it.
+    fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error> {
+        match object.family() {
+            Family::Dprc => self.bound_driver(DprcId::new(object.ordinal())),
+            _ => Ok(self.state.borrow().drivers.get(object).cloned()),
+        }
     }
 }
 
@@ -2459,6 +2548,48 @@ mod tests {
         )
         .expect("disconnect");
         assert_eq!(backend.dprc_get_connection(dpni_id).expect("read"), None);
+    }
+
+    // object-mutations task 3.3: a switch interface a wire edge held reads disconnected again.
+    #[test]
+    fn wire_disconnect_of_a_switch_interface_reads_it_disconnected() {
+        let backend = FakeBackend::new();
+        let configuration =
+            crate::plan::dpsw::cfg_from_attributes(&crate::intent::compiled::Attributes::Dpsw {
+                num_ifs: 2,
+                max_fdbs: 2,
+                max_fdb_entries: 1024,
+                per_fdb_flooding: true,
+                per_fdb_broadcast: true,
+                ctrl_if: true,
+            })
+            .expect("a bindable block");
+        let dpsw = backend
+            .create_dpsw_in(None, &configuration, &ConstructName::from("sw0"))
+            .expect("create");
+        let switch_port = Endpoint::new(dpsw, Some(1));
+        let peer = Endpoint::new(ObjectRef::new(Family::Dpmac, 7), None);
+        let face = |backend: &FakeBackend| {
+            backend
+                .observe_dpsw(DprcId::ROOT, dpsw)
+                .expect("detail")
+                .ifaces[&1]
+                .face
+                .clone()
+        };
+        let connect = Primitive::Connect {
+            ancestor: DprcId::ROOT,
+            a: switch_port,
+            b: peer,
+        };
+        take(&backend, &connect).expect("connect");
+        assert_eq!(face(&backend), DpswIfFace::Connected(peer.object()));
+        let disconnect = Primitive::Disconnect {
+            ancestor: DprcId::ROOT,
+            endpoint: switch_port,
+        };
+        take(&backend, &disconnect).expect("disconnect");
+        assert_eq!(face(&backend), DpswIfFace::Disconnected);
     }
 
     // object-mutations task 1.2: the read-back after an assign shows the new holder.

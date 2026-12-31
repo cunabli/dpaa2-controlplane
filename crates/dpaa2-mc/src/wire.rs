@@ -14,11 +14,12 @@ use dpaa2_api::contract::{
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpdcei::Engine;
+use dpaa2_api::families::dpsw::IfLinkState;
 
 use crate::restool::{
-    DPDMUX_COUNTERS, RestoolMc, SYNC_ARGV, assemble_dpdmux_detail, assign_argv,
-    classify_if_counters, connect_argv, created_ref, destroy_argv, disconnect_argv, set_label_argv,
-    set_locked_argv, set_mac_argv, unassign_argv,
+    DPDMUX_COUNTERS, RestoolMc, SYNC_ARGV, assemble_dpdmux_detail, assemble_dpsw_detail,
+    assign_argv, classify_if_counters, connect_argv, created_ref, destroy_argv, disconnect_argv,
+    set_label_argv, set_locked_argv, set_mac_argv, unassign_argv,
 };
 use crate::runner::Runner;
 
@@ -256,6 +257,24 @@ impl<R: Runner> RestoolMc<R> {
     }
 }
 
+/// The far end of each of the first `interfaces` interfaces, from the face and link `port`
+/// reads for an index; an index it lacks is unobservable.
+fn port_faces<'a>(
+    interfaces: u32,
+    port: impl Fn(u32) -> Option<(&'a DpswIfFace, Option<IfLinkState>)>,
+) -> BTreeMap<u32, PortFace> {
+    (0..interfaces)
+        .map(|k| {
+            let read = port(k);
+            let face = PortFace {
+                face: read.map_or(DpswIfFace::Unobservable, |(face, _)| face.clone()),
+                link: read.and_then(|(_, link)| link),
+            };
+            (k, face)
+        })
+        .collect()
+}
+
 /// restool has no standalone dprc read for an endpoint's far end: `dpdmux info` is the one
 /// verb that reads a dpdmux's ports, so each probe projects its half of that one spawn, and the
 /// halves recompose restool's own assembly field for field (portal-carried-surface design D4).
@@ -273,6 +292,16 @@ impl<R: Runner> WireRead for RestoolMc<R> {
                     ..dpdmux(object)?
                 })
             }
+            // A switch's facts project its own `dpsw info` spawn; it prints no plugged bit.
+            Probe::DprcFacts { object, interfaces } if object.family() == Family::Dpsw => {
+                let detail = assemble_dpsw_detail(&self.observe_dpsw_info(object)?);
+                Readback::DprcFacts {
+                    plugged: None,
+                    ports: port_faces(*interfaces, |k| {
+                        detail.ifaces.get(&k).map(|p| (&p.face, p.link))
+                    }),
+                }
+            }
             Probe::DprcFacts { object, .. } if object.family() != Family::Dpdmux => {
                 return Err(Error::NotCarried {
                     method: "wire read dprc facts",
@@ -282,16 +311,9 @@ impl<R: Runner> WireRead for RestoolMc<R> {
                 let detail = dpdmux(object)?;
                 Readback::DprcFacts {
                     plugged: detail.plugged,
-                    ports: (0..*interfaces)
-                        .map(|k| {
-                            let port = detail.ifaces.get(&k);
-                            let face = PortFace {
-                                face: port.map_or(DpswIfFace::Unobservable, |p| p.face.clone()),
-                                link: port.and_then(|p| p.link),
-                            };
-                            (k, face)
-                        })
-                        .collect(),
+                    ports: port_faces(*interfaces, |k| {
+                        detail.ifaces.get(&k).map(|p| (&p.face, p.link))
+                    }),
                 }
             }
             Probe::DpdmuxPorts {

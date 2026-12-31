@@ -6,6 +6,7 @@ id: dpsw.3
 container: dprc.1
 label: -
 plugged: yes
+driver: -
 num_ifs: 2
 max_vlans: 16
 max_fdbs: 8

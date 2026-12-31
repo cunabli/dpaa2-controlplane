@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
 use dpaa2_api::families::dpni::{DeadOptionRefusal, ObservationDiff};
@@ -66,6 +66,7 @@ displayed!(
     DprcId,
     MacAddr,
     ObjectRef,
+    Endpoint,
     Class,
     Family,
     i64,

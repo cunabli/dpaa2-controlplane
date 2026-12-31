@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpsw.rs
+expression: stderr
+---
+error: invalid value 'dpni.1.0' for '<INTERFACE>': dpni.1 is a dpni; write a switch interface as dpsw.N.I
+
+For more information, try '--help'.
