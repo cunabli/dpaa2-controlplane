@@ -8,6 +8,7 @@ use std::{fs, process};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
+use dpaa2_api::families::dpdmux::IllegalEdge;
 use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
 use dpaa2_api::families::dpni::{ObservationDiff, Unrepresentable};
 use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
@@ -530,10 +531,10 @@ fn wrapped_samples() -> Vec<RunSample> {
         offending: [4, 5].into(),
     };
     let dead = Unrepresentable::NumRxTcs.refuse();
-    let edge = MuxRefusal::IllegalEdge {
-        ifx: 0,
+    let edge = MuxRefusal::IllegalEdge(IllegalEdge {
+        interface: 0,
         peer: ObjectRef::new(Family::Dpni, 3),
-    };
+    });
     let uplink = MuxRefusal::UplinkHeld {
         observed: ObjectRef::new(Family::Dpmac, 5),
     };
@@ -670,8 +671,8 @@ fn a_run_refusal_reads_its_catalogue_sentence() {
             "option num_rx_tcs cannot be set when a network interface is created.",
             "demux interface 0 would connect to dpni.3, but interface 0 takes only a dpmac and the \
              others only a dpni.",
-            "the demux uplink is connected to dpmac.5, not the dpmac the intent names, and an \
-             uplink cannot be disconnected",
+            "the demux uplink is connected to dpmac.5, not the dpmac the intent names, and the \
+             tool does not move a connected uplink",
             "the kernel dpio seats hold 8, at their ceiling of 8, so one more cannot be created",
             "the intent needs 2 dpbp, but live consumers hold 3, and the tool removes only free \
              ones",

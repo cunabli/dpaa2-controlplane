@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process;
 
 use clap::ColorChoice;
+use dpaa2_api::families::dpdmux::Method;
 use dpaa2_api::families::dpio::{ChannelMode, Priorities};
 use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
 use dpaa2_api::families::dpseci::DpseciOpt;
@@ -16,6 +17,9 @@ use dpaa2_api::families::dpsw::{
 };
 use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
 use dpaa2_mc::restool::{dpni_opt_bit, dpseci_opt_bit, dpsw_opt_bit};
+use dpaa2_tools::orchestration::mutation::families::dpdmux::{
+    DemuxCreate, DownlinkCount, MaxDmatEntries, MaxMcGroups,
+};
 use dpaa2_tools::orchestration::mutation::families::dpsw::{InterfaceCount, SwitchCreate};
 use serde_json::Value;
 
@@ -142,9 +146,13 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
 
 /// A name on this list may differ between commands only in its accepted words or its number
 /// range, each with the reason.
-const OWN_VALUES_PER_FAMILY: [(&str, &str); 2] = [
+const OWN_VALUES_PER_FAMILY: [(&str, &str); 3] = [
     ("options", "each family's own option words"),
     ("num-queues", "each family's own range"),
+    (
+        "num-ifs",
+        "a demux counts downlinks 1 to 65535, a switch interfaces 1 to 255",
+    ),
 ];
 
 /// Each option name used for two kinds of value, and each command option carrying a global
@@ -599,10 +607,10 @@ fn each_option_table_names_each_accepted_word_and_its_bit() {
     }
 }
 
-// The help of a pool create and of a switch create names the library's own range and defaults
-// (object-mutations task 3.1; object-mutations task 3.3).
+// The help of a pool create, a switch create and a demux create names the library's own range
+// and defaults (object-mutations task 3.1; object-mutations task 3.3; object-mutations task 3.4).
 #[test]
-fn the_pool_and_switch_create_help_names_the_library_ranges_and_defaults() {
+fn the_pool_switch_and_demux_create_help_names_the_library_ranges_and_defaults() {
     let catalogue = catalogue();
     let option = |family: &str, name: &str| {
         catalogue[format!("object {family} create")]["options"][name].clone()
@@ -667,6 +675,32 @@ fn the_pool_and_switch_create_help_names_the_library_ranges_and_defaults() {
         short.ends_with(&format!("1 to {}", InterfaceCount::HI)),
         "{short}"
     );
+    let demux = DemuxCreate {
+        method: Method::Mac,
+        num_ifs: DownlinkCount::new(1).unwrap(),
+        default_if: None,
+        max_dmat_entries: None,
+        max_mc_groups: None,
+    };
+    let demux = demux.configuration().unwrap();
+    for (name, default) in [
+        ("default-if", demux.default_if),
+        ("max-dmat-entries", demux.max_dmat_entries.into()),
+        ("max-mc-groups", demux.max_mc_groups.into()),
+    ] {
+        assert!(
+            starts(&option("dpdmux", name), default.to_string()),
+            "{name}"
+        );
+    }
+    for (name, high) in [
+        ("num-ifs", DownlinkCount::HI),
+        ("max-dmat-entries", MaxDmatEntries::HI),
+        ("max-mc-groups", MaxMcGroups::HI),
+    ] {
+        let short = option("dpdmux", name)["short"].as_str().unwrap().to_owned();
+        assert!(short.ends_with(&format!("1 to {high}")), "{short}");
+    }
 }
 
 /// Every `invalid` sentence of the catalogue, of commands and of options.

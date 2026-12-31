@@ -1,0 +1,78 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0423",
+      "name": "connection-not-set",
+      "detail": "dpdmux.0.0 is not connected to dpmac.7; the board accepted the connect and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "connect",
+        "object": {
+          "tenant": null,
+          "family": "dpdmux",
+          "label": null,
+          "interface": null,
+          "id": "dpdmux.0"
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.1",
+    "custom_key_size": null,
+    "default_if": 0,
+    "driver": null,
+    "family": "dpdmux",
+    "id": "dpdmux.0",
+    "interfaces": [
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpdmux.0.0",
+        "link": null,
+        "max_frame_length": null
+      },
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpdmux.0.1",
+        "link": null,
+        "max_frame_length": null
+      },
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpdmux.0.2",
+        "link": null,
+        "max_frame_length": null
+      }
+    ],
+    "kind": "dpdmux",
+    "label": "mux0",
+    "manip": null,
+    "max_dmat_entries": 64,
+    "max_mc_groups": 32,
+    "max_vlan_ids": null,
+    "mem_size": null,
+    "method": "mac",
+    "num_ifs": 2,
+    "options": null,
+    "plugged": false,
+    "schema_version": 1
+  }
+}

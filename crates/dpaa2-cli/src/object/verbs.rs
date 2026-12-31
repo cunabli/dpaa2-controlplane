@@ -199,8 +199,10 @@ pub(crate) use lifecycle_verbs;
 /// `interface_verbs!(Library: "connect path", "disconnect path")`, written in a family's module,
 /// declares the arguments of `connect` and `disconnect`, and the family's `connect`,
 /// `disconnect` and `unbind` onto the library family `Library`; each path is the catalogue path
-/// that holds why its verb's arguments are refused. The module's `FAMILY`, `Objects` and
-/// `ObjectArguments` are the family, its verbs and its one object (object-mutations task 3.3.1).
+/// that holds why its verb's arguments are refused. A pair the library family does not admit is
+/// refused as a usage error with the connect path's reason `pair`. The module's `FAMILY`,
+/// `Objects` and `ObjectArguments` are the family, its verbs and its one object (object-mutations
+/// task 3.3.1; object-mutations task 3.4).
 macro_rules! interface_verbs {
     ($library:ty: $connect:literal, $disconnect:literal) => {
         // The arguments of `connect`: the interface, the interface or port it connects to, and
@@ -218,21 +220,42 @@ macro_rules! interface_verbs {
             plug: Option<bool>,
         }
 
+        impl $crate::object::verbs::CrossChecked for ConnectArguments {
+            fn check(&self) -> Result<(), String> {
+                <$library as dpaa2_tools::orchestration::mutation::InterfaceFamily>::admits(
+                    self.interface.index,
+                    self.peer.object,
+                )
+                .map_err(|_| {
+                    let interface = dpaa2_api::core::model::ObjectRef::new(
+                        FAMILY,
+                        self.interface.ordinal,
+                    );
+                    let slots = [
+                        ("interface", format!("{interface}.{}", self.interface.index)),
+                        ("peer", self.peer.to_string()),
+                    ];
+                    $crate::help::invalid($connect, None, "pair", &slots)
+                })
+            }
+        }
+
         impl $crate::object::verbs::Connect for Objects {
-            type Arguments = ConnectArguments;
+            type Arguments = $crate::object::verbs::Checked<ConnectArguments>;
             type Library = $library;
 
             fn operands(
-                arguments: &ConnectArguments,
+                arguments: &$crate::object::verbs::Checked<ConnectArguments>,
             ) -> Result<
                 dpaa2_tools::orchestration::mutation::ConnectOperands<$library>,
                 $crate::error::report::Failure,
             > {
-                Ok(dpaa2_tools::orchestration::mutation::ConnectOperands {
-                    interface: arguments.interface,
-                    peer: $crate::object::verbs::peer_of(arguments.peer),
-                    plug: arguments.plug.unwrap_or(true),
-                })
+                let $crate::object::verbs::Checked(arguments) = arguments;
+                Ok(dpaa2_tools::orchestration::mutation::ConnectOperands::new(
+                    arguments.interface,
+                    $crate::object::verbs::peer_of(arguments.peer),
+                    arguments.plug.unwrap_or(true),
+                )?)
             }
         }
 

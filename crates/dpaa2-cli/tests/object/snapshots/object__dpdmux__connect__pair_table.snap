@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stderr
+---
+error: interface 0 of a demux takes only a dpmac and the others only a dpni; asked for: dpdmux.0.0 and dpni.1
+
+Usage: dpaa2ctl object dpdmux connect [OPTIONS] <INTERFACE> <PEER>
+
+For more information, try '--help'.

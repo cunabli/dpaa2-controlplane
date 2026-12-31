@@ -33,6 +33,7 @@ fn leaves() -> Vec<String> {
 /// One sample value per argument name, given when a command line needs that argument.
 const SAMPLES: [(&str, &str); 9] = [
     ("label", "spare"),
+    ("method", "mac"),
     ("num_queues", "1"),
     ("num_ifs", "2"),
     ("tx_priorities", "1"),
@@ -40,11 +41,11 @@ const SAMPLES: [(&str, &str); 9] = [
     ("from", "dprc.2"),
     ("driver", "kernel"),
     ("peer", "dpmac.1"),
-    ("interface", "dpsw.1.0"),
 ];
 
 /// The words `leaf` takes after its path so the command line parses: each argument clap names
-/// missing, one at a time, takes its sample, and the object positional takes `<family>.1`.
+/// missing, one at a time, takes its sample, the object positional takes `<family>.1` and the
+/// interface positional `<family>.1.0`.
 fn operands(root: &clap::Command, leaf: &str) -> Vec<String> {
     let path: Vec<&str> = leaf.split(' ').collect();
     let command = path
@@ -72,6 +73,7 @@ fn operands(root: &clap::Command, leaf: &str) -> Vec<String> {
         let name = argument.get_id().as_str();
         let sample = match name {
             "object" => format!("{}.1", path[1]),
+            "interface" => format!("{}.1.0", path[1]),
             _ => SAMPLES
                 .iter()
                 .find(|(sampled, _)| *sampled == name)

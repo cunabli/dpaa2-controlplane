@@ -6,6 +6,7 @@ id: dpdmux.2
 container: dprc.1
 label: -
 plugged: no
+driver: -
 method: custom
 manip: dpdmux_manip_none
 num_ifs: 1

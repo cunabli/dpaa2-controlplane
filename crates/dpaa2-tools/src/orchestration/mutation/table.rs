@@ -33,7 +33,7 @@ families! {
     Dpmcp as super::families::pool::CommandPortals: [Create, Destroy, Config],
     Dpseci as super::families::dpseci::CryptoInterfaces: [Create, Destroy, Config],
     Dpsw as super::families::dpsw::Switches: [Create, Destroy, Connect, Disconnect, Config, Unbind],
-    Dpdmux: [],
+    Dpdmux as super::families::dpdmux::Demuxes: [Create, Destroy, Connect, Disconnect, Config, Unbind],
     Dpaiop: [],
     Dpci: [],
     Dpdcei: [],

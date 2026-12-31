@@ -180,8 +180,15 @@ port reads for any object.
   unplugged network interface the same way, with the same `--plug`. It
   never plugs the switch: a switch is plugged last, once its interfaces
   are connected, with `dprc assign`. An interface the switch does not
-  have is refused before any act.
-- `disconnect <endpoint>`: one endpoint names the connection.
+  have is refused before any act. `dpdmux connect` takes a demux
+  interface first and behaves the same way. Its interface 0, the uplink,
+  takes a `dpmac` and every other interface a `dpni`; the other kind is a
+  usage error (D5), because the firmware accepts it and cannot undo it.
+  The operands of a connect exist only for a pair the family admits, so
+  the library cannot be handed one either.
+- `disconnect <endpoint>`: one endpoint names the connection. A demux
+  interface connected to a `dpni` is refused before any act: the firmware
+  cannot break that connection, and only destroying an end removes it.
 - `dprc assign <object> [--to <dprc>] [--plugged <bool>]` with at least
   one of the two options, and `dprc unassign <object> --from <dprc>`: the
   object may be of any family; a destination is always named, never
@@ -196,10 +203,11 @@ port reads for any object.
   stamps a label on an object of any family.
 - `dpni bind`, `dpni unbind`: the kernel driver. `dprc bind <dprc>
   --driver kernel|vfio` and `dprc unbind <dprc>`; `--driver` has no
-  default. `dpsw unbind <dpsw>` releases whatever driver holds the
-  switch, which a destroy of a bound switch needs first. The library can
-  release the driver of any root object; the other families do not expose
-  it, and that is a recorded gap.
+  default. `dpsw unbind <dpsw>` and `dpdmux unbind <dpdmux>` release
+  whatever driver holds the object, which a destroy, an unplug or a move
+  of a bound one needs first. The library can release the driver of any
+  root object; the other families do not expose it, and that is a
+  recorded gap.
 
 ### D4. No consent, no intent, no rollback
 
@@ -236,8 +244,8 @@ A refusal that needs the board or the intent exits 3.
 
 ### D6. Refusals keep their codes
 
-Refusals the library already types (the forbidden demux-uplink pairing,
-capacity, creator-bound destroy, single-hop moves) map to catalogue codes
+Refusals the library already types (capacity, creator-bound destroy,
+single-hop moves) map to catalogue codes
 in the exhaustive mapping `nested-cli` introduces. A firmware status with
 no typed refusal renders under the generic firmware-refusal code with the
 raw status.
@@ -302,5 +310,9 @@ Additive: no existing command changes. Rollback is reverting the change.
   requires the interface count and takes the values the engine creates a
   switch with for the rest. The flooding and broadcast domains are always
   per forwarding table, the one shape the library accepts.
+  A `dpdmux` has no default in its configuration type either; its create
+  requires the method and the downlink count and takes the values the
+  engine creates a demux with for the default interface and the two table
+  sizes. Its options are fixed by the backends and are not offered.
   The other families' defaults are read
   from their configuration types by the task that adds the family.

@@ -3,7 +3,9 @@
 //!
 //! A connect or disconnect reads the object first and refuses an interface it does not have
 //! before any act; each accepted act is checked against the board before the next
-//! (object-mutations design D4; object-mutations design D5).
+//! (object-mutations design D4; object-mutations design D5). A connect's operands exist only for
+//! a pair the family's law admits, and a disconnect of an edge with no disconnect is refused
+//! before any act (object-mutations task 3.4; ADR-0009).
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -14,17 +16,24 @@ use dpaa2_api::contract::{
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
-use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
+use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, edge_destroy_only};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::command::{
     Connected, Disconnected, Peer, Plug, Released, held_for, peer_object, plug, released,
 };
 
-/// A family whose objects have interfaces: the family its marker names.
+/// A family whose objects have interfaces: the family its marker names, and which peers its
+/// interfaces take.
 pub trait InterfaceFamily {
     /// The family.
     const FAMILY: Family;
+
+    /// Admits `peer` on interface `index`, or refuses the pair.
+    ///
+    /// # Errors
+    /// The family's refusal of a pair its connect table does not take.
+    fn admits(index: u32, peer: ObjectRef) -> Result<(), Error>;
 }
 
 /// One interface of an object of family `F`, `family.N.I`.
@@ -87,14 +96,33 @@ impl<F> fmt::Debug for Interface<F> {
     }
 }
 
-/// What a connect of family `F` acts with.
+/// What a connect of family `F` acts with: only a pair the family admits.
 pub struct ConnectOperands<F> {
+    interface: Interface<F>,
+    peer: Peer,
+    plug: bool,
+}
+
+impl<F: InterfaceFamily> ConnectOperands<F> {
+    /// Connects `interface` to `peer`; `plug` says whether a network interface peer not yet
+    /// plugged is plugged before the connect.
+    ///
+    /// # Errors
+    /// The family's refusal of the pair.
+    pub fn new(interface: Interface<F>, peer: Peer, plug: bool) -> Result<Self, Error> {
+        F::admits(interface.index, peer_object(&peer))?;
+        Ok(Self {
+            interface,
+            peer,
+            plug,
+        })
+    }
+
     /// The interface to connect.
-    pub interface: Interface<F>,
-    /// What the interface is connected to.
-    pub peer: Peer,
-    /// Whether a network interface peer not yet plugged is plugged before the connect.
-    pub plug: bool,
+    #[must_use]
+    pub fn interface(&self) -> Interface<F> {
+        self.interface
+    }
 }
 
 /// What a disconnect of family `F` acts with.
@@ -109,8 +137,8 @@ pub struct UnbindOperands {
     pub object: ObjectRef,
 }
 
-/// The object's interface count, `None` when unread, and the face of the asked interface,
-/// `None` when unread.
+/// The object's `num_ifs`, `None` when unread, and the face of the asked interface, `None` when
+/// unread.
 type InterfacesRead = (Option<u32>, Option<DpswIfFace>);
 
 /// Reads the object of `interface` through the container that holds it with the family's
@@ -127,20 +155,20 @@ fn read_interfaces<F: InterfaceFamily, M: McControl + ?Sized>(
 }
 
 /// Reads the object before the `verb` on `interface`, and refuses with the family's `refuse` an
-/// interface the object does not have; no act is sent.
+/// interface the object does not have; no act is sent. Gives the face the interface reads.
 fn prepare<F: InterfaceFamily, M: McControl + ?Sized>(
     verb: ActVerb,
     mc: &M,
     interface: Interface<F>,
     read: &impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
     refuse: &impl Fn(u32, u32) -> Option<Error>,
-) -> Result<(), ActError> {
+) -> Result<Option<DpswIfFace>, ActError> {
     let object = interface.object();
-    let (count, _) = read_interfaces(verb, mc, interface, read)?;
+    let (count, face) = read_interfaces(verb, mc, interface, read)?;
     let cause = match count {
         None => Error::Backend(format!("{object} reads no interface count")),
         Some(count) => match refuse(interface.index, count) {
-            None => return Ok(()),
+            None => return Ok(face),
             Some(cause) => cause,
         },
     };
@@ -208,7 +236,8 @@ pub(super) fn connect<F: InterfaceFamily, M: McControl + ?Sized>(
 
 /// Disconnects the operands' interface on the wire, after the family's `read` and `refuse` take
 /// the interface. The management port disconnects only by a network interface end
-/// (object-mutations design D1).
+/// (object-mutations design D1). An edge with no disconnect is refused before any act
+/// (object-mutations task 3.4; ADR-0009).
 pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized>(
     mc: &M,
     operands: &DisconnectOperands<F>,
@@ -216,7 +245,20 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized
     refuse: impl Fn(u32, u32) -> Option<Error>,
 ) -> Result<Settled, ActError> {
     let interface = operands.interface;
-    prepare(ActVerb::Disconnect, mc, interface, &read, &refuse)?;
+    let face = prepare(ActVerb::Disconnect, mc, interface, &read, &refuse)?;
+    if let Some(DpswIfFace::Connected(peer)) = face
+        && edge_destroy_only(F::FAMILY, peer.family())
+    {
+        let cause = Error::EdgeDestroyOnly {
+            object: interface.endpoint(),
+            peer,
+        };
+        return Err(ActError::preparing(
+            ActVerb::Disconnect,
+            interface.object(),
+            cause,
+        ));
+    }
     let step = Primitive::Disconnect {
         ancestor: CONNECT_ANCESTOR,
         endpoint: interface.endpoint(),
@@ -243,26 +285,35 @@ pub(super) fn unbind<K: KernelControl + ?Sized>(
 }
 
 /// `interfaces!(Family: kind => read |mc, holder, object, index| expr, refuse |index, count|
-/// expr, connect |acting, interface, peer| expr; ...)` writes each family's connect, disconnect
-/// and unbind onto the marker `Family`, whose objects are of the family `kind`. The read gives
-/// the interface count and the face of interface `index`; the refusal gives the error of an
-/// interface the object does not have, `None` when it has it; the connect is the family's act.
+/// expr, admit |index, peer| expr, connect |acting, interface, peer| expr; ...)` writes each
+/// family's connect, disconnect and unbind onto the marker `Family`, whose objects are of the
+/// family `kind`. The read gives the object's `num_ifs` and the face of interface `index`; the
+/// refusal gives the error of an interface the object does not have, `None` when it has it; the
+/// admission is the family's pair law; the connect is the family's act.
 macro_rules! interfaces {
     ($(
         $family:ident: $kind:expr =>
             read |$mc:ident, $holder:ident, $object:ident, $index:ident| $read:expr,
             refuse |$refused:ident, $count:ident| $refuse:expr,
+            admit |$admitted:ident, $offered:ident| $admit:expr,
             connect |$acting:ident, $interface:ident, $peer:ident| $connect:expr;
     )*) => {$(
         impl $crate::orchestration::mutation::InterfaceFamily for $family {
             const FAMILY: ::dpaa2_api::core::family::Family = $kind;
+
+            fn admits(
+                $admitted: u32,
+                $offered: ::dpaa2_api::core::model::ObjectRef,
+            ) -> Result<(), ::dpaa2_api::core::error::Error> {
+                $admit
+            }
         }
 
         impl $crate::orchestration::mutation::Connect for $family {
             type Operands = $crate::orchestration::mutation::ConnectOperands<$family>;
 
             fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
-                operands.interface.object()
+                operands.interface().object()
             }
 
             fn connect<

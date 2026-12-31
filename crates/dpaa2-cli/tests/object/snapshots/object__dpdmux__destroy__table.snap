@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+id: dpdmux.0
+listed: no

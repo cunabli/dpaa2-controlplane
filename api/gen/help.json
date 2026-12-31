@@ -285,10 +285,10 @@
         }
     },
     "object dpdmux": {
-        "short": "Read the demultiplexers of the board"
+        "short": "Read and change the demuxes of the board"
     },
     "object dpdmux list": {
-        "short": "List the demultiplexers a container holds",
+        "short": "List the demuxes a container holds",
         "options": {
             "container": {
                 "short": "The container to list, written dprc.N; the root if omitted"
@@ -296,10 +296,10 @@
         }
     },
     "object dpdmux show": {
-        "short": "Show one demultiplexer as the board reports it",
+        "short": "Show one demux as the board reports it",
         "options": {
             "object": {
-                "short": "The demultiplexer to show, written dpdmux.N"
+                "short": "The demux to show, written dpdmux.N"
             }
         }
     },
@@ -612,15 +612,50 @@
             }
         }
     },
-    "object dpbp create": {
-        "short": "Create a buffer pool and show it as the board reports it",
+    "object dpdmux create": {
+        "short": "Create a demux and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new buffer pool carries"
+                "short": "The label the new demux carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "method": {
+                "short": "How frames are steered to a downlink"
+            },
+            "num-ifs": {
+                "short": "The number of downlink interfaces, 1 to 65535",
+                "long": "The uplink is interface 0 and is not counted.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "default-if": {
+                "short": "The default interface of the demux, 0 to --num-ifs",
+                "long": "0 when omitted.",
+                "invalid": {
+                    "range": "{value} is outside 0 to {high}"
+                }
+            },
+            "max-dmat-entries": {
+                "short": "The size of the address table, 1 to 65535",
+                "long": "64 when omitted. Where the board does not report it, the answer\nshows unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "max-mc-groups": {
+                "short": "The number of multicast groups, 1 to 65535",
+                "long": "32 when omitted. Where the board does not report it, the answer\nshows unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
             }
+        },
+        "long": "The demux is created unplugged. Connect its interfaces, then plug it\nwith object dprc assign; the kernel driver takes a plugged demux and\ndraws one dpmcp from its container.",
+        "invalid": {
+            "default": "--default-if says {default} and --num-ifs says {downlinks}; the default interface is 0 or one of the downlinks"
         }
     },
     "object dpseci destroy": {
@@ -642,11 +677,11 @@
             }
         }
     },
-    "object dpmcp create": {
-        "short": "Create a command portal and show it as the board reports it",
+    "object dpbp create": {
+        "short": "Create a buffer pool and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new command portal carries"
+                "short": "The label the new buffer pool carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
@@ -669,6 +704,128 @@
             },
             "label": {
                 "short": "The label the switch carries"
+            }
+        }
+    },
+    "object dpmcp create": {
+        "short": "Create a command portal and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new command portal carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            }
+        }
+    },
+    "object dpdmux destroy": {
+        "short": "Destroy a demux and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The demux to destroy, written dpdmux.N"
+            }
+        }
+    },
+    "object dpdmux config": {
+        "short": "Set the label of a demux",
+        "options": {
+            "object": {
+                "short": "The demux to change, written dpdmux.N"
+            },
+            "label": {
+                "short": "The label the demux carries"
+            }
+        }
+    },
+    "object dpsw connect": {
+        "invalid": {
+            "family": "{object} is a {own}; a switch interface connects to a dpni or to a dpmac",
+            "interface": "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
+        },
+        "long": "A network interface that is not plugged is plugged first, where it\nis held. The switch itself is not plugged.",
+        "options": {
+            "interface": {
+                "invalid": {
+                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
+                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
+                },
+                "short": "The switch interface to connect, written dpsw.N.I"
+            },
+            "peer": {
+                "short": "What to connect it to, written dpni.N or dpmac.N"
+            },
+            "plug": {
+                "short": "Whether to plug the interfaces before connecting them",
+                "long": "True when omitted."
+            }
+        },
+        "short": "Connect a switch interface to a network interface or a port"
+    },
+    "object dpsw disconnect": {
+        "options": {
+            "interface": {
+                "invalid": {
+                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
+                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
+                },
+                "short": "The switch interface to disconnect, written dpsw.N.I"
+            }
+        },
+        "short": "Break the connection a switch interface holds"
+    },
+    "object dpsw unbind": {
+        "short": "Take a switch from the driver that holds it",
+        "long": "A switch bound to a driver cannot be destroyed; unbind it first.",
+        "options": {
+            "object": {
+                "short": "The switch to unbind, written dpsw.N"
+            }
+        }
+    },
+    "object dpdmux connect": {
+        "invalid": {
+            "family": "{object} is a {own}; a demux interface connects to a dpni or to a dpmac",
+            "interface": "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N",
+            "pair": "interface 0 of a demux takes only a dpmac and the others only a dpni; asked for: {interface} and {peer}"
+        },
+        "long": "Interface 0 is the uplink and takes a dpmac. The others are downlinks\nand take a dpni; that connection cannot be broken afterwards, only\nremoved by destroying the dpni or the demux. A network interface that\nis not plugged is plugged first, where it is held.",
+        "options": {
+            "interface": {
+                "invalid": {
+                    "family": "{object} is a {own}; write a demux interface as dpdmux.N.I",
+                    "index": "{value} names no interface; write a demux interface as dpdmux.N.I"
+                },
+                "short": "The demux interface to connect, written dpdmux.N.I"
+            },
+            "peer": {
+                "short": "What to connect it to, written dpni.N or dpmac.N"
+            },
+            "plug": {
+                "short": "Whether to plug the interfaces before connecting them",
+                "long": "True when omitted."
+            }
+        },
+        "short": "Connect a demux interface to a port or a network interface"
+    },
+    "object dpdmux disconnect": {
+        "options": {
+            "interface": {
+                "invalid": {
+                    "family": "{object} is a {own}; write a demux interface as dpdmux.N.I",
+                    "index": "{value} names no interface; write a demux interface as dpdmux.N.I"
+                },
+                "short": "The demux interface to disconnect, written dpdmux.N.I"
+            }
+        },
+        "short": "Break the connection a demux interface holds",
+        "long": "Only the uplink's connection to a dpmac can be broken."
+    },
+    "object dpdmux unbind": {
+        "short": "Take a demux from the driver that holds it",
+        "long": "A demux bound to a driver cannot be destroyed; unbind it first.",
+        "options": {
+            "object": {
+                "short": "The demux to unbind, written dpdmux.N"
             }
         }
     },
@@ -936,51 +1093,6 @@
         "options": {
             "object": {
                 "short": "The network interface to unbind, written dpni.N"
-            }
-        }
-    },
-    "object dpsw connect": {
-        "short": "Connect a switch interface to a network interface or a port",
-        "long": "A network interface that is not plugged is plugged first, where it\nis held. The switch itself is not plugged.",
-        "invalid": {
-            "family": "{object} is a {own}; a switch interface connects to a dpni or to a dpmac",
-            "interface": "{value} is an interface; connect it from its own family: object {family} connect {value} dpni.N"
-        },
-        "options": {
-            "interface": {
-                "short": "The switch interface to connect, written dpsw.N.I",
-                "invalid": {
-                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
-                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
-                }
-            },
-            "peer": {
-                "short": "What to connect it to, written dpni.N or dpmac.N"
-            },
-            "plug": {
-                "short": "Whether to plug the interfaces before connecting them",
-                "long": "True when omitted."
-            }
-        }
-    },
-    "object dpsw disconnect": {
-        "short": "Break the connection a switch interface holds",
-        "options": {
-            "interface": {
-                "short": "The switch interface to disconnect, written dpsw.N.I",
-                "invalid": {
-                    "family": "{object} is a {own}; write a switch interface as dpsw.N.I",
-                    "index": "{value} names no interface; write a switch interface as dpsw.N.I"
-                }
-            }
-        }
-    },
-    "object dpsw unbind": {
-        "short": "Take a switch from the driver that holds it",
-        "long": "A switch bound to a driver cannot be destroyed; unbind it first.",
-        "options": {
-            "object": {
-                "short": "The switch to unbind, written dpsw.N"
             }
         }
     },

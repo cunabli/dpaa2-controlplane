@@ -1,0 +1,87 @@
+---
+source: crates/dpaa2-cli/tests/cli/help.rs
+expression: text
+---
+Connect a demux interface to a port or a network interface
+
+Interface 0 is the uplink and takes a dpmac. The others are downlinks
+and take a dpni; that connection cannot be broken afterwards, only
+removed by destroying the dpni or the demux. A network interface that
+is not plugged is plugged first, where it is held.
+
+Usage: dpaa2ctl object dpdmux connect [OPTIONS] <INTERFACE> <PEER>
+
+Arguments:
+  <INTERFACE>
+          The demux interface to connect, written dpdmux.N.I
+
+  <PEER>
+          What to connect it to, written dpni.N or dpmac.N
+
+Options:
+      --config <CONFIG>
+          Read the intent from this file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --plug <PLUG>
+          Whether to plug the interfaces before connecting them
+          
+          True when omitted.
+          
+          [possible values: true, false]
+
+      --root <ROOT>
+          Act within this root container
+          
+          [default: dprc.1]
+
+      --backend <BACKEND>
+          Choose how commands reach the Management Complex
+          
+          With auto, each family takes the backend this build of the tool
+          assigns to it: the Management Complex portal or restool. With
+          restool, every family goes through restool and the portal is
+          never opened. mc backend shows the backend each family takes.
+          
+          [default: auto]
+          [possible values: auto, restool]
+
+      --format <FORMAT>
+          Choose the form of the output
+          
+          Table prints text for a person to read. Json prints one JSON
+          document for a program to read.
+          
+          [default: table]
+          [possible values: table, json]
+
+      --color <COLOR>
+          Choose when to color the output
+          
+          With auto, output is colored only on a terminal that declares
+          color support. Always colors even into a pipe or a file. Never
+          does not color.
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+  -v, --verbose...
+          Print more diagnostics on stderr; repeat for more
+          
+          Once prints progress, twice adds debugging detail, and three
+          times adds each exchange with the Management Complex.
+
+  -q, --quiet
+          Print only errors on stderr
+
+      --explain <CODE>
+          Explain an error code, such as E0001, and exit
+          
+          Give it without a command; it needs no board.
+
+      --trace <FILE>
+          Write each exchange with the Management Complex to FILE
+
+  -h, --help
+          Print help (see a summary with '-h')

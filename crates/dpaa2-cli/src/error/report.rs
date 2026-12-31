@@ -119,6 +119,8 @@ impl From<&Error> for Reason {
             Error::SeatCeilingExceeded(refusal) => Self::of(code, refusal),
             Error::ShrinkBelowDraw(refusal) => Self::of(code, refusal),
             Error::SwitchPortOverflow(overflow) => Self::of(code, overflow),
+            Error::DemuxIllegalEdge(edge) => Self::of(code, edge),
+            Error::DemuxInterfaceOverflow(overflow) => Self::of(code, overflow),
             Error::DeadOption(refusal) => Self::of(code, refusal),
             Error::ContainerDenied { attribution, .. } => Self::of(code, attribution),
             _ if code == UNCLASSIFIED => Self::new(code, error),
@@ -370,6 +372,7 @@ mod tests {
     use dpaa2_api::core::error::{ERROR_VARIANTS, Error};
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+    use dpaa2_api::families::dpdmux::{IllegalEdge, InterfaceOverflow};
     use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
     use dpaa2_api::families::dpni::Unrepresentable;
     use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
@@ -532,6 +535,26 @@ mod tests {
                 ),
             ),
             (
+                Error::DemuxIllegalEdge(IllegalEdge {
+                    interface: 0,
+                    peer: ObjectRef::new(Family::Dpni, 3),
+                }),
+                Some(
+                    "demux interface 0 would connect to dpni.3, but interface 0 takes only a \
+                     dpmac and the others only a dpni.",
+                ),
+            ),
+            (
+                Error::DemuxInterfaceOverflow(InterfaceOverflow {
+                    num_ifs: 2,
+                    interface: 3,
+                }),
+                Some(
+                    "the demux was created with 2 downlinks, numbered from 1 after its uplink, \
+                     interface 0, and that count cannot change; asked for: 3",
+                ),
+            ),
+            (
                 denied(Attribution::PermissionGap {
                     bit: OptionBit::Spawn,
                 }),
@@ -616,6 +639,17 @@ mod tests {
                     peer: ObjectRef::new(Family::Dpmac, 8),
                 },
                 Some("dpni.3 is still connected to dpmac.8 after the disconnect"),
+            ),
+            (
+                Error::EdgeDestroyOnly {
+                    object: Endpoint::new(ObjectRef::new(Family::Dpdmux, 0), Some(1)),
+                    peer: ObjectRef::new(Family::Dpni, 3),
+                },
+                Some(
+                    "dpdmux.0.1 is connected to dpni.3, and the firmware cannot break a \
+                     connection between a demux and a network interface; destroy dpni.3 or the \
+                     demux to remove it",
+                ),
             ),
             (
                 Error::DriverNotTaken {

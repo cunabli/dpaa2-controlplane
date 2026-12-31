@@ -1,0 +1,28 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stderr
+---
+error[E0419]: still-bound: dpdmux.0 is still held by dpaa2_evb after the unbind
+  act: unbind dpdmux.0
+standing:
+  id: dpdmux.0
+  container: dprc.1
+  label: mux0
+  plugged: no
+  driver: dpaa2_evb
+  method: mac
+  manip: unknown
+  num_ifs: 2
+  default_if: 0
+  mem_size: unknown
+  max_dmat_entries: 64
+  max_mc_groups: 32
+  max_vlan_ids: unknown
+  custom_key_size: unknown
+  options: unknown
+  interfaces: 3
+    INTERFACE   ENDPOINT  LINK     MAX_FRAME_LENGTH
+    dpdmux.0.0  -         unknown  unknown
+    dpdmux.0.1  -         unknown  unknown
+    dpdmux.0.2  -         unknown  unknown
+  counters: none

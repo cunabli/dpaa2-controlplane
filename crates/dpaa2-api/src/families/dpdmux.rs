@@ -11,6 +11,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use crate::core::model::ObjectRef;
+
 /// The five methods restool parses (`dpdmux.qnt` `Method`; baseline dpdmux.md
 /// "Option inventory" `--method`). `S_VLAN` is neither parseable nor printable by
 /// restool, so it has no variant.
@@ -424,6 +426,47 @@ impl fmt::Display for Refusal {
                  cannot change in place; destroy and recreate the demux to repair it"
             ),
         }
+    }
+}
+
+/// A demux edge the connect table refuses: an interface and the peer offered to it
+/// (`core/connect.qnt` `legalPair` and `legalPorts`; ADR-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IllegalEdge {
+    /// The demux interface.
+    pub interface: u32,
+    /// The peer offered to it.
+    pub peer: ObjectRef,
+}
+
+impl fmt::Display for IllegalEdge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "a demux cannot face {} on interface {}: interface 0 takes a dpmac only, the others \
+             a dpni only",
+            self.peer, self.interface
+        )
+    }
+}
+
+/// An interface a demux does not have: a demux has its uplink, interface 0, and `num_ifs`
+/// downlinks (`core/connect.qnt` `validEndpoint`; object-mutations task 3.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InterfaceOverflow {
+    /// The demux's downlink count.
+    pub num_ifs: u32,
+    /// The interface asked for.
+    pub interface: u32,
+}
+
+impl fmt::Display for InterfaceOverflow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "demux interface {} does not exist: the demux has interfaces 0 to {}",
+            self.interface, self.num_ifs
+        )
     }
 }
 

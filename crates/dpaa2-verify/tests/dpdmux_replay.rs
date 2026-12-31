@@ -30,8 +30,9 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::{
-    DpdmuxCfg, DriftVerdict, KERNEL_CFG, KernelMethod, Method, REFUSAL_VARIANTS, Refusal, Steering,
-    SteeringOwner, census_converged, classify_drift, observable_sig_of, operable,
+    DpdmuxCfg, DriftVerdict, IllegalEdge, KERNEL_CFG, KernelMethod, Method, REFUSAL_VARIANTS,
+    Refusal, Steering, SteeringOwner, census_converged, classify_drift, observable_sig_of,
+    operable,
 };
 use dpaa2_api::plan::connect::legal_ports;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, ObservedDemux, plan_shared_uplink};
@@ -87,18 +88,18 @@ const EDGE_TRACES: &[(&str, (u32, ObjectRef), MuxRefusal)] = &[
     (
         "DPDMUX_I8NonZeroUplinkTest",
         (1, ObjectRef::new(Family::Dpmac, 8)),
-        MuxRefusal::IllegalEdge {
-            ifx: 1,
+        MuxRefusal::IllegalEdge(IllegalEdge {
+            interface: 1,
             peer: ObjectRef::new(Family::Dpmac, 8),
-        },
+        }),
     ),
     (
         "DPDMUX_I8DpniUplinkRefusedTest",
         (0, ObjectRef::new(Family::Dpni, 0)),
-        MuxRefusal::IllegalEdge {
-            ifx: 0,
+        MuxRefusal::IllegalEdge(IllegalEdge {
+            interface: 0,
             peer: ObjectRef::new(Family::Dpni, 0),
-        },
+        }),
     ),
     (
         "DPDMUX_UplinkHeldRefusedTest",

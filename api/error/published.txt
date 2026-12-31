@@ -54,6 +54,7 @@ E0144 crypto-priority-count-mismatch
 E0145 crypto-priority-out-of-range
 E0146 dead-interface-option
 E0147 demux-illegal-connection
+E0148 demux-interface-out-of-range
 E0200 container-budget-exceeded
 E0201 board-budget-exceeded
 E0202 switch-fdb-budget-exceeded
@@ -88,6 +89,7 @@ E0423 connection-not-set
 E0424 still-connected
 E0425 driver-not-set
 E0426 driver-override-not-set
+E0427 connection-cannot-be-broken
 E0500 mid-run-overcommit
 E0501 run-rolled-back
 E0502 run-aborted

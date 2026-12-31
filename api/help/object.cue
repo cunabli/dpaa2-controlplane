@@ -13,7 +13,7 @@ _families: {
 	dpmcp: {one: "command portal", many: "command portals"}
 	dpseci: {one: "crypto interface", many: "crypto interfaces"}
 	dpsw: {one: "switch", many: "switches"}
-	dpdmux: {one: "demultiplexer", many: "demultiplexers"}
+	dpdmux: {one: "demux", many: "demuxes"}
 	dpaiop: {many: "AIOP containers"}
 	dpci: {one: "communication interface", many: "communication interfaces"}
 	dpdcei: {one: "compression engine", many: "compression engines"}
@@ -56,7 +56,7 @@ for name, family in _families {
 
 // The families that share one wording for create, destroy and config, each with the article
 // its one object takes.
-_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a", dpsw: "a"}
+_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a", dpsw: "a", dpdmux: "a"}
 
 for name, article in _articles {
 	let one = _families[name].one
@@ -364,14 +364,40 @@ _plug: {
 	options: object: short: "The network interface to unbind, written dpni.N"
 }
 
-// Why a switch interface is refused.
-_switch_interface: {
-	family: "{object} is a {own}; write a switch interface as dpsw.N.I"
-	index:  "{value} names no interface; write a switch interface as dpsw.N.I"
+// The families whose objects have interfaces, each with the word its object takes.
+_interfaces: {dpsw: "switch", dpdmux: "demux"}
+
+for name, word in _interfaces {
+	// Why an interface of the family is refused.
+	let refused = {
+		family: "{object} is a {own}; write a \(word) interface as \(name).N.I"
+		index:  "{value} names no interface; write a \(word) interface as \(name).N.I"
+	}
+	"object \(name) connect": {
+		// Why a peer is refused.
+		invalid: {
+			family:    "{object} is a {own}; a \(word) interface connects to a dpni or to a dpmac"
+			interface: _peer_interface
+		}
+		options: {
+			interface: invalid: refused
+			peer: short:        "What to connect it to, written dpni.N or dpmac.N"
+			plug: _plug
+		}
+	}
+	"object \(name) disconnect": options: interface: invalid: refused
+	"object \(name) unbind": {
+		short: "Take a \(word) from the driver that holds it"
+		long:  "A \(word) bound to a driver cannot be destroyed; unbind it first."
+		options: object: short: "The \(word) to unbind, written \(name).N"
+	}
 }
 
-// Why a switch create number is refused; 0 is in range.
+// Why a switch or a demux create number is refused; 0 is in range.
 _from_zero: "{value} is outside 0 to {high}"
+
+// Why a switch or a demux create number is refused; 0 is not in range.
+_from_one: "{value} is outside 1 to {high}"
 
 "object dpsw create": {
 	long: """
@@ -382,7 +408,7 @@ _from_zero: "{value} is outside 0 to {high}"
 	options: {
 		"num-ifs": {
 			short: "The number of interfaces of the switch, 1 to 255"
-			invalid: range: "{value} is outside 1 to {high}"
+			invalid: range: _from_one
 		}
 		options: {
 			short: "The options of the switch, as a comma-separated list"
@@ -434,29 +460,63 @@ _from_zero: "{value} is outside 0 to {high}"
 		A network interface that is not plugged is plugged first, where it
 		is held. The switch itself is not plugged.
 		"""
-	// Why a peer is refused.
-	invalid: {
-		family:    "{object} is a {own}; a switch interface connects to a dpni or to a dpmac"
-		interface: _peer_interface
-	}
-	options: {
-		interface: {
-			short:   "The switch interface to connect, written dpsw.N.I"
-			invalid: _switch_interface
-		}
-		peer: short: "What to connect it to, written dpni.N or dpmac.N"
-		plug: _plug
-	}
+	options: interface: short: "The switch interface to connect, written dpsw.N.I"
 }
 "object dpsw disconnect": {
 	short: "Break the connection a switch interface holds"
-	options: interface: {
-		short:   "The switch interface to disconnect, written dpsw.N.I"
-		invalid: _switch_interface
+	options: interface: short: "The switch interface to disconnect, written dpsw.N.I"
+}
+
+"object dpdmux create": {
+	long: """
+		The demux is created unplugged. Connect its interfaces, then plug it
+		with object dprc assign; the kernel driver takes a plugged demux and
+		draws one dpmcp from its container.
+		"""
+	invalid: default: "--default-if says {default} and --num-ifs says {downlinks}; the default interface is 0 or one of the downlinks"
+	options: {
+		method: short: "How frames are steered to a downlink"
+		"num-ifs": {
+			short: "The number of downlink interfaces, 1 to 65535"
+			long:  "The uplink is interface 0 and is not counted."
+			invalid: range: _from_one
+		}
+		"default-if": {
+			short: "The default interface of the demux, 0 to --num-ifs"
+			long:  "0 when omitted."
+			invalid: range: _from_zero
+		}
+		"max-dmat-entries": {
+			short: "The size of the address table, 1 to 65535"
+			long: """
+				64 when omitted. Where the board does not report it, the answer
+				shows unknown.
+				"""
+			invalid: range: _from_one
+		}
+		"max-mc-groups": {
+			short: "The number of multicast groups, 1 to 65535"
+			long: """
+				32 when omitted. Where the board does not report it, the answer
+				shows unknown.
+				"""
+			invalid: range: _from_one
+		}
 	}
 }
-"object dpsw unbind": {
-	short: "Take a switch from the driver that holds it"
-	long:  "A switch bound to a driver cannot be destroyed; unbind it first."
-	options: object: short: "The switch to unbind, written dpsw.N"
+"object dpdmux connect": {
+	short: "Connect a demux interface to a port or a network interface"
+	long: """
+		Interface 0 is the uplink and takes a dpmac. The others are downlinks
+		and take a dpni; that connection cannot be broken afterwards, only
+		removed by destroying the dpni or the demux. A network interface that
+		is not plugged is plugged first, where it is held.
+		"""
+	invalid: pair: "interface 0 of a demux takes only a dpmac and the others only a dpni; asked for: {interface} and {peer}"
+	options: interface: short: "The demux interface to connect, written dpdmux.N.I"
+}
+"object dpdmux disconnect": {
+	short: "Break the connection a demux interface holds"
+	long:  "Only the uplink's connection to a dpmac can be broken."
+	options: interface: short: "The demux interface to disconnect, written dpdmux.N.I"
 }

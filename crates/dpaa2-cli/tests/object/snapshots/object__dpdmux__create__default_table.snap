@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stderr
+---
+error: --default-if says 3 and --num-ifs says 2; the default interface is 0 or one of the downlinks
+
+Usage: dpaa2ctl object dpdmux create [OPTIONS] --label <LABEL> --method <METHOD> --num-ifs <NUM_IFS>
+
+For more information, try '--help'.

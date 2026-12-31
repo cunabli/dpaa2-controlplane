@@ -229,6 +229,8 @@ error_codes! {
         SeatCeilingExceeded(refusal) => from refusal,
         ShrinkBelowDraw(refusal) => from refusal,
         SwitchPortOverflow(overflow) => from overflow,
+        DemuxIllegalEdge(edge) => from edge,
+        DemuxInterfaceOverflow(overflow) => from overflow,
         ContainerDenied { attribution, .. } => from attribution,
         InterfaceNotBound { .. } => E0417,
         InterfaceBindDeferred { .. } => E0418,
@@ -238,6 +240,7 @@ error_codes! {
         PlacementNotTaken { .. } => E0422,
         ConnectionNotTaken { .. } => E0423,
         StillConnected { .. } => E0424,
+        EdgeDestroyOnly { .. } => E0427,
         DriverNotTaken { .. } => E0425,
         DriverOverrideNotTaken { .. } => E0426,
     }
@@ -292,7 +295,7 @@ error_codes! {
         PriorityOutOfRange => E0145,
     }
     closed MuxRefusal {
-        IllegalEdge { .. } => E0147,
+        IllegalEdge(edge) => from edge,
         UplinkHeld { .. } => E0411,
         Drift(refusal) => from refusal,
     }
@@ -329,6 +332,9 @@ error_codes! {
     // Shared by the root and the child pools.
     struct pool_lifecycle::ShrinkBelowDraw => E0204;
     struct PortOverflow => E0142;
+    // Shared by a plan's demux edge and a library connect's.
+    struct dpdmux::IllegalEdge => E0147;
+    struct dpdmux::InterfaceOverflow => E0148;
     struct ReifyRefusal => E0139;
     struct WireHeldRefusal => E0410;
     struct RebuildRefusal => E0504;

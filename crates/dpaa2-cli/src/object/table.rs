@@ -102,7 +102,7 @@ families! {
     dpmcp: [list, show, create, destroy, config],
     dpseci: [list, show, create, destroy, config],
     dpsw: [list, show, create, destroy, connect, disconnect, config, unbind],
-    dpdmux: [list, show],
+    dpdmux: [list, show, create, destroy, connect, disconnect, config, unbind],
     dpaiop: [list],
     dpci: [list, show],
     dpdcei: [list, show],

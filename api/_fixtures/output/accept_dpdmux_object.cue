@@ -12,6 +12,7 @@ document: output.#Document & {
 	container:        "dprc.1"
 	label:            null
 	plugged:          false
+	driver:           null
 	method:           "custom"
 	manip:            "dpdmux_manip_none"
 	num_ifs:          1

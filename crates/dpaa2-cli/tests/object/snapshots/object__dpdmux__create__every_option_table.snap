@@ -1,0 +1,26 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+id: dpdmux.0
+container: dprc.1
+label: mux0
+plugged: no
+driver: -
+method: c_vlan_mac
+manip: unknown
+num_ifs: 3
+default_if: 3
+mem_size: unknown
+max_dmat_entries: 128
+max_mc_groups: 16
+max_vlan_ids: unknown
+custom_key_size: unknown
+options: unknown
+interfaces: 4
+  INTERFACE   ENDPOINT  LINK     MAX_FRAME_LENGTH
+  dpdmux.0.0  -         unknown  unknown
+  dpdmux.0.1  -         unknown  unknown
+  dpdmux.0.2  -         unknown  unknown
+  dpdmux.0.3  -         unknown  unknown
+counters: none

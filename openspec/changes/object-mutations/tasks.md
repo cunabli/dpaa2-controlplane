@@ -21,7 +21,7 @@
 - [x] 3.2.1 Families of one shape share one form: the engine library writes create, destroy and label-only config from one row per family; the frontend has the matching form, one structure for a family's option words, and typed ranges for the crypto interface's queue count and priorities; the board-access test derives each command's operands from the command tree
 - [x] 3.3 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpsw`, with `family.N.I` endpoints
 - [x] 3.3.1 Families with interfaces share one form: the engine library writes connect, disconnect and unbind from one row per family, with one interface endpoint type typed by family; the frontend has the matching form; the switch is its first row; no behaviour changes
-- [ ] 3.4 Add `create`, `destroy`, `connect`, `disconnect` and `config` (label) for `dpdmux`; the uplink pairing the firmware cannot undo is refused before any command
+- [x] 3.4 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpdmux`; the pairing the firmware cannot undo is a usage error, and an interface the demux does not have and the disconnect of a network interface are refused before any command
 - [ ] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, and `config` (label) for `dpmac`; record each act the library carries and no verb exposes
 
 ## 4. Close-out

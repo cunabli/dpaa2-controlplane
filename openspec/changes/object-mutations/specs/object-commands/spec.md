@@ -36,8 +36,15 @@ given; `--plug false` SHALL NOT unplug. `object dpsw connect` SHALL take
 a switch interface and a `dpni` or a `dpmac`, SHALL plug an unplugged
 network interface the same way, and SHALL NOT plug the switch. An
 interface the switch does not have SHALL be refused before any command is
-sent. A pairing the library refuses
-SHALL be refused with its error code before any command is sent.
+sent. `object dpdmux connect` SHALL take a demux interface and a `dpmac`
+for interface 0, the uplink, or a `dpni` for any other interface, SHALL
+plug an unplugged network interface the same way, and SHALL NOT plug the
+demux. The other kind of second endpoint SHALL be refused as a usage
+error, because the firmware accepts that pairing and cannot undo it. An
+interface the demux does not have SHALL be refused before any command is
+sent. `object dpdmux disconnect` SHALL refuse, before any command is
+sent, to break the connection of a demux interface to a `dpni`, which the
+firmware cannot break.
 
 #### Scenario: A network interface is connected to a port
 - **WHEN** the operator runs `object dpni connect dpni.3 dpmac.7`
@@ -66,9 +73,21 @@ SHALL be refused with its error code before any command is sent.
   sends no command to the board
 
 #### Scenario: The pairing the firmware cannot undo is refused
-- **WHEN** the operator asks to connect a dpni to a demux uplink
-- **THEN** the tool refuses with the pairing's error code, exits 3, and
+- **WHEN** the operator runs `object dpdmux connect dpdmux.0.0 dpni.5`
+- **THEN** the tool reports a usage error that states which interface
+  takes which kind of object, exits 2, and sends nothing to the board
+
+#### Scenario: An interface the demux does not have is refused
+- **WHEN** the operator runs `object dpdmux connect dpdmux.0.3 dpni.5`
+  and `dpdmux.0` has two downlinks
+- **THEN** the tool refuses with the interface's error code, exits 3, and
   sends no command to the board
+
+#### Scenario: A downlink cannot be disconnected
+- **WHEN** the operator runs `object dpdmux disconnect dpdmux.0.1` and
+  that interface is connected to a `dpni`
+- **THEN** the tool refuses with the connection's error code, exits 3,
+  and sends no command to the board
 
 ### Requirement: An object can be moved between containers
 `dpaa2ctl object dprc assign <object>` SHALL move an object of any family
@@ -125,8 +144,9 @@ error.
 a network interface to the kernel driver and take it back. `dpaa2ctl
 object dprc bind <identity> --driver kernel|vfio` and `unbind <identity>`
 SHALL do the same for a container; `--driver` SHALL have no default.
-`dpaa2ctl object dpsw unbind <identity>` SHALL release whatever driver
-holds the switch.
+`dpaa2ctl object dpsw unbind <identity>` and `dpaa2ctl object dpdmux
+unbind <identity>` SHALL release whatever driver holds the switch or the
+demux.
 
 #### Scenario: A switch is taken from its driver
 - **WHEN** the operator runs `object dpsw unbind dpsw.0`

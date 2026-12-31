@@ -2,13 +2,13 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Show one demultiplexer as the board reports it
+Show one demux as the board reports it
 
 Usage: dpaa2ctl object dpdmux show [OPTIONS] <OBJECT>
 
 Arguments:
   <OBJECT>
-          The demultiplexer to show, written dpdmux.N
+          The demux to show, written dpdmux.N
 
 Options:
       --config <CONFIG>

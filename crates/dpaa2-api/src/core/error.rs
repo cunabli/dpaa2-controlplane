@@ -8,7 +8,7 @@ use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::pool_lifecycle::{RawDriver, RawLabel};
-use crate::families::{dpio, dpni, dpseci, dpsw, pool_lifecycle};
+use crate::families::{dpdmux, dpio, dpni, dpseci, dpsw, pool_lifecycle};
 use crate::intent::compiled::BindingRegime;
 use crate::plan::dprc::Attribution;
 use crate::plan::dpsw::PortOverflow;
@@ -135,6 +135,14 @@ pub enum Error {
     #[error("invalid configuration: {0}")]
     SwitchPortOverflow(PortOverflow),
 
+    /// A demux interface offered a peer the connect table refuses (object-mutations task 3.4; ADR-0009).
+    #[error("invalid connection: {0}")]
+    DemuxIllegalEdge(dpdmux::IllegalEdge),
+
+    /// A demux interface beyond the created downlink count (object-mutations task 3.4).
+    #[error("invalid configuration: {0}")]
+    DemuxInterfaceOverflow(dpdmux::InterfaceOverflow),
+
     /// A child DPRC spawn the MC denied, with its attributed cause (nested-cli task 2.3.1; ADR-0014).
     #[error("backend failure: the child DPRC for `{label}` was denied: {attribution}")]
     ContainerDenied {
@@ -212,7 +220,7 @@ pub enum Error {
     /// An object does not read connected to the peer after a connect the board accepted.
     #[error("{object} is not connected to {asked} after the board accepted the connect")]
     ConnectionNotTaken {
-        /// The object connected, or the interface of a switch.
+        /// The object connected, or the interface of a switch or a demux.
         object: Endpoint,
         /// The peer asked for.
         asked: ObjectRef,
@@ -221,9 +229,20 @@ pub enum Error {
     /// An object still reads a peer after a disconnect the board accepted.
     #[error("{object} still reads the peer {peer} after its disconnect was accepted")]
     StillConnected {
-        /// The object disconnected, or the interface of a switch.
+        /// The object disconnected, or the interface of a switch or a demux.
         object: Endpoint,
         /// The peer it still reads.
+        peer: ObjectRef,
+    },
+
+    /// An edge that has no disconnect: only destroying one of its ends removes it (ADR-0009).
+    #[error(
+        "{object} faces {peer} on an edge with no disconnect; only destroying an end removes it"
+    )]
+    EdgeDestroyOnly {
+        /// The interface asked to disconnect.
+        object: Endpoint,
+        /// The peer it faces.
         peer: ObjectRef,
     },
 
@@ -255,7 +274,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 27] = [
+pub const ERROR_VARIANTS: [&str; 30] = [
     "Backend",
     "Parse",
     "Config",
@@ -272,6 +291,8 @@ pub const ERROR_VARIANTS: [&str; 27] = [
     "SeatCeilingExceeded",
     "ShrinkBelowDraw",
     "SwitchPortOverflow",
+    "DemuxIllegalEdge",
+    "DemuxInterfaceOverflow",
     "ContainerDenied",
     "InterfaceNotBound",
     "InterfaceBindDeferred",
@@ -281,6 +302,7 @@ pub const ERROR_VARIANTS: [&str; 27] = [
     "PlacementNotTaken",
     "ConnectionNotTaken",
     "StillConnected",
+    "EdgeDestroyOnly",
     "DriverNotTaken",
     "DriverOverrideNotTaken",
 ];
@@ -308,6 +330,8 @@ impl Error {
             Self::SeatCeilingExceeded(_) => "SeatCeilingExceeded",
             Self::ShrinkBelowDraw(_) => "ShrinkBelowDraw",
             Self::SwitchPortOverflow(_) => "SwitchPortOverflow",
+            Self::DemuxIllegalEdge(_) => "DemuxIllegalEdge",
+            Self::DemuxInterfaceOverflow(_) => "DemuxInterfaceOverflow",
             Self::ContainerDenied { .. } => "ContainerDenied",
             Self::InterfaceNotBound { .. } => "InterfaceNotBound",
             Self::InterfaceBindDeferred { .. } => "InterfaceBindDeferred",
@@ -317,6 +341,7 @@ impl Error {
             Self::PlacementNotTaken { .. } => "PlacementNotTaken",
             Self::ConnectionNotTaken { .. } => "ConnectionNotTaken",
             Self::StillConnected { .. } => "StillConnected",
+            Self::EdgeDestroyOnly { .. } => "EdgeDestroyOnly",
             Self::DriverNotTaken { .. } => "DriverNotTaken",
             Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
         }

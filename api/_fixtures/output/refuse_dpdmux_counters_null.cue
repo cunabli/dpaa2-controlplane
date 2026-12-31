@@ -12,6 +12,7 @@ document: output.#DpdmuxObject & {
 	container:        "dprc.1"
 	label:            null
 	plugged:          false
+	driver:           null
 	method:           null
 	manip:            null
 	num_ifs:          null

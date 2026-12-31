@@ -70,6 +70,7 @@ const EXPECTED: [(Family, &[&str]); 16] = [
             "connect",
             "disconnect",
             "config",
+            "unbind",
         ],
     ),
     (Family::Dpaiop, &["create", "destroy", "config"]),

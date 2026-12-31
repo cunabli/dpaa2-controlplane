@@ -8,6 +8,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
+use dpaa2_api::families::dpdmux::{IllegalEdge, InterfaceOverflow};
 use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
 use dpaa2_api::families::dpni::{DeadOptionRefusal, ObservationDiff};
 use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
@@ -451,6 +452,7 @@ enum Error {
     PlacementNotTaken { object, container, plugged };
     ConnectionNotTaken { object, asked };
     StillConnected { object, peer };
+    EdgeDestroyOnly { object, peer };
     DriverNotTaken { dprc, asked };
     DriverOverrideNotTaken { dprc, asked };
 }
@@ -481,10 +483,6 @@ enum PoolOutcome {
 enum Outcome {
     DisruptionRefused { headline as needed, allowed };
     DeadlineExceeded { unconverged as dpmac } object "{dpmac}";
-}
-enum MuxRefusal {
-    IllegalEdge { ifx, peer };
-    UplinkHeld { observed };
 }
 enum ContainerOutcome {
     DisruptionRefused { headline as needed, allowed };
@@ -522,8 +520,21 @@ struct ReifyRefusal { label, family }
     unused { trigger: "it names a later change of the tool, not a fact of the board" }
     object "'{label}'";
 struct PortOverflow { num_ifs, offending };
+struct IllegalEdge { interface as ifx, peer };
+struct InterfaceOverflow { num_ifs, interface };
 struct SeatCeilingExceeded { regime, count, ceiling };
 struct ShrinkBelowDraw { family, requirement, drawn };
+}
+
+/// An illegal demux edge reads as its own row; a drifted demux has no detail.
+impl Detailed for MuxRefusal {
+    fn parts(&self) -> Option<(&'static Row, Vec<(&'static str, String)>)> {
+        match self {
+            Self::IllegalEdge(edge) => edge.parts(),
+            Self::UplinkHeld { observed } => details!(@row "UplinkHeld", [observed], [], [], []),
+            Self::Drift(_) => None,
+        }
+    }
 }
 
 /// A dead option is its name in lower snake case.

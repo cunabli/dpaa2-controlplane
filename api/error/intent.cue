@@ -781,13 +781,26 @@ E0147: {
 	summary: "A demux interface would face an object it cannot connect to."
 	detail:  "demux interface {ifx} would connect to {peer}, but interface 0 takes only a dpmac and the others only a dpni."
 	explanation: """
-		The plan offers an object of the wrong kind to one interface of a
-		demux.
+		A plan or a library call offers an object of the wrong kind to one
+		interface of a demux.
 
 		A demux connects its interface 0 to a dpmac only, and every other
 		interface to a network interface only.
 
-		The plan for that shared uplink is refused before any step; nothing
-		is sent for it.
+		It is refused before any step; nothing is sent for that demux.
+		"""
+}
+
+E0148: {
+	name:    "demux-interface-out-of-range"
+	summary: "A demux interface beyond the demux's downlink count was named."
+	detail:  "the demux was created with {num_ifs} downlinks, numbered from 1 after its uplink, interface 0, and that count cannot change; asked for: {interface}"
+	explanation: """
+		A command names a demux interface above the demux's downlink count.
+
+		A demux has interface 0, its uplink, and one interface per downlink,
+		numbered from 1. The count is fixed when the demux is created.
+
+		The command is refused before any act; nothing is sent to the board.
 		"""
 }

@@ -190,14 +190,13 @@ E0410: {
 E0411: {
 	name:    "demux-uplink-held"
 	summary: "The demux uplink is connected to another dpmac than the planned one."
-	detail:  "the demux uplink is connected to {observed}, not the dpmac the intent names, and an uplink cannot be disconnected"
+	detail:  "the demux uplink is connected to {observed}, not the dpmac the intent names, and the tool does not move a connected uplink"
 	explanation: """
 		The existing demux of a shared uplink faces a different dpmac than
 		the one the intent names.
 
-		A demux uplink cannot be disconnected, so the only way to move it is
-		to destroy the demux and create it again, and the tool does not do
-		that by itself.
+		The tool does not disconnect an uplink that is in use. Disconnect it
+		with object dpdmux disconnect, or destroy the demux, and apply again.
 
 		Nothing was sent for that shared uplink. The message names the dpmac
 		the uplink faces now.
@@ -467,5 +466,20 @@ E0426: {
 		known.
 
 		No bind was sent. The message names the override asked for.
+		"""
+}
+
+E0427: {
+	name:    "connection-cannot-be-broken"
+	summary: "A disconnect was asked of a connection the firmware cannot break."
+	detail:  "{object} is connected to {peer}, and the firmware cannot break a connection between a demux and a network interface; destroy {peer} or the demux to remove it"
+	explanation: """
+		A command asks to disconnect a network interface from a demux.
+
+		The firmware accepts that connection and then refuses to break it,
+		from either end. Only destroying the network interface or the demux
+		removes it.
+
+		The command is refused before any act; nothing is sent to the board.
 		"""
 }

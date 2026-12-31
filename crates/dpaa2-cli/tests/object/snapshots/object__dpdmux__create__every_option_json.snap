@@ -1,0 +1,58 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+{
+  "kind": "dpdmux",
+  "schema_version": 1,
+  "family": "dpdmux",
+  "id": "dpdmux.0",
+  "container": "dprc.1",
+  "label": "mux0",
+  "plugged": false,
+  "driver": null,
+  "method": "c_vlan_mac",
+  "manip": null,
+  "num_ifs": 3,
+  "default_if": 3,
+  "mem_size": null,
+  "max_dmat_entries": 128,
+  "max_mc_groups": 16,
+  "max_vlan_ids": null,
+  "custom_key_size": null,
+  "options": null,
+  "interfaces": [
+    {
+      "interface": "dpdmux.0.0",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "max_frame_length": null,
+      "counters": []
+    },
+    {
+      "interface": "dpdmux.0.1",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "max_frame_length": null,
+      "counters": []
+    },
+    {
+      "interface": "dpdmux.0.2",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "max_frame_length": null,
+      "counters": []
+    },
+    {
+      "interface": "dpdmux.0.3",
+      "connection": "disconnected",
+      "endpoint": null,
+      "link": null,
+      "max_frame_length": null,
+      "counters": []
+    }
+  ]
+}

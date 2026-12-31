@@ -14,11 +14,11 @@ use crate::contract::{DpdmuxDetail, DpswIfFace};
 use crate::core::family::Family;
 use crate::core::model::{DprcId, ObjectRef};
 use crate::core::types::ConstructName;
-use crate::families::dpdmux::{DpdmuxCfg, ObservedSig, Refusal, census_converged};
+use crate::families::dpdmux::{DpdmuxCfg, IllegalEdge, ObservedSig, Refusal, census_converged};
 use crate::plan::Class;
 use crate::plan::connect::{
-    EdgeCensus, LinkDryRunAction, ReificationPolicy, TeardownLaw, edge_census, legal_pair,
-    legal_ports, reification_policy,
+    EdgeCensus, LinkDryRunAction, ReificationPolicy, TeardownLaw, demux_edge, edge_census,
+    reification_policy,
 };
 
 /// The uplink interface, `dpdmux.N.0` (DPDMUX-I8; ADR-0009).
@@ -150,13 +150,9 @@ impl MuxStep {
 pub enum MuxRefusal {
     /// A planned edge breaks the connect table: a non-dpmac on interface 0, a dpmac off it, or
     /// a family the demux cannot face (`legalPair`/`legalPorts`; ADR-0009).
-    IllegalEdge {
-        /// The demux interface.
-        ifx: u32,
-        /// The peer offered to it.
-        peer: ObjectRef,
-    },
-    /// The uplink faces another dpmac; with no disconnect, only a demux recreate moves it.
+    IllegalEdge(IllegalEdge),
+    /// The uplink faces another dpmac; the plan does not move a connected uplink, while a
+    /// disconnect of the uplink or a recreate of the demux does.
     UplinkHeld {
         /// The peer the uplink is observed connected to.
         observed: ObjectRef,
@@ -168,15 +164,11 @@ pub enum MuxRefusal {
 impl fmt::Display for MuxRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IllegalEdge { ifx, peer } => write!(
-                f,
-                "a demux cannot face {peer} on interface {ifx}: interface 0 takes a dpmac only, \
-                 the others a dpni only"
-            ),
+            Self::IllegalEdge(edge) => edge.fmt(f),
             Self::UplinkHeld { observed } => write!(
                 f,
-                "the demux uplink faces {observed}, not the planned dpmac; the uplink has no \
-                 disconnect, so destroy and recreate the demux to move it"
+                "the demux uplink faces {observed}, not the planned dpmac; the plan leaves a \
+                 connected uplink in place until it is disconnected or the demux is recreated"
             ),
             Self::Drift(r) => r.fmt(f),
         }
@@ -218,11 +210,11 @@ pub fn plan_shared_uplink(
     companion_present: bool,
     observed: Option<&ObservedDemux>,
 ) -> MuxPlan {
-    if let Some(&(ifx, peer)) = edges.iter().find(|&&(ifx, peer)| {
-        !legal_pair(Family::Dpdmux, peer.family())
-            || !legal_ports(Family::Dpdmux, ifx, peer.family(), 0)
-    }) {
-        return MuxPlan::Refused(MuxRefusal::IllegalEdge { ifx, peer });
+    if let Some(edge) = edges
+        .iter()
+        .find_map(|&(ifx, peer)| demux_edge(ifx, peer).err())
+    {
+        return MuxPlan::Refused(MuxRefusal::IllegalEdge(edge));
     }
     let planned: BTreeMap<u32, ObjectRef> = edges.iter().copied().collect();
     let connect = |ifx: u32, peer: ObjectRef| {
@@ -345,10 +337,10 @@ mod tests {
         let edges = [(0, dpni(3)), (1, dpni(4))];
         assert_eq!(
             plan(&edges, None),
-            MuxPlan::Refused(MuxRefusal::IllegalEdge {
-                ifx: 0,
+            MuxPlan::Refused(MuxRefusal::IllegalEdge(IllegalEdge {
+                interface: 0,
                 peer: dpni(3)
-            })
+            }))
         );
     }
 
@@ -359,7 +351,10 @@ mod tests {
             let edges = [(ifx, peer)];
             assert_eq!(
                 plan(&edges, None),
-                MuxPlan::Refused(MuxRefusal::IllegalEdge { ifx, peer }),
+                MuxPlan::Refused(MuxRefusal::IllegalEdge(IllegalEdge {
+                    interface: ifx,
+                    peer
+                })),
                 "{peer} on {ifx}"
             );
         }

@@ -23,6 +23,7 @@ use crate::core::error::Error;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::IllegalEdge;
 use crate::families::dpni::DpniCfg;
 use crate::families::dprc::Refusal;
 use crate::plan::Class;
@@ -78,6 +79,30 @@ pub fn legal_ports(a: Family, a_port: u32, b: Family, b_port: u32) -> bool {
 #[must_use]
 pub fn dpsw_port_bound(fam: Family, port: u32, num_ifs: u32) -> bool {
     fam != Family::Dpsw || port < num_ifs
+}
+
+/// Whether a demux interface exists: a demux has its uplink, interface 0, and `num_ifs`
+/// downlinks, so `port` runs 0..=`num_ifs`. The model states this cap for every family in
+/// `validEndpoint` of `core/connect.qnt` (`endpointPorts`, here the uplink plus `num_ifs`
+/// downlinks); this function is that cap for a demux (object-mutations task 3.4).
+#[must_use]
+pub fn dpdmux_port_bound(port: u32, num_ifs: u32) -> bool {
+    port <= num_ifs
+}
+
+/// Judges one demux edge against the connect table: the pair ([`legal_pair`]) and the port
+/// law ([`legal_ports`]) (object-mutations task 3.4).
+///
+/// # Errors
+/// The [`IllegalEdge`] of `peer` offered to demux `interface` when the table refuses it.
+pub fn demux_edge(interface: u32, peer: ObjectRef) -> Result<(), IllegalEdge> {
+    if legal_pair(Family::Dpdmux, peer.family())
+        && legal_ports(Family::Dpdmux, interface, peer.family(), 0)
+    {
+        Ok(())
+    } else {
+        Err(IllegalEdge { interface, peer })
+    }
 }
 
 /// Whether tearing this edge down demands a severed witness (`core/connect.qnt`

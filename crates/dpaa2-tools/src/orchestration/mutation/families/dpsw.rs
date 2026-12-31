@@ -114,6 +114,7 @@ interfaces! {
                 offending: BTreeSet::from([index]),
             })
         }),
+        admit |_index, _peer| Ok(()),
         connect |acting, interface, peer|
             acting.connect_switch_port(CONNECT_ANCESTOR, interface.object(), interface.index, peer);
 }
@@ -370,11 +371,8 @@ mod tests {
         peer: Peer,
         plug: bool,
     ) -> Result<Settled, ActError> {
-        let operands = ConnectOperands {
-            interface,
-            peer,
-            plug,
-        };
+        let operands =
+            ConnectOperands::new(interface, peer, plug).expect("a switch admits every peer");
         Switches::connect(fake, fake, &operands)
     }
 

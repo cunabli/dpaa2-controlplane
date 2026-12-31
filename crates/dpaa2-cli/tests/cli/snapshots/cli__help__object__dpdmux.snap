@@ -2,14 +2,20 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the demultiplexers of the board
+Read and change the demuxes of the board
 
 Usage: dpaa2ctl object dpdmux [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the demultiplexers a container holds
-  show  Show one demultiplexer as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list        List the demuxes a container holds
+  show        Show one demux as the board reports it
+  create      Create a demux and show it as the board reports it
+  destroy     Destroy a demux and say whether it is still listed
+  connect     Connect a demux interface to a port or a network interface
+  disconnect  Break the connection a demux interface holds
+  config      Set the label of a demux
+  unbind      Take a demux from the driver that holds it
+  help        Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

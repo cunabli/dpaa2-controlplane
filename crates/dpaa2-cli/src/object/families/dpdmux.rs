@@ -1,19 +1,28 @@
-//! `dpaa2ctl object dpdmux`: the demultiplexers of the board (nested-cli task 5.1; nested-cli task 5.7).
+//! `dpaa2ctl object dpdmux`: the demultiplexers of the board (nested-cli task 5.1; nested-cli task 5.7),
+//! and the verbs that create, destroy, label, connect, disconnect and unbind them
+//! (object-mutations task 3.4).
 
 use std::path::Path;
 
 use dpaa2_api::contract::{DpswIfFace, KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method};
 use dpaa2_api::families::dpsw::DpswCounterRead;
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::dpdmux::{
+    DefaultInterface, DemuxCreate, Demuxes, DownlinkCount, MaxDmatEntries, MaxMcGroups,
+};
 
-use super::super::identity::Identity;
+use super::super::identity::{self, Identity};
 use super::super::verbs::{
-    self, Counter, InterfaceCounter, List, ListArguments, ObjectList, ReadBack, Show,
-    object_arguments,
+    self, Checked, Counter, Create, CrossChecked, InterfaceCounter, List, ListArguments,
+    ObjectList, ReadBack, Show, interface_verbs, lifecycle_verbs, object_arguments, ranged,
 };
 use crate::error::report::Failure;
-use crate::report::cell::{Connection, Label, Maybe, ObjectOptions, SwitchLink};
+use crate::help;
+use crate::report::cell::{Connection, Driver, Label, Maybe, ObjectOptions, SwitchLink};
 use crate::report::{JsonOnly, Volatile};
 
 /// The family this module reads.
@@ -45,8 +54,9 @@ crate::report::report! {
         max_frame_length: Option<u32>,
         counters: JsonOnly<Volatile<Vec<Counter>>>,
     }
-    /// One demultiplexer: where it is held, its label, whether it is plugged, its attributes,
-    /// its interfaces and their counters; `unknown` where the board printed no line.
+    /// One demultiplexer: where it is held, its label, whether it is plugged, the driver that
+    /// holds it, its attributes, its interfaces and their counters; `unknown` where the board
+    /// printed no line.
     #[derive(PartialEq)]
     show Demux("dpdmux", 1) {
         #[serde(flatten)]
@@ -54,6 +64,7 @@ crate::report::report! {
         container: String,
         label: Maybe<Label>,
         plugged: bool,
+        driver: Maybe<Driver>,
         method: Option<String>,
         manip: Option<String>,
         num_ifs: Option<u32>,
@@ -77,12 +88,12 @@ impl Show for Objects {
 
     fn show<M: McControl, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Demux, Failure> {
-        Demux::read(mc, arguments.object, root)
+        Demux::read(mc, kernel, arguments.object, root)
     }
 }
 
@@ -92,21 +103,121 @@ impl ReadBack for Objects {
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<Demux>, Failure> {
-        Demux::read(mc, object, root).map(Some)
+        Demux::read(mc, kernel, object, root).map(Some)
     }
 }
 
+/// The catalogue path of `create`, which holds why a create value is refused.
+const CREATE_PATH: &str = "object dpdmux create";
+
+/// How `create` steers frames to a downlink. A variant's doc is for the code; its help lives in
+/// the help catalogue.
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
+pub(crate) enum MethodChoice {
+    /// No steering.
+    #[value(help = None)]
+    None,
+    /// By destination MAC address.
+    #[value(help = None)]
+    Mac,
+    /// By customer VLAN.
+    #[value(help = None)]
+    CVlan,
+    /// By customer VLAN and MAC address.
+    #[value(help = None)]
+    CVlanMac,
+    /// By a custom key.
+    #[value(help = None)]
+    Custom,
+}
+
+// The arguments of `create`: the label of the demux, where it goes, its method, its downlink
+// count, and its create attributes, each taking the engine's value when omitted.
+#[derive(clap::Args, Debug)]
+pub(crate) struct CreateArguments {
+    #[arg(long)]
+    label: ConstructName,
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
+    container: Option<Identity>,
+    #[arg(long, value_enum)]
+    method: MethodChoice,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-ifs", DownlinkCount::new, DownlinkCount::HI))]
+    num_ifs: DownlinkCount,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "default-if", DefaultInterface::new, DefaultInterface::HI))]
+    default_if: Option<DefaultInterface>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-dmat-entries", MaxDmatEntries::new, MaxDmatEntries::HI))]
+    max_dmat_entries: Option<MaxDmatEntries>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "max-mc-groups", MaxMcGroups::new, MaxMcGroups::HI))]
+    max_mc_groups: Option<MaxMcGroups>,
+}
+
+impl CrossChecked for CreateArguments {
+    fn check(&self) -> Result<(), String> {
+        let downlinks = self.num_ifs.get();
+        match self.default_if {
+            Some(default) if default.get() > downlinks => {
+                let slots = [
+                    ("default", default.get().to_string()),
+                    ("downlinks", downlinks.to_string()),
+                ];
+                Err(help::invalid(CREATE_PATH, None, "default", &slots))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Create for Objects {
+    type Arguments = Checked<CreateArguments>;
+    type Library = Demuxes;
+
+    fn operands(
+        arguments: &Checked<CreateArguments>,
+    ) -> Result<CreateOperands<DpdmuxCfg>, Failure> {
+        let Checked(arguments) = arguments;
+        let values = DemuxCreate {
+            method: match arguments.method {
+                MethodChoice::None => Method::None,
+                MethodChoice::Mac => Method::Mac,
+                MethodChoice::CVlan => Method::CVlan,
+                MethodChoice::CVlanMac => Method::CVlanMac,
+                MethodChoice::Custom => Method::Custom,
+            },
+            num_ifs: arguments.num_ifs,
+            default_if: arguments.default_if,
+            max_dmat_entries: arguments.max_dmat_entries,
+            max_mc_groups: arguments.max_mc_groups,
+        };
+        Ok(CreateOperands {
+            container: arguments
+                .container
+                .map(|container| DprcId::new(container.object.ordinal())),
+            label: arguments.label.clone(),
+            configuration: values.configuration()?,
+        })
+    }
+}
+
+lifecycle_verbs!(Demuxes);
+interface_verbs!(Demuxes: "object dpdmux connect", "object dpdmux disconnect");
+
 impl Demux {
-    /// The demultiplexer `id`, read from `mc` under the root container `root`.
+    /// The demultiplexer `id`, read from `mc` and its host `kernel` under the root container
+    /// `root`.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses an object no container holds.
-    pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
+    pub(crate) fn read<M: McControl, K: KernelControl>(
+        mc: &M,
+        kernel: &K,
+        id: Identity,
+        root: &str,
+    ) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
         let detail = mc.observe_dpdmux(holder.unwrap_or(DprcId::ROOT), id.object)?;
         let interfaces: Vec<DemuxInterface> = detail
@@ -162,6 +273,7 @@ impl Demux {
             container: verbs::container_text(holder, root),
             label: Maybe((!label.is_empty()).then(|| Label(label.into()))),
             plugged: row.plugged,
+            driver: Maybe(kernel.driver_of(&id.object)?.map(Driver)),
             method: detail
                 .method
                 .map(|method| method.name().to_ascii_lowercase()),
@@ -199,6 +311,7 @@ mod tests {
             container: "dprc.1".to_owned(),
             label: Maybe(None),
             plugged: true,
+            driver: Maybe(None),
             method: None,
             manip: None,
             num_ifs: Some(1),

@@ -6,6 +6,7 @@ id: dpdmux.0
 container: dprc.1
 label: -
 plugged: no
+driver: -
 method: c_vlan_mac
 manip: dpdmux_manip_none
 num_ifs: 1

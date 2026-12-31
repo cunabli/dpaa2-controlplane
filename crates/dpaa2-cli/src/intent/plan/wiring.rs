@@ -299,9 +299,9 @@ pub(super) fn demuxes(
             } => {
                 let object = present.map_or_else(|| planned(demux.obj), existing);
                 let parts = match refusal {
-                    MuxRefusal::IllegalEdge { ifx, peer } => Refusal::IllegalEdge {
-                        interface: *ifx,
-                        peer: peer.to_string(),
+                    MuxRefusal::IllegalEdge(edge) => Refusal::IllegalEdge {
+                        interface: edge.interface,
+                        peer: edge.peer.to_string(),
                     },
                     MuxRefusal::UplinkHeld { observed } => Refusal::UplinkHeld {
                         observed: observed.to_string(),

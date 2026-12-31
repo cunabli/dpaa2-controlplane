@@ -2,7 +2,7 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-List the demultiplexers a container holds
+List the demuxes a container holds
 
 Usage: dpaa2ctl object dpdmux list [OPTIONS]
 

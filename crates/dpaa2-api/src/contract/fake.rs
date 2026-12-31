@@ -97,6 +97,46 @@ fn dpsw_detail_of(cfg: &DpswCfg) -> DpswDetail {
     }
 }
 
+/// The detail a created demux reads: the create block as given, unplugged, and its uplink and
+/// `num_ifs` downlinks each facing nothing (object-mutations task 3.4).
+fn dpdmux_detail_of(cfg: &DpdmuxCfg) -> DpdmuxDetail {
+    DpdmuxDetail {
+        id: None,
+        plugged: Some(false),
+        options: None,
+        method: Some(cfg.method),
+        manip: None,
+        num_ifs: Some(cfg.num_ifs),
+        default_if: Some(cfg.default_if),
+        mem_size: None,
+        max_dmat_entries: Some(cfg.max_dmat_entries),
+        max_mc_groups: Some(cfg.max_mc_groups),
+        max_vlan_ids: None,
+        custom_key_size: None,
+        ifaces: (0..=cfg.num_ifs)
+            .map(|interface| (interface, demux_interface(DpswIfFace::Disconnected)))
+            .collect(),
+    }
+}
+
+/// One demux interface facing `face`, with nothing else read.
+fn demux_interface(face: DpswIfFace) -> DpdmuxIfDetail {
+    DpdmuxIfDetail {
+        face,
+        link: None,
+        max_frame_length: None,
+        counters: crate::families::dpsw::CounterReadout::new(Vec::new()),
+    }
+}
+
+/// The refusal of interface `interface` of `object`, which has `count` interfaces numbered
+/// from 0 (object-mutations task 3.4).
+fn no_interface(object: ObjectRef, interface: u32, count: u32) -> Error {
+    Error::Backend(format!(
+        "fake: {object} has {count} interfaces, not interface {interface}"
+    ))
+}
+
 /// One switch interface facing `face`, with nothing else read.
 fn switch_interface(face: DpswIfFace) -> DpswIfDetail {
     DpswIfDetail {
@@ -143,7 +183,8 @@ enum Undone {
     ContainerBind,
     /// A container unbind, VFIO or generic, that leaves the container's driver.
     ContainerUnbind,
-    /// An interface connect, [`McControl::connect_switch_port`], that records no edge.
+    /// An interface connect, [`McControl::connect_switch_port`] or
+    /// [`McControl::connect_demux_port`], that records no edge.
     InterfaceConnect,
     /// A wire [`Primitive::Disconnect`] of an interface that leaves the edge.
     InterfaceDisconnect,
@@ -573,8 +614,8 @@ impl FakeBackend {
         self
     }
 
-    /// Makes every interface connect, [`McControl::connect_switch_port`], accepted without
-    /// recording the edge.
+    /// Makes every interface connect, [`McControl::connect_switch_port`] or
+    /// [`McControl::connect_demux_port`], accepted without recording the edge.
     #[must_use]
     pub fn with_interface_connect_that_does_not_take(self) -> Self {
         self.state
@@ -659,7 +700,7 @@ impl FakeBackend {
     }
 
     /// Seeds `object` as bound to `driver`: [`KernelControl::driver_of`] reads it and
-    /// [`McControl::destroy_dpsw`] refuses it until its unbind.
+    /// [`McControl::destroy_dpsw`] and [`McControl::destroy_dpdmux`] refuse it until its unbind.
     #[must_use]
     pub fn with_bound_object(self, object: ObjectRef, driver: RawDriver) -> Self {
         self.state.borrow_mut().drivers.insert(object, driver);
@@ -1544,6 +1585,15 @@ impl McControl for FakeBackend {
         let mut st = self.state.borrow_mut();
         st.audit
             .push(format!("connect_switch_port:{dpsw}.{ifx}->{peer}"));
+        if let Some(count) = st
+            .dpsw_details
+            .get(&dpsw)
+            .and_then(|detail| detail.num_ifs)
+            .map(|num_ifs| u32::from(num_ifs.get()))
+            .filter(|count| ifx >= *count)
+        {
+            return Err(no_interface(dpsw, ifx, count));
+        }
         if st.undone.contains(&Undone::InterfaceConnect) {
             return Ok(());
         }
@@ -1584,12 +1634,12 @@ impl McControl for FakeBackend {
             .ok_or_else(|| Error::Backend(format!("fake: no dpdmux {dpdmux}")))
     }
 
-    // A created dpdmux is an UNPLUGGED, stamped pool row, the dpsw create's bookkeeping
-    // (dpdmux-typestate task 5.1). No detail is synthesized; a test scripts it.
+    // A created dpdmux is an UNPLUGGED, stamped pool row plus a detail synthesized from the cfg,
+    // the dpsw create's bookkeeping (dpdmux-typestate task 5.1; object-mutations task 3.4).
     fn create_dpdmux_in(
         &self,
         container: Option<DprcId>,
-        _cfg: &DpdmuxCfg,
+        cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
         let mut st = self.state.borrow_mut();
@@ -1605,14 +1655,25 @@ impl McControl for FakeBackend {
                 drawn: false,
             },
         ));
+        st.dpdmux_details.insert(object, dpdmux_detail_of(cfg));
         Ok(object)
     }
 
-    // Removes the object from the pool rows, auditing like the dpsw destroy (dpdmux-typestate task 5.1).
+    // Removes the object from the pool rows and detail map, auditing like the dpsw destroy
+    // (dpdmux-typestate task 5.1). A bound demux is refused as a bound switch is.
     fn destroy_dpdmux(&self, _container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        if let Some(driver) = st.drivers.get(dpdmux) {
+            return Err(Error::RestoolGuard {
+                detail: format!(
+                    "{dpdmux} cannot be destroyed because it is bound to driver {}",
+                    driver.as_str()
+                ),
+            });
+        }
         st.audit.push(format!("destroy:{dpdmux}"));
         st.pool_objects.retain(|(_, o)| &o.object != dpdmux);
+        st.dpdmux_details.remove(dpdmux);
         Ok(())
     }
 
@@ -1628,16 +1689,21 @@ impl McControl for FakeBackend {
         let mut st = self.state.borrow_mut();
         st.audit
             .push(format!("connect_demux_port:{dpdmux}.{ifx}->{peer}"));
+        if let Some(num_ifs) = st
+            .dpdmux_details
+            .get(&dpdmux)
+            .and_then(|detail| detail.num_ifs)
+            .filter(|num_ifs| ifx > *num_ifs)
+        {
+            return Err(no_interface(dpdmux, ifx, num_ifs + 1));
+        }
+        if st.undone.contains(&Undone::InterfaceConnect) {
+            return Ok(());
+        }
         if let Some(detail) = st.dpdmux_details.get_mut(&dpdmux) {
-            detail.ifaces.insert(
-                ifx,
-                DpdmuxIfDetail {
-                    face: DpswIfFace::Connected(peer),
-                    link: None,
-                    max_frame_length: None,
-                    counters: crate::families::dpsw::CounterReadout::new(Vec::new()),
-                },
-            );
+            detail
+                .ifaces
+                .insert(ifx, demux_interface(DpswIfFace::Connected(peer)));
         }
         Ok(())
     }
@@ -1861,7 +1927,7 @@ impl FakeBackend {
                 Ok(Applied::Done)
             }
             Primitive::Disconnect { ancestor, endpoint } => {
-                if endpoint.object().family() == Family::Dpsw
+                if matches!(endpoint.object().family(), Family::Dpsw | Family::Dpdmux)
                     && self
                         .state
                         .borrow()
@@ -1902,7 +1968,9 @@ impl FakeBackend {
                             .insert(interface, switch_interface(DpswIfFace::Disconnected));
                     }
                     if let Some(detail) = state.dpdmux_details.get_mut(&end.object()) {
-                        detail.ifaces.remove(&interface);
+                        detail
+                            .ifaces
+                            .insert(interface, demux_interface(DpswIfFace::Disconnected));
                     }
                 }
                 Ok(Applied::Done)

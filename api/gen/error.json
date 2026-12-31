@@ -367,7 +367,14 @@
         "name": "demux-illegal-connection",
         "summary": "A demux interface would face an object it cannot connect to.",
         "detail": "demux interface {ifx} would connect to {peer}, but interface 0 takes only a dpmac and the others only a dpni.",
-        "explanation": "The plan offers an object of the wrong kind to one interface of a\ndemux.\n\nA demux connects its interface 0 to a dpmac only, and every other\ninterface to a network interface only.\n\nThe plan for that shared uplink is refused before any step; nothing\nis sent for it."
+        "explanation": "A plan or a library call offers an object of the wrong kind to one\ninterface of a demux.\n\nA demux connects its interface 0 to a dpmac only, and every other\ninterface to a network interface only.\n\nIt is refused before any step; nothing is sent for that demux."
+    },
+    "E0148": {
+        "code": "E0148",
+        "name": "demux-interface-out-of-range",
+        "summary": "A demux interface beyond the demux's downlink count was named.",
+        "detail": "the demux was created with {num_ifs} downlinks, numbered from 1 after its uplink, interface 0, and that count cannot change; asked for: {interface}",
+        "explanation": "A command names a demux interface above the demux's downlink count.\n\nA demux has interface 0, its uplink, and one interface per downlink,\nnumbered from 1. The count is fixed when the demux is created.\n\nThe command is refused before any act; nothing is sent to the board."
     },
     "E0200": {
         "code": "E0200",
@@ -492,8 +499,8 @@
         "code": "E0411",
         "name": "demux-uplink-held",
         "summary": "The demux uplink is connected to another dpmac than the planned one.",
-        "detail": "the demux uplink is connected to {observed}, not the dpmac the intent names, and an uplink cannot be disconnected",
-        "explanation": "The existing demux of a shared uplink faces a different dpmac than\nthe one the intent names.\n\nA demux uplink cannot be disconnected, so the only way to move it is\nto destroy the demux and create it again, and the tool does not do\nthat by itself.\n\nNothing was sent for that shared uplink. The message names the dpmac\nthe uplink faces now."
+        "detail": "the demux uplink is connected to {observed}, not the dpmac the intent names, and the tool does not move a connected uplink",
+        "explanation": "The existing demux of a shared uplink faces a different dpmac than\nthe one the intent names.\n\nThe tool does not disconnect an uplink that is in use. Disconnect it\nwith object dpdmux disconnect, or destroy the demux, and apply again.\n\nNothing was sent for that shared uplink. The message names the dpmac\nthe uplink faces now."
     },
     "E0412": {
         "code": "E0412",
@@ -598,6 +605,13 @@
         "summary": "A container does not read the driver override that was set.",
         "detail": "{dprc} does not read the driver override {asked} after it was set",
         "explanation": "The kernel accepted the driver override of a container, and the\ncontainer does not read that override after it.\n\nThe override names the driver the next bind hands the container\nto. The tool reads it back before the bind and does not take the\naccepted write as proof. Why the override did not take is not\nknown.\n\nNo bind was sent. The message names the override asked for."
+    },
+    "E0427": {
+        "code": "E0427",
+        "name": "connection-cannot-be-broken",
+        "summary": "A disconnect was asked of a connection the firmware cannot break.",
+        "detail": "{object} is connected to {peer}, and the firmware cannot break a connection between a demux and a network interface; destroy {peer} or the demux to remove it",
+        "explanation": "A command asks to disconnect a network interface from a demux.\n\nThe firmware accepts that connection and then refuses to break it,\nfrom either end. Only destroying the network interface or the demux\nremoves it.\n\nThe command is refused before any act; nothing is sent to the board."
     },
     "steps": {
         "pool-grow": "growing the root container's object pools",

@@ -1,0 +1,75 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpdmux.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0427",
+      "name": "connection-cannot-be-broken",
+      "detail": "dpdmux.0.1 is connected to dpni.1, and the firmware cannot break a connection between a demux and a network interface; destroy dpni.1 or the demux to remove it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "disconnect",
+        "object": {
+          "tenant": null,
+          "family": "dpdmux",
+          "label": null,
+          "interface": null,
+          "id": "dpdmux.0"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.1",
+    "custom_key_size": null,
+    "default_if": 0,
+    "driver": null,
+    "family": "dpdmux",
+    "id": "dpdmux.0",
+    "interfaces": [
+      {
+        "connection": "connected",
+        "counters": [],
+        "endpoint": "dpmac.7",
+        "interface": "dpdmux.0.0",
+        "link": null,
+        "max_frame_length": null
+      },
+      {
+        "connection": "connected",
+        "counters": [],
+        "endpoint": "dpni.1",
+        "interface": "dpdmux.0.1",
+        "link": null,
+        "max_frame_length": null
+      },
+      {
+        "connection": "disconnected",
+        "counters": [],
+        "endpoint": null,
+        "interface": "dpdmux.0.2",
+        "link": null,
+        "max_frame_length": null
+      }
+    ],
+    "kind": "dpdmux",
+    "label": "mux0",
+    "manip": null,
+    "max_dmat_entries": 64,
+    "max_mc_groups": 32,
+    "max_vlan_ids": null,
+    "mem_size": null,
+    "method": "mac",
+    "num_ifs": 2,
+    "options": null,
+    "plugged": false,
+    "schema_version": 1
+  }
+}
