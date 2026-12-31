@@ -1,0 +1,10 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+id: dprtc.0
+container: dprc.1
+label: -
+plugged: yes
+driver: -
+version: 2.0

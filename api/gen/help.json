@@ -151,8 +151,9 @@
             }
         }
     },
-    "object dpmac": {
-        "short": "Read the MAC ports of the board"
+    "object dpaiop": {
+        "short": "Read the AIOP containers of the board",
+        "long": "The firmware of this board refuses to create an AIOP container, so\nthe family has no other command."
     },
     "object dpmac list": {
         "short": "List the MAC ports a container holds",
@@ -170,8 +171,8 @@
             }
         }
     },
-    "object dpbp": {
-        "short": "Read and change the buffer pools of the board"
+    "object dpmac": {
+        "short": "Read and label the MAC ports of the board"
     },
     "object dpbp list": {
         "short": "List the buffer pools a container holds",
@@ -189,8 +190,8 @@
             }
         }
     },
-    "object dpio": {
-        "short": "Read and change the I/O portals of the board"
+    "object dpbp": {
+        "short": "Read and change the buffer pools of the board"
     },
     "object dpio list": {
         "short": "List the I/O portals a container holds",
@@ -208,8 +209,8 @@
             }
         }
     },
-    "object dpcon": {
-        "short": "Read and change the concentrators of the board"
+    "object dpio": {
+        "short": "Read and change the I/O portals of the board"
     },
     "object dpcon list": {
         "short": "List the concentrators a container holds",
@@ -227,8 +228,8 @@
             }
         }
     },
-    "object dpmcp": {
-        "short": "Read and change the command portals of the board"
+    "object dpcon": {
+        "short": "Read and change the concentrators of the board"
     },
     "object dpmcp list": {
         "short": "List the command portals a container holds",
@@ -246,8 +247,8 @@
             }
         }
     },
-    "object dpseci": {
-        "short": "Read and change the crypto interfaces of the board"
+    "object dpmcp": {
+        "short": "Read and change the command portals of the board"
     },
     "object dpseci list": {
         "short": "List the crypto interfaces a container holds",
@@ -265,8 +266,8 @@
             }
         }
     },
-    "object dpsw": {
-        "short": "Read and change the switches of the board"
+    "object dpseci": {
+        "short": "Read and change the crypto interfaces of the board"
     },
     "object dpsw list": {
         "short": "List the switches a container holds",
@@ -284,8 +285,8 @@
             }
         }
     },
-    "object dpdmux": {
-        "short": "Read and change the demuxes of the board"
+    "object dpsw": {
+        "short": "Read and change the switches of the board"
     },
     "object dpdmux list": {
         "short": "List the demuxes a container holds",
@@ -303,8 +304,8 @@
             }
         }
     },
-    "object dpaiop": {
-        "short": "Read the AIOP containers of the board"
+    "object dpdmux": {
+        "short": "Read and change the demuxes of the board"
     },
     "object dpaiop list": {
         "short": "List the AIOP containers a container holds",
@@ -323,7 +324,7 @@
         }
     },
     "object dpci": {
-        "short": "Read the communication interfaces of the board"
+        "short": "Read and change the communication interfaces of the board"
     },
     "object dpci list": {
         "short": "List the communication interfaces a container holds",
@@ -342,7 +343,7 @@
         }
     },
     "object dpdcei": {
-        "short": "Read the compression engines of the board"
+        "short": "Read and change the compression engines of the board"
     },
     "object dpdcei list": {
         "short": "List the compression engines a container holds",
@@ -361,7 +362,7 @@
         }
     },
     "object dpdmai": {
-        "short": "Read the DMA interfaces of the board"
+        "short": "Read and change the DMA interfaces of the board"
     },
     "object dpdmai list": {
         "short": "List the DMA interfaces a container holds",
@@ -380,7 +381,7 @@
         }
     },
     "object dprtc": {
-        "short": "Read the real-time clocks of the board"
+        "short": "Read and change the real-time clocks of the board"
     },
     "object dprtc list": {
         "short": "List the real-time clocks a container holds",
@@ -390,8 +391,16 @@
             }
         }
     },
+    "object dpdbg show": {
+        "short": "Show one debug object as the board reports it",
+        "options": {
+            "object": {
+                "short": "The debug object to show, written dpdbg.N"
+            }
+        }
+    },
     "object dpdbg": {
-        "short": "Read the debug objects of the board"
+        "short": "Read and change the debug objects of the board"
     },
     "object dpdbg list": {
         "short": "List the debug objects a container holds",
@@ -432,17 +441,6 @@
         },
         "long": "The firmware does not return a destroyed command portal to its pool\nuntil the board reboots."
     },
-    "object dpbp config": {
-        "short": "Set the label of a buffer pool",
-        "options": {
-            "object": {
-                "short": "The buffer pool to change, written dpbp.N"
-            },
-            "label": {
-                "short": "The label the buffer pool carries"
-            }
-        }
-    },
     "object dpcon create": {
         "short": "Create a concentrator and show it as the board reports it",
         "options": {
@@ -461,22 +459,11 @@
             }
         }
     },
-    "object dpbp destroy": {
-        "short": "Destroy a buffer pool and say whether it is still listed",
+    "object dpci destroy": {
+        "short": "Destroy a communication interface and say if it is still listed",
         "options": {
             "object": {
-                "short": "The buffer pool to destroy, written dpbp.N"
-            }
-        }
-    },
-    "object dpio config": {
-        "short": "Set the label of an I/O portal",
-        "options": {
-            "object": {
-                "short": "The I/O portal to change, written dpio.N"
-            },
-            "label": {
-                "short": "The label the I/O portal carries"
+                "short": "The communication interface to destroy, written dpci.N"
             }
         }
     },
@@ -510,24 +497,14 @@
             "count": "--num-queues says {queues} and --tx-priorities lists {given}; give one priority per queue"
         }
     },
-    "object dpio destroy": {
-        "short": "Destroy an I/O portal and say whether it is still listed",
+    "object dprtc destroy": {
+        "short": "Destroy a real-time clock and say whether it is still listed",
         "options": {
             "object": {
-                "short": "The I/O portal to destroy, written dpio.N"
+                "short": "The real-time clock to destroy, written dprtc.N"
             }
-        }
-    },
-    "object dpcon config": {
-        "short": "Set the label of a concentrator",
-        "options": {
-            "object": {
-                "short": "The concentrator to change, written dpcon.N"
-            },
-            "label": {
-                "short": "The label the concentrator carries"
-            }
-        }
+        },
+        "long": "The kernel time-stamps with the board's one real-time clock. A\ndestroyed clock returns when the board reboots."
     },
     "object dpsw create": {
         "short": "Create a switch and show it as the board reports it",
@@ -593,22 +570,11 @@
             "tables": "--max-fdbs says {tables} and --num-ifs says {interfaces}; give one forwarding table per interface or more"
         }
     },
-    "object dpcon destroy": {
-        "short": "Destroy a concentrator and say whether it is still listed",
+    "object dpbp destroy": {
+        "short": "Destroy a buffer pool and say whether it is still listed",
         "options": {
             "object": {
-                "short": "The concentrator to destroy, written dpcon.N"
-            }
-        }
-    },
-    "object dpmcp config": {
-        "short": "Set the label of a command portal",
-        "options": {
-            "object": {
-                "short": "The command portal to change, written dpmcp.N"
-            },
-            "label": {
-                "short": "The label the command portal carries"
+                "short": "The buffer pool to destroy, written dpbp.N"
             }
         }
     },
@@ -658,6 +624,64 @@
             "default": "--default-if says {default} and --num-ifs says {downlinks}; the default interface is 0 or one of the downlinks"
         }
     },
+    "object dpio destroy": {
+        "short": "Destroy an I/O portal and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The I/O portal to destroy, written dpio.N"
+            }
+        }
+    },
+    "object dpci create": {
+        "short": "Create a communication interface and show what the board reports",
+        "options": {
+            "label": {
+                "short": "The label the new communication interface carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "num-priorities": {
+                "short": "The number of priority levels, 1 to 2",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            }
+        },
+        "long": "The communication interface is created unplugged; plug it with object dprc assign."
+    },
+    "object dpcon destroy": {
+        "short": "Destroy a concentrator and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The concentrator to destroy, written dpcon.N"
+            }
+        }
+    },
+    "object dpdcei create": {
+        "short": "Create a compression engine and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new compression engine carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new compression engine; true if omitted"
+            },
+            "engine": {
+                "short": "The engine, compression or decompression"
+            },
+            "priority": {
+                "short": "The priority of the engine's queue, 1 to 8",
+                "long": "The board does not report it back, so the answer shows it as unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            }
+        }
+    },
     "object dpseci destroy": {
         "short": "Destroy a crypto interface and say whether it is still listed",
         "options": {
@@ -666,14 +690,84 @@
             }
         }
     },
-    "object dpseci config": {
-        "short": "Set the label of a crypto interface",
+    "object dpdmai create": {
+        "short": "Create a DMA interface and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new DMA interface carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new DMA interface; true if omitted"
+            },
+            "num-queues": {
+                "short": "The number of queues, 1 to 16",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "priorities": {
+                "short": "The two queue priorities, each 1 to 8, written A,B",
+                "long": "The board does not report them back, so the answer shows them as unknown.",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            }
+        },
+        "invalid": {
+            "count": "--priorities lists {given}; give exactly two, written A,B"
+        }
+    },
+    "object dpsw destroy": {
+        "short": "Destroy a switch and say whether it is still listed",
         "options": {
             "object": {
-                "short": "The crypto interface to change, written dpseci.N"
-            },
+                "short": "The switch to destroy, written dpsw.N"
+            }
+        }
+    },
+    "object dprtc create": {
+        "short": "Create a real-time clock and show it as the board reports it",
+        "options": {
             "label": {
-                "short": "The label the crypto interface carries"
+                "short": "The label the new real-time clock carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new real-time clock; true if omitted"
+            }
+        },
+        "long": "The board holds one real-time clock; a second create is refused."
+    },
+    "object dpdmux destroy": {
+        "short": "Destroy a demux and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The demux to destroy, written dpdmux.N"
+            }
+        }
+    },
+    "object dpdbg create": {
+        "short": "Create a debug object and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new debug object carries"
+            },
+            "plug": {
+                "short": "Whether to plug the new debug object; true if omitted"
+            }
+        },
+        "long": "The board holds one debug object, in the root container; a second\ncreate is refused."
+    },
+    "object dpdcei destroy": {
+        "short": "Destroy a compression engine and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The compression engine to destroy, written dpdcei.N"
             }
         }
     },
@@ -688,22 +782,11 @@
             }
         }
     },
-    "object dpsw destroy": {
-        "short": "Destroy a switch and say whether it is still listed",
+    "object dpdmai destroy": {
+        "short": "Destroy a DMA interface and say whether it is still listed",
         "options": {
             "object": {
-                "short": "The switch to destroy, written dpsw.N"
-            }
-        }
-    },
-    "object dpsw config": {
-        "short": "Set the label of a switch",
-        "options": {
-            "object": {
-                "short": "The switch to change, written dpsw.N"
-            },
-            "label": {
-                "short": "The label the switch carries"
+                "short": "The DMA interface to destroy, written dpdmai.N"
             }
         }
     },
@@ -718,11 +801,88 @@
             }
         }
     },
-    "object dpdmux destroy": {
-        "short": "Destroy a demux and say whether it is still listed",
+    "object dpdbg destroy": {
+        "short": "Destroy a debug object and say whether it is still listed",
         "options": {
             "object": {
-                "short": "The demux to destroy, written dpdmux.N"
+                "short": "The debug object to destroy, written dpdbg.N"
+            }
+        }
+    },
+    "object dpmac config": {
+        "short": "Set the label of a MAC port",
+        "options": {
+            "object": {
+                "short": "The MAC port to change, written dpmac.N"
+            },
+            "label": {
+                "short": "The label the MAC port carries"
+            }
+        }
+    },
+    "object dpbp config": {
+        "short": "Set the label of a buffer pool",
+        "options": {
+            "object": {
+                "short": "The buffer pool to change, written dpbp.N"
+            },
+            "label": {
+                "short": "The label the buffer pool carries"
+            }
+        }
+    },
+    "object dpio config": {
+        "short": "Set the label of an I/O portal",
+        "options": {
+            "object": {
+                "short": "The I/O portal to change, written dpio.N"
+            },
+            "label": {
+                "short": "The label the I/O portal carries"
+            }
+        }
+    },
+    "object dpcon config": {
+        "short": "Set the label of a concentrator",
+        "options": {
+            "object": {
+                "short": "The concentrator to change, written dpcon.N"
+            },
+            "label": {
+                "short": "The label the concentrator carries"
+            }
+        }
+    },
+    "object dpmcp config": {
+        "short": "Set the label of a command portal",
+        "options": {
+            "object": {
+                "short": "The command portal to change, written dpmcp.N"
+            },
+            "label": {
+                "short": "The label the command portal carries"
+            }
+        }
+    },
+    "object dpseci config": {
+        "short": "Set the label of a crypto interface",
+        "options": {
+            "object": {
+                "short": "The crypto interface to change, written dpseci.N"
+            },
+            "label": {
+                "short": "The label the crypto interface carries"
+            }
+        }
+    },
+    "object dpsw config": {
+        "short": "Set the label of a switch",
+        "options": {
+            "object": {
+                "short": "The switch to change, written dpsw.N"
+            },
+            "label": {
+                "short": "The label the switch carries"
             }
         }
     },
@@ -734,6 +894,61 @@
             },
             "label": {
                 "short": "The label the demux carries"
+            }
+        }
+    },
+    "object dpci config": {
+        "short": "Set the label of a communication interface",
+        "options": {
+            "object": {
+                "short": "The communication interface to change, written dpci.N"
+            },
+            "label": {
+                "short": "The label the communication interface carries"
+            }
+        }
+    },
+    "object dpdcei config": {
+        "short": "Set the label of a compression engine",
+        "options": {
+            "object": {
+                "short": "The compression engine to change, written dpdcei.N"
+            },
+            "label": {
+                "short": "The label the compression engine carries"
+            }
+        }
+    },
+    "object dpdmai config": {
+        "short": "Set the label of a DMA interface",
+        "options": {
+            "object": {
+                "short": "The DMA interface to change, written dpdmai.N"
+            },
+            "label": {
+                "short": "The label the DMA interface carries"
+            }
+        }
+    },
+    "object dprtc config": {
+        "short": "Set the label of a real-time clock",
+        "options": {
+            "object": {
+                "short": "The real-time clock to change, written dprtc.N"
+            },
+            "label": {
+                "short": "The label the real-time clock carries"
+            }
+        }
+    },
+    "object dpdbg config": {
+        "short": "Set the label of a debug object",
+        "options": {
+            "object": {
+                "short": "The debug object to change, written dpdbg.N"
+            },
+            "label": {
+                "short": "The label the debug object carries"
             }
         }
     },
@@ -773,15 +988,6 @@
         },
         "short": "Break the connection a switch interface holds"
     },
-    "object dpsw unbind": {
-        "short": "Take a switch from the driver that holds it",
-        "long": "A switch bound to a driver cannot be destroyed; unbind it first.",
-        "options": {
-            "object": {
-                "short": "The switch to unbind, written dpsw.N"
-            }
-        }
-    },
     "object dpdmux connect": {
         "invalid": {
             "family": "{object} is a {own}; a demux interface connects to a dpni or to a dpmac",
@@ -819,6 +1025,24 @@
         },
         "short": "Break the connection a demux interface holds",
         "long": "Only the uplink's connection to a dpmac can be broken."
+    },
+    "object dprtc unbind": {
+        "short": "Take a real-time clock from the driver that holds it",
+        "long": "A real-time clock bound to a driver cannot be destroyed; unbind it\nfirst. The kernel stops time stamping when it loses the clock.",
+        "options": {
+            "object": {
+                "short": "The real-time clock to unbind, written dprtc.N"
+            }
+        }
+    },
+    "object dpsw unbind": {
+        "short": "Take a switch from the driver that holds it",
+        "long": "A switch bound to a driver cannot be destroyed; unbind it first.",
+        "options": {
+            "object": {
+                "short": "The switch to unbind, written dpsw.N"
+            }
+        }
     },
     "object dpdmux unbind": {
         "short": "Take a demux from the driver that holds it",

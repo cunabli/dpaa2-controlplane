@@ -19,7 +19,7 @@ _families: {
 	dpdcei: {one: "compression engine", many: "compression engines"}
 	dpdmai: {one: "DMA interface", many: "DMA interfaces"}
 	dprtc: {one: "real-time clock", many: "real-time clocks"}
-	dpdbg: {many: "debug objects"}
+	dpdbg: {one: "debug object", many: "debug objects"}
 }
 
 object: {
@@ -56,22 +56,30 @@ for name, family in _families {
 
 // The families that share one wording for create, destroy and config, each with the article
 // its one object takes.
-_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a", dpsw: "a", dpdmux: "a"}
+_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a", dpsw: "a", dpdmux: "a", dpci: "a", dpdcei: "a", dpdmai: "a", dprtc: "a", dpdbg: "a"}
 
 for name, article in _articles {
 	let one = _families[name].one
 	"object \(name)": short: "Read and change the \(_families[name].many) of the board"
 	"object \(name) create": {
-		short: "Create \(article) \(one) and show it as the board reports it"
+		short: *"Create \(article) \(one) and show it as the board reports it" | #Short
 		options: {
-			label: short:     "The label the new \(one) carries"
-			container: short: "The container to hold it, written dprc.N; root if omitted"
+			label: short: "The label the new \(one) carries"
+			// A dpdbg is created in the root container only.
+			if name != "dpdbg" {
+				container: short: "The container to hold it, written dprc.N; root if omitted"
+			}
 		}
 	}
 	"object \(name) destroy": {
-		short: "Destroy \(article) \(one) and say whether it is still listed"
+		short: *"Destroy \(article) \(one) and say whether it is still listed" | #Short
 		options: object: short: "The \(one) to destroy, written \(name).N"
 	}
+}
+
+// The families whose config sets only the label share its wording; dpmac is never created.
+for name, article in {_articles, dpmac: "a"} {
+	let one = _families[name].one
 	"object \(name) config": {
 		short: "Set the label of \(article) \(one)"
 		options: {
@@ -79,6 +87,11 @@ for name, article in _articles {
 			label: short:  "The label the \(one) carries"
 		}
 	}
+}
+
+// The families created plugged unless --plug false is given.
+for name in ["dpdcei", "dpdmai", "dprtc", "dpdbg"] {
+	"object \(name) create": options: plug: short: "Whether to plug the new \(_families[name].one); true if omitted"
 }
 
 // Why a priority count is refused.
@@ -386,9 +399,14 @@ for name, word in _interfaces {
 		}
 	}
 	"object \(name) disconnect": options: interface: invalid: refused
+}
+
+// The families whose unbind takes the object from any driver, each with the word its object
+// takes.
+for name, word in {_interfaces, dprtc: "real-time clock"} {
 	"object \(name) unbind": {
 		short: "Take a \(word) from the driver that holds it"
-		long:  "A \(word) bound to a driver cannot be destroyed; unbind it first."
+		long:  *"A \(word) bound to a driver cannot be destroyed; unbind it first." | string
 		options: object: short: "The \(word) to unbind, written \(name).N"
 	}
 }
@@ -519,4 +537,62 @@ _from_one: "{value} is outside 1 to {high}"
 	short: "Break the connection a demux interface holds"
 	long:  "Only the uplink's connection to a dpmac can be broken."
 	options: interface: short: "The demux interface to disconnect, written dpdmux.N.I"
+}
+
+"object dpaiop": long: """
+	The firmware of this board refuses to create an AIOP container, so
+	the family has no other command.
+	"""
+
+"object dpmac": short: "Read and label the MAC ports of the board"
+
+"object dpci create": {
+	short: "Create a communication interface and show what the board reports"
+	long:  "The communication interface is created unplugged; plug it with object dprc assign."
+	options: "num-priorities": {
+		short: "The number of priority levels, 1 to 2"
+		invalid: range: _from_one
+	}
+}
+"object dpci destroy": short: "Destroy a communication interface and say if it is still listed"
+
+"object dpdcei create": options: {
+	engine: short: "The engine, compression or decompression"
+	priority: {
+		short: "The priority of the engine's queue, 1 to 8"
+		long:  "The board does not report it back, so the answer shows it as unknown."
+		invalid: range: _from_one
+	}
+}
+
+"object dpdmai create": {
+	invalid: count: "--priorities lists {given}; give exactly two, written A,B"
+	options: {
+		"num-queues": {
+			short: "The number of queues, 1 to 16"
+			invalid: range: _from_one
+		}
+		priorities: {
+			short: "The two queue priorities, each 1 to 8, written A,B"
+			long:  "The board does not report them back, so the answer shows them as unknown."
+			invalid: range: _from_one
+		}
+	}
+}
+
+"object dprtc create": long: "The board holds one real-time clock; a second create is refused."
+"object dprtc destroy": long: """
+	The kernel time-stamps with the board's one real-time clock. A
+	destroyed clock returns when the board reboots.
+	"""
+"object dprtc unbind": long: """
+	A real-time clock bound to a driver cannot be destroyed; unbind it
+	first. The kernel stops time stamping when it loses the clock.
+	"""
+
+"object dpdbg create": {
+	long: """
+		The board holds one debug object, in the root container; a second
+		create is refused.
+		"""
 }

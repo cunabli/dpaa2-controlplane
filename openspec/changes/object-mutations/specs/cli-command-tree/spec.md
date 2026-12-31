@@ -16,3 +16,19 @@ the library carries it for.
 - **WHEN** the operator runs `dpaa2ctl object dpni delete dpni.3`
 - **THEN** the tool reports a usage error, exits 2, and sends nothing to
   the board
+
+### Requirement: One table defines which family has which verb
+The `object` subtree SHALL be generated from one family-by-verb table. A
+family SHALL offer a verb only when the library can carry it; a verb the
+library cannot carry SHALL be absent from the tree, never present and
+failing at run time. A test SHALL compare the table to the library and
+fail on a difference.
+
+#### Scenario: A family the board cannot create or read has only list
+- **WHEN** the operator runs `dpaa2ctl object dpaiop --help`
+- **THEN** the verb list names `list` and no other verb
+
+#### Scenario: The table cannot drift from the library
+- **WHEN** a family row lists a verb the library does not carry, or omits
+  one it carries
+- **THEN** the table test fails naming the family and the verb

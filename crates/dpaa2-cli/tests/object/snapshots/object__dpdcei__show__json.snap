@@ -10,5 +10,6 @@ expression: stdout
   "container": "dprc.1",
   "label": null,
   "plugged": true,
-  "engine": "compression"
+  "engine": "compression",
+  "priority": null
 }

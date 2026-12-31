@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0419]: still-bound: dprtc.0 is still held by ptp_dpaa2 after the unbind
+  act: unbind dprtc.0
+standing:
+  id: dprtc.0
+  container: dprc.1
+  label: -
+  plugged: yes
+  driver: ptp_dpaa2
+  version: 2.0

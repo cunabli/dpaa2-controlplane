@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0428]: only-one-per-board: the board holds one dpdbg and dpdbg.0 exists
+  act: create dpdbg/debug1 in dprc.1

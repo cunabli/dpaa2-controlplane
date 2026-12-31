@@ -1,0 +1,43 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0422",
+      "name": "placement-not-set",
+      "detail": "dprtc.0 still reads held in dprc.1, plugged no; the board accepted the change and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "assign",
+        "object": {
+          "tenant": null,
+          "family": "dprtc",
+          "label": null,
+          "interface": null,
+          "id": "dprtc.0"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.1",
+    "driver": null,
+    "family": "dprtc",
+    "id": "dprtc.0",
+    "kind": "dprtc",
+    "label": "clock0",
+    "plugged": false,
+    "schema_version": 1,
+    "version": {
+      "major": 2,
+      "minor": 0
+    }
+  }
+}

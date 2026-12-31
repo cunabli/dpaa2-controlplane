@@ -243,6 +243,7 @@ error_codes! {
         EdgeDestroyOnly { .. } => E0427,
         DriverNotTaken { .. } => E0425,
         DriverOverrideNotTaken { .. } => E0426,
+        SingleObjectExists { .. } => E0428,
     }
     open Refusal as REFUSAL_ROWS {
         // Shared by every site that names an undeclared tenant.

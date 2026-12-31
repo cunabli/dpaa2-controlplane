@@ -95,7 +95,7 @@ families! {
     product
     dprc: [list, show, create, destroy, assign, unassign, config, bind, unbind],
     dpni: [list, show, create, destroy, connect, disconnect, config, bind, unbind],
-    dpmac: [list, show],
+    dpmac: [list, show, config],
     dpbp: [list, show, create, destroy, config],
     dpio: [list, show, create, destroy, config],
     dpcon: [list, show, create, destroy, config],
@@ -104,9 +104,9 @@ families! {
     dpsw: [list, show, create, destroy, connect, disconnect, config, unbind],
     dpdmux: [list, show, create, destroy, connect, disconnect, config, unbind],
     dpaiop: [list],
-    dpci: [list, show],
-    dpdcei: [list, show],
-    dpdmai: [list, show],
-    dprtc: [list, show],
-    dpdbg: [list],
+    dpci: [list, show, create, destroy, config],
+    dpdcei: [list, show, create, destroy, config],
+    dpdmai: [list, show, create, destroy, config],
+    dprtc: [list, show, create, destroy, config, unbind],
+    dpdbg: [list, show, create, destroy, config],
 }

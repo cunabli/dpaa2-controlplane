@@ -33,3 +33,6 @@ mod table;
 // Every family read over the wire, one file for the four.
 #[path = "families/wire_reads.rs"]
 mod wire_reads;
+// Every family the wire seam alone creates, one file for the five.
+#[path = "families/wire_verbs.rs"]
+mod wire_verbs;

@@ -7,6 +7,16 @@
 module connect {
   import types.* from "./types"
 
+  // What a family's objects are to a connection, read from its endpoint surface (ADR-0030):
+  // a leaf has none and its create plugs it; an edge has one endpoint and its connect plugs it;
+  // a hub has interfaces and is plugged last.
+  type EndpointRole = Leaf | Edge | Hub
+
+  pure def endpointRole(params: FamilyParams): EndpointRole =
+    if (params.endpointPorts == 0) Leaf
+    else if (params.endpointPorts == 1) Edge
+    else Hub
+
   // Edge inventory (§2 table), unordered — both orders checked.
   pure def legalPair(a: Family, b: Family): bool =
     Set(

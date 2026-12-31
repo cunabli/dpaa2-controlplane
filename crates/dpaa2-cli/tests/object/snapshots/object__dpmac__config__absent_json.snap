@@ -1,0 +1,17 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpmac.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0415",
+      "name": "object-not-found",
+      "detail": "dpmac.3 is not held by dprc.1",
+      "object": "dpmac.3",
+      "firmware_status": null
+    }
+  ]
+}

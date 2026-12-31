@@ -1,0 +1,12 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+id: dpdmai.0
+container: dprc.1
+label: spare
+plugged: yes
+num_priorities: 2
+num_queues: 4
+options: 0x1
+priorities: unknown

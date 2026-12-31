@@ -668,6 +668,12 @@ mod tests {
                 },
                 Some("dprc.2 does not read the driver override vfio-fsl-mc after it was set"),
             ),
+            (
+                Error::SingleObjectExists {
+                    object: ObjectRef::new(Family::Dprtc, 0),
+                },
+                Some("the board holds one dprtc and dprtc.0 exists"),
+            ),
         ]
     }
 

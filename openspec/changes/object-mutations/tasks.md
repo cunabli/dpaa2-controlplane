@@ -23,7 +23,9 @@
 - [x] 3.3.1 Families with interfaces share one form: the engine library writes connect, disconnect and unbind from one row per family, with one interface endpoint type typed by family; the frontend has the matching form; the switch is its first row; no behaviour changes
 - [x] 3.4 Add `create`, `destroy`, `connect`, `disconnect`, `config` (label) and `unbind` for `dpdmux`; the pairing the firmware cannot undo is a usage error, and an interface the demux does not have and the disconnect of a network interface are refused before any command
 - [x] 3.4.1 The shared forms take the pieces the remaining families need: the plug helper takes an object of any family, the unbind and the label-only config are written on their own in the engine library and the frontend, and the plug default of a connect is stated once in the library; no behaviour changes
-- [ ] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, and `config` (label) for `dpmac`; record each act the library carries and no verb exposes
+- [x] 3.5 Add `create`, `destroy` and `config` (label) for `dpci`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`, `unbind` for `dprtc`, and `config` (label) for `dpmac`; `dpaiop` stays list only and its help says why; a family's endpoint role is stated in the model and the library, and a create plugs by it (ADR-0030); record each act the library carries and no verb exposes
+- [ ] 3.5.1 Add `connect` and `disconnect` for `dpci`: the connect plugs each unplugged end, with `--plug false` as the opt-out, as an edge family's connect does (ADR-0030)
+- [ ] 3.5.2 Every family follows the plug rule: the creates of the pool families and of `dpseci` take `--plug false`, a `dpni` created in a child container lands unplugged like one created in the root, and the family-by-verb matrix with each family's role and the verb that plugs is printed in the design
 
 ## 4. Close-out
 

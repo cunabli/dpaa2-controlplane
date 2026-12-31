@@ -11,5 +11,6 @@ document: output.#Document & {
 	container:      "dprc.1"
 	label:          "clock0"
 	plugged:        false
+	driver:         null
 	version:        null
 }

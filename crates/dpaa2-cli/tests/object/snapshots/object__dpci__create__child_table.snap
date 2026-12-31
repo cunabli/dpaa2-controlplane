@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+id: dpci.0
+container: dprc.2
+label: ipc0
+plugged: no
+num_priorities: 2
+connection: disconnected
+peer: -
+peer_num_priorities: -
+link: down

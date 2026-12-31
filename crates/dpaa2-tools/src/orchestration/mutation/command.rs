@@ -6,7 +6,8 @@
 //! The reads, checks and label set that more than one family's verbs share live here too.
 
 use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, Primitive, WireControl,
+    ActError, ActVerb, Acting, Applied, CreateShape, KernelControl, McControl, Primitive,
+    WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -127,7 +128,16 @@ pub fn holding<M: McControl + ?Sized>(
     mc: &M,
     object: ObjectRef,
 ) -> Result<Option<(Option<DprcId>, ObservedPoolObject)>, Error> {
-    let find = |rows: Vec<ObservedPoolObject>| rows.into_iter().find(|row| row.object == object);
+    holding_one(mc, |row| row.object == object)
+}
+
+/// The container that holds the first row `wanted` takes, `None` for the root, and that row:
+/// the root's listing first, then each child's.
+fn holding_one<M: McControl + ?Sized>(
+    mc: &M,
+    wanted: impl Fn(&ObservedPoolObject) -> bool,
+) -> Result<Option<(Option<DprcId>, ObservedPoolObject)>, Error> {
+    let find = |rows: Vec<ObservedPoolObject>| rows.into_iter().find(|row| wanted(row));
     if let Some(row) = find(mc.observe_objects(None)?) {
         return Ok(Some((None, row)));
     }
@@ -262,7 +272,7 @@ pub(super) enum Plug {
     NotAsked,
 }
 
-/// Whether to plug, given the caller's choice: plugged when the choice is not stated.
+/// Whether to plug, given the caller's choice: plugged when the choice is not stated (ADR-0030).
 #[must_use]
 pub fn plug_by_default(choice: Option<bool>) -> bool {
     choice.unwrap_or(true)
@@ -285,6 +295,74 @@ pub(super) fn plug<M: McControl + ?Sized>(
     Accepted::<Plugged>::new(ActVerb::Assign, object)
         .check(placement(mc, object, None, Some(true)))
         .map(Plug::Shown)
+}
+
+/// Creates an object of `shape`'s family on the wire in `container`, the root when `None`,
+/// which leaves it unlabelled and unplugged; then labels it, and plugs it when `asked`
+/// (ADR-0030). The create is left to the verdict; the label and the plug are checked.
+///
+/// # Errors
+/// The act that failed, beside its cause: the create of the new object, the config of its label
+/// or the assign of its plug. The acts before it are not undone. A family that lives in the root
+/// container only is refused a child container, and a family the board holds one of is refused
+/// while that one exists, before any act.
+pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
+    mc: &M,
+    container: Option<DprcId>,
+    label: &ConstructName,
+    shape: CreateShape,
+    asked: bool,
+) -> Result<(ObjectRef, Settled), ActError> {
+    let family = shape.family();
+    if family.root_only() && child(container).is_some() {
+        let cause = Error::Config(format!(
+            "a {family} can be created in the root container only"
+        ));
+        return Err(ActError::creating(family, label, child(container), cause));
+    }
+    if family.singleton() {
+        let refused = |cause| ActError::creating(family, label, child(container), cause);
+        let listed = holding_one(mc, |row| row.object.family() == family).map_err(refused)?;
+        if let Some((_, row)) = listed {
+            return Err(refused(Error::SingleObjectExists { object: row.object }));
+        }
+    }
+    let step = Primitive::Create {
+        family,
+        container: container.unwrap_or(DprcId::ROOT),
+        flags: None,
+        shape: Some(shape),
+    };
+    let refused = |cause| ActError::creating(family, label, child(container), cause);
+    let object = match mc.actuate(&step).outcome.and_then(|refused| refused) {
+        Ok(Applied::Created(object)) => object,
+        Ok(Applied::Done) => {
+            let cause = Error::Backend(format!("the {family} create named no object"));
+            return Err(refused(cause));
+        }
+        Err(cause) => return Err(refused(cause)),
+    };
+    let labelled = label_on_the_wire(mc, object, label)?;
+    let settled = match plug(mc, object, asked)? {
+        Plug::Shown(shown) => shown.settled(),
+        Plug::AlreadyPlugged | Plug::NotAsked => labelled,
+    };
+    Ok((object, settled))
+}
+
+/// Destroys `object` on the wire.
+///
+/// # Errors
+/// The destroy of `object`, beside the backend's refusal or failure.
+pub(super) fn destroy_on_the_wire<M: WireControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+) -> Result<(), ActError> {
+    mc.actuate(&Primitive::Destroy { object })
+        .outcome
+        .and_then(|refused| refused)
+        .map(drop)
+        .map_err(|cause| ActError::acting(ActVerb::Destroy, object, cause))
 }
 
 /// What an unbind acts with.

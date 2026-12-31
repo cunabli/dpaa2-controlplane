@@ -132,6 +132,21 @@ impl ActError {
         Self::naming(verb, object, cause)
     }
 
+    /// The error of a create the backend refused or failed: `cause`, beside the create of a
+    /// `family` object labelled `label` in `container`, `None` for the root.
+    #[must_use]
+    pub fn creating(
+        family: Family,
+        label: &ConstructName,
+        container: Option<DprcId>,
+        cause: Error,
+    ) -> Self {
+        Self {
+            act: Some(created(family, label, container)),
+            cause,
+        }
+    }
+
     fn naming(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
         Self {
             act: Some(on(verb, object, None)),
@@ -661,6 +676,28 @@ mod tests {
             ))
         );
         assert!(matches!(&error.cause, Error::Backend(detail) if detail == "refused"));
+    }
+
+    #[test]
+    fn a_refused_create_names_the_new_object() {
+        let label = ConstructName::from("clock0");
+        let child = Some(DprcId::new(2));
+        let error = ActError::creating(
+            Family::Dprtc,
+            &label,
+            child,
+            Error::McStatus { status: 0x8 },
+        );
+        assert_eq!(
+            error.act,
+            Some(expected(
+                ActVerb::Create,
+                new(Family::Dprtc, &label),
+                None,
+                child
+            ))
+        );
+        assert!(matches!(error.cause, Error::McStatus { status: 0x8 }));
     }
 
     #[test]

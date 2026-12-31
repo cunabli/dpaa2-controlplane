@@ -29,6 +29,17 @@ const CASES: [&str; 6] = [
 /// Every check outcome the frozen traces must exercise.
 const CHECKS: [&str; 3] = ["shown", "differs", "not taken"];
 
+/// Every verb of the model's `VERBS`, each of which the frozen traces must judge.
+const MODEL_VERBS: [&str; 7] = [
+    "create",
+    "create-labelled-plugged",
+    "destroy",
+    "config",
+    "vfio-bind",
+    "connect",
+    "lock",
+];
+
 /// The act a replayed check names.
 struct ReplayedAct;
 
@@ -224,6 +235,7 @@ fn every_frozen_verdict_rederives_through_judge() {
     );
     let mut seen = BTreeSet::new();
     let mut checks = BTreeSet::new();
+    let mut verbs = BTreeSet::new();
     let mut traces = 0;
     for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {dir}: {e}")) {
         let path = entry.expect("entry").path();
@@ -260,10 +272,17 @@ fn every_frozen_verdict_rederives_through_judge() {
             let model = model_judged(&state["phase"]["value"]);
             assert_eq!(rust, model, "{}", path.display());
             seen.insert(model.0);
+            verbs.insert(
+                state["verb"]["name"]
+                    .as_str()
+                    .expect("verb name")
+                    .to_owned(),
+            );
         }
         assert!(judged > 0, "{} has no judged state", path.display());
     }
     assert!(traces > 0, "no trace under {dir}");
     assert_eq!(seen, CASES.map(str::to_owned).into_iter().collect());
     assert_eq!(checks, CHECKS.into_iter().collect());
+    assert_eq!(verbs, MODEL_VERBS.map(str::to_owned).into_iter().collect());
 }

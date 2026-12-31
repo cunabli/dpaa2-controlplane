@@ -4,6 +4,9 @@ expression: text
 ---
 Read the AIOP containers of the board
 
+The firmware of this board refuses to create an AIOP container, so
+the family has no other command.
+
 Usage: dpaa2ctl object dpaiop [OPTIONS] <COMMAND>
 
 Commands:

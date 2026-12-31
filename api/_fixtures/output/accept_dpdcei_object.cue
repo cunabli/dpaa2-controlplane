@@ -12,4 +12,5 @@ document: output.#Document & {
 	label:          null
 	plugged:        true
 	engine:         "compression"
+	priority:       null
 }

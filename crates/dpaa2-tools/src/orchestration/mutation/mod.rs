@@ -15,7 +15,7 @@ pub use command::{
     ContainerListing, Listing, Observed, Peer, Reader, UnbindOperands, holding, plug_by_default,
 };
 pub use interface::{ConnectOperands, DisconnectOperands, Interface, InterfaceFamily};
-pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands};
+pub use lifecycle::{CreateOperands, DestroyOperands, LabelOperands, LeafCreateOperands};
 pub use table::TABLE;
 pub use verbs::{
     Assign, Bind, Config, Connect, Create, Destroy, Disconnect, Unassign, Unbind, assign, bind,

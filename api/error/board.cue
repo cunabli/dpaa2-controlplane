@@ -483,3 +483,18 @@ E0427: {
 		The command is refused before any act; nothing is sent to the board.
 		"""
 }
+
+E0428: {
+	name:    "only-one-per-board"
+	summary: "The board holds one object of a family, and it already exists."
+	detail:  "the board holds one {family} and {object} exists"
+	explanation: """
+		The firmware keeps one real-time clock and one debug object per
+		board, so a second object of either family cannot be created.
+
+		The tool reads the containers before it creates one of these
+		objects, and refuses when one is already listed.
+
+		Nothing is sent to the board, and the existing object is unchanged.
+		"""
+}

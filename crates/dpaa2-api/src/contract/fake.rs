@@ -231,6 +231,11 @@ struct FakeState {
     refuse_connect_that_connects: Option<fn() -> Error>,
     /// The acts every call of which is accepted and not done.
     undone: HashSet<Undone>,
+    /// When set, every wire [`Primitive::Create`] is refused with the MC no-space status.
+    refuse_wire_create: bool,
+    /// The shape each wire [`Primitive::Create`] made its object with, which the object's
+    /// [`WireRead`] probes answer from.
+    wire_shapes: HashMap<ObjectRef, CreateShape>,
     /// The interfaces [`KernelControl::unbind`] took from their driver; a [`KernelControl::bind`]
     /// gives them back. Each reads no driver and no netdev while here.
     unbound: HashSet<DpniId>,
@@ -341,6 +346,8 @@ impl FakeBackend {
                 refuse_vfio_bind: None,
                 refuse_connect_that_connects: None,
                 undone: HashSet::new(),
+                refuse_wire_create: false,
+                wire_shapes: HashMap::new(),
                 unbound: HashSet::new(),
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
@@ -546,6 +553,14 @@ impl FakeBackend {
     #[must_use]
     pub fn with_wire_label_set_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::WireLabelSet);
+        self
+    }
+
+    /// Makes every wire [`Primitive::Create`] refused with the MC no-space status, listing
+    /// nothing.
+    #[must_use]
+    pub fn with_wire_create_refusal(self) -> Self {
+        self.state.borrow_mut().refuse_wire_create = true;
         self
     }
 
@@ -1751,9 +1766,13 @@ impl CaptureSource for FakeBackend {
 /// R-7.1-4 on bead dpaa2-controlplane-lvt1.16), and the tier-C objects the backend contract
 /// suite reads: dpci.0 and dpci.1 peered with the link up, dpci.3 with no peer and the link
 /// down, dpdcei.0 and dpdcei.1 with both engines, and dpdmai.0; dpci.5 answers every read as
-/// absent. Every other probe is not carried.
+/// absent. An object a wire create made answers from its create shape instead. Every other
+/// probe is not carried.
 impl WireRead for FakeBackend {
     fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        if let Some(read) = self.created_read(probe) {
+            return Ok(read);
+        }
         match probe {
             Probe::DpciAttributes { dpci } if matches!(dpci.ordinal(), 0 | 1 | 3) => {
                 Ok(Readback::DpciAttributes(DpciAttributes {
@@ -1815,6 +1834,58 @@ impl WireRead for FakeBackend {
 }
 
 impl FakeBackend {
+    /// What `probe` reads of an object a wire create made, from the shape it was created with:
+    /// a dpci with no peer and its link down, a dpdmai with two priorities and no option set,
+    /// and a dprtc as the board's own clock reads; `None` for any other object.
+    fn created_read(&self, probe: &Probe) -> Option<Readback> {
+        let object = match probe {
+            Probe::DpciAttributes { dpci }
+            | Probe::DpciPeer { dpci }
+            | Probe::DpciLinkState { dpci } => dpci,
+            Probe::DpdceiAttributes { dpdcei } => dpdcei,
+            Probe::DpdmaiAttributes { dpdmai } => dpdmai,
+            Probe::DprtcAttributes { dprtc } => dprtc,
+            _ => return None,
+        };
+        let id = Some(object.ordinal());
+        let state = self.state.borrow();
+        Some(match (probe, state.wire_shapes.get(object)?) {
+            (Probe::DpciAttributes { .. }, CreateShape::Dpci(priorities)) => {
+                Readback::DpciAttributes(DpciAttributes {
+                    id,
+                    num_priorities: Some(priorities.get()),
+                })
+            }
+            (Probe::DpciPeer { .. }, CreateShape::Dpci(_)) => {
+                Readback::DpciPeer(Some(DpciPeer::NoPeer))
+            }
+            (Probe::DpciLinkState { .. }, CreateShape::Dpci(_)) => {
+                Readback::DpciLinkState(Some(false))
+            }
+            (Probe::DpdceiAttributes { .. }, CreateShape::Dpdcei(configuration)) => {
+                Readback::DpdceiAttributes(DpdceiAttributes {
+                    id,
+                    engine: Some(configuration.engine),
+                })
+            }
+            (Probe::DpdmaiAttributes { .. }, CreateShape::Dpdmai(configuration)) => {
+                Readback::DpdmaiAttributes(DpdmaiAttributes {
+                    id,
+                    num_priorities: Some(2),
+                    num_queues: Some(configuration.num_queues.get()),
+                    options: Some(0),
+                })
+            }
+            (Probe::DprtcAttributes { .. }, CreateShape::Dprtc) => {
+                Readback::DprtcAttributes(DprtcAttributes {
+                    id,
+                    version: Some((2, 0)),
+                })
+            }
+            _ => return None,
+        })
+    }
+
     // Each act the fake's McControl already performs is delegated to it, so state and
     // scripted refusals have one source (object-mutations design D1).
     #[allow(clippy::too_many_lines)] // one arm per primitive
@@ -1827,6 +1898,9 @@ impl FakeBackend {
                     &ConstructName::empty(),
                 )
                 .map(|id| Applied::Created(ObjectRef::new(Family::Dprc, id.into_inner()))),
+            Primitive::Create { .. } if self.state.borrow().refuse_wire_create => {
+                Err(Error::McStatus { status: 0x8 })
+            }
             Primitive::Create {
                 flags: Some(_),
                 shape: Some(_),
@@ -1858,12 +1932,30 @@ impl FakeBackend {
                 .map(Applied::Created),
             // The other create paths stamp or plug, so the row is listed here directly.
             Primitive::Create {
-                family, container, ..
+                family,
+                container,
+                shape,
+                ..
             } => {
+                // The board holds one clock and one debug object: a second is refused no-space
+                // (docs/baseline/dprtc.md DPRTC-I1; docs/baseline/dpdbg.md DPDBG-I1).
+                let listed = |family| {
+                    self.state
+                        .borrow()
+                        .pool_objects
+                        .iter()
+                        .any(|(_, row)| row.object.family() == family)
+                };
+                if matches!(family, Family::Dprtc | Family::Dpdbg) && listed(*family) {
+                    return Err(Error::McStatus { status: 0x8 });
+                }
                 self.debit_global(*family)?;
                 let mut state = self.state.borrow_mut();
                 let object = ObjectRef::new(*family, state.next_pool);
                 state.next_pool += 1;
+                if let Some(shape) = shape {
+                    state.wire_shapes.insert(object, shape.clone());
+                }
                 state.pool_objects.push((
                     *container,
                     ObservedPoolObject {
@@ -2020,10 +2112,11 @@ impl FakeBackend {
                     Family::Dpdmux => self.destroy_dpdmux(None, object),
                     _ => self.pool_destroy(object),
                 }?;
-                self.state
-                    .borrow_mut()
+                let mut state = self.state.borrow_mut();
+                state
                     .wires
                     .retain(|(a, b)| a.object() != *object && b.object() != *object);
+                state.wire_shapes.remove(object);
                 Ok(Applied::Done)
             }
         }
@@ -2538,6 +2631,69 @@ mod tests {
             shape: Some(CreateShape::Dprtc),
         };
         assert!(matches!(take(&backend, &foreign), Err(Error::Config(_))));
+        assert_eq!(backend.observe_objects(None).expect("listing"), Vec::new());
+    }
+
+    #[test]
+    fn a_wire_created_dpci_reads_its_shape_over_the_canned_ordinal() {
+        let backend = FakeBackend::new();
+        let priorities = crate::families::dpci::Priorities::new(1).expect("in range");
+        let step = Primitive::Create {
+            family: Family::Dpci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpci(priorities)),
+        };
+        let Ok(Applied::Created(dpci)) = take(&backend, &step) else {
+            panic!("the create answers its object");
+        };
+        assert_eq!(dpci.ordinal(), 0, "the canned dpci.0 reads two priorities");
+        assert_eq!(
+            backend.read(&Probe::DpciAttributes { dpci }).ok(),
+            Some(Readback::DpciAttributes(DpciAttributes {
+                id: Some(0),
+                num_priorities: Some(1),
+            }))
+        );
+        assert_eq!(
+            backend.read(&Probe::DpciPeer { dpci }).ok(),
+            Some(Readback::DpciPeer(Some(DpciPeer::NoPeer)))
+        );
+        let canned = ObjectRef::new(Family::Dpci, 1);
+        assert!(backend.read(&Probe::DpciPeer { dpci: canned }).is_ok());
+    }
+
+    #[test]
+    fn a_second_wire_created_clock_or_debug_object_is_refused_no_space() {
+        for family in [Family::Dprtc, Family::Dpdbg] {
+            let backend = FakeBackend::new();
+            create(&backend, family, DprcId::ROOT);
+            let again = Primitive::Create {
+                family,
+                container: DprcId::new(2),
+                flags: None,
+                shape: None,
+            };
+            assert!(matches!(
+                take(&backend, &again),
+                Err(Error::McStatus { status: 0x8 })
+            ));
+        }
+    }
+
+    #[test]
+    fn a_refused_wire_create_lists_nothing() {
+        let backend = FakeBackend::new().with_wire_create_refusal();
+        let step = Primitive::Create {
+            family: Family::Dpci,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: None,
+        };
+        assert!(matches!(
+            take(&backend, &step),
+            Err(Error::McStatus { status: 0x8 })
+        ));
         assert_eq!(backend.observe_objects(None).expect("listing"), Vec::new());
     }
 

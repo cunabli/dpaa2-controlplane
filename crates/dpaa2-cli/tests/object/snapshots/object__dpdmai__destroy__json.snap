@@ -1,0 +1,11 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "object_presence",
+  "schema_version": 1,
+  "family": "dpdmai",
+  "id": "dpdmai.0",
+  "listed": false
+}

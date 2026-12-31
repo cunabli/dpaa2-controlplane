@@ -158,7 +158,13 @@ port reads for any object.
 - `create`: no positional; `--container <dprc>` (default root), `--label`,
   and one named option per field of the family's configuration type. An
   option is omissible only where the library's type defines a default;
-  otherwise it is required. The CLI defines none.
+  otherwise it is required. The CLI defines none. Whether a create plugs
+  follows the family's endpoint role (ADR-0030): a family with no endpoint
+  is created plugged, with `--plug false` as the opt-out; a family with
+  one endpoint is created unplugged and plugged by its connect; a family
+  with interfaces is created unplugged and plugged last. Where the
+  backend's create does not label or plug, the verb adds the label and the
+  plug as acts of their own, in that order, each checked (D2).
 - `destroy <object>`.
 - `connect <endpoint> <endpoint>`: both positional. The verb lives under
   the family of the first endpoint and answers with that object's report
@@ -203,11 +209,12 @@ port reads for any object.
   stamps a label on an object of any family.
 - `dpni bind`, `dpni unbind`: the kernel driver. `dprc bind <dprc>
   --driver kernel|vfio` and `dprc unbind <dprc>`; `--driver` has no
-  default. `dpsw unbind <dpsw>` and `dpdmux unbind <dpdmux>` release
-  whatever driver holds the object, which a destroy, an unplug or a move
-  of a bound one needs first. The library can release the driver of any
-  root object; the other families do not expose it, and that is a
-  recorded gap.
+  default. `dpsw unbind <dpsw>`, `dpdmux unbind <dpdmux>` and `dprtc
+  unbind <dprtc>` release whatever driver holds the object, which a
+  destroy, an unplug or a move of a bound one needs first: the board's
+  one clock is held by the kernel's driver from boot. The library can
+  release the driver of any root object; the other families do not
+  expose it, and that is a recorded gap.
 
 ### D4. No consent, no intent, no rollback
 
@@ -265,7 +272,9 @@ error.
 `dprc`, `dpni`, the four pool families, `dpseci`, `dpsw`, `dpdmux`, then
 the remaining families. `dpmac` is never created, destroyed or bound: its
 one mutating verb is `config --label`, and it is otherwise only ever the
-second endpoint of a `connect`.
+second endpoint of a `connect`. `dpaiop` is list only: the firmware
+refuses its create on this board, so no object of the family exists to
+destroy or label, and the help of `object dpaiop` says so.
 
 ## Risks / Trade-offs
 
@@ -300,8 +309,11 @@ Additive: no existing command changes. Rollback is reverting the change.
 - Plugged: the library sets it for an object of any family through the
   container's assign, with or without a move. It is an operand of
   `dprc assign`, not an attribute of `config`.
-- Create and destroy of `dpci`, `dpaiop`, `dpdcei`, `dpdmai`, `dprtc` and
-  `dpdbg` are carried by the wire-primitive port only.
+- Create and destroy of `dpci`, `dpdcei`, `dpdmai`, `dprtc` and `dpdbg`
+  are carried by the wire-primitive port only. Its create leaves the
+  object unlabelled and unplugged, so the verb labels it and, for a
+  family with no endpoint, plugs it (D3). A `dpaiop` create is carried by
+  one backend only and refused by the firmware of this board.
 - Create defaults: `dpni` has a library default for every attribute;
   `dpbp` and `dpmcp` take none; `dpio` and `dpcon` take the defaults
   the engine grows pools with, and their reports show the priority count
@@ -314,5 +326,14 @@ Additive: no existing command changes. Rollback is reverting the change.
   requires the method and the downlink count and takes the values the
   engine creates a demux with for the default interface and the two table
   sizes. Its options are fixed by the backends and are not offered.
-  The other families' defaults are read
-  from their configuration types by the task that adds the family.
+  A `dpci`, a `dpdcei` and a `dpdmai` have no default in their
+  configuration types: every create option is required. No backend reads
+  back a `dpdcei`'s priority or a `dpdmai`'s two priorities, so their
+  reports show those keys as unknown. A `dprtc` and a `dpdbg` take no
+  create values, and a `dpdbg` exists in the root container only. The
+  board holds one `dprtc` and one `dpdbg`: the library refuses a second
+  create before any act and names the one that exists, where the firmware
+  would answer only that it has no resources. No backend reads a `dpdbg`'s
+  attributes; its report is its container's listing row, the container,
+  the label and whether it is plugged, so its verbs answer like every
+  other family's and it has a `show`.

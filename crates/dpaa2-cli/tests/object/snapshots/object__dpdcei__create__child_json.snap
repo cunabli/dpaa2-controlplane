@@ -1,0 +1,15 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "dpdcei",
+  "schema_version": 1,
+  "family": "dpdcei",
+  "id": "dpdcei.0",
+  "container": "dprc.2",
+  "label": "zip0",
+  "plugged": true,
+  "engine": "compression",
+  "priority": null
+}

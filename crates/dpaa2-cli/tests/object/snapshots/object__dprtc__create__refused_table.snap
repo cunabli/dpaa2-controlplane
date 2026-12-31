@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0400]: firmware-refused: The board's Management Complex refused a command with a status.
+  act: create dprtc/clock0 in dprc.1

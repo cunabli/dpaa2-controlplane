@@ -689,20 +689,22 @@ between the reads or between an act and its check, and the read after may fail
 accepted act the board does not show, or whose check read cannot be taken, fails
 that act and is judged as any failed act; create and destroy leave their check to
 the verdict's presence judgment. An attribute no backend reads back (a container's
-lock) is settled on acceptance, since accepted is all the mutation can say of it. Two verbs carry a required act order, each act
+lock) is settled on acceptance, since accepted is all the mutation can say of it. Three verbs carry a required act order, each act
 waiting for the one before it to be shown: the VFIO bind (driver override, then
-bind; object-mutations design D4) and a plugging connect (plug, then connect;
-object-mutations design D3). The pure `judge` has a Rust image, `judge` in
+bind; object-mutations design D4), a plugging connect (plug, then connect;
+object-mutations design D3), and the create of a family with no endpoint whose
+backend act neither labels nor plugs (create, then label, then plug; ADR-0030). The pure `judge` has a Rust image, `judge` in
 `crates/dpaa2-tools/src/orchestration/mutation/verdict.rs`; the check has one,
 `Accepted::check` in `crates/dpaa2-tools/src/orchestration/mutation/check.rs`.
 The rungs are typecheck, the directed runs, and a simulate run whose witnesses
-reach every verdict case, a second act sent, an act accepted and not shown, and a
-check not taken. The directed runs are frozen for replay
+reach every verdict case, a second and a third act sent, an act accepted and not
+shown, and a check not taken. The directed runs are frozen for replay
 (`pnpm model:freeze-mutation`, in `models/traces/mutation/`); the
 `crates/dpaa2-verify/tests/mutation_replay.rs` replay re-derives every judged
 state's verdict through the Rust `judge` and every check step's outcome through
-`Accepted::check`, and fails unless the traces together reach all six cases and
-a check shown, one that differs and one not taken. The Apalache verify rung is
+`Accepted::check`, and fails unless the traces together reach all six cases,
+judge every verb of the model, and hold a check shown, one that differs and one
+not taken. The Apalache verify rung is
 not run on this model.
 
 | Invariant | Witness | Lane | Anchor |
@@ -713,7 +715,7 @@ not run on this model.
 | noActWhenAbsent | `wAbsent`; `absentTest` | quint test + simulate + itf-replay | object-mutations design D2 |
 | doneOnlyWhenAccepted | `wDone`, `wContradicted`, `wUnreadable`, `wAcceptedNotShown`, `wCheckNotTaken`; `doneTest`, `acceptedUnchangedTest` (accepted, not shown: refused unchanged), `checkNotTakenTest`, `outsideEventBeforeCheckTest`, `notReadableTest` (a lock no backend reads back, accepted with no visible effect: done with equal reads), `contradictedTest`, `unreadableTest` | quint test + simulate + itf-replay | object-mutations design D5 |
 | noActWhileUnchecked | `wSecondActSent`, `wAcceptedNotShown`; `secondActFailsTest`, `overrideNotShownTest` | quint test + simulate + itf-replay | object-mutations design D5 |
-| actsInRequiredOrder | `wSecondActSent`; `overrideNotShownTest` (no bind after an override not shown), `plugNotShownTest` (no connect after a plug not shown) | quint test + simulate + itf-replay | object-mutations design D3; object-mutations design D4 |
+| actsInRequiredOrder | `wSecondActSent`, `wThirdActSent`; `overrideNotShownTest` (no bind after an override not shown), `plugNotShownTest` (no connect after a plug not shown), `createdLabelNotShownTest` (no plug after a label not shown), `labelledPluggedCreateTest`, `createdPlugNotShownTest` (the created and labelled object stands, nothing undone) | quint test + simulate + itf-replay | object-mutations design D3; object-mutations design D4; ADR-0030 |
 | selfApplication | `selfApplicationTest`; `alreadyShownFixpointTest` (a board already showing the verb's asks is done with equal reads); the `judge` fixpoint unit test in `crates/dpaa2-tools/src/orchestration/mutation/verdict.rs` | quint test + simulate + unit test | object-mutations design D2 |
 
 ## Journal conformance oracle (trace-consolidation task 6.1)

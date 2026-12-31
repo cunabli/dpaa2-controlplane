@@ -7,7 +7,7 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::process::ExitCode;
 
-use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
+use dpaa2_api::contract::{ActError, ActObject, KernelControl, McControl, WireControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::ObjectRef;
 use dpaa2_tools::orchestration::mutation::{self, Reader, Verdict};
@@ -144,6 +144,7 @@ impl<F: ReadBack, A: Act> BoardVisitor for Mutating<'_, F, A> {
         *self.answer = Some(
             self.act
                 .act(&reads, &mc, &kernel)
+                .map(|verdict| reads.created_standing(verdict))
                 .and_then(|verdict| answered(verdict, reads.missing.get(), self.root)),
         );
         Ok(ExitCode::SUCCESS)
@@ -170,6 +171,40 @@ impl<Read> Reads<Read> {
                 Ok(mutation::Reading::Missing)
             }
             answer => Ok(mutation::Reading::Held(answer)),
+        }
+    }
+}
+
+impl<Read> Reads<Read> {
+    /// A failure after a create made its object, whose read after is the container's list, reads
+    /// the object the failed act names as its own family reads it, so the answer carries it as it
+    /// stands (object-mutations design D2). The list stays when that read fails.
+    fn created_standing<R>(
+        &self,
+        verdict: Verdict<Answer<R>, Failure>,
+    ) -> Verdict<Answer<R>, Failure>
+    where
+        Read: Fn(Reading) -> Result<Answer<R>, Failure>,
+    {
+        let Verdict::FailedChanged {
+            error,
+            before,
+            after: mutation::Reading::Held(Answer::Objects(list)),
+        } = verdict
+        else {
+            return verdict;
+        };
+        let listed = mutation::Reading::Held(Answer::Objects(list));
+        let after = match error.act.as_ref().map(|act| &act.object) {
+            Some(ActObject::Existing(object)) => self
+                .take(Reading::Object(Identity::of(*object)))
+                .unwrap_or(listed),
+            _ => listed,
+        };
+        Verdict::FailedChanged {
+            error,
+            before,
+            after,
         }
     }
 }
@@ -473,6 +508,8 @@ mod tests {
                 refuse: bool,
                 #[arg(long)]
                 lost: bool,
+                #[arg(long)]
+                part_done: bool,
             }
 
             impl Create for Objects {
@@ -501,6 +538,10 @@ mod tests {
                     }
                     let created =
                         super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
+                    if operands.part_done {
+                        let refusal = super::super::refusal();
+                        return Err(ActError::acting(ActVerb::Config, created.object, refusal));
+                    }
                     Ok((
                         created.object,
                         super::super::settled(ActVerb::Create, created),
@@ -795,8 +836,12 @@ mod tests {
         }
     }
 
-    /// The fake board: dpbp.4 unlabelled, dpcon.5 and dpdbg.6, all in the root container.
-    struct Board;
+    /// The fake board: dpbp.4 unlabelled, dpcon.5 and dpdbg.6, all in the root container. The
+    /// board holds one debug object, so one without it, on which a dpdbg can be created, holds
+    /// dpbp.6 in its place.
+    struct Board {
+        debug_object: bool,
+    }
 
     impl BoardProvider for Board {
         type Udev = NoUdev;
@@ -818,10 +863,15 @@ mod tests {
                 plugged: true,
                 drawn: false,
             };
+            let sixth = if self.debug_object {
+                Family::Dpdbg
+            } else {
+                Family::Dpbp
+            };
             let board = FakeBackend::new()
                 .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 4))
                 .with_pool_object(DprcId::ROOT, row(Family::Dpcon, 5))
-                .with_pool_object(DprcId::ROOT, row(Family::Dpdbg, 6));
+                .with_pool_object(DprcId::ROOT, row(sixth, 6));
             visitor
                 .visit(board, FakeBackend::new())
                 .map_err(SeatFailure::Command)
@@ -838,6 +888,11 @@ mod tests {
 
     /// Runs `object <words>` on the fake board in `format`.
     fn run(format: Format, words: &str) -> Ran {
+        run_on(Board { debug_object: true }, format, words)
+    }
+
+    /// Runs `object <words>` on `board` in `format`.
+    fn run_on(board: Board, format: Format, words: &str) -> Ran {
         let mut arguments = vec!["test", "object"];
         arguments.extend(words.split_whitespace());
         let root = Root::try_parse_from(arguments).unwrap();
@@ -856,7 +911,7 @@ mod tests {
         let mut context = Context::new(
             options,
             &TerminalFacts::default(),
-            Board,
+            board,
             &mut stdout,
             &mut stderr,
         );
@@ -949,14 +1004,14 @@ mod tests {
     }
 
     // The object an assign or unassign acts on is read as its own family reads it, here a
-    // dpdbg, answered from its list, under a dpbp verb.
+    // dpdbg, under a dpbp verb.
     #[test]
     fn an_object_of_another_family_answers_with_its_own_report() {
         for verb in ["assign", "unassign"] {
             let ran = run(Format::Json, &format!("dpbp {verb} dpbp.4 --on dpdbg.6"));
             assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Done, ""), "{verb}");
             let document = document(&ran);
-            assert_eq!(document["kind"], "object_presence", "{verb}");
+            assert_eq!(document["kind"], "dpdbg", "{verb}");
             assert_eq!(document["id"], "dpdbg.6", "{verb}");
         }
     }
@@ -1037,11 +1092,14 @@ mod tests {
 
     #[test]
     fn a_family_without_a_read_answers_from_its_list() {
-        let created = run(Format::Json, "dpdbg create");
+        let without = || Board {
+            debug_object: false,
+        };
+        let created = run_on(without(), Format::Json, "dpdbg create");
         assert_eq!((created.exit, created.acts), (Exit::Done, 1));
         assert_eq!(document(&created)["listed"], true);
         snapshot!("presence_create__json", created.stdout);
-        let table = run(Format::Table, "dpdbg create");
+        let table = run_on(without(), Format::Table, "dpdbg create");
         snapshot!("presence_create__table", table.stdout);
         let destroyed = run(Format::Json, "dpdbg destroy dpdbg.6");
         assert_eq!((destroyed.exit, destroyed.acts), (Exit::Done, 1));
@@ -1091,12 +1149,25 @@ mod tests {
 
     #[test]
     fn an_accepted_create_the_list_does_not_hold_exits_4() {
-        let ran = run(Format::Json, "dpdbg create --lost");
+        let without = Board {
+            debug_object: false,
+        };
+        let ran = run_on(without, Format::Json, "dpdbg create --lost");
         assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Failed, ""));
         let document = document(&ran);
         assert_eq!(document["kind"], "object_presence");
         assert_eq!(document["listed"], false);
         snapshot!("presence_lost__json", ran.stdout);
+    }
+
+    #[test]
+    fn a_failure_after_a_create_made_its_object_carries_it_as_it_stands() {
+        let ran = run(Format::Json, "dpbp create --part-done");
+        assert_eq!((ran.exit, ran.stderr.as_str()), (Exit::Failed, ""));
+        let document = document(&ran);
+        assert_eq!(document["errors"][0]["act"]["action"], "config");
+        assert_eq!(document["standing"]["kind"], "dpbp");
+        assert_eq!(document["standing"]["id"], "dpbp.7");
     }
 
     #[test]

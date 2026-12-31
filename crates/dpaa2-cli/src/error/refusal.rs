@@ -455,6 +455,7 @@ enum Error {
     EdgeDestroyOnly { object, peer };
     DriverNotTaken { dprc, asked };
     DriverOverrideNotTaken { dprc, asked };
+    SingleObjectExists { object } derived { family = object.family().as_str() };
 }
 enum Attribution {
     PermissionGap { bit as permission };

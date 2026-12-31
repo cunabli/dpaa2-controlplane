@@ -105,6 +105,58 @@ impl Family {
             Self::Dpdbg => "Dpdbg",
         }
     }
+
+    /// What the family's objects are to a connection: the twin of `endpointRole` in
+    /// `models/core/connect.qnt` over the family's `endpointPorts` in `models/families/*.qnt`
+    /// (ADR-0030).
+    #[must_use]
+    pub const fn endpoint_role(self) -> EndpointRole {
+        match self {
+            Self::Dpni | Self::Dpci | Self::Dpmac => EndpointRole::Edge,
+            Self::Dpsw | Self::Dpdmux => EndpointRole::Hub,
+            Self::Dprc
+            | Self::Dpbp
+            | Self::Dpio
+            | Self::Dpcon
+            | Self::Dpmcp
+            | Self::Dpseci
+            | Self::Dpaiop
+            | Self::Dpdcei
+            | Self::Dpdmai
+            | Self::Dprtc
+            | Self::Dpdbg => EndpointRole::Leaf,
+        }
+    }
+}
+
+impl Family {
+    /// Whether the family's objects live in the root container only: the twin of the
+    /// `RootOnly` placement in `models/families/{dpdbg,dpmac}.qnt` (`models/core/types.qnt`).
+    #[must_use]
+    pub const fn root_only(self) -> bool {
+        matches!(self, Self::Dpdbg | Self::Dpmac)
+    }
+
+    /// Whether the board holds at most one object of the family: the twin of `singleton` in
+    /// `models/families/{dprtc,dpdbg}.qnt` (`models/core/types.qnt` `FamilyParams`).
+    #[must_use]
+    pub const fn singleton(self) -> bool {
+        matches!(self, Self::Dprtc | Self::Dpdbg)
+    }
+}
+
+/// What a family's objects are to a connection, read from its endpoint surface
+/// (`models/core/connect.qnt` `EndpointRole`).
+///
+/// For a family with a create, the role decides which verb plugs a new object (ADR-0030).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EndpointRole {
+    /// No endpoint.
+    Leaf,
+    /// One endpoint.
+    Edge,
+    /// Interfaces.
+    Hub,
 }
 
 /// Every family, in `types.qnt` declaration order (`FAMILIES`). The full space
@@ -170,4 +222,36 @@ pub enum Permission {
     IrqCfg,
     /// Change topology (connect/disconnect).
     TopologyChanges,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The endpointPorts of each family's params in models/families/*.qnt, in ALL_FAMILIES order.
+    const ENDPOINT_PORTS: [u32; 16] = [0, 1, 1, 0, 0, 0, 0, 0, 2, 2, 0, 1, 0, 0, 0, 0];
+
+    #[test]
+    fn every_family_takes_the_role_its_endpoint_ports_give() {
+        for (family, ports) in ALL_FAMILIES.into_iter().zip(ENDPOINT_PORTS) {
+            let role = match ports {
+                0 => EndpointRole::Leaf,
+                1 => EndpointRole::Edge,
+                _ => EndpointRole::Hub,
+            };
+            assert_eq!(family.endpoint_role(), role, "{family}");
+        }
+    }
+
+    #[test]
+    fn only_the_debug_object_and_the_mac_port_live_in_the_root_only() {
+        let root_only: Vec<Family> = ALL_FAMILIES.into_iter().filter(|f| f.root_only()).collect();
+        assert_eq!(root_only, [Family::Dpmac, Family::Dpdbg]);
+    }
+
+    #[test]
+    fn only_the_clock_and_the_debug_object_are_single() {
+        let single: Vec<Family> = ALL_FAMILIES.into_iter().filter(|f| f.singleton()).collect();
+        assert_eq!(single, [Family::Dprtc, Family::Dpdbg]);
+    }
 }

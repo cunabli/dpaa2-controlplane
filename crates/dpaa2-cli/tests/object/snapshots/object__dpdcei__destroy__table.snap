@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+id: dpdcei.0
+listed: no

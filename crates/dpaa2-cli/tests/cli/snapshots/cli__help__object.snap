@@ -13,7 +13,7 @@ Usage: dpaa2ctl object [OPTIONS] <COMMAND>
 Commands:
   dprc    Read and change the containers of the board
   dpni    Read and change the network interfaces of the board
-  dpmac   Read the MAC ports of the board
+  dpmac   Read and label the MAC ports of the board
   dpbp    Read and change the buffer pools of the board
   dpio    Read and change the I/O portals of the board
   dpcon   Read and change the concentrators of the board
@@ -22,11 +22,11 @@ Commands:
   dpsw    Read and change the switches of the board
   dpdmux  Read and change the demuxes of the board
   dpaiop  Read the AIOP containers of the board
-  dpci    Read the communication interfaces of the board
-  dpdcei  Read the compression engines of the board
-  dpdmai  Read the DMA interfaces of the board
-  dprtc   Read the real-time clocks of the board
-  dpdbg   Read the debug objects of the board
+  dpci    Read and change the communication interfaces of the board
+  dpdcei  Read and change the compression engines of the board
+  dpdmai  Read and change the DMA interfaces of the board
+  dprtc   Read and change the real-time clocks of the board
+  dpdbg   Read and change the debug objects of the board
   help    Print this message or the help of the given subcommand(s)
 
 Options:

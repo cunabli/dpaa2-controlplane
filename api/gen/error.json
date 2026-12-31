@@ -613,6 +613,13 @@
         "detail": "{object} is connected to {peer}, and the firmware cannot break a connection between a demux and a network interface; destroy {peer} or the demux to remove it",
         "explanation": "A command asks to disconnect a network interface from a demux.\n\nThe firmware accepts that connection and then refuses to break it,\nfrom either end. Only destroying the network interface or the demux\nremoves it.\n\nThe command is refused before any act; nothing is sent to the board."
     },
+    "E0428": {
+        "code": "E0428",
+        "name": "only-one-per-board",
+        "summary": "The board holds one object of a family, and it already exists.",
+        "detail": "the board holds one {family} and {object} exists",
+        "explanation": "The firmware keeps one real-time clock and one debug object per\nboard, so a second object of either family cannot be created.\n\nThe tool reads the containers before it creates one of these\nobjects, and refuses when one is already listed.\n\nNothing is sent to the board, and the existing object is unchanged."
+    },
     "steps": {
         "pool-grow": "growing the root container's object pools",
         "ports": "setting up the ports",

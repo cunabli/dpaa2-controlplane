@@ -1,17 +1,22 @@
 //! `dpaa2ctl object dpci`: the communication interfaces of the board (nested-cli task 5.1;
-//! nested-cli task 5.8).
+//! nested-cli task 5.8), and the verbs that create, destroy and label them
+//! (object-mutations task 3.5).
 
 use std::path::Path;
 
 use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::ObjectRef;
-use dpaa2_api::families::dpci::DpciPeer;
+use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpci::{DpciPeer, Priorities};
 use dpaa2_api::families::dpni::LinkState;
+use dpaa2_tools::orchestration::mutation::CreateOperands;
+use dpaa2_tools::orchestration::mutation::families::dpci::CommunicationInterfaces;
 
-use super::super::identity::Identity;
+use super::super::identity::{self, Identity};
 use super::super::verbs::{
-    self, List, ListArguments, ObjectList, ReadBack, Show, object_arguments,
+    self, Create, List, ListArguments, ObjectList, ReadBack, Show, lifecycle_verbs,
+    object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::report::cell::{Connection, Label, Link, Maybe};
@@ -81,6 +86,38 @@ impl ReadBack for Objects {
         CommunicationInterface::read(mc, object, root).map(Some)
     }
 }
+
+/// The catalogue path of `create`, which holds why a priority count is refused.
+const CREATE_PATH: &str = "object dpci create";
+
+// The arguments of `create`: the label of the communication interface, where it goes, and its
+// priority count. It is created unplugged, for its connect to plug (ADR-0030).
+#[derive(clap::Args, Debug)]
+pub(crate) struct CreateArguments {
+    #[arg(long)]
+    label: ConstructName,
+    #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
+    container: Option<Identity>,
+    #[arg(long, value_parser = ranged(CREATE_PATH, "num-priorities", |number| Priorities::new(u8::try_from(number).unwrap_or(u8::MAX)), u16::from(Priorities::MAX)))]
+    num_priorities: Priorities,
+}
+
+impl Create for Objects {
+    type Arguments = CreateArguments;
+    type Library = CommunicationInterfaces;
+
+    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<Priorities>, Failure> {
+        Ok(CreateOperands {
+            container: arguments
+                .container
+                .map(|container| DprcId::new(container.object.ordinal())),
+            label: arguments.label.clone(),
+            configuration: arguments.num_priorities,
+        })
+    }
+}
+
+lifecycle_verbs!(CommunicationInterfaces);
 
 impl CommunicationInterface {
     /// The communication interface `id`, read from `mc` under the root container `root`.

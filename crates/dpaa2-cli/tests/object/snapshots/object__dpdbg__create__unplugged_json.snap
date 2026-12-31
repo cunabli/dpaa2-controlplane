@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "dpdbg",
+  "schema_version": 1,
+  "family": "dpdbg",
+  "id": "dpdbg.0",
+  "container": "dprc.1",
+  "label": "debug0",
+  "plugged": false
+}

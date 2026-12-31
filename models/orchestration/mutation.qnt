@@ -27,9 +27,9 @@
 // (`pnpm model:freeze-mutation`). A failed read before is no verdict: the mutation returns it
 // as its own error, so the model starts from a read before that was taken.
 //
-// Simulate bounds: the longest mutation is six steps (read before, two acts and their checks,
-// read after); one more step admits an outside event at any point between the reads, so
-// `--max-steps=7`.
+// Simulate bounds: the longest mutation is seven steps (read before, a create, a label and a
+// plug with their checks, read after); one more step admits an outside event at any point
+// between the reads, so `--max-steps=8`.
 //
 // Named invariants (models/COVERAGE.md, "Mutation" section):
 //   exitThreeOnlyUnchanged; noActAfterFailure; onlyTheVerbsActsOnce; noActWhenAbsent;
@@ -65,6 +65,18 @@ module mutation {
   pure val CREATE: Verb = {
     name: "create", acts: [{ name: "create", check: LeftToVerdict }], expectation: ShowsHeld,
   }
+  // A create whose backend act leaves the object unlabelled and unplugged, for a family with no
+  // endpoint (ADR-0030). Required order: the create, then the label, then the plug, since both
+  // need the created object (object-mutations design D3).
+  pure val CREATE_LABELLED_PLUGGED: Verb = {
+    name: "create-labelled-plugged",
+    acts: [
+      { name: "create", check: LeftToVerdict },
+      { name: "config", check: Shows(Held(2)) },
+      { name: "assign", check: Shows(Held(3)) },
+    ],
+    expectation: ShowsHeld,
+  }
   pure val DESTROY: Verb = {
     name: "destroy", acts: [{ name: "destroy", check: LeftToVerdict }], expectation: ShowsMissing,
   }
@@ -88,7 +100,8 @@ module mutation {
   pure val LOCK: Verb = {
     name: "lock", acts: [{ name: "config", check: NotReadable }], expectation: ShowsEither,
   }
-  pure val VERBS: Set[Verb] = Set(CREATE, DESTROY, CONFIG, VFIO_BIND, CONNECT, LOCK)
+  pure val VERBS: Set[Verb] =
+    Set(CREATE, CREATE_LABELLED_PLUGGED, DESTROY, CONFIG, VFIO_BIND, CONNECT, LOCK)
 
   pure val READINGS: Set[Reading] = Set(Missing, Held(1), Held(2), Held(3))
   pure val EXPECTATIONS: Set[Expectation] = Set(ShowsHeld, ShowsMissing, ShowsEither)
@@ -303,7 +316,7 @@ module mutation {
     selfApplication,
   }
 
-  // Witnesses: each verdict case, a second act sent, an act accepted and not shown, and a check
+  // Witnesses: each verdict case, a second and a third act sent, an act accepted and not shown, and a check
   // not taken, are reachable.
   val wDone: bool = judged == "Done"
   val wContradicted: bool = judged == "Contradicted"
@@ -312,6 +325,7 @@ module mutation {
   val wFailedChanged: bool = judged == "FailedChanged"
   val wUnreadable: bool = judged == "Unreadable"
   val wSecondActSent: bool = sent.length() == 2
+  val wThirdActSent: bool = sent.length() == 3
   val wAcceptedNotShown: bool = match checkRead {
     | Taken(_) => acts != AllAccepted
     | NotTaken(_) => false
@@ -421,6 +435,29 @@ module mutation {
       .then(actAt(false, Held(2))).then(readAfterAt(true))
       .expect(mutationInvariants and sent == ["config", "bind"]
         and phase == Judged(FailedChanged({ act: "bind", before: Held(1), after: Held(2) })))
+
+  // A create that labels and plugs: each act after the create waits for the one before it.
+  run labelledPluggedCreateTest =
+    initWith(CREATE_LABELLED_PLUGGED, Held(1)).then(readBefore).then(actAt(true, Held(1)))
+      .then(actAt(true, Held(2))).then(checkAt(true)).then(actAt(true, Held(3))).then(checkAt(true))
+      .then(readAfterAt(true))
+      .expect(mutationInvariants and sent == ["create", "config", "assign"]
+        and phase == Judged(Done(Held(3))))
+
+  // A label the board does not show sends no plug; the created object stands.
+  run createdLabelNotShownTest =
+    initWith(CREATE_LABELLED_PLUGGED, Held(1)).then(readBefore).then(actAt(true, Held(2)))
+      .then(actAt(true, Held(1))).then(checkAt(true)).then(readAfterAt(true))
+      .expect(mutationInvariants and sent == ["create", "config"]
+        and phase == Judged(RefusedUnchanged({ act: "config", after: Held(1) })))
+
+  // A plug the board does not show fails the plug; the labelled object stands.
+  run createdPlugNotShownTest =
+    initWith(CREATE_LABELLED_PLUGGED, Held(1)).then(readBefore).then(actAt(true, Held(1)))
+      .then(actAt(true, Held(2))).then(checkAt(true)).then(actAt(true, Held(2))).then(checkAt(true))
+      .then(readAfterAt(true))
+      .expect(mutationInvariants and sent == ["create", "config", "assign"]
+        and phase == Judged(FailedChanged({ act: "assign", before: Held(1), after: Held(2) })))
 
   run selfApplicationTest =
     initWith(VFIO_BIND, Held(2)).then(readBefore).then(actAt(true, Held(2))).then(checkAt(true))

@@ -1,11 +1,12 @@
 //! `object dpmac show` on fake boards: a converged kernel port, a driverless port, a demux-fed
-//! port and boards whose reads fail (nested-cli task 5.3).
+//! port and boards whose reads fail (nested-cli task 5.3), and the verb that labels a port on a
+//! board the test keeps (object-mutations task 3.5).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace};
+use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{
@@ -21,7 +22,8 @@ use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::StatusReport;
 use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
 
-use crate::common::{BoardOf, intent_file, run_on};
+use crate::common::board::Kept;
+use crate::common::{BoardOf, NoBoard, intent_file, run_on};
 
 /// Asserts a snapshot kept beside the other `object` snapshots, named by its command path.
 macro_rules! snapshot {
@@ -424,5 +426,61 @@ fn show_takes_only_a_dpmac() {
     for object in ["dpni.1", "7"] {
         let (code, stdout, _) = show(converged, "table", object, NO_FILE);
         assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{object}");
+    }
+}
+
+/// Runs `object dpmac` with `arguments`, in `format`, on the driverless board the test keeps:
+/// the exit, stdout, stderr and the board as the run left it.
+fn act(format: &str, arguments: &[&str]) -> (Exit, String, String, Kept) {
+    let board = Kept::new(driverless());
+    let mut command = vec!["dpaa2ctl", "--format", format, "object", "dpmac"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, board.clone());
+    (code, stdout, stderr, board)
+}
+
+#[test]
+fn a_config_sets_the_label_and_reads_it_back() {
+    let arguments = ["config", "dpmac.9", "--label", "wan0"];
+    let (code, stdout, stderr, kept) = act("json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert_eq!(json(&stdout)["label"], "wan0");
+    let row = kept
+        .0
+        .observe_objects(None)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.object == ObjectRef::new(Family::Dpmac, 9))
+        .unwrap();
+    assert_eq!(row.label.as_str(), "wan0");
+    snapshot!("config__json", stdout);
+    let (code, stdout, _, _) = act("table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("config__table", stdout);
+}
+
+#[test]
+fn a_config_of_an_absent_dpmac_is_refused_before_any_act() {
+    let arguments = ["config", "dpmac.3", "--label", "wan0"];
+    let (code, stdout, stderr, kept) = act("json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("config__absent_json", stdout);
+    let (code, stdout, stderr, _) = act("table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("config__absent_table", stderr);
+}
+
+// A port is born with the board: its verbs read and label it, and never create or destroy it.
+#[test]
+fn the_help_names_no_create_and_no_destroy() {
+    let (code, stdout, _) = run_on(&["dpaa2ctl", "object", "dpmac", "--help"], NoBoard);
+    assert_eq!(code, Exit::Done);
+    for verb in ["list", "show", "config"] {
+        assert!(stdout.contains(&format!("\n  {verb} ")), "{stdout}");
+    }
+    for verb in ["create", "destroy"] {
+        assert!(!stdout.contains(&format!("\n  {verb} ")), "{stdout}");
     }
 }

@@ -90,6 +90,7 @@ E0424 still-connected
 E0425 driver-not-set
 E0426 driver-override-not-set
 E0427 connection-cannot-be-broken
+E0428 only-one-per-board
 E0500 mid-run-overcommit
 E0501 run-rolled-back
 E0502 run-aborted

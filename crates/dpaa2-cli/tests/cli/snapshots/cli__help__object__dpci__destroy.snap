@@ -1,0 +1,72 @@
+---
+source: crates/dpaa2-cli/tests/cli/help.rs
+expression: text
+---
+Destroy a communication interface and say if it is still listed
+
+Usage: dpaa2ctl object dpci destroy [OPTIONS] <OBJECT>
+
+Arguments:
+  <OBJECT>
+          The communication interface to destroy, written dpci.N
+
+Options:
+      --config <CONFIG>
+          Read the intent from this file
+          
+          [default: /etc/dpaa2/topology.toml]
+
+      --root <ROOT>
+          Act within this root container
+          
+          [default: dprc.1]
+
+      --backend <BACKEND>
+          Choose how commands reach the Management Complex
+          
+          With auto, each family takes the backend this build of the tool
+          assigns to it: the Management Complex portal or restool. With
+          restool, every family goes through restool and the portal is
+          never opened. mc backend shows the backend each family takes.
+          
+          [default: auto]
+          [possible values: auto, restool]
+
+      --format <FORMAT>
+          Choose the form of the output
+          
+          Table prints text for a person to read. Json prints one JSON
+          document for a program to read.
+          
+          [default: table]
+          [possible values: table, json]
+
+      --color <COLOR>
+          Choose when to color the output
+          
+          With auto, output is colored only on a terminal that declares
+          color support. Always colors even into a pipe or a file. Never
+          does not color.
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+  -v, --verbose...
+          Print more diagnostics on stderr; repeat for more
+          
+          Once prints progress, twice adds debugging detail, and three
+          times adds each exchange with the Management Complex.
+
+  -q, --quiet
+          Print only errors on stderr
+
+      --explain <CODE>
+          Explain an error code, such as E0001, and exit
+          
+          Give it without a command; it needs no board.
+
+      --trace <FILE>
+          Write each exchange with the Management Complex to FILE
+
+  -h, --help
+          Print help (see a summary with '-h')

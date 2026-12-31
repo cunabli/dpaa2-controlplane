@@ -31,10 +31,14 @@ fn leaves() -> Vec<String> {
 }
 
 /// One sample value per argument name, given when a command line needs that argument.
-const SAMPLES: [(&str, &str); 9] = [
+const SAMPLES: [(&str, &str); 13] = [
     ("label", "spare"),
     ("method", "mac"),
     ("num_queues", "1"),
+    ("num_priorities", "1"),
+    ("engine", "compression"),
+    ("priority", "1"),
+    ("priorities", "1,2"),
     ("num_ifs", "2"),
     ("tx_priorities", "1"),
     ("to", "dprc.2"),

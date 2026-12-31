@@ -1,0 +1,10 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+id: dpdcei.0
+container: dprc.1
+label: zip0
+plugged: no
+engine: compression
+priority: unknown

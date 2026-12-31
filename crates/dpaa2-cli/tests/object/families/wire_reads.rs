@@ -1,5 +1,6 @@
 //! `object <family> show` for the families read over the wire: dpci, dpdcei, dpdmai and dprtc,
-//! on one fake board (nested-cli task 5.8).
+//! on one fake board (nested-cli task 5.8), and for dpdbg, read from its container's listing
+//! (object-mutations task 3.5).
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
@@ -32,7 +33,7 @@ fn row(family: Family, id: u32, label: &str, plugged: bool) -> ObservedPoolObjec
 
 /// The root holds the objects the fake reads: dpci.0 peered with dpci.1, dpci.3 with no peer
 /// and dpci.5 whose every read is absent, dpdcei.0, dpdmai.0 labelled and plugged, and dprtc.0; it also holds dprtc.1, which the
-/// fake cannot read.
+/// fake cannot read, and dpdbg.0, labelled debug0 and plugged.
 fn board() -> FakeBackend {
     [
         row(Family::Dpci, 0, "", false),
@@ -42,6 +43,7 @@ fn board() -> FakeBackend {
         row(Family::Dpdmai, 0, "dma0", true),
         row(Family::Dprtc, 0, "", true),
         row(Family::Dprtc, 1, "", true),
+        row(Family::Dpdbg, 0, "debug0", true),
     ]
     .into_iter()
     .fold(FakeBackend::new(), |board, object| {
@@ -87,7 +89,8 @@ fn each_family_shows_what_the_library_reads() {
         (
             "dpdcei",
             "dpdcei.0",
-            "id: dpdcei.0\ncontainer: dprc.1\nlabel: -\nplugged: yes\nengine: compression\n",
+            "id: dpdcei.0\ncontainer: dprc.1\nlabel: -\nplugged: yes\nengine: compression\n\
+             priority: unknown\n",
             serde_json::json!({
                 "kind": "dpdcei",
                 "schema_version": 1,
@@ -97,13 +100,14 @@ fn each_family_shows_what_the_library_reads() {
                 "label": null,
                 "plugged": true,
                 "engine": "compression",
+                "priority": null,
             }),
         ),
         (
             "dpdmai",
             "dpdmai.0",
             "id: dpdmai.0\ncontainer: dprc.1\nlabel: dma0\nplugged: yes\nnum_priorities: 2\n\
-             num_queues: 4\noptions: 0x1\n",
+             num_queues: 4\noptions: 0x1\npriorities: unknown\n",
             serde_json::json!({
                 "kind": "dpdmai",
                 "schema_version": 1,
@@ -115,12 +119,27 @@ fn each_family_shows_what_the_library_reads() {
                 "num_priorities": 2,
                 "num_queues": 4,
                 "options": "0x1",
+                "priorities": null,
+            }),
+        ),
+        (
+            "dpdbg",
+            "dpdbg.0",
+            "id: dpdbg.0\ncontainer: dprc.1\nlabel: debug0\nplugged: yes\n",
+            serde_json::json!({
+                "kind": "dpdbg",
+                "schema_version": 1,
+                "family": "dpdbg",
+                "id": "dpdbg.0",
+                "container": "dprc.1",
+                "label": "debug0",
+                "plugged": true,
             }),
         ),
         (
             "dprtc",
             "dprtc.0",
-            "id: dprtc.0\ncontainer: dprc.1\nlabel: -\nplugged: yes\nversion: 2.0\n",
+            "id: dprtc.0\ncontainer: dprc.1\nlabel: -\nplugged: yes\ndriver: -\nversion: 2.0\n",
             serde_json::json!({
                 "kind": "dprtc",
                 "schema_version": 1,
@@ -129,6 +148,7 @@ fn each_family_shows_what_the_library_reads() {
                 "container": "dprc.1",
                 "label": null,
                 "plugged": true,
+                "driver": null,
                 "version": { "major": 2, "minor": 0 },
             }),
         ),
@@ -176,6 +196,21 @@ fn show_of_an_absent_dpdmai_is_a_coded_refusal() {
     assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
     assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
     snapshot!("object__dpdmai__show__absent_json", stdout);
+}
+
+#[test]
+fn show_of_an_absent_dpdbg_is_a_coded_refusal() {
+    let (code, stdout, stderr) = show("table", "dpdbg", "dpdbg.9");
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    assert_eq!(
+        stderr,
+        "error[E0415]: object-not-found: dpdbg.9 is not held by dprc.1\n  object: dpdbg.9\n"
+    );
+    snapshot!("object__dpdbg__show__absent_table", stderr);
+    let (code, stdout, stderr) = show("json", "dpdbg", "dpdbg.9");
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
+    snapshot!("object__dpdbg__show__absent_json", stdout);
 }
 
 #[test]

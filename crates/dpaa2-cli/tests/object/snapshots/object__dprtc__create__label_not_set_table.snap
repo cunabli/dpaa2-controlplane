@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0421]: label-not-set: dprtc.0 still reads its label as empty; the board accepted clock0 and did not apply it
+  act: config dprtc.0
+standing:
+  id: dprtc.0
+  container: dprc.1
+  label: -
+  plugged: no
+  driver: -
+  version: 2.0

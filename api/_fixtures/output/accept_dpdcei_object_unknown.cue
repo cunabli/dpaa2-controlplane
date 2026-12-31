@@ -12,4 +12,5 @@ document: output.#Document & {
 	label:          "zip0"
 	plugged:        false
 	engine:         null
+	priority:       null
 }

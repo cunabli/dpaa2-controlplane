@@ -11,5 +11,6 @@ document: output.#Document & {
 	container:      "dprc.1"
 	label:          null
 	plugged:        true
+	driver:         "ptp_dpaa2"
 	version: {major: 2, minor: 1}
 }

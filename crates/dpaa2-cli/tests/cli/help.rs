@@ -146,12 +146,16 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
 
 /// A name on this list may differ between commands only in its accepted words or its number
 /// range, each with the reason.
-const OWN_VALUES_PER_FAMILY: [(&str, &str); 3] = [
+const OWN_VALUES_PER_FAMILY: [(&str, &str); 4] = [
     ("options", "each family's own option words"),
     ("num-queues", "each family's own range"),
     (
         "num-ifs",
         "a demux counts downlinks 1 to 65535, a switch interfaces 1 to 255",
+    ),
+    (
+        "num-priorities",
+        "a communication interface counts 1 to 2, an I/O portal or a concentrator 1 to 8",
     ),
 ];
 

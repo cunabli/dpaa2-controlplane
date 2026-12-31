@@ -14,4 +14,5 @@ document: output.#Document & {
 	num_priorities: null
 	num_queues:     null
 	options:        null
+	priorities:     null
 }

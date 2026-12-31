@@ -1,4 +1,5 @@
-//! `dpaa2ctl object dpmac`: the MAC ports of the board (nested-cli task 5.1; nested-cli task 5.3).
+//! `dpaa2ctl object dpmac`: the MAC ports of the board (nested-cli task 5.1; nested-cli task 5.3),
+//! and the verb that labels them (object-mutations task 3.5).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,10 +10,13 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, RootPeer};
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::mutation::families::dpmac::MacPorts;
 use dpaa2_tools::status::{self, PortMacFace};
 
 use super::super::identity::Identity;
-use super::super::verbs::{List, ListArguments, ObjectList, ReadBack, Show, object_arguments};
+use super::super::verbs::{
+    List, ListArguments, ObjectList, ReadBack, Show, label_config, object_arguments,
+};
 use crate::configuration;
 use crate::error::mapping::OBJECT_NOT_FOUND;
 use crate::error::refusal::ObjectNotFound;
@@ -39,6 +43,8 @@ impl List for Objects {
 }
 
 object_arguments!();
+
+label_config!(MacPorts);
 
 crate::report::report! {
     /// How many counter rows the board printed, and how many its firmware has.

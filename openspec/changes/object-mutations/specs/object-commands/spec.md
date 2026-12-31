@@ -6,7 +6,14 @@ in the container `--container` names, the root by default, with the label
 `--label` gives and one named option per attribute of the family's
 configuration. `dpaa2ctl object <family> destroy <identity>` SHALL destroy
 the named object. Both verbs SHALL exist only for a family the library can
-create and destroy.
+create and destroy on the board. A create SHALL leave the object plugged
+when its family has no endpoint, unless `--plug false` is given, and
+unplugged when its family has an endpoint or interfaces. The plug SHALL be
+an act of its own, issued after the create and the label and checked on
+the board. A create of a family the board holds one object of SHALL be
+refused before any act while that object exists. `object dpdbg show` SHALL
+report a debug object's container, label and plugged state as its
+container lists them.
 
 #### Scenario: A create needs only what has no default
 - **WHEN** the operator runs `object dpni create` giving only the options
@@ -21,6 +28,32 @@ create and destroy.
 #### Scenario: A family that cannot be created has no create
 - **WHEN** the operator runs `dpaa2ctl object dpmac --help`
 - **THEN** the verb list names neither `create` nor `destroy`
+
+#### Scenario: A family the board cannot create is list only
+- **WHEN** the operator runs `dpaa2ctl object dpaiop --help`
+- **THEN** the verb list names `list` only, and the text states that the
+  board cannot create an object of the family
+
+#### Scenario: A family with no endpoint is created plugged
+- **WHEN** the operator runs `object dprtc create --label clock0`
+- **THEN** the report shows the object labelled `clock0` and plugged
+
+#### Scenario: The plug of a create can be skipped
+- **WHEN** the operator runs `object dpdcei create --engine compression
+  --priority 1 --label zip0 --plug false`
+- **THEN** the report shows the object labelled `zip0` and not plugged
+
+#### Scenario: A second clock is refused before anything is sent
+- **WHEN** the operator runs `object dprtc create --label clock1` while
+  `dprtc.0` exists
+- **THEN** the tool refuses with an error that names `dprtc.0`, exits 3,
+  and sends nothing to the board
+
+#### Scenario: A family with an endpoint is created unplugged
+- **WHEN** the operator runs `object dpci create --num-priorities 2
+  --label ipc0`
+- **THEN** the report shows the object labelled `ipc0` and not plugged,
+  and the command has no `--plug` option
 
 ### Requirement: Endpoints can be connected and disconnected
 `dpaa2ctl object <family> connect <endpoint> <endpoint>` SHALL connect two
@@ -144,9 +177,9 @@ error.
 a network interface to the kernel driver and take it back. `dpaa2ctl
 object dprc bind <identity> --driver kernel|vfio` and `unbind <identity>`
 SHALL do the same for a container; `--driver` SHALL have no default.
-`dpaa2ctl object dpsw unbind <identity>` and `dpaa2ctl object dpdmux
-unbind <identity>` SHALL release whatever driver holds the switch or the
-demux.
+`dpaa2ctl object dpsw unbind <identity>`, `dpaa2ctl object dpdmux unbind
+<identity>` and `dpaa2ctl object dprtc unbind <identity>` SHALL release
+whatever driver holds the switch, the demux or the clock.
 
 #### Scenario: A switch is taken from its driver
 - **WHEN** the operator runs `object dpsw unbind dpsw.0`
@@ -265,6 +298,6 @@ port, SHALL be reachable.
   issues no other act in its place
 
 #### Scenario: A family carried only by the wire-primitive port is created
-- **WHEN** the operator runs `object dpdbg create`
-- **THEN** the report carries the assigned identity and states that the
-  family list holds it
+- **WHEN** the operator runs `object dpdbg create --label debug0`
+- **THEN** the report carries the assigned identity, the label `debug0`
+  and that the object is plugged

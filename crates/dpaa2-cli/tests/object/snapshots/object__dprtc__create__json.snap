@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stdout
+---
+{
+  "kind": "dprtc",
+  "schema_version": 1,
+  "family": "dprtc",
+  "id": "dprtc.0",
+  "container": "dprc.1",
+  "label": "clock0",
+  "plugged": true,
+  "driver": null,
+  "version": {
+    "major": 2,
+    "minor": 0
+  }
+}

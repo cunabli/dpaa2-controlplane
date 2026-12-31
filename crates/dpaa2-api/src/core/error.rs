@@ -263,6 +263,13 @@ pub enum Error {
         /// The regime whose driver the override asked for.
         asked: BindingRegime,
     },
+
+    /// A create of a family the board allows one object of, while that object exists.
+    #[error("{object} already exists, and no second object of its family can be created")]
+    SingleObjectExists {
+        /// The object of the family the board already holds.
+        object: ObjectRef,
+    },
 }
 
 /// The family names, separated by ", ".
@@ -274,7 +281,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 30] = [
+pub const ERROR_VARIANTS: [&str; 31] = [
     "Backend",
     "Parse",
     "Config",
@@ -305,6 +312,7 @@ pub const ERROR_VARIANTS: [&str; 30] = [
     "EdgeDestroyOnly",
     "DriverNotTaken",
     "DriverOverrideNotTaken",
+    "SingleObjectExists",
 ];
 
 impl Error {
@@ -344,6 +352,7 @@ impl Error {
             Self::EdgeDestroyOnly { .. } => "EdgeDestroyOnly",
             Self::DriverNotTaken { .. } => "DriverNotTaken",
             Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
+            Self::SingleObjectExists { .. } => "SingleObjectExists",
         }
     }
 }

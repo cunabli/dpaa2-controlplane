@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error: --priorities lists 1; give exactly two, written A,B
+
+Usage: dpaa2ctl object dpdmai create [OPTIONS] --label <LABEL> --num-queues <NUM_QUEUES> --priorities <LIST>
+
+For more information, try '--help'.

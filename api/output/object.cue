@@ -275,7 +275,7 @@ _#PoolObject: {
 }
 
 // One compression engine as the board reports it; engine is null where restool printed no
-// line.
+// line. priority is always null: no backend reads it back.
 #DpdceiObject: {
 	kind:           "dpdcei"
 	schema_version: 1
@@ -285,9 +285,11 @@ _#PoolObject: {
 	label:          string | null
 	plugged:        bool
 	engine:         =~"^[a-z0-9_]+$" | null
+	priority:       null
 }
 
-// One DMA interface as the board reports it; null where restool printed no line.
+// One DMA interface as the board reports it; null where restool printed no line. priorities
+// is always null: no backend reads them back.
 #DpdmaiObject: {
 	kind:           "dpdmai"
 	schema_version: 1
@@ -299,10 +301,23 @@ _#PoolObject: {
 	num_priorities: int & >=0 | null
 	num_queues:     int & >=0 | null
 	// The raw options value as 0x and its hex value.
-	options: =~"^0x[0-9a-f]+$" | null
+	options:    =~"^0x[0-9a-f]+$" | null
+	priorities: null
+}
+
+// One debug object as its container lists it; no backend reads its attributes.
+#DpdbgObject: {
+	kind:           "dpdbg"
+	schema_version: 1
+	family:         "dpdbg"
+	id:             =~"^dpdbg\\.[0-9]+$"
+	container:      #Dprc
+	label:          string | null
+	plugged:        bool
 }
 
 // One real-time clock as the board reports it; version is null where restool printed no line.
+// driver is null when no driver holds the clock.
 #DprtcObject: {
 	kind:           "dprtc"
 	schema_version: 1
@@ -311,6 +326,7 @@ _#PoolObject: {
 	container:      #Dprc
 	label:          string | null
 	plugged:        bool
+	driver:         string | null
 	version: {
 		major: int & >=0
 		minor: int & >=0

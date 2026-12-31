@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/wire_verbs.rs
+expression: stderr
+---
+error[E0422]: placement-not-set: dprtc.0 still reads held in dprc.1, plugged no; the board accepted the change and did not apply it
+  act: assign dprtc.0
+standing:
+  id: dprtc.0
+  container: dprc.1
+  label: clock0
+  plugged: no
+  driver: -
+  version: 2.0

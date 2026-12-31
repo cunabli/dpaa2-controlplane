@@ -26,7 +26,7 @@ macro_rules! families {
 families! {
     Dprc as super::families::dprc::Containers: [Create, Destroy, Assign, Unassign, Config, Bind, Unbind],
     Dpni as super::families::dpni::NetworkInterfaces: [Create, Destroy, Connect, Disconnect, Config, Bind, Unbind],
-    Dpmac: [],
+    Dpmac as super::families::dpmac::MacPorts: [Config],
     Dpbp as super::families::pool::BufferPools: [Create, Destroy, Config],
     Dpio as super::families::pool::IoPortals: [Create, Destroy, Config],
     Dpcon as super::families::pool::Concentrators: [Create, Destroy, Config],
@@ -35,11 +35,11 @@ families! {
     Dpsw as super::families::dpsw::Switches: [Create, Destroy, Connect, Disconnect, Config, Unbind],
     Dpdmux as super::families::dpdmux::Demuxes: [Create, Destroy, Connect, Disconnect, Config, Unbind],
     Dpaiop: [],
-    Dpci: [],
-    Dpdcei: [],
-    Dpdmai: [],
-    Dprtc: [],
-    Dpdbg: [],
+    Dpci as super::families::dpci::CommunicationInterfaces: [Create, Destroy, Config],
+    Dpdcei as super::families::dpdcei::CompressionEngines: [Create, Destroy, Config],
+    Dpdmai as super::families::dpdmai::DmaInterfaces: [Create, Destroy, Config],
+    Dprtc as super::families::dprtc::Clocks: [Create, Destroy, Config, Unbind],
+    Dpdbg as super::families::dpdbg::DebugObjects: [Create, Destroy, Config],
 }
 
 #[cfg(test)]
