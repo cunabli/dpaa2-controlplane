@@ -7,6 +7,7 @@
 use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 
+use super::check::Settled;
 use super::command::{Observed, Reader};
 use super::verdict::{Expectation, Verdict};
 
@@ -18,7 +19,8 @@ pub trait Create {
     /// The container the operands create the object in; `None` for the root.
     fn container(operands: &Self::Operands) -> Option<DprcId>;
 
-    /// Issues the create's acts on the ports `mc` and `kernel`, and gives the created object.
+    /// Issues the create's acts on the ports `mc` and `kernel`, and gives the created object
+    /// beside the proof that every act was settled.
     ///
     /// # Errors
     /// The act that failed, beside its cause; the acts before it are not undone.
@@ -26,7 +28,7 @@ pub trait Create {
         mc: &M,
         kernel: &K,
         operands: &Self::Operands,
-    ) -> Result<ObjectRef, ActError>;
+    ) -> Result<(ObjectRef, Settled), ActError>;
 }
 
 /// `object_verbs!(Trait::method; ...)` declares one trait per verb that acts on one object the
@@ -41,7 +43,8 @@ macro_rules! object_verbs {
             /// The object the verb acts on, as the operands name it.
             fn object(operands: &Self::Operands) -> ObjectRef;
 
-            /// Issues the verb's acts on the ports `mc` and `kernel`, in order.
+            /// Issues the verb's acts on the ports `mc` and `kernel`, in order, and answers with
+            /// the proof that every act was settled.
             ///
             /// # Errors
             /// The act that failed, beside its cause; the acts before it are not undone.
@@ -49,7 +52,7 @@ macro_rules! object_verbs {
                 mc: &M,
                 kernel: &K,
                 operands: &Self::Operands,
-            ) -> Result<(), ActError>;
+            ) -> Result<Settled, ActError>;
         }
     )*};
 }
@@ -103,27 +106,28 @@ macro_rules! entries {
 }
 
 entries! {
-    create: Create, ShowsHeld => Some;
-    destroy: Destroy, ShowsMissing => |()| None;
-    connect: Connect, ShowsEither => |()| None;
-    disconnect: Disconnect, ShowsEither => |()| None;
-    assign: Assign, ShowsEither => |()| None;
-    unassign: Unassign, ShowsEither => |()| None;
-    config: Config, ShowsEither => |()| None;
-    bind: Bind, ShowsEither => |()| None;
-    unbind: Unbind, ShowsEither => |()| None;
+    create: Create, ShowsHeld => |(created, _)| Some(created);
+    destroy: Destroy, ShowsMissing => |_| None;
+    connect: Connect, ShowsEither => |_| None;
+    disconnect: Disconnect, ShowsEither => |_| None;
+    assign: Assign, ShowsEither => |_| None;
+    unassign: Unassign, ShowsEither => |_| None;
+    config: Config, ShowsEither => |_| None;
+    bind: Bind, ShowsEither => |_| None;
+    unbind: Unbind, ShowsEither => |_| None;
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
-    use dpaa2_api::contract::Acting;
     use dpaa2_api::contract::fake::FakeBackend;
+    use dpaa2_api::contract::{ActVerb, Acting};
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
+    use super::super::check::Accepted;
     use super::super::command::Listing;
     use super::super::verdict::Reading;
     use super::*;
@@ -153,14 +157,15 @@ mod tests {
             mc: &M,
             _kernel: &K,
             operands: &Operands,
-        ) -> Result<ObjectRef, ActError> {
+        ) -> Result<(ObjectRef, Settled), ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
             let acting = Acting::new(mc);
             let created = acting.dpbp_create(None, &ConstructName::from("spare"))?;
             if operands.lost {
                 acting.pool_destroy(&created)?;
             }
-            Ok(created)
+            let settled = Accepted::<()>::new(ActVerb::Create, created).left_to_the_verdict();
+            Ok((created, settled))
         }
     }
 
@@ -175,12 +180,12 @@ mod tests {
             mc: &M,
             _kernel: &K,
             operands: &Operands,
-        ) -> Result<(), ActError> {
+        ) -> Result<Settled, ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
             if operands.lost {
                 Acting::new(mc).pool_destroy(&operands.object)?;
             }
-            Ok(())
+            Ok(Accepted::<()>::new(ActVerb::Destroy, operands.object).left_to_the_verdict())
         }
     }
 
@@ -195,14 +200,14 @@ mod tests {
             mc: &M,
             _kernel: &K,
             operands: &Operands,
-        ) -> Result<(), ActError> {
+        ) -> Result<Settled, ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
             let acting = Acting::new(mc);
             acting.dprc_assign(DprcId::ROOT, operands.object, None, Some(true))?;
             if operands.lost {
                 acting.pool_destroy(&operands.object)?;
             }
-            Ok(())
+            Ok(Accepted::<()>::new(ActVerb::Config, operands.object).not_readable())
         }
     }
 

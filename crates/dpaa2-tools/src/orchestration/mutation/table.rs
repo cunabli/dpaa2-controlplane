@@ -25,7 +25,7 @@ macro_rules! families {
 
 families! {
     Dprc as super::families::dprc::Containers: [Create, Destroy, Assign, Unassign, Config, Bind, Unbind],
-    Dpni as super::families::dpni::NetworkInterfaces: [Create, Destroy, Connect, Disconnect],
+    Dpni as super::families::dpni::NetworkInterfaces: [Create, Destroy, Connect, Disconnect, Config, Bind, Unbind],
     Dpmac: [],
     Dpbp: [],
     Dpio: [],
@@ -48,7 +48,7 @@ mod tests {
     use dpaa2_api::core::family::{ALL_FAMILIES, Family};
     use dpaa2_api::core::model::ObjectRef;
 
-    use super::super::Destroy;
+    use super::super::{Accepted, Destroy, Settled};
 
     /// A family that carries `destroy`, to list in a row.
     struct Pool;
@@ -63,9 +63,9 @@ mod tests {
         fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
             _mc: &M,
             _kernel: &K,
-            _operands: &ObjectRef,
-        ) -> Result<(), ActError> {
-            Ok(())
+            operands: &ObjectRef,
+        ) -> Result<Settled, ActError> {
+            Ok(Accepted::<()>::new(ActVerb::Destroy, *operands).left_to_the_verdict())
         }
     }
 

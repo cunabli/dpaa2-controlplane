@@ -283,14 +283,14 @@ mod tests {
 
     use clap::Parser;
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::contract::{ActError, Applied, Primitive, WireControl};
+    use dpaa2_api::contract::{ActError, ActVerb, Applied, Primitive, WireControl};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
     use dpaa2_tools::link::Udev;
-    use dpaa2_tools::orchestration::mutation::{Expectation, Reading, judge};
+    use dpaa2_tools::orchestration::mutation::{Accepted, Expectation, Reading, Settled, judge};
     use dpaa2_trace::SharedExporter;
 
     use super::super::identity::Identity;
@@ -312,6 +312,12 @@ mod tests {
     fn take<M: WireControl>(mc: &M, step: &Primitive) -> Result<Applied, Error> {
         ACTS.with(|acts| acts.set(acts.get() + 1));
         mc.actuate(step).outcome?
+    }
+
+    /// What a fake verb answers with once its act on `object` was taken: the act is left to the
+    /// verdict the shared flow reads.
+    fn settled(verb: ActVerb, object: Identity) -> Settled {
+        Accepted::<()>::new(verb, object.object).left_to_the_verdict()
     }
 
     /// The refusal every fake act gives when asked to refuse.
@@ -384,12 +390,14 @@ mod tests {
         pub(crate) mod dpbp {
             use std::path::Path;
 
-            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::contract::{
+                ActError, ActVerb, KernelControl, McControl, WireControl, WireRead,
+            };
             use dpaa2_api::core::error::Error;
             use dpaa2_api::core::family::Family;
             use dpaa2_api::core::model::{DprcId, ObjectRef};
             use dpaa2_api::core::types::ConstructName;
-            use dpaa2_tools::orchestration::mutation;
+            use dpaa2_tools::orchestration::mutation::{self, Settled};
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{
@@ -480,13 +488,16 @@ mod tests {
                     mc: &M,
                     _kernel: &K,
                     operands: &CreateArguments,
-                ) -> Result<ObjectRef, ActError> {
+                ) -> Result<(ObjectRef, Settled), ActError> {
                     if operands.refuse {
                         return Err(super::super::refusal().into());
                     }
                     let created =
                         super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
-                    Ok(created.object)
+                    Ok((
+                        created.object,
+                        super::super::settled(ActVerb::Create, created),
+                    ))
                 }
             }
 
@@ -542,8 +553,10 @@ mod tests {
                             mc: &M,
                             _kernel: &K,
                             operands: &Acting,
-                        ) -> Result<(), ActError> {
-                            Ok(act(mc, operands)?)
+                        ) -> Result<Settled, ActError> {
+                            act(mc, operands)?;
+                            let object = operands.on.unwrap_or(operands.object);
+                            Ok(super::super::settled(ActVerb::$verb, object))
                         }
                     }
                 )*};
@@ -563,10 +576,12 @@ mod tests {
 
         /// A family with no read: answered from its list.
         pub(crate) mod dpdbg {
-            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::contract::{
+                ActError, ActVerb, KernelControl, McControl, WireControl, WireRead,
+            };
             use dpaa2_api::core::family::Family;
             use dpaa2_api::core::model::{DprcId, ObjectRef};
-            use dpaa2_tools::orchestration::mutation;
+            use dpaa2_tools::orchestration::mutation::{self, Settled};
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Create, Destroy, ReadBack};
@@ -610,10 +625,13 @@ mod tests {
                     mc: &M,
                     _kernel: &K,
                     operands: &CreateArguments,
-                ) -> Result<ObjectRef, ActError> {
+                ) -> Result<(ObjectRef, Settled), ActError> {
                     let created =
                         super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
-                    Ok(created.object)
+                    Ok((
+                        created.object,
+                        super::super::settled(ActVerb::Create, created),
+                    ))
                 }
             }
 
@@ -646,11 +664,11 @@ mod tests {
                     mc: &M,
                     _kernel: &K,
                     operands: &DestroyArguments,
-                ) -> Result<(), ActError> {
-                    if operands.keep {
-                        return Ok(());
+                ) -> Result<Settled, ActError> {
+                    if !operands.keep {
+                        super::super::destroy(mc, operands.object)?;
                     }
-                    Ok(super::super::destroy(mc, operands.object)?)
+                    Ok(super::super::settled(ActVerb::Destroy, operands.object))
                 }
             }
         }
@@ -659,12 +677,14 @@ mod tests {
         pub(crate) mod dpcon {
             use std::path::Path;
 
-            use dpaa2_api::contract::{ActError, KernelControl, McControl, WireControl, WireRead};
+            use dpaa2_api::contract::{
+                ActError, ActVerb, KernelControl, McControl, WireControl, WireRead,
+            };
             use dpaa2_api::core::error::Error;
             use dpaa2_api::core::family::Family;
             use dpaa2_api::core::model::ObjectRef;
             use dpaa2_api::core::types::ConstructName;
-            use dpaa2_tools::orchestration::mutation;
+            use dpaa2_tools::orchestration::mutation::{self, Settled};
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Config, PoolObject, ReadBack};
@@ -717,8 +737,9 @@ mod tests {
                     mc: &M,
                     _kernel: &K,
                     operands: &ConfigArguments,
-                ) -> Result<(), ActError> {
-                    Ok(super::super::stamp(mc, operands.object, &operands.label)?)
+                ) -> Result<Settled, ActError> {
+                    super::super::stamp(mc, operands.object, &operands.label)?;
+                    Ok(super::super::settled(ActVerb::Config, operands.object))
                 }
             }
         }

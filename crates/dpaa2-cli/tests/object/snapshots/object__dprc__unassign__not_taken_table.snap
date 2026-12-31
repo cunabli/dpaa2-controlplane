@@ -1,0 +1,12 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0422]: placement-not-set: dpio.9 still reads held in dprc.2, plugged yes; the board accepted the change and did not apply it
+  act: unassign dpio.9
+standing:
+  id: dpio.9
+  container: dprc.2
+  label: -
+  plugged: yes
+  custody: unknown

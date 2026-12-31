@@ -1,0 +1,12 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0422]: placement-not-set: dpbp.1 still reads held in dprc.1, plugged no; the board accepted the change and did not apply it
+  act: assign dpbp.1
+standing:
+  id: dpbp.1
+  container: dprc.1
+  label: -
+  plugged: no
+  custody: unknown

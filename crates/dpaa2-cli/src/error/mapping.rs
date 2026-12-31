@@ -230,6 +230,16 @@ error_codes! {
         ShrinkBelowDraw(refusal) => from refusal,
         SwitchPortOverflow(overflow) => from overflow,
         ContainerDenied { attribution, .. } => from attribution,
+        InterfaceNotBound { .. } => E0417,
+        InterfaceBindDeferred { .. } => E0418,
+        StillBound { .. } => E0419,
+        MacNotTaken { .. } => E0420,
+        LabelNotTaken { .. } => E0421,
+        PlacementNotTaken { .. } => E0422,
+        ConnectionNotTaken { .. } => E0423,
+        StillConnected { .. } => E0424,
+        DriverNotTaken { .. } => E0425,
+        DriverOverrideNotTaken { .. } => E0426,
     }
     open Refusal as REFUSAL_ROWS {
         // Shared by every site that names an undeclared tenant.

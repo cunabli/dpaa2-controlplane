@@ -680,18 +680,30 @@ carriers, and pins the cross-family composites still backend-local as an exact
 ## Mutation (object-mutations task 1.1.3)
 
 The library's mutation (`models/orchestration/mutation.qnt` `mutation`,
-object-mutations design D2/D5): one object read, the verb's acts issued in order
-and stopped at the first failure with nothing undone, the object read again, and
-the two reads judged. The firmware's answer and its effect vary independently, an
-outside event may land between the reads, and the read after may fail
-(ADR-0003; ADR-0009). The pure `judge` has a Rust image, `judge` in
-`crates/dpaa2-tools/src/orchestration/mutation/verdict.rs`. The rungs are
-typecheck, the directed runs, and a simulate run whose witnesses reach every
-verdict case and a second act sent. The directed runs are frozen for replay
+object-mutations design D2/D5): one object read, the verb's acts issued in order,
+each accepted act checked against the board, the acts stopped at the first failure
+with nothing undone, the object read again, and the two reads judged. The
+firmware's answer and its effect vary independently, an outside event may land
+between the reads or between an act and its check, and the read after may fail
+(ADR-0003; ADR-0009). No accepted act is done until the board shows it: an
+accepted act the board does not show, or whose check read cannot be taken, fails
+that act and is judged as any failed act; create and destroy leave their check to
+the verdict's presence judgment. An attribute no backend reads back (a container's
+lock) is settled on acceptance, since accepted is all the mutation can say of it. Two verbs carry a required act order, each act
+waiting for the one before it to be shown: the VFIO bind (driver override, then
+bind; object-mutations design D4) and a plugging connect (plug, then connect;
+object-mutations design D3). The pure `judge` has a Rust image, `judge` in
+`crates/dpaa2-tools/src/orchestration/mutation/verdict.rs`; the check has one,
+`Accepted::check` in `crates/dpaa2-tools/src/orchestration/mutation/check.rs`.
+The rungs are typecheck, the directed runs, and a simulate run whose witnesses
+reach every verdict case, a second act sent, an act accepted and not shown, and a
+check not taken. The directed runs are frozen for replay
 (`pnpm model:freeze-mutation`, in `models/traces/mutation/`); the
 `crates/dpaa2-verify/tests/mutation_replay.rs` replay re-derives every judged
-state's verdict through the Rust `judge` and fails unless the traces together
-reach all six cases. The Apalache verify rung is not run on this model.
+state's verdict through the Rust `judge` and every check step's outcome through
+`Accepted::check`, and fails unless the traces together reach all six cases and
+a check shown, one that differs and one not taken. The Apalache verify rung is
+not run on this model.
 
 | Invariant | Witness | Lane | Anchor |
 |---|---|---|---|
@@ -699,8 +711,10 @@ reach all six cases. The Apalache verify rung is not run on this model.
 | noActAfterFailure | `wSecondActSent`; `firstActFailsTest` (the second act never sent), `secondActFailsTest` | quint test + simulate | object-mutations design D4 |
 | onlyTheVerbsActsOnce | `wSecondActSent`; `secondActFailsTest` (the first act stands, nothing undone) | quint test + simulate | object-mutations design D4 |
 | noActWhenAbsent | `wAbsent`; `absentTest` | quint test + simulate + itf-replay | object-mutations design D2 |
-| doneOnlyWhenAccepted | `wDone`, `wContradicted`, `wUnreadable`; `doneTest`, `acceptedUnchangedTest`, `contradictedTest`, `unreadableTest` | quint test + simulate + itf-replay | object-mutations design D5 |
-| selfApplication | `selfApplicationTest`; the `judge` fixpoint unit test in `crates/dpaa2-tools/src/orchestration/mutation/verdict.rs` | quint test + simulate + unit test | object-mutations design D2 |
+| doneOnlyWhenAccepted | `wDone`, `wContradicted`, `wUnreadable`, `wAcceptedNotShown`, `wCheckNotTaken`; `doneTest`, `acceptedUnchangedTest` (accepted, not shown: refused unchanged), `checkNotTakenTest`, `outsideEventBeforeCheckTest`, `notReadableTest` (a lock no backend reads back, accepted with no visible effect: done with equal reads), `contradictedTest`, `unreadableTest` | quint test + simulate + itf-replay | object-mutations design D5 |
+| noActWhileUnchecked | `wSecondActSent`, `wAcceptedNotShown`; `secondActFailsTest`, `overrideNotShownTest` | quint test + simulate + itf-replay | object-mutations design D5 |
+| actsInRequiredOrder | `wSecondActSent`; `overrideNotShownTest` (no bind after an override not shown), `plugNotShownTest` (no connect after a plug not shown) | quint test + simulate + itf-replay | object-mutations design D3; object-mutations design D4 |
+| selfApplication | `selfApplicationTest`; `alreadyShownFixpointTest` (a board already showing the verb's asks is done with equal reads); the `judge` fixpoint unit test in `crates/dpaa2-tools/src/orchestration/mutation/verdict.rs` | quint test + simulate + unit test | object-mutations design D2 |
 
 ## Journal conformance oracle (trace-consolidation task 6.1)
 

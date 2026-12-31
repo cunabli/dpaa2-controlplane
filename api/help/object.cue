@@ -247,3 +247,30 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 	short: "Break the connection a network interface holds"
 	options: object: short: "The network interface to disconnect, written dpni.N"
 }
+"object dpni config": {
+	short: "Set the label or the MAC of a network interface"
+	long: """
+		Give --label, --mac or both. The board reports no MAC of an interface
+		outside the root container, so the answer shows it as unknown.
+		"""
+	options: {
+		object: short: "The network interface to change, written dpni.N"
+		label: short:  "The label the interface carries"
+		mac: {
+			short: "The primary MAC address, written 00:00:5e:00:53:07"
+			invalid: mac: "{value} is not a MAC address; write six hex pairs, as 00:00:5e:00:53:07"
+		}
+	}
+}
+"object dpni bind": {
+	short: "Hand a network interface to the kernel driver"
+	long: """
+		The kernel usually takes a plugged interface by itself. The answer
+		shows the driver that holds it.
+		"""
+	options: object: short: "The network interface to bind, written dpni.N"
+}
+"object dpni unbind": {
+	short: "Take a network interface from the kernel driver"
+	options: object: short: "The network interface to unbind, written dpni.N"
+}

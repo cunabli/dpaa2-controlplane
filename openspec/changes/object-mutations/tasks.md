@@ -4,13 +4,14 @@
 - [x] 1.1.1 A failure partway through a run names the act and the object it was acting on: a failed verb's error carries the attempted act beside the unchanged cause, as a value of the library's contract, attached by one table of the mutating verbs wherever code sequences verbs over the backend ports, with the call sites and the run journal unchanged, so every caller, the frontend included, can say which create, connect or config failed (a stated library exception to presentation only)
 - [x] 1.1.2 The intent run's coordinator moves from the frontend into the engine library as one command: it runs the passes in their order under the recording layer and the failure policy and answers with the run's outcome, the pass that stopped it, or the failed step with its act and disposition; the frontend only words the answer; no output changes
 - [x] 1.1.3 An object verb is a library mutation: the library reads the object, issues the verb's acts in order, stops at the first failure without undoing, reads again and judges whether the board changed; one table states each family's verbs; the judgment has its Quint statement; the frontend maps the verdict to an exit code and renders (design D2, D5)
+- [x] 1.1.4 An accepted act is checked against the board before the verb goes on: the model states issue-then-check and the act orders a verb must follow (the VFIO override before the bind, the plug before the connect), the library forces both by type, and every verb of `dprc` and `dpni` moves onto it; an act the board accepted and does not show fails with its own error code (design D2, D4, D5)
 - [x] 1.2 Add the `dprc` verbs: `create`, `destroy`, `assign` (`--to`, `--plugged`, at least one, one library call), `unassign`, `config` (label, locked), `bind --driver kernel|vfio`, `unbind`; the help sentence of `object` (design D3, D4)
 
 ## 2. Network interfaces
 
 - [x] 2.1 Add `object dpni create` and `destroy`, with one option per configuration attribute and library defaults only
 - [x] 2.2 Add `object dpni connect` and `disconnect`, with refusals mapped to their error codes (design D6)
-- [ ] 2.3 Add `object dpni config` (label, mac) and `bind`, `unbind`
+- [x] 2.3 Add `object dpni config` (label, mac) and `bind`, `unbind`
 
 ## 3. The other families
 

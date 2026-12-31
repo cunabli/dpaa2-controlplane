@@ -1,0 +1,23 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0419]: still-bound: dprc.2 is still held by fsl_mc_dprc after the unbind
+  act: unbind dprc.2
+standing:
+  id: dprc.2
+  label: neta
+  state: populated
+  locked: unknown
+  driver: fsl_mc_dprc
+  driver_override: fsl_mc_dprc
+  options:
+    spawn: no
+    alloc: yes
+    obj_create: yes
+    topology_changes: no
+  objects: 3
+    OBJECT  LABEL  PLUGGED
+    dpni.4  lan0   yes
+    dpbp.5  -      no
+    dpio.9  -      yes

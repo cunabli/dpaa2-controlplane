@@ -1,12 +1,14 @@
 //! The mutation: one verb's acts between two reads of one object, and their verdict
 //! (object-mutations design D2; object-mutations design D5).
 
+mod check;
 mod command;
 pub mod families;
 mod table;
 mod verbs;
 mod verdict;
 
+pub use check::{Accepted, Finding, Settled, Shown};
 pub use command::{ContainerListing, Listing, Observed, Reader, holding};
 pub use table::TABLE;
 pub use verbs::{

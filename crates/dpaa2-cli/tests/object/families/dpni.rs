@@ -1,15 +1,18 @@
 //! `object dpni show` on a fake board with a dpni in the root and one in a child container
 //! (nested-cli task 5.2), and the verbs that create, destroy, connect and disconnect interfaces
-//! on a board the test keeps (object-mutations task 2.1; object-mutations task 2.2).
+//! on a board the test keeps (object-mutations task 2.1; object-mutations task 2.2), and that
+//! set, bind and unbind them (object-mutations task 2.3), each act checked by a read after it
+//! (object-mutations task 1.1.4).
 
 use std::collections::BTreeMap;
 
-use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef, ObservedDpni};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_api::families::dpni::{
     DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh, NumCgs, NumOpr,
     NumQueues, NumTcs, OptionMask, QosEntries, VlanFilterEntries,
@@ -581,4 +584,268 @@ fn a_disconnect_of_an_absent_interface_is_refused_before_any_act() {
     assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
     assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
     assert_eq!(kept.0.audit(), Vec::<String>::new());
+}
+
+/// The shown board, its dpni.3 reading a MAC of the documentation range.
+fn documented() -> FakeBackend {
+    let board = board();
+    let mac = MacAddr::new([0, 0, 0x5e, 0, 0x53, 3]);
+    board.set_mac(DpniId::new(3), mac).unwrap();
+    board
+}
+
+#[test]
+fn a_config_sets_the_label_and_the_mac_and_reads_both_back() {
+    let arguments = [
+        "config",
+        "dpni.3",
+        "--label",
+        "lan1",
+        "--mac",
+        "00:00:5e:00:53:09",
+    ];
+    let (code, stdout, stderr, _) = act(documented, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let configured = document(&stdout);
+    assert_eq!(configured["label"], "lan1");
+    assert_eq!(configured["mac"], "00:00:5e:00:53:09");
+    snapshot!("config__json", stdout);
+    let (code, stdout, _, _) = act(documented, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("config__table", stdout);
+}
+
+#[test]
+fn a_config_needs_a_label_or_a_mac_written_as_one() {
+    let stderr = usage_error(&["config", "dpni.3"]);
+    assert!(
+        stderr.contains("--label") && stderr.contains("--mac"),
+        "{stderr}"
+    );
+    let stderr = usage_error(&["config", "dpni.3", "--mac", "00:00:5e:00:53"]);
+    assert!(
+        stderr.contains(
+            "00:00:5e:00:53 is not a MAC address; write six hex pairs, as 00:00:5e:00:53:07"
+        ),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_config_of_an_absent_interface_is_refused_before_any_act() {
+    let arguments = ["config", "dpni.9", "--label", "lan1"];
+    let (code, stdout, stderr, kept) = act(documented, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(document(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("config__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(documented, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("config__absent_table", stderr);
+}
+
+/// The documented board, whose MAC set is accepted and not applied.
+fn mac_not_set() -> FakeBackend {
+    documented().with_mac_set_that_does_not_take()
+}
+
+/// The documented board, whose label set is accepted and not applied.
+fn label_not_set() -> FakeBackend {
+    documented().with_label_set_that_does_not_take()
+}
+
+#[test]
+fn a_set_the_board_does_not_apply_is_refused_with_what_it_reads() {
+    for (name, fresh, arguments, code) in [
+        (
+            "config__mac_not_set_",
+            mac_not_set as fn() -> FakeBackend,
+            ["config", "dpni.3", "--mac", "00:00:5e:00:53:09"],
+            "E0420",
+        ),
+        (
+            "config__label_not_set_",
+            label_not_set,
+            ["config", "dpni.3", "--label", "lan1"],
+            "E0421",
+        ),
+    ] {
+        let (exit, stdout, stderr, _) = act(fresh, "json", &arguments);
+        assert_eq!((exit, stderr.as_str()), (Exit::Refused, ""), "{name}");
+        let refused = document(&stdout);
+        assert_eq!(refused["errors"][0]["code"], code, "{name}");
+        assert_eq!(refused["standing"]["label"], "wan0", "{name}");
+        assert_eq!(refused["standing"]["mac"], "00:00:5e:00:53:03", "{name}");
+        snapshot!(format!("{name}json"), stdout);
+        let (exit, stdout, stderr, _) = act(fresh, "table", &arguments);
+        assert_eq!((exit, stdout.as_str()), (Exit::Refused, ""), "{name}");
+        snapshot!(format!("{name}table"), stderr);
+    }
+}
+
+/// The companion families the kernel driver needs free beside an interface.
+const COMPANIONS: [Family; 4] = [Family::Dpmcp, Family::Dpbp, Family::Dpcon, Family::Dpio];
+
+/// `board` with one free object of each of `families` in the root, and its dpni.3 taken from
+/// its driver.
+fn unbound(board: FakeBackend, families: &[Family]) -> FakeBackend {
+    let label = ConstructName::from("pool");
+    for family in families {
+        let created = match family {
+            Family::Dpmcp => board.dpmcp_create(None, &label),
+            Family::Dpbp => board.dpbp_create(None, &label),
+            Family::Dpcon => board.dpcon_create(None, Priorities::new(2).unwrap(), &label),
+            Family::Dpio => {
+                let configuration = DpioCfg {
+                    mode: ChannelMode::LocalChannel,
+                    priorities: Priorities::new(8).unwrap(),
+                };
+                board.dpio_create(None, configuration, &label)
+            }
+            _ => unreachable!("only the companions are seeded"),
+        };
+        created.unwrap();
+    }
+    KernelControl::unbind(&board, DpniId::new(3)).unwrap();
+    board
+}
+
+/// The documented board, its dpni.3 taken from its driver.
+fn driverless() -> FakeBackend {
+    unbound(documented(), &[])
+}
+
+#[test]
+fn an_unbind_takes_the_driver_and_a_bind_gives_it_back() {
+    let (code, stdout, stderr, _) = act(documented, "json", &["unbind", "dpni.3"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let unbound = document(&stdout);
+    assert_eq!(unbound["driver"], serde_json::Value::Null);
+    assert_eq!(unbound["interface"], serde_json::Value::Null);
+    snapshot!("unbind__json", stdout);
+    let (code, stdout, _, _) = act(documented, "table", &["unbind", "dpni.3"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("unbind__table", stdout);
+    let (code, stdout, stderr, _) = act(driverless, "json", &["bind", "dpni.3"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let bound = document(&stdout);
+    assert_eq!(bound["driver"], "fsl_dpaa2_eth");
+    assert_ne!(bound["interface"], serde_json::Value::Null);
+    snapshot!("bind__json", stdout);
+    let (code, stdout, _, _) = act(driverless, "table", &["bind", "dpni.3"]);
+    assert_eq!(code, Exit::Done);
+    snapshot!("bind__table", stdout);
+}
+
+/// The documented board, its dpni.3 unbound beside every companion, whose bind does not bind.
+fn bind_not_taken() -> FakeBackend {
+    unbound(documented().with_bind_that_does_not_bind(), &COMPANIONS)
+}
+
+/// The documented board, its dpni.3 unbound beside every companion but a dpcon, whose bind does not
+/// bind.
+fn bind_short_of_a_dpcon() -> FakeBackend {
+    let families = [Family::Dpmcp, Family::Dpbp, Family::Dpio];
+    unbound(documented().with_bind_that_does_not_bind(), &families)
+}
+
+#[test]
+fn a_bind_the_driver_does_not_take_is_refused_naming_what_is_known() {
+    for (name, fresh, expected) in [
+        (
+            "bind__not_bound_",
+            bind_not_taken as fn() -> FakeBackend,
+            "E0417",
+        ),
+        ("bind__deferred_", bind_short_of_a_dpcon, "E0418"),
+    ] {
+        let (code, stdout, stderr, _) = act(fresh, "json", &["bind", "dpni.3"]);
+        assert_eq!((code, stderr.as_str()), (Exit::Refused, ""), "{name}");
+        let refused = document(&stdout);
+        assert_eq!(refused["errors"][0]["code"], expected, "{name}");
+        assert_eq!(refused["errors"][0]["act"]["action"], "bind", "{name}");
+        assert_eq!(
+            refused["standing"]["driver"],
+            serde_json::Value::Null,
+            "{name}"
+        );
+        snapshot!(format!("{name}json"), stdout);
+        let (code, stdout, stderr, _) = act(fresh, "table", &["bind", "dpni.3"]);
+        assert_eq!((code, stdout.as_str()), (Exit::Refused, ""), "{name}");
+        snapshot!(format!("{name}table"), stderr);
+    }
+}
+
+/// The documented board, whose unbind leaves the driver.
+fn unbind_leaves_the_driver() -> FakeBackend {
+    documented().with_unbind_that_leaves_the_driver()
+}
+
+#[test]
+fn an_unbind_that_leaves_the_driver_is_refused_naming_it() {
+    let (code, stdout, stderr, _) = act(unbind_leaves_the_driver, "json", &["unbind", "dpni.3"]);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = document(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0419");
+    assert_eq!(refused["standing"]["driver"], "fsl_dpaa2_eth");
+    snapshot!("unbind__still_bound_json", stdout);
+    let (code, stdout, stderr, _) = act(unbind_leaves_the_driver, "table", &["unbind", "dpni.3"]);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("unbind__still_bound_table", stderr);
+}
+
+/// The unplugged board, whose plug does not take.
+fn plug_not_taken() -> FakeBackend {
+    unplugged().with_assign_that_does_not_take()
+}
+
+/// The shown board, whose connect does not take.
+fn connect_not_taken() -> FakeBackend {
+    board().with_connect_that_does_not_take()
+}
+
+/// The facing board, whose disconnect does not take.
+fn disconnect_not_taken() -> FakeBackend {
+    facing().with_disconnect_that_does_not_take()
+}
+
+#[test]
+fn a_wiring_act_the_board_does_not_show_is_refused_with_the_interface_as_it_stands() {
+    for (name, fresh, arguments, code, action) in [
+        (
+            "connect__plug_not_set_",
+            plug_not_taken as fn() -> FakeBackend,
+            &["connect", "dpni.1", "dpmac.8"][..],
+            "E0422",
+            "assign",
+        ),
+        (
+            "connect__not_set_",
+            connect_not_taken,
+            &["connect", "dpni.4", "dpmac.8"],
+            "E0423",
+            "connect",
+        ),
+        (
+            "disconnect__not_set_",
+            disconnect_not_taken,
+            &["disconnect", "dpni.4"],
+            "E0424",
+            "disconnect",
+        ),
+    ] {
+        let (exit, stdout, stderr, board) = act(fresh, "json", arguments);
+        assert_eq!((exit, stderr.as_str()), (Exit::Refused, ""), "{name}");
+        let refused = document(&stdout);
+        assert_eq!(refused["errors"][0]["code"], code, "{name}");
+        assert_eq!(refused["errors"][0]["act"]["action"], action, "{name}");
+        snapshot!(format!("{name}json"), stdout);
+        let (exit, stdout, stderr, _) = act(fresh, "table", arguments);
+        assert_eq!((exit, stdout.as_str()), (Exit::Refused, ""), "{name}");
+        snapshot!(format!("{name}table"), stderr);
+        if name == "connect__plug_not_set_" {
+            // A plug that did not take sends no connect.
+            assert_eq!(board.0.dprc_get_connection(DpniId::new(1)).unwrap(), None);
+        }
+    }
 }

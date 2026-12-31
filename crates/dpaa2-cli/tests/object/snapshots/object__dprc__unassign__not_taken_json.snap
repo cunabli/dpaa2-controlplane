@@ -1,0 +1,39 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0422",
+      "name": "placement-not-set",
+      "detail": "dpio.9 still reads held in dprc.2, plugged yes; the board accepted the change and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "unassign",
+        "object": {
+          "tenant": null,
+          "family": "dpio",
+          "label": null,
+          "interface": null,
+          "id": "dpio.9"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.2",
+    "custody": null,
+    "family": "dpio",
+    "id": "dpio.9",
+    "kind": "pool_object",
+    "label": null,
+    "plugged": true,
+    "schema_version": 1
+  }
+}

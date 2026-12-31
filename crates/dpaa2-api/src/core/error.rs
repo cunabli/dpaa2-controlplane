@@ -4,9 +4,12 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::core::model::DprcId;
+use crate::core::family::Family;
+use crate::core::model::{DpniId, DprcId, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::pool_lifecycle::{RawDriver, RawLabel};
 use crate::families::{dpio, dpni, dpseci, dpsw, pool_lifecycle};
+use crate::intent::compiled::BindingRegime;
 use crate::plan::dprc::Attribution;
 use crate::plan::dpsw::PortOverflow;
 
@@ -140,12 +143,119 @@ pub enum Error {
         /// Why the MC denied it.
         attribution: Attribution,
     },
+
+    /// The kernel driver did not take an interface after its bind, for no reason known.
+    #[error("{dpni} is not bound to its driver")]
+    InterfaceNotBound {
+        /// The interface that stayed unbound.
+        dpni: DpniId,
+    },
+
+    /// The kernel driver deferred an interface's bind: its container has none free of some
+    /// family the driver needs.
+    #[error(
+        "{dpni} is not bound to its driver; its container has no free {}",
+        names(missing)
+    )]
+    InterfaceBindDeferred {
+        /// The interface that stayed unbound.
+        dpni: DpniId,
+        /// The families its container has none free of; never empty.
+        missing: Vec<Family>,
+    },
+
+    /// A driver still holds an object after its unbind.
+    #[error("{object} is still bound to {} after the unbind", driver.as_str())]
+    StillBound {
+        /// The object still bound.
+        object: ObjectRef,
+        /// The driver that holds it.
+        driver: RawDriver,
+    },
+
+    /// An interface still reads another MAC after the MAC was set.
+    #[error("{dpni} reads MAC {read} after it was set to {asked}")]
+    MacNotTaken {
+        /// The interface whose MAC was set.
+        dpni: DpniId,
+        /// The MAC the set asked for.
+        asked: MacAddr,
+        /// The MAC the interface reads.
+        read: MacAddr,
+    },
+
+    /// An object still reads another label after the label was set.
+    #[error("{object} reads label `{}` after it was set to `{asked}`", read.as_str())]
+    LabelNotTaken {
+        /// The object whose label was set.
+        object: ObjectRef,
+        /// The label the set asked for.
+        asked: ConstructName,
+        /// The label the object's listing row reads.
+        read: RawLabel,
+    },
+
+    /// An object reads another placement after an assign, unassign or plug the board accepted.
+    #[error(
+        "{object} reads held in {container} and {} after the board accepted its placement",
+        if *plugged { "plugged" } else { "unplugged" }
+    )]
+    PlacementNotTaken {
+        /// The object placed.
+        object: ObjectRef,
+        /// The container that reads holding it.
+        container: DprcId,
+        /// Whether it reads plugged.
+        plugged: bool,
+    },
+
+    /// An object does not read connected to the peer after a connect the board accepted.
+    #[error("{object} is not connected to {asked} after the board accepted the connect")]
+    ConnectionNotTaken {
+        /// The object connected.
+        object: ObjectRef,
+        /// The peer asked for.
+        asked: ObjectRef,
+    },
+
+    /// An object still reads a peer after a disconnect the board accepted.
+    #[error("{object} still reads the peer {peer} after its disconnect was accepted")]
+    StillConnected {
+        /// The object disconnected.
+        object: ObjectRef,
+        /// The peer it still reads.
+        peer: ObjectRef,
+    },
+
+    /// A container does not read the driver of its regime after a bind the board accepted.
+    #[error("{dprc} is not bound to {} after its bind", asked.driver())]
+    DriverNotTaken {
+        /// The container bound.
+        dprc: DprcId,
+        /// The regime whose driver was asked for.
+        asked: BindingRegime,
+    },
+
+    /// A container does not read the VFIO driver as its override after the override was set.
+    #[error("{dprc} still lacks the driver override {} after the set was accepted", asked.driver())]
+    DriverOverrideNotTaken {
+        /// The container whose override was set.
+        dprc: DprcId,
+        /// The regime whose driver the override asked for.
+        asked: BindingRegime,
+    },
+}
+
+/// The family names, separated by ", ".
+fn names(families: &[Family]) -> String {
+    let names: Vec<&str> = families.iter().map(|family| family.as_str()).collect();
+    names.join(", ")
 }
 
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 17] = [
+pub const ERROR_VARIANTS: [&str; 27] = [
     "Backend",
     "Parse",
     "Config",
@@ -163,6 +273,16 @@ pub const ERROR_VARIANTS: [&str; 17] = [
     "ShrinkBelowDraw",
     "SwitchPortOverflow",
     "ContainerDenied",
+    "InterfaceNotBound",
+    "InterfaceBindDeferred",
+    "StillBound",
+    "MacNotTaken",
+    "LabelNotTaken",
+    "PlacementNotTaken",
+    "ConnectionNotTaken",
+    "StillConnected",
+    "DriverNotTaken",
+    "DriverOverrideNotTaken",
 ];
 
 impl Error {
@@ -189,6 +309,16 @@ impl Error {
             Self::ShrinkBelowDraw(_) => "ShrinkBelowDraw",
             Self::SwitchPortOverflow(_) => "SwitchPortOverflow",
             Self::ContainerDenied { .. } => "ContainerDenied",
+            Self::InterfaceNotBound { .. } => "InterfaceNotBound",
+            Self::InterfaceBindDeferred { .. } => "InterfaceBindDeferred",
+            Self::StillBound { .. } => "StillBound",
+            Self::MacNotTaken { .. } => "MacNotTaken",
+            Self::LabelNotTaken { .. } => "LabelNotTaken",
+            Self::PlacementNotTaken { .. } => "PlacementNotTaken",
+            Self::ConnectionNotTaken { .. } => "ConnectionNotTaken",
+            Self::StillConnected { .. } => "StillConnected",
+            Self::DriverNotTaken { .. } => "DriverNotTaken",
+            Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
         }
     }
 }
@@ -274,6 +404,26 @@ mod tests {
         assert_eq!(
             Error::SwitchPortOverflow(overflow).to_string(),
             "invalid configuration: switch ports {5} are beyond the created num_ifs 4: raise num_ifs or drop the members"
+        );
+    }
+
+    #[test]
+    fn interface_not_bound_text() {
+        let error = Error::InterfaceNotBound {
+            dpni: DpniId::new(3),
+        };
+        assert_eq!(error.to_string(), "dpni.3 is not bound to its driver");
+    }
+
+    #[test]
+    fn interface_bind_deferred_names_the_dry_families() {
+        let dry = Error::InterfaceBindDeferred {
+            dpni: DpniId::new(3),
+            missing: vec![Family::Dpcon, Family::Dpio],
+        };
+        assert_eq!(
+            dry.to_string(),
+            "dpni.3 is not bound to its driver; its container has no free dpcon, dpio"
         );
     }
 

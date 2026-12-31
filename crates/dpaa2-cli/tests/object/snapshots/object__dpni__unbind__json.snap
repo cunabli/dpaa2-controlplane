@@ -1,0 +1,35 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "dpni",
+  "schema_version": 1,
+  "family": "dpni",
+  "id": "dpni.3",
+  "container": "dprc.1",
+  "label": "wan0",
+  "plugged": true,
+  "mac": "00:00:5e:00:53:03",
+  "connection": "connected",
+  "peer": "dpmac.7",
+  "link": "down",
+  "driver": null,
+  "interface": null,
+  "attributes": {
+    "options": [
+      "single_sender",
+      "custom_cg"
+    ],
+    "num_queues": 8,
+    "num_tcs": 1,
+    "mac_filter_entries": 16,
+    "vlan_filter_entries": 0,
+    "qos_entries": 0,
+    "fs_entries": 64,
+    "num_cgs": 1,
+    "dist_key_size": null,
+    "num_ceetm_ch": 1,
+    "num_opr": 0
+  }
+}

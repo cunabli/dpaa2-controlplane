@@ -1,0 +1,29 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stderr
+---
+error[E0422]: placement-not-set: dpni.1 still reads held in dprc.1, plugged no; the board accepted the change and did not apply it
+  act: assign dpni.1
+standing:
+  id: dpni.1
+  container: dprc.1
+  label: wan0
+  plugged: no
+  mac: unknown
+  connection: disconnected
+  peer: -
+  link: down
+  driver: -
+  interface: -
+  attributes:
+    options: -
+    num_queues: 0
+    num_tcs: 0
+    mac_filter_entries: 16
+    vlan_filter_entries: 0
+    qos_entries: 0
+    fs_entries: 64
+    num_cgs: 1
+    dist_key_size: unknown
+    num_ceetm_ch: 1
+    num_opr: 0

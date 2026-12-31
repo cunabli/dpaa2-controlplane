@@ -1,0 +1,18 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stderr
+---
+error[E0423]: connection-not-set: dpni.4 is not connected to dpmac.8; the board accepted the connect and did not apply it
+  act: connect dpni.4 in dprc.1
+standing:
+  id: dpni.4
+  container: dprc.2
+  label: lan0
+  plugged: yes
+  mac: unknown
+  connection: disconnected
+  peer: -
+  link: down
+  driver: -
+  interface: -
+  attributes: unknown

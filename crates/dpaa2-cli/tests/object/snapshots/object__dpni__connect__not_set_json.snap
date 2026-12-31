@@ -1,0 +1,48 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0423",
+      "name": "connection-not-set",
+      "detail": "dpni.4 is not connected to dpmac.8; the board accepted the connect and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "connect",
+        "object": {
+          "tenant": null,
+          "family": "dpni",
+          "label": null,
+          "interface": null,
+          "id": "dpni.4"
+        },
+        "peer": null,
+        "in": {
+          "id": "dprc.1",
+          "label": null
+        }
+      }
+    }
+  ],
+  "standing": {
+    "attributes": null,
+    "connection": "disconnected",
+    "container": "dprc.2",
+    "driver": null,
+    "family": "dpni",
+    "id": "dpni.4",
+    "interface": null,
+    "kind": "dpni",
+    "label": "lan0",
+    "link": "down",
+    "mac": null,
+    "peer": null,
+    "plugged": true,
+    "schema_version": 1
+  }
+}

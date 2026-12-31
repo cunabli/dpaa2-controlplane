@@ -1,6 +1,7 @@
 //! `dpaa2ctl object dpni`: the network interfaces of the board (nested-cli task 5.1;
-//! nested-cli task 5.2), and the verbs that create and destroy them (object-mutations task 2.1)
-//! and connect and disconnect them (object-mutations task 2.2).
+//! nested-cli task 5.2), and the verbs that create and destroy them (object-mutations task 2.1),
+//! connect and disconnect them (object-mutations task 2.2), and set them and bind and unbind
+//! them (object-mutations task 2.3).
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -9,19 +10,21 @@ use clap::builder::PossibleValuesParser;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::{
     DistKeySize, DpniCfg, DpniObservation, DpniOpt, FsEntries, MacFilterEntries, NumCeetmCh,
     NumCgs, NumOpr, NumQueues, NumTcs, OptionMask, QosEntries, RawEscape, VlanFilterEntries,
 };
 use dpaa2_tools::orchestration::mutation::families::dpni::{
-    ConnectOperands, CreateOperands, DestroyOperands, DisconnectOperands, NetworkInterfaces, Peer,
+    BindOperands, ConfigOperands, ConnectOperands, CreateOperands, DestroyOperands,
+    DisconnectOperands, NetworkInterfaces, Peer, UnbindOperands,
 };
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
-    self, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList, ReadBack, Show,
+    self, Bind, Config, Connect, Create, Destroy, Disconnect, List, ListArguments, ObjectList,
+    ReadBack, Show, Unbind,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -340,6 +343,63 @@ impl Disconnect for Objects {
 
     fn operands(arguments: &ObjectArguments) -> Result<DisconnectOperands, Failure> {
         Ok(DisconnectOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+        })
+    }
+}
+
+/// The catalogue path of `config`, which holds why a MAC is refused.
+const CONFIG_PATH: &str = "object dpni config";
+
+/// Reads `text` as a MAC address; clap reports its refusal as a usage error.
+fn mac(text: &str) -> Result<MacAddr, String> {
+    text.parse().map_err(|_| {
+        let slots = [("value", text.to_owned())];
+        help::invalid(CONFIG_PATH, Some("mac"), "mac", &slots)
+    })
+}
+
+// The arguments of `config`: the interface, and at least one attribute to set.
+#[derive(clap::Args, Debug)]
+pub(crate) struct ConfigArguments {
+    #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
+    object: Identity,
+    #[arg(long, required_unless_present = "mac")]
+    label: Option<ConstructName>,
+    #[arg(long, required_unless_present = "label", value_parser = mac)]
+    mac: Option<MacAddr>,
+}
+
+impl Config for Objects {
+    type Arguments = ConfigArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ConfigArguments) -> Result<ConfigOperands, Failure> {
+        Ok(ConfigOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+            label: arguments.label.clone(),
+            mac: arguments.mac,
+        })
+    }
+}
+
+impl Bind for Objects {
+    type Arguments = ObjectArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ObjectArguments) -> Result<BindOperands, Failure> {
+        Ok(BindOperands {
+            interface: DpniId::new(arguments.object.object.ordinal()),
+        })
+    }
+}
+
+impl Unbind for Objects {
+    type Arguments = ObjectArguments;
+    type Library = NetworkInterfaces;
+
+    fn operands(arguments: &ObjectArguments) -> Result<UnbindOperands, Failure> {
+        Ok(UnbindOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
         })
     }

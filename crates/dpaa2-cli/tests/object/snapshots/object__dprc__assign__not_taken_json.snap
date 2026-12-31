@@ -1,0 +1,39 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0422",
+      "name": "placement-not-set",
+      "detail": "dpbp.1 still reads held in dprc.1, plugged no; the board accepted the change and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "assign",
+        "object": {
+          "tenant": null,
+          "family": "dpbp",
+          "label": null,
+          "interface": null,
+          "id": "dpbp.1"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "container": "dprc.1",
+    "custody": null,
+    "family": "dpbp",
+    "id": "dpbp.1",
+    "kind": "pool_object",
+    "label": null,
+    "plugged": false,
+    "schema_version": 1
+  }
+}

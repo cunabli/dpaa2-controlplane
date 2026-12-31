@@ -2,7 +2,8 @@
 //! unbind (object-mutations design D1; object-mutations design D3).
 //!
 //! Each verb issues its acts in order and stops at the first failure; nothing is undone
-//! (object-mutations design D4).
+//! (object-mutations design D4). Each accepted act is checked against the board before the
+//! next (object-mutations design D5).
 
 use dpaa2_api::contract::{
     ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
@@ -12,11 +13,12 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{self, VfioBind};
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::BindingRegime;
 
 use crate::orchestration::mutation::{
-    Assign, Bind, Config, Create, Destroy, Unassign, Unbind, holding,
+    Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
+    holding,
 };
 
 /// The container family, `dprc`.
@@ -84,6 +86,27 @@ fn container_object(container: DprcId) -> ObjectRef {
     ObjectRef::new(Family::Dprc, container.into_inner())
 }
 
+/// What a create leaves: a new container, left to the verdict.
+struct Created;
+/// What a destroy leaves: no container, left to the verdict.
+struct Destroyed;
+/// What an assign leaves: the object held and plugged as asked.
+struct Placed;
+/// What an unassign leaves: the object back in the root.
+struct Returned;
+/// What a label set leaves: the label read back.
+struct Labelled;
+/// What a lock set leaves: nothing a backend reads back.
+struct Locked;
+/// What a kernel bind leaves: the kernel container driver bound.
+struct BoundToKernel;
+/// What a driver override leaves: the VFIO driver named as the override.
+struct Overridden;
+/// What a VFIO bind leaves: the VFIO driver bound.
+struct BoundToVfio;
+/// What an unbind leaves: no driver.
+struct Released;
+
 impl Create for Containers {
     type Operands = CreateOperands;
 
@@ -95,13 +118,14 @@ impl Create for Containers {
         mc: &M,
         _kernel: &K,
         operands: &CreateOperands,
-    ) -> Result<ObjectRef, ActError> {
-        let created = Acting::new(mc).dprc_create(
+    ) -> Result<(ObjectRef, Settled), ActError> {
+        let created = container_object(Acting::new(mc).dprc_create(
             operands.parent.unwrap_or(DprcId::ROOT),
             operands.options,
             &operands.label,
-        )?;
-        Ok(container_object(created))
+        )?);
+        let settled = Accepted::<Created>::new(ActVerb::Create, created).left_to_the_verdict();
+        Ok((created, settled))
     }
 }
 
@@ -116,8 +140,10 @@ impl Destroy for Containers {
         mc: &M,
         _kernel: &K,
         operands: &DestroyOperands,
-    ) -> Result<(), ActError> {
-        Acting::new(mc).dprc_destroy(operands.container)
+    ) -> Result<Settled, ActError> {
+        Acting::new(mc).dprc_destroy(operands.container)?;
+        let object = container_object(operands.container);
+        Ok(Accepted::<Destroyed>::new(ActVerb::Destroy, object).left_to_the_verdict())
     }
 }
 
@@ -134,19 +160,23 @@ impl Assign for Containers {
         mc: &M,
         _kernel: &K,
         operands: &AssignOperands,
-    ) -> Result<(), ActError> {
+    ) -> Result<Settled, ActError> {
         let object = operands.object;
-        let (holder, _) = held_for_assign(mc, object)?;
-        Acting::new(mc).dprc_assign(holder, object, operands.to, operands.plugged)
+        let (holder, _) = held_for(ActVerb::Assign, mc, object)?;
+        Acting::new(mc).dprc_assign(holder, object, operands.to, operands.plugged)?;
+        Accepted::<Placed>::new(ActVerb::Assign, object)
+            .check(placement(mc, object, operands.to, operands.plugged))
+            .map(Shown::settled)
     }
 }
 
 /// The container that holds `object`, the root included, and the board's row of it, read for
-/// an assign about to act on it.
+/// a verb about to act on it or checking its act.
 ///
 /// # Errors
-/// The assign on `object`, beside the failed read or the missing holder; no act was sent.
-pub(super) fn held_for_assign<M: McControl + ?Sized>(
+/// The `verb` on `object`, beside the failed read or the missing holder.
+pub(super) fn held_for<M: McControl + ?Sized>(
+    verb: ActVerb,
     mc: &M,
     object: ObjectRef,
 ) -> Result<(DprcId, ObservedPoolObject), ActError> {
@@ -154,10 +184,39 @@ pub(super) fn held_for_assign<M: McControl + ?Sized>(
         Ok(Some((holder, row))) => Ok((holder.unwrap_or(DprcId::ROOT), row)),
         Ok(None) => {
             let cause = Error::Backend(format!("no container holds {object}"));
-            Err(ActError::preparing(ActVerb::Assign, object, cause))
+            Err(ActError::preparing(verb, object, cause))
         }
-        Err(cause) => Err(ActError::preparing(ActVerb::Assign, object, cause)),
+        Err(cause) => Err(ActError::preparing(verb, object, cause)),
     }
+}
+
+/// Whether `object` reads held in `to` and plugged as `plugged`, each only when asked.
+pub(super) fn placement<M: McControl + ?Sized>(
+    mc: &M,
+    object: ObjectRef,
+    to: Option<DprcId>,
+    plugged: Option<bool>,
+) -> Result<Finding, Error> {
+    let (holder, row) = held_for(ActVerb::Assign, mc, object).map_err(|error| error.cause)?;
+    if to.is_none_or(|to| to == holder) && plugged.is_none_or(|plugged| plugged == row.plugged) {
+        return Ok(Finding::Shows);
+    }
+    Ok(Finding::Differs(Error::PlacementNotTaken {
+        object,
+        container: holder,
+        plugged: row.plugged,
+    }))
+}
+
+/// Whether `object` reads no driver after its unbind, from the driver read `read`.
+pub(super) fn released(
+    object: ObjectRef,
+    read: Result<Option<RawDriver>, Error>,
+) -> Result<Finding, Error> {
+    Ok(match read? {
+        None => Finding::Shows,
+        Some(driver) => Finding::Differs(Error::StillBound { object, driver }),
+    })
 }
 
 impl Unassign for Containers {
@@ -171,9 +230,19 @@ impl Unassign for Containers {
         mc: &M,
         _kernel: &K,
         operands: &UnassignOperands,
-    ) -> Result<(), ActError> {
-        Acting::new(mc).dprc_unassign(DprcId::ROOT, operands.from, operands.object)
+    ) -> Result<Settled, ActError> {
+        let object = operands.object;
+        Acting::new(mc).dprc_unassign(DprcId::ROOT, operands.from, object)?;
+        Accepted::<Returned>::new(ActVerb::Unassign, object)
+            .check(placement(mc, object, Some(DprcId::ROOT), None))
+            .map(Shown::settled)
     }
+}
+
+/// The refusal of a config that sets no attribute; no act was sent.
+pub(super) fn nothing_asked(object: ObjectRef) -> ActError {
+    let cause = Error::Config(format!("a config of {object} sets no attribute"));
+    ActError::preparing(ActVerb::Config, object, cause)
 }
 
 impl Config for Containers {
@@ -187,16 +256,93 @@ impl Config for Containers {
         mc: &M,
         _kernel: &K,
         operands: &ConfigOperands,
-    ) -> Result<(), ActError> {
+    ) -> Result<Settled, ActError> {
+        let container = operands.container;
+        let object = container_object(container);
         let acting = Acting::new(mc);
-        if let Some(label) = &operands.label {
-            acting.dprc_set_label(operands.container, label)?;
-        }
-        if let Some(locked) = operands.locked {
-            acting.dprc_set_locked(operands.container, locked)?;
-        }
-        Ok(())
+        let labelled = operands
+            .label
+            .as_ref()
+            .map(|label| {
+                acting.dprc_set_label(container, label)?;
+                Accepted::<Labelled>::new(ActVerb::Config, object)
+                    .check(container_label(mc, container, label))
+                    .map(Shown::settled)
+            })
+            .transpose()?;
+        // No backend reads the lock back (object-mutations design D2).
+        let locked = operands
+            .locked
+            .map(|locked| {
+                acting.dprc_set_locked(container, locked)?;
+                Ok::<_, ActError>(Accepted::<Locked>::new(ActVerb::Config, object).not_readable())
+            })
+            .transpose()?;
+        locked.or(labelled).ok_or_else(|| nothing_asked(object))
     }
+}
+
+/// Whether `container` reads the label `label`.
+fn container_label<M: McControl + ?Sized>(
+    mc: &M,
+    container: DprcId,
+    label: &ConstructName,
+) -> Result<Finding, Error> {
+    let read = mc
+        .observe_container(container)?
+        .map(|observed| observed.label);
+    if read.as_ref() == Some(label) {
+        return Ok(Finding::Shows);
+    }
+    Ok(Finding::Differs(Error::LabelNotTaken {
+        object: container_object(container),
+        asked: label.clone(),
+        read: RawLabel::from(read.as_ref().map_or("", ConstructName::as_str)),
+    }))
+}
+
+/// Whether `container` reads bound to the driver of `regime`.
+fn driver_reads<K: KernelControl + ?Sized>(
+    kernel: &K,
+    container: DprcId,
+    regime: BindingRegime,
+) -> Result<Finding, Error> {
+    let read = kernel.bound_driver(container)?;
+    if read.as_ref().map(RawDriver::as_str) == Some(regime.driver()) {
+        return Ok(Finding::Shows);
+    }
+    Ok(Finding::Differs(Error::DriverNotTaken {
+        dprc: container,
+        asked: regime,
+    }))
+}
+
+/// Whether `container` reads the VFIO driver as its override.
+fn override_reads<K: KernelControl + ?Sized>(
+    kernel: &K,
+    container: DprcId,
+) -> Result<Finding, Error> {
+    let read = kernel.driver_override(container)?;
+    if read.as_deref() == Some(BindingRegime::VfioConsumer.driver()) {
+        return Ok(Finding::Shows);
+    }
+    Ok(Finding::Differs(Error::DriverOverrideNotTaken {
+        dprc: container,
+        asked: BindingRegime::VfioConsumer,
+    }))
+}
+
+/// The VFIO bind, which takes the shown override: it cannot be sent before the override is
+/// shown (models/orchestration/mutation.qnt invariant (h)).
+fn bind_to_vfio<K: KernelControl>(
+    kernel: &K,
+    container: DprcId,
+    _overridden: &Shown<Overridden>,
+) -> Result<Settled, ActError> {
+    Acting::new(kernel).vfio_bind(container)?;
+    Accepted::<BoundToVfio>::new(ActVerb::Bind, container_object(container))
+        .check(driver_reads(kernel, container, BindingRegime::VfioConsumer))
+        .map(Shown::settled)
 }
 
 impl Bind for Containers {
@@ -212,13 +358,22 @@ impl Bind for Containers {
         _mc: &M,
         kernel: &K,
         operands: &BindOperands,
-    ) -> Result<(), ActError> {
+    ) -> Result<Settled, ActError> {
+        let container = operands.container;
+        let object = container_object(container);
         let acting = Acting::new(kernel);
         match operands.driver {
-            BindingRegime::KernelDriven => acting.dprc_kernel_bind(operands.container),
+            BindingRegime::KernelDriven => {
+                acting.dprc_kernel_bind(container)?;
+                Accepted::<BoundToKernel>::new(ActVerb::Bind, object)
+                    .check(driver_reads(kernel, container, BindingRegime::KernelDriven))
+                    .map(Shown::settled)
+            }
             BindingRegime::VfioConsumer => {
-                acting.vfio_set_override(operands.container)?;
-                acting.vfio_bind(operands.container)
+                acting.vfio_set_override(container)?;
+                let overridden = Accepted::<Overridden>::new(ActVerb::Bind, object)
+                    .check(override_reads(kernel, container))?;
+                bind_to_vfio(kernel, container, &overridden)
             }
         }
     }
@@ -237,16 +392,19 @@ impl Unbind for Containers {
         _mc: &M,
         kernel: &K,
         operands: &UnbindOperands,
-    ) -> Result<(), ActError> {
+    ) -> Result<Settled, ActError> {
         let object = container_object(operands.container);
         let driver = kernel
             .bound_driver(operands.container)
             .map_err(|cause| ActError::preparing(ActVerb::Unbind, object, cause))?;
         let acting = Acting::new(kernel);
         match VfioBind::classify(driver.as_ref().map(RawDriver::as_str)) {
-            VfioBind::BoundVfioFslMc => acting.vfio_unbind(operands.container),
-            VfioBind::Unbound => acting.unbind_current(&object),
+            VfioBind::BoundVfioFslMc => acting.vfio_unbind(operands.container)?,
+            VfioBind::Unbound => acting.unbind_current(&object)?,
         }
+        Accepted::<Released>::new(ActVerb::Unbind, object)
+            .check(released(object, kernel.bound_driver(operands.container)))
+            .map(Shown::settled)
     }
 }
 
@@ -263,6 +421,14 @@ mod tests {
         ContainerListing, Listing, Reader, Reading, Verdict, assign, bind, config, create, destroy,
         unassign, unbind,
     };
+
+    /// The error of a verb expected to fail for the reason `expected`.
+    fn failed(result: Result<Settled, ActError>, expected: &str) -> ActError {
+        match result {
+            Ok(_) => panic!("expected a failure: {expected}"),
+            Err(error) => error,
+        }
+    }
 
     const CHILD: DprcId = DprcId::new(2);
 
@@ -517,16 +683,18 @@ mod tests {
     fn an_assign_of_an_object_no_container_holds_names_its_act() {
         let fake = board();
         let object = ObjectRef::new(Family::Dpbp, 4);
-        let error = Containers::assign(
-            &fake,
-            &fake,
-            &AssignOperands {
-                object,
-                to: Some(CHILD),
-                plugged: None,
-            },
-        )
-        .expect_err("no container holds the object");
+        let error = failed(
+            Containers::assign(
+                &fake,
+                &fake,
+                &AssignOperands {
+                    object,
+                    to: Some(CHILD),
+                    plugged: None,
+                },
+            ),
+            "no container holds the object",
+        );
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
         assert_eq!(act_of(&error).object, ActObject::Existing(object));
     }
@@ -709,5 +877,135 @@ mod tests {
             audited(&fake, &["vfio_unbind", "unbind_current"]),
             ["unbind_current:dprc.2"]
         );
+    }
+
+    #[test]
+    fn an_assign_that_does_not_take_fails_naming_the_assign() {
+        let fake = board()
+            .with_pool_object(DprcId::ROOT, pool_object(4, false))
+            .with_assign_that_does_not_take();
+        let object = ObjectRef::new(Family::Dpbp, 4);
+        let operands = AssignOperands {
+            object,
+            to: Some(CHILD),
+            plugged: Some(true),
+        };
+        let error = failed(Containers::assign(&fake, &fake, &operands), "not placed");
+        assert_eq!(act_of(&error).verb, ActVerb::Assign);
+        assert!(matches!(
+            error.cause,
+            Error::PlacementNotTaken {
+                container: DprcId::ROOT,
+                plugged: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn an_unassign_that_does_not_take_fails_naming_the_unassign() {
+        let fake = board()
+            .with_pool_object(CHILD, pool_object(4, true))
+            .with_unassign_that_does_not_take();
+        let operands = UnassignOperands {
+            object: ObjectRef::new(Family::Dpbp, 4),
+            from: CHILD,
+        };
+        let error = failed(
+            Containers::unassign(&fake, &fake, &operands),
+            "not returned",
+        );
+        assert_eq!(act_of(&error).verb, ActVerb::Unassign);
+        assert!(matches!(
+            error.cause,
+            Error::PlacementNotTaken {
+                container: CHILD,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_label_that_does_not_take_fails_the_config() {
+        let fake = board().with_container_label_set_that_does_not_take();
+        let operands = ConfigOperands {
+            container: CHILD,
+            label: Some(ConstructName::from("netb")),
+            locked: None,
+        };
+        let error = failed(Containers::config(&fake, &fake, &operands), "not labelled");
+        assert_eq!(act_of(&error).verb, ActVerb::Config);
+        assert!(matches!(
+            &error.cause,
+            Error::LabelNotTaken { read, .. } if read.as_str() == "neta"
+        ));
+    }
+
+    #[test]
+    fn a_config_that_asks_nothing_sends_nothing() {
+        let fake = board();
+        let operands = ConfigOperands {
+            container: CHILD,
+            label: None,
+            locked: None,
+        };
+        let error = failed(Containers::config(&fake, &fake, &operands), "nothing asked");
+        assert_eq!(act_of(&error).verb, ActVerb::Config);
+        assert!(matches!(error.cause, Error::Config(_)));
+        assert_eq!(
+            audited(&fake, &["dprc_set_label", "dprc_set_locked"]),
+            Vec::<String>::new()
+        );
+    }
+
+    fn bind_failure(fake: &FakeBackend, driver: BindingRegime) -> ActError {
+        let operands = BindOperands {
+            container: CHILD,
+            driver,
+        };
+        failed(Containers::bind(fake, fake, &operands), "not bound")
+    }
+
+    #[test]
+    fn an_override_that_does_not_take_sends_no_bind() {
+        let fake = board().with_driver_override_that_does_not_take();
+        let error = bind_failure(&fake, BindingRegime::VfioConsumer);
+        assert_eq!(act_of(&error).verb, ActVerb::Bind);
+        assert!(matches!(
+            error.cause,
+            Error::DriverOverrideNotTaken {
+                asked: BindingRegime::VfioConsumer,
+                ..
+            }
+        ));
+        assert_eq!(audited(&fake, BIND_CALLS), ["vfio_set_override:dprc.2"]);
+    }
+
+    #[test]
+    fn a_bind_that_does_not_bind_fails_naming_the_bind() {
+        for driver in [BindingRegime::KernelDriven, BindingRegime::VfioConsumer] {
+            let fake = board().with_container_bind_that_does_not_bind();
+            let error = bind_failure(&fake, driver);
+            assert_eq!(act_of(&error).verb, ActVerb::Bind);
+            assert!(matches!(
+                error.cause,
+                Error::DriverNotTaken { asked, .. } if asked == driver
+            ));
+        }
+    }
+
+    #[test]
+    fn an_unbind_that_leaves_the_driver_fails_naming_the_unbind() {
+        let fake = board().with_container_unbind_that_leaves_the_driver();
+        fake.dprc_kernel_bind(CHILD).expect("bind");
+        let error = failed(
+            Containers::unbind(&fake, &fake, &UnbindOperands { container: CHILD }),
+            "still bound",
+        );
+        assert_eq!(act_of(&error).verb, ActVerb::Unbind);
+        assert!(matches!(
+            &error.cause,
+            Error::StillBound { driver, .. } if driver.as_str() == FSL_MC_DPRC_DRIVER
+        ));
     }
 }

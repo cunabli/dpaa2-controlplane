@@ -1,7 +1,8 @@
 //! The mutation ITF-replay rung (object-mutations design D5): every frozen trace of
-//! `models/orchestration/mutation.qnt` replays through the Rust `judge`. Each judged
-//! state is lifted to the judgment's inputs and its verdict re-derived, never trusted from the
-//! trace's structure; a drifted model or `judge` fails here (regenerate with
+//! `models/orchestration/mutation.qnt` replays through the Rust `judge` and `Accepted::check`.
+//! Each judged state is lifted to the judgment's inputs and its verdict re-derived, and each
+//! check step to the check's finding and its outcome re-derived, never trusted from the trace's
+//! structure; a drifted model, `judge` or check fails here (regenerate with
 //! `pnpm model:freeze-mutation`).
 
 use std::collections::BTreeSet;
@@ -10,7 +11,9 @@ use dpaa2_api::contract::{ActError, ActObject, ActVerb, AttemptedAct};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::ObjectRef;
-use dpaa2_tools::orchestration::mutation::{Expectation, Reading, Verdict, judge};
+use dpaa2_tools::orchestration::mutation::{
+    Accepted, Expectation, Finding, Reading, Verdict, judge,
+};
 use serde_json::Value;
 
 /// Every verdict case the model names.
@@ -22,6 +25,12 @@ const CASES: [&str; 6] = [
     "FailedChanged",
     "Unreadable",
 ];
+
+/// Every check outcome the frozen traces must exercise.
+const CHECKS: [&str; 3] = ["shown", "differs", "not taken"];
+
+/// The act a replayed check names.
+struct ReplayedAct;
 
 const VERBS: [ActVerb; 9] = [
     ActVerb::Create,
@@ -67,15 +76,22 @@ fn failed_act(acts: &Value) -> Option<String> {
     (tag(acts) == "ActFailed").then(|| acts["value"].as_str().expect("act name").to_owned())
 }
 
-fn act_error(name: &str) -> ActError {
-    let verb = VERBS
+fn act_verb(name: &str) -> ActVerb {
+    VERBS
         .into_iter()
         .find(|verb| verb.as_str() == name)
-        .unwrap_or_else(|| panic!("no act verb {name}"));
+        .unwrap_or_else(|| panic!("no act verb {name}"))
+}
+
+fn object() -> ObjectRef {
+    ObjectRef::new(Family::Dprc, 1)
+}
+
+fn act_error(name: &str) -> ActError {
     ActError {
         act: Some(AttemptedAct {
-            verb,
-            object: ActObject::Existing(ObjectRef::new(Family::Dprc, 1)),
+            verb: act_verb(name),
+            object: ActObject::Existing(object()),
             peer: None,
             container: None,
         }),
@@ -168,6 +184,38 @@ fn model_judged(verdict: &Value) -> Judged {
     }
 }
 
+/// Re-derives the check a `Checking` state's next state records: lifts whether the check was
+/// taken, the board it read and what the act asked to a finding, runs `Accepted::check`, and
+/// asserts its outcome equals the model's; gives the outcome's kind.
+fn rederive_check(state: &Value, next: &Value, path: &std::path::Path) -> &'static str {
+    let sent = state["sent"].as_array().expect("sent").len();
+    let act = &state["verb"]["acts"][sent - 1];
+    let name = act["name"].as_str().expect("act name");
+    let asked = reading(&act["check"]["value"]);
+    let (kind, finding) = match tag(&next["checkRead"]) {
+        "Taken" if reading(&state["board"]) == asked => ("shown", Ok(Finding::Shows)),
+        "Taken" => (
+            "differs",
+            Ok(Finding::Differs(Error::Backend("differs".to_owned()))),
+        ),
+        _ => (
+            "not taken",
+            Err(Error::Backend(
+                next["checkRead"]["value"]
+                    .as_str()
+                    .expect("read failure")
+                    .to_owned(),
+            )),
+        ),
+    };
+    let rust = Accepted::<ReplayedAct>::new(act_verb(name), object())
+        .check(finding)
+        .err()
+        .map(|error| act_name(&error));
+    assert_eq!(rust, failed_act(&next["acts"]), "{}", path.display());
+    kind
+}
+
 #[test]
 fn every_frozen_verdict_rederives_through_judge() {
     let dir = format!(
@@ -175,12 +223,19 @@ fn every_frozen_verdict_rederives_through_judge() {
         env!("CARGO_MANIFEST_DIR")
     );
     let mut seen = BTreeSet::new();
+    let mut checks = BTreeSet::new();
     let mut traces = 0;
     for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("read {dir}: {e}")) {
         let path = entry.expect("entry").path();
         let text = std::fs::read_to_string(&path).expect("read trace");
         let itf: Value = serde_json::from_str(&text).expect("parse trace");
         traces += 1;
+        for pair in itf["states"].as_array().expect("states").windows(2) {
+            // Only the check step leaves the checking phase.
+            if tag(&pair[0]["phase"]) == "Checking" && tag(&pair[1]["phase"]) != "Checking" {
+                checks.insert(rederive_check(&pair[0], &pair[1], &path));
+            }
+        }
         let mut judged = 0;
         for state in itf["states"].as_array().expect("states") {
             if tag(&state["phase"]) != "Judged" {
@@ -210,4 +265,5 @@ fn every_frozen_verdict_rederives_through_judge() {
     }
     assert!(traces > 0, "no trace under {dir}");
     assert_eq!(seen, CASES.map(str::to_owned).into_iter().collect());
+    assert_eq!(checks, CHECKS.into_iter().collect());
 }

@@ -1,0 +1,23 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dprc.rs
+expression: stderr
+---
+error[E0426]: driver-override-not-set: dprc.2 does not read the driver override vfio-fsl-mc after it was set
+  act: bind dprc.2
+standing:
+  id: dprc.2
+  label: neta
+  state: populated
+  locked: unknown
+  driver: -
+  driver_override: -
+  options:
+    spawn: no
+    alloc: yes
+    obj_create: yes
+    topology_changes: no
+  objects: 3
+    OBJECT  LABEL  PLUGGED
+    dpni.4  lan0   yes
+    dpbp.5  -      no
+    dpio.9  -      yes

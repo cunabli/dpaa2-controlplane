@@ -6,11 +6,12 @@ use std::path::PathBuf;
 
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
 use dpaa2_api::families::dpni::{DeadOptionRefusal, ObservationDiff};
-use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
+use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
+use dpaa2_api::intent::compiled::BindingRegime;
 use dpaa2_api::intent::refuse::{Referrer, Refusal};
 use dpaa2_api::intent::{Dataplane, Member};
 use dpaa2_api::plan::Class;
@@ -63,6 +64,7 @@ displayed!(
     DpmacId,
     DpniId,
     DprcId,
+    MacAddr,
     ObjectRef,
     Class,
     Family,
@@ -70,6 +72,38 @@ displayed!(
     u32,
     u16
 );
+
+/// A label the board reads is its text, or the word `empty` when it has none.
+impl Slot for RawLabel {
+    fn slot(&self) -> String {
+        if self.is_empty() {
+            "empty".to_owned()
+        } else {
+            self.as_str().to_owned()
+        }
+    }
+}
+
+/// A driver is its name.
+impl Slot for RawDriver {
+    fn slot(&self) -> String {
+        self.as_str().to_owned()
+    }
+}
+
+/// A yes-or-no fact is its report cell.
+impl Slot for bool {
+    fn slot(&self) -> String {
+        crate::report::Value::cell(self)
+    }
+}
+
+/// A binding regime is the driver it binds to.
+impl Slot for BindingRegime {
+    fn slot(&self) -> String {
+        self.driver().to_owned()
+    }
+}
 
 /// A path is its text.
 impl Slot for PathBuf {
@@ -408,6 +442,16 @@ enum Error {
             dprc: "the report's object names the container",
             path: "the code is shared with every host read or write, which has no path"
         };
+    InterfaceNotBound { dpni };
+    InterfaceBindDeferred { dpni, missing };
+    StillBound { object, driver };
+    MacNotTaken { dpni, asked, read };
+    LabelNotTaken { object, asked, read };
+    PlacementNotTaken { object, container, plugged };
+    ConnectionNotTaken { object, asked };
+    StillConnected { object, peer };
+    DriverNotTaken { dprc, asked };
+    DriverOverrideNotTaken { dprc, asked };
 }
 enum Attribution {
     PermissionGap { bit as permission };

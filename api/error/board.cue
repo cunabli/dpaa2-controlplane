@@ -293,3 +293,179 @@ E0416: {
 		happen.
 		"""
 }
+
+E0417: {
+	name:    "interface-not-bound"
+	summary: "The kernel driver did not take a network interface after its bind."
+	detail:  "the kernel driver did not take {dpni}"
+	explanation: """
+		The board accepted the bind of a network interface, and the kernel
+		driver does not hold the interface after it.
+
+		The container that holds the interface has a free object of every
+		family the driver needs, so why the driver did not take it is not
+		known.
+
+		The interface has no driver and no kernel interface name. Nothing
+		was undone.
+		"""
+}
+
+E0418: {
+	name:    "interface-bind-deferred"
+	summary: "The kernel put off the bind of a network interface for lack of free objects."
+	detail:  "the kernel driver did not take {dpni}: its container has no free {missing}"
+	explanation: """
+		The board accepted the bind of a network interface, and the kernel
+		driver does not hold the interface after it.
+
+		The kernel driver takes an interface only when the container that
+		holds it has a free buffer pool, a free command portal, and a free
+		concentrator with an I/O object to serve it. The container lacks a
+		free object of the families the message names, so the kernel puts
+		the bind off.
+
+		The interface has no driver and no kernel interface name. Nothing
+		was undone.
+		"""
+}
+
+E0419: {
+	name:    "still-bound"
+	summary: "An object is still held by its driver after its unbind."
+	detail:  "{object} is still held by {driver} after the unbind"
+	explanation: """
+		The kernel accepted the unbind of an object, an interface or a
+		container, and a driver still holds the object after it.
+
+		The tool reads the driver back after each unbind and does not take
+		the accepted write as proof. Why the driver stayed is not known.
+
+		The object keeps its driver. The message names the driver that
+		holds it.
+		"""
+}
+
+E0420: {
+	name:    "mac-not-set"
+	summary: "A network interface still reads another MAC after its MAC was set."
+	detail:  "{dpni} still reads MAC {read}; the board accepted {asked} and did not apply it"
+	explanation: """
+		The board accepted a new primary MAC address for a network
+		interface, and the interface reads another address after it.
+
+		The tool reads the address back after each set and does not take
+		the accepted command as proof. Why the board kept the old address
+		is not known.
+
+		The interface keeps the address it reads. A label set in the same
+		command was set before the address and stays. The message names
+		the address asked for and the one the interface reads.
+		"""
+}
+
+E0421: {
+	name:    "label-not-set"
+	summary: "An object still reads another label after its label was set."
+	detail:  "{object} still reads its label as {read}; the board accepted {asked} and did not apply it"
+	explanation: """
+		The board accepted a new label for an object, and the object reads
+		another label after it.
+
+		The tool reads the label back after each set and does not take the
+		accepted command as proof. Why the board kept the old label is not
+		known.
+
+		The object keeps the label it reads, and nothing after the label
+		was sent. The message names the label asked for and the one the
+		object reads.
+		"""
+}
+
+E0422: {
+	name:    "placement-not-set"
+	summary: "An object does not read the container or the plugged state the board accepted for it."
+	detail:  "{object} still reads held in {container}, plugged {plugged}; the board accepted the change and did not apply it"
+	explanation: """
+		The board accepted an assign, an unassign or the plug of a connect,
+		and the object does not read the container or the plugged state
+		that act asked for.
+
+		The tool reads the container that holds the object and its plugged
+		state back after each such act and does not take the accepted
+		command as proof. Why the board kept the old placement is not
+		known.
+
+		The object stays where it reads, and nothing after that act was
+		sent. The message names the container and the plugged state the
+		object reads.
+		"""
+}
+
+E0423: {
+	name:    "connection-not-set"
+	summary: "An object is not connected to the peer the board accepted for it."
+	detail:  "{object} is not connected to {asked}; the board accepted the connect and did not apply it"
+	explanation: """
+		The board accepted the connect of an object to a peer, and the
+		object does not read that peer after it.
+
+		The tool reads the connection back after each connect and does not
+		take the accepted command as proof. Why the board did not connect
+		the two is not known.
+
+		The object keeps the connection it reads. The message names the
+		peer asked for.
+		"""
+}
+
+E0424: {
+	name:    "still-connected"
+	summary: "An object is still connected after its disconnect."
+	detail:  "{object} is still connected to {peer} after the disconnect"
+	explanation: """
+		The board accepted the disconnect of an object, and the object
+		still reads a peer after it.
+
+		The tool reads the connection back after each disconnect and does
+		not take the accepted command as proof. Why the connection stayed
+		is not known.
+
+		The object keeps its connection. The message names the peer it
+		still faces.
+		"""
+}
+
+E0425: {
+	name:    "driver-not-set"
+	summary: "A container is not bound to the driver the kernel accepted for it."
+	detail:  "{dprc} is not bound to {asked}; the kernel accepted the bind and did not apply it"
+	explanation: """
+		The kernel accepted the bind of a container to a driver, and the
+		container does not read that driver after it.
+
+		The tool reads the driver back after each bind and does not take
+		the accepted write as proof. Why the driver did not take the
+		container is not known.
+
+		The container keeps the driver it reads, or none. Nothing was
+		undone. The message names the driver asked for.
+		"""
+}
+
+E0426: {
+	name:    "driver-override-not-set"
+	summary: "A container does not read the driver override that was set."
+	detail:  "{dprc} does not read the driver override {asked} after it was set"
+	explanation: """
+		The kernel accepted the driver override of a container, and the
+		container does not read that override after it.
+
+		The override names the driver the next bind hands the container
+		to. The tool reads it back before the bind and does not take the
+		accepted write as proof. Why the override did not take is not
+		known.
+
+		No bind was sent. The message names the override asked for.
+		"""
+}

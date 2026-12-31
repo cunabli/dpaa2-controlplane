@@ -122,6 +122,17 @@ shows a change, the error report carries the object as it stands.
 
 Alternative: echo the request on success. Rejected by R10.
 
+An accepted act is not done until the board shows it. After each act the
+backend accepts, the library reads back what the act asked for and fails
+the act when the board does not show it, or when that read cannot be
+taken; the mutation stops there and the two reads decide the verdict as
+for any failed act (D5). The backend's answer alone never ends a verb.
+Create and destroy leave this to the verdict, which judges the listing.
+The one attribute no backend reads back, a container's lock, is accepted
+on the backend's word and reported as unknown. The model states the
+check, and the library's types force it: a verb answers only with the
+proof a check gives.
+
 ### D3. Arguments
 
 - `create`: no positional; `--container <dprc>` (default root), `--label`,
@@ -172,15 +183,22 @@ prompts. A verb that maps to several library calls (binding a container to
 VFIO sets the override and then binds) stops at the first failure and
 reports what stands; it does not undo the completed part.
 
+Two verbs have an order the board requires: the VFIO override before the
+bind, and the plug before the connect. The model states both, and in the
+library the later act takes the proof that the earlier one was shown, so
+it cannot be issued first. Setting a label and a MAC, or a label and a
+lock, in one `config` has no required order.
+
 ### D5. The verdict, and its exit codes
 
 The library's mutation answers with a typed verdict, one case per
 line below. It knows no exit code: the frontend maps each case to one.
 
 - 0: the act is done and the read-back shows it.
-- 3: the library or the firmware refused and the read after the call
-  equals the read before it; or the read before the call found no such
-  object and nothing was sent.
+- 3: the library or the firmware refused, or the board accepted an act
+  and does not show it, and the read after the call equals the read
+  before it; or the read before the call found no such object and
+  nothing was sent.
 - 4: the act failed and the two reads differ, or the read after the call
   could not be taken; or a destroy the library accepted still shows the
   identity listed, or a create it accepted does not show the new identity

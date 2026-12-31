@@ -1,6 +1,7 @@
 //! `object dprc list` and `object dprc show` on a fake board with two child containers
 //! (nested-cli task 5.1), and the verbs that change containers on a board the test keeps
-//! (object-mutations task 1.2).
+//! (object-mutations task 1.2), each act checked by a read after it (object-mutations task
+//! 1.1.4).
 
 use std::collections::BTreeMap;
 
@@ -518,4 +519,114 @@ fn a_verb_on_an_absent_container_is_refused_before_any_act() {
     let (code, stdout, stderr, _) = act(acting, "table", &arguments);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     snapshot!("config__absent_table", stderr);
+}
+
+/// The acting board, whose assign does not take.
+fn assign_not_taken() -> FakeBackend {
+    acting().with_assign_that_does_not_take()
+}
+
+/// The acting board, whose unassign does not take.
+fn unassign_not_taken() -> FakeBackend {
+    acting().with_unassign_that_does_not_take()
+}
+
+/// The acting board, whose container label set does not take.
+fn label_not_taken() -> FakeBackend {
+    acting().with_container_label_set_that_does_not_take()
+}
+
+/// The acting board, whose container bind does not bind.
+fn bind_not_taken() -> FakeBackend {
+    acting().with_container_bind_that_does_not_bind()
+}
+
+/// The acting board, whose VFIO override does not take.
+fn override_not_taken() -> FakeBackend {
+    acting().with_driver_override_that_does_not_take()
+}
+
+/// The acting board, its dprc.2 bound to the kernel, whose unbind leaves the driver.
+fn unbind_not_taken() -> FakeBackend {
+    kernel_bound().with_container_unbind_that_leaves_the_driver()
+}
+
+#[test]
+fn an_act_the_board_does_not_show_is_refused_with_the_object_as_it_stands() {
+    for (name, fresh, arguments, code, action) in [
+        (
+            "assign__not_taken_",
+            assign_not_taken as fn() -> FakeBackend,
+            &["assign", "dpbp.1", "--to", "dprc.2"][..],
+            "E0422",
+            "assign",
+        ),
+        (
+            "unassign__not_taken_",
+            unassign_not_taken,
+            &["unassign", "dpio.9", "--from", "dprc.2"],
+            "E0422",
+            "unassign",
+        ),
+        (
+            "config__label_not_set_",
+            label_not_taken,
+            &["config", "dprc.2", "--label", "netb"],
+            "E0421",
+            "config",
+        ),
+        (
+            "bind__override_not_set_",
+            override_not_taken,
+            &["bind", "dprc.2", "--driver", "vfio"],
+            "E0426",
+            "bind",
+        ),
+        (
+            "unbind__still_bound_",
+            unbind_not_taken,
+            &["unbind", "dprc.2"],
+            "E0419",
+            "unbind",
+        ),
+    ] {
+        let (exit, stdout, stderr, board) = act(fresh, "json", arguments);
+        assert_eq!((exit, stderr.as_str()), (Exit::Refused, ""), "{name}");
+        let refused = document(&stdout);
+        assert_eq!(refused["errors"][0]["code"], code, "{name}");
+        assert_eq!(refused["errors"][0]["act"]["action"], action, "{name}");
+        // An override that did not take sends no bind.
+        assert_eq!(sent(&board, &["vfio_bind"]), Vec::<String>::new(), "{name}");
+        snapshot!(format!("{name}json"), stdout);
+        let (exit, stdout, stderr, _) = act(fresh, "table", arguments);
+        assert_eq!((exit, stdout.as_str()), (Exit::Refused, ""), "{name}");
+        snapshot!(format!("{name}table"), stderr);
+    }
+}
+
+// A bind writes the driver override before it binds, so a bind that does not take leaves
+// the override changed: the board changed, and the exit says so.
+#[test]
+fn a_bind_that_does_not_bind_is_reported_with_the_override_it_wrote() {
+    for (name, driver, written) in [
+        ("bind__kernel_not_set_", "kernel", "fsl_mc_dprc"),
+        ("bind__vfio_not_set_", "vfio", "vfio-fsl-mc"),
+    ] {
+        let arguments = ["bind", "dprc.2", "--driver", driver];
+        let (exit, stdout, stderr, _) = act(bind_not_taken, "json", &arguments);
+        assert_eq!((exit, stderr.as_str()), (Exit::Failed, ""), "{name}");
+        let failed = document(&stdout);
+        assert_eq!(failed["errors"][0]["code"], "E0425", "{name}");
+        assert_eq!(failed["errors"][0]["act"]["action"], "bind", "{name}");
+        assert_eq!(failed["standing"]["driver_override"], written, "{name}");
+        assert_eq!(
+            failed["standing"]["driver"],
+            serde_json::Value::Null,
+            "{name}"
+        );
+        snapshot!(format!("{name}json"), stdout);
+        let (exit, stdout, stderr, _) = act(bind_not_taken, "table", &arguments);
+        assert_eq!((exit, stdout.as_str()), (Exit::Failed, ""), "{name}");
+        snapshot!(format!("{name}table"), stderr);
+    }
 }

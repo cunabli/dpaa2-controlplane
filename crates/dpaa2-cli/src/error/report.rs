@@ -368,11 +368,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use dpaa2_api::core::error::{ERROR_VARIANTS, Error};
-    use dpaa2_api::core::model::DprcId;
+    use dpaa2_api::core::family::Family;
+    use dpaa2_api::core::model::{DpniId, DprcId, MacAddr, ObjectRef};
     use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
     use dpaa2_api::families::dpni::Unrepresentable;
-    use dpaa2_api::families::pool_lifecycle::{PoolFamily, ShrinkBelowDraw};
+    use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
     use dpaa2_api::families::{dpseci, dpsw};
+    use dpaa2_api::intent::compiled::BindingRegime;
     use dpaa2_api::plan::dprc::{Attribution, OptionBit};
     use dpaa2_api::plan::dpsw::PortOverflow;
     use dpaa2_api::plan::rollback_exec::FailureDisposition;
@@ -544,6 +546,94 @@ mod tests {
                 ),
             ),
             (denied(Attribution::LockGate), None),
+            (
+                Error::InterfaceNotBound {
+                    dpni: DpniId::new(3),
+                },
+                Some("the kernel driver did not take dpni.3"),
+            ),
+            (
+                Error::InterfaceBindDeferred {
+                    dpni: DpniId::new(3),
+                    missing: vec![Family::Dpcon, Family::Dpio],
+                },
+                Some(
+                    "the kernel driver did not take dpni.3: its container has no free dpcon, dpio",
+                ),
+            ),
+            (
+                Error::StillBound {
+                    object: ObjectRef::new(Family::Dpni, 3),
+                    driver: RawDriver::from("fsl_dpaa2_eth"),
+                },
+                Some("dpni.3 is still held by fsl_dpaa2_eth after the unbind"),
+            ),
+            (
+                Error::MacNotTaken {
+                    dpni: DpniId::new(3),
+                    asked: MacAddr::new([0, 0, 0x5e, 0, 0x53, 7]),
+                    read: MacAddr::new([0, 0, 0x5e, 0, 0x53, 1]),
+                },
+                Some(
+                    "dpni.3 still reads MAC 00:00:5e:00:53:01; the board accepted \
+                     00:00:5e:00:53:07 and did not apply it",
+                ),
+            ),
+            (
+                Error::LabelNotTaken {
+                    object: ObjectRef::new(Family::Dpni, 3),
+                    asked: "lan1".into(),
+                    read: RawLabel::from("wan0"),
+                },
+                Some(
+                    "dpni.3 still reads its label as wan0; the board accepted lan1 and did not apply it",
+                ),
+            ),
+            (
+                Error::PlacementNotTaken {
+                    object: ObjectRef::new(Family::Dpbp, 5),
+                    container: DprcId::new(2),
+                    plugged: false,
+                },
+                Some(
+                    "dpbp.5 still reads held in dprc.2, plugged no; the board accepted the \
+                     change and did not apply it",
+                ),
+            ),
+            (
+                Error::ConnectionNotTaken {
+                    object: ObjectRef::new(Family::Dpni, 3),
+                    asked: ObjectRef::new(Family::Dpmac, 8),
+                },
+                Some(
+                    "dpni.3 is not connected to dpmac.8; the board accepted the connect and did \
+                     not apply it",
+                ),
+            ),
+            (
+                Error::StillConnected {
+                    object: ObjectRef::new(Family::Dpni, 3),
+                    peer: ObjectRef::new(Family::Dpmac, 8),
+                },
+                Some("dpni.3 is still connected to dpmac.8 after the disconnect"),
+            ),
+            (
+                Error::DriverNotTaken {
+                    dprc: DprcId::new(2),
+                    asked: BindingRegime::VfioConsumer,
+                },
+                Some(
+                    "dprc.2 is not bound to vfio-fsl-mc; the kernel accepted the bind and did not \
+                     apply it",
+                ),
+            ),
+            (
+                Error::DriverOverrideNotTaken {
+                    dprc: DprcId::new(2),
+                    asked: BindingRegime::VfioConsumer,
+                },
+                Some("dprc.2 does not read the driver override vfio-fsl-mc after it was set"),
+            ),
         ]
     }
 

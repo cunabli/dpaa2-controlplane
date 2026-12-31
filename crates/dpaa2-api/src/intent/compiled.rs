@@ -33,6 +33,7 @@ use crate::core::model::DpmacId;
 use crate::core::types::{ConstructName, RuleName, TenantName};
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpni::DpniCfg;
+use crate::families::dprc::{FSL_MC_DPRC_DRIVER, VFIO_FSL_MC_DRIVER};
 use crate::families::dpseci::DpseciCfg;
 use crate::intent::{Dataplane, Fabric, Link, Port, SharedUplink, Tenant};
 
@@ -203,6 +204,15 @@ impl BindingRegime {
         match dataplane {
             Dataplane::KernelNetlink => Self::KernelDriven,
             Dataplane::UserspacePoll | Dataplane::UserspaceEvent => Self::VfioConsumer,
+        }
+    }
+
+    /// The name of the bus driver a container of this regime is bound to.
+    #[must_use]
+    pub const fn driver(self) -> &'static str {
+        match self {
+            Self::KernelDriven => FSL_MC_DPRC_DRIVER,
+            Self::VfioConsumer => VFIO_FSL_MC_DRIVER,
         }
     }
 }

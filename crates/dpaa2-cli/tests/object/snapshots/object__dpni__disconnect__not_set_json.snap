@@ -1,0 +1,45 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0424",
+      "name": "still-connected",
+      "detail": "dpni.4 is still connected to dpmac.8 after the disconnect",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "disconnect",
+        "object": {
+          "tenant": null,
+          "family": "dpni",
+          "label": null,
+          "interface": null,
+          "id": "dpni.4"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "attributes": null,
+    "connection": "connected",
+    "container": "dprc.2",
+    "driver": null,
+    "family": "dpni",
+    "id": "dpni.4",
+    "interface": null,
+    "kind": "dpni",
+    "label": "lan0",
+    "link": "down",
+    "mac": null,
+    "peer": "dpmac.8",
+    "plugged": true,
+    "schema_version": 1
+  }
+}

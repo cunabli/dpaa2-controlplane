@@ -134,6 +134,10 @@ SHALL answer each with the identity and whether the family list holds it.
 The tool SHALL judge a refusal by comparing the two reads, the same way
 for every verb and family. When the read before the call finds no such
 object, the tool SHALL refuse and SHALL send no act.
+After each act the backend accepts, the tool SHALL read back what the act
+asked for and SHALL treat an act the board does not show as failed, with
+its own error code; `create` and `destroy` are judged by the family list,
+and an attribute no backend reads back is reported as unknown.
 The answer SHALL never be an echo of the request. When a refusal is followed by a read-back that
 shows a change, the error report SHALL carry the object as it stands.
 
@@ -159,6 +163,18 @@ shows a change, the error report SHALL carry the object as it stands.
 - **THEN** the tool reports the refusal with the object as it stands, and
   the exit code is 3
 
+#### Scenario: An accepted act the board does not show is a failure
+- **WHEN** the board accepts `object dpni config dpni.3 --mac` and
+  `dpni.3` still reads its old MAC
+- **THEN** the tool reports that the MAC was not set, with the object as
+  it stands, and the exit code is 3
+
+#### Scenario: A later act waits for the earlier one to show
+- **WHEN** binding a container to VFIO sets the override and the
+  container does not read the override afterwards
+- **THEN** the tool reports that the override was not set and sends no
+  bind
+
 #### Scenario: A refusal that changed the board says so
 - **WHEN** the firmware refuses a connect and the read-back shows the
   endpoint connected
@@ -170,8 +186,8 @@ A mutating object verb SHALL consult no intent file, SHALL take no consent
 option and SHALL never prompt. A verb made of several library calls SHALL
 stop at the first failure and report what stands, and SHALL NOT undo the
 part already done. The exit code SHALL be 0 when the act is done and read
-back, 3 when it was refused and the read after the call equals the read
-before it, and 4 when it failed and the two reads differ, the board
+back, 3 when it was refused, or accepted and not shown by the board, and
+the read after the call equals the read before it, and 4 when it failed and the two reads differ, the board
 could not be read afterwards, or a destroy the library accepted still
 shows the identity listed. The help of `object`
 SHALL state that these commands act on the board directly and that a later

@@ -101,6 +101,35 @@ struct FakeDpmac {
     mac: MacAddr,
 }
 
+/// An act the fake accepts without doing, armed by a persistent hook.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Undone {
+    /// A [`KernelControl::bind`] that leaves the interface unbound.
+    Bind,
+    /// A [`KernelControl::unbind`] that leaves the driver bound.
+    Unbind,
+    /// A [`McControl::set_mac`] that leaves the MAC unchanged.
+    MacSet,
+    /// A [`McControl::set_label`] that leaves the label unchanged.
+    LabelSet,
+    /// A [`McControl::dprc_assign`] that leaves the object where and as it was.
+    Assign,
+    /// A [`McControl::dprc_unassign`] that leaves the object where it was.
+    Unassign,
+    /// A [`McControl::dprc_connect`] that records no edge.
+    Connect,
+    /// A [`McControl::dprc_disconnect`] that leaves the edge.
+    Disconnect,
+    /// A [`McControl::dprc_set_label`] that leaves the container's label.
+    ContainerLabelSet,
+    /// A [`KernelControl::vfio_set_override`] that leaves the override.
+    DriverOverride,
+    /// A container bind, VFIO or kernel, that leaves the container's driver.
+    ContainerBind,
+    /// A container unbind, VFIO or generic, that leaves the container's driver.
+    ContainerUnbind,
+}
+
 struct FakeState {
     dpmacs: HashMap<DpmacId, FakeDpmac>,
     dpnis: Vec<ObservedDpni>,
@@ -138,6 +167,11 @@ struct FakeState {
     /// When set, every [`McControl::dprc_connect`] records its edge, then fails with the error
     /// this builds.
     refuse_connect_that_connects: Option<fn() -> Error>,
+    /// The acts every call of which is accepted and not done.
+    undone: HashSet<Undone>,
+    /// The interfaces [`KernelControl::unbind`] took from their driver; a [`KernelControl::bind`]
+    /// gives them back. Each reads no driver and no netdev while here.
+    unbound: HashSet<DpniId>,
     /// The create blocks handed to [`McControl::create_dpni`], in call order — the fake
     /// records what it was told to build so a test can assert the compiled cfg reached
     /// the backend verbatim (dpni-typestate task 4.1).
@@ -241,6 +275,8 @@ impl FakeBackend {
                 refuse_vfio_override: None,
                 refuse_vfio_bind: None,
                 refuse_connect_that_connects: None,
+                undone: HashSet::new(),
+                unbound: HashSet::new(),
                 created_cfgs: Vec::new(),
                 pool_objects: Vec::new(),
                 next_pool: 0,
@@ -406,6 +442,101 @@ impl FakeBackend {
     #[must_use]
     pub fn with_connect_refusal_that_connects(self, error: fn() -> Error) -> Self {
         self.state.borrow_mut().refuse_connect_that_connects = Some(error);
+        self
+    }
+
+    /// Makes every [`KernelControl::bind`] accepted without binding: the interface stays
+    /// without a driver, as a probe the kernel defers leaves it.
+    #[must_use]
+    pub fn with_bind_that_does_not_bind(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Bind);
+        self
+    }
+
+    /// Makes every [`KernelControl::unbind`] accepted without unbinding: the driver stays bound.
+    #[must_use]
+    pub fn with_unbind_that_leaves_the_driver(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Unbind);
+        self
+    }
+
+    /// Makes every [`McControl::set_mac`] accepted without changing the MAC the interface reads.
+    #[must_use]
+    pub fn with_mac_set_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::MacSet);
+        self
+    }
+
+    /// Makes every [`McControl::set_label`] accepted without changing the label the interface
+    /// reads, on its observation and on its listing row.
+    #[must_use]
+    pub fn with_label_set_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::LabelSet);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_assign`] accepted without moving or plugging the object.
+    #[must_use]
+    pub fn with_assign_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Assign);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_unassign`] accepted without returning the object.
+    #[must_use]
+    pub fn with_unassign_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Unassign);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_connect`] accepted without recording the edge.
+    #[must_use]
+    pub fn with_connect_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Connect);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_disconnect`] accepted without dropping the edge.
+    #[must_use]
+    pub fn with_disconnect_that_does_not_take(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::Disconnect);
+        self
+    }
+
+    /// Makes every [`McControl::dprc_set_label`] accepted without changing the container's label.
+    #[must_use]
+    pub fn with_container_label_set_that_does_not_take(self) -> Self {
+        self.state
+            .borrow_mut()
+            .undone
+            .insert(Undone::ContainerLabelSet);
+        self
+    }
+
+    /// Makes every [`KernelControl::vfio_set_override`] accepted without setting the override.
+    #[must_use]
+    pub fn with_driver_override_that_does_not_take(self) -> Self {
+        self.state
+            .borrow_mut()
+            .undone
+            .insert(Undone::DriverOverride);
+        self
+    }
+
+    /// Makes every container bind, VFIO or kernel, accepted without binding the container.
+    #[must_use]
+    pub fn with_container_bind_that_does_not_bind(self) -> Self {
+        self.state.borrow_mut().undone.insert(Undone::ContainerBind);
+        self
+    }
+
+    /// Makes every container unbind, VFIO or generic, accepted without leaving the driver.
+    #[must_use]
+    pub fn with_container_unbind_that_leaves_the_driver(self) -> Self {
+        self.state
+            .borrow_mut()
+            .undone
+            .insert(Undone::ContainerUnbind);
         self
     }
 
@@ -676,6 +807,9 @@ impl FakeBackend {
     }
 
     fn visible_netdev(st: &FakeState, dpni: &ObservedDpni) -> Option<String> {
+        if st.unbound.contains(&dpni.id) {
+            return None;
+        }
         let dpmac = dpni.connected_to?;
         let fm = st.dpmacs.get(&dpmac)?;
         if fm.link_type != LinkType::Phy {
@@ -886,6 +1020,9 @@ impl McControl for FakeBackend {
     // the refusal authority). A dpni↔dpni wire is symmetric, so the reverse edge mirrors too (cross-dprc-links task 5.2).
     fn dprc_connect(&self, _ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        if st.undone.contains(&Undone::Connect) {
+            return Ok(());
+        }
         if let Some(&held) = st.endpoints.get(&dpni)
             && held != peer
         {
@@ -944,12 +1081,15 @@ impl McControl for FakeBackend {
 
     fn set_mac(&self, dpni: DpniId, mac: MacAddr) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        let takes = !st.undone.contains(&Undone::MacSet);
         let obj = st
             .dpnis
             .iter_mut()
             .find(|d| d.id == dpni)
             .ok_or_else(|| Error::Backend(format!("{dpni} does not exist")))?;
-        obj.mac = Some(mac);
+        if takes {
+            obj.mac = Some(mac);
+        }
         Ok(())
     }
 
@@ -959,18 +1099,34 @@ impl McControl for FakeBackend {
         label: &crate::core::types::ConstructName,
     ) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        let takes = !st.undone.contains(&Undone::LabelSet);
         let obj = st
             .dpnis
             .iter_mut()
             .find(|d| d.id == dpni)
             .ok_or_else(|| Error::Backend(format!("{dpni} does not exist")))?;
+        if !takes {
+            return Ok(());
+        }
         obj.label = Some(label.clone());
+        // Reports read the label on the listing row too.
+        let object = ObjectRef::new(Family::Dpni, dpni.into_inner());
+        if let Some((_, row)) = st
+            .pool_objects
+            .iter_mut()
+            .find(|(_, row)| row.object == object)
+        {
+            row.label = RawLabel::from(label.as_str());
+        }
         Ok(())
     }
 
     fn dprc_disconnect(&self, _ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("disconnect:{dpni}"));
+        if st.undone.contains(&Undone::Disconnect) {
+            return Ok(());
+        }
         // A child dpni is a pool row whose edge lives in `endpoints`, not `connected_to`
         // (pool-objects design D11): clear both faces so the DPNI-I9 disconnect reaches it.
         // A dpni↔dpni wire is symmetric: the peer's mirror edge drops too, so both ends read None (cross-dprc-links task 5.2).
@@ -1107,6 +1263,9 @@ impl McControl for FakeBackend {
         plugged: Option<bool>,
     ) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
+        if st.undone.contains(&Undone::Assign) {
+            return Ok(());
+        }
         // The plug runs before the move, so a refused plug leaves the row where it was:
         // restool carries both as one command (object-mutations task 1.2).
         if let Some(plugged) = plugged {
@@ -1145,9 +1304,11 @@ impl McControl for FakeBackend {
     }
 
     fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
-        if let Some((holder, _)) = self
-            .state
-            .borrow_mut()
+        let mut st = self.state.borrow_mut();
+        if st.undone.contains(&Undone::Unassign) {
+            return Ok(());
+        }
+        if let Some((holder, _)) = st
             .pool_objects
             .iter_mut()
             .find(|(holder, row)| *holder == child && row.object == object)
@@ -1166,6 +1327,9 @@ impl McControl for FakeBackend {
     ) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("dprc_set_label:{container}"));
+        if st.undone.contains(&Undone::ContainerLabelSet) {
+            return Ok(());
+        }
         if let Some(observed) = st.containers.get_mut(&container) {
             observed.label = label.clone();
         }
@@ -1721,14 +1885,22 @@ impl WireControl for FakeBackend {
 }
 
 impl KernelControl for FakeBackend {
-    fn bind(&self, _dpni: DpniId) -> Result<(), Error> {
-        // Binding is automatic on plug for `dpaa2-eth`; nothing to force here.
+    // Binding is automatic on plug for `dpaa2-eth`; a bind only gives back what an unbind took.
+    fn bind(&self, dpni: DpniId) -> Result<(), Error> {
+        let mut st = self.state.borrow_mut();
+        if !st.undone.contains(&Undone::Bind) {
+            st.unbound.remove(&dpni);
+        }
         Ok(())
     }
 
+    // The unbound interface reads no driver and no netdev until its bind.
     fn unbind(&self, dpni: DpniId) -> Result<(), Error> {
-        // The fake clears the netdev on disconnect/destroy; the eth unbind is a board sysfs write with no in-memory state (ADR-0008 §8), so only the audit records it.
-        self.state.borrow_mut().audit.push(format!("unbind:{dpni}"));
+        let mut st = self.state.borrow_mut();
+        st.audit.push(format!("unbind:{dpni}"));
+        if !st.undone.contains(&Undone::Unbind) {
+            st.unbound.insert(dpni);
+        }
         Ok(())
     }
 
@@ -1767,6 +1939,9 @@ impl KernelControl for FakeBackend {
             return Err(error());
         }
         st.audit.push(format!("vfio_set_override:{dprc}"));
+        if st.undone.contains(&Undone::DriverOverride) {
+            return Ok(());
+        }
         // The value the real backend writes (`dpaa2-mc` `set_vfio_override`).
         st.overrides
             .insert(dprc, crate::families::dprc::VFIO_FSL_MC_DRIVER.to_owned());
@@ -1779,6 +1954,9 @@ impl KernelControl for FakeBackend {
             return Err(error());
         }
         st.audit.push(format!("vfio_bind:{dprc}"));
+        if st.undone.contains(&Undone::ContainerBind) {
+            return Ok(());
+        }
         st.bound.insert(
             dprc,
             RawDriver::from(crate::families::dprc::VFIO_FSL_MC_DRIVER),
@@ -1792,6 +1970,9 @@ impl KernelControl for FakeBackend {
         // The override first, as `dpaa2-mc` `dprc_kernel_bind` writes it.
         st.overrides
             .insert(dprc, crate::families::dprc::FSL_MC_DPRC_DRIVER.to_owned());
+        if st.undone.contains(&Undone::ContainerBind) {
+            return Ok(());
+        }
         st.bound.insert(
             dprc,
             RawDriver::from(crate::families::dprc::FSL_MC_DPRC_DRIVER),
@@ -1802,6 +1983,9 @@ impl KernelControl for FakeBackend {
     fn vfio_unbind(&self, dprc: DprcId) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("vfio_unbind:{dprc}"));
+        if st.undone.contains(&Undone::ContainerUnbind) {
+            return Ok(());
+        }
         st.bound.remove(&dprc);
         st.overrides.remove(&dprc);
         Ok(())
@@ -1824,7 +2008,7 @@ impl KernelControl for FakeBackend {
     fn unbind_current(&self, object: &ObjectRef) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("unbind_current:{object}"));
-        if object.family() == Family::Dprc {
+        if object.family() == Family::Dprc && !st.undone.contains(&Undone::ContainerUnbind) {
             st.bound.remove(&DprcId::new(object.ordinal()));
         }
         Ok(())
@@ -2303,5 +2487,220 @@ mod tests {
             take(&backend, &step),
             Err(Error::McStatus { status: 0x8 })
         ));
+    }
+
+    /// A root interface labelled `a` and the board it lives on.
+    fn labelled() -> (FakeBackend, DpniId) {
+        let backend = FakeBackend::new();
+        let dpni = backend
+            .create_dpni(&ConstructName::from("a"), &DpniCfg::defaults())
+            .expect("create");
+        (backend, dpni)
+    }
+
+    fn listed_label(backend: &FakeBackend, dpni: DpniId) -> String {
+        let object = ObjectRef::new(Family::Dpni, dpni.into_inner());
+        row(backend, DprcId::ROOT, object)
+            .expect("the root lists the interface")
+            .label
+            .as_str()
+            .to_owned()
+    }
+
+    #[test]
+    fn set_label_shows_on_the_listing_row() {
+        let (backend, dpni) = labelled();
+        backend
+            .set_label(dpni, &ConstructName::from("b"))
+            .expect("set_label");
+        assert_eq!(listed_label(&backend, dpni), "b");
+    }
+
+    #[test]
+    fn a_label_set_that_does_not_take_keeps_the_label() {
+        let (backend, dpni) = labelled();
+        let backend = backend.with_label_set_that_does_not_take();
+        backend
+            .set_label(dpni, &ConstructName::from("b"))
+            .expect("set_label");
+        assert_eq!(listed_label(&backend, dpni), "a");
+    }
+
+    #[test]
+    fn a_mac_set_that_does_not_take_keeps_the_mac() {
+        let (backend, dpni) = labelled();
+        let backend = backend.with_mac_set_that_does_not_take();
+        backend
+            .set_mac(dpni, MacAddr::new([2, 0, 0, 0, 0, 1]))
+            .expect("set_mac");
+        let observed = backend.observe().expect("observe");
+        let interface = observed.dpnis.iter().find(|d| d.id == dpni).expect("dpni");
+        assert_eq!(interface.mac, None);
+    }
+
+    const PORT: DpmacId = DpmacId::new(7);
+
+    /// A board whose `dpni.1` is connected to a PHY port and bound.
+    fn live() -> (FakeBackend, DpniId) {
+        let dpni = DpniId::new(1);
+        let backend = FakeBackend::new()
+            .with_dpmac(PORT, LinkType::Phy, MacAddr::new([2, 0, 0, 0, 0, 7]))
+            .with_connected_dpni(dpni, PORT);
+        (backend, dpni)
+    }
+
+    fn bound(backend: &FakeBackend, dpni: DpniId) -> bool {
+        let driver = backend.dpni_driver(dpni).expect("driver read");
+        let netdev = backend.netdev_of(dpni).expect("netdev read");
+        assert_eq!(driver.is_some(), netdev.is_some());
+        driver.is_some()
+    }
+
+    #[test]
+    fn an_unbind_hides_the_driver_until_the_bind() {
+        let (backend, dpni) = live();
+        assert!(bound(&backend, dpni));
+        backend.unbind(dpni).expect("unbind");
+        assert!(!bound(&backend, dpni));
+        assert_eq!(backend.audit(), [format!("unbind:{dpni}")]);
+        backend.bind(dpni).expect("bind");
+        assert!(bound(&backend, dpni));
+    }
+
+    #[test]
+    fn a_bind_that_does_not_bind_leaves_the_interface_unbound() {
+        let (backend, dpni) = live();
+        let backend = backend.with_bind_that_does_not_bind();
+        backend.unbind(dpni).expect("unbind");
+        backend.bind(dpni).expect("bind");
+        assert!(!bound(&backend, dpni));
+    }
+
+    #[test]
+    fn an_unbind_that_leaves_the_driver_keeps_it_bound() {
+        let (backend, dpni) = live();
+        let backend = backend.with_unbind_that_leaves_the_driver();
+        backend.unbind(dpni).expect("unbind");
+        assert!(bound(&backend, dpni));
+    }
+
+    /// A child container labelled `a` on `backend`.
+    fn child(backend: &FakeBackend) -> DprcId {
+        backend
+            .dprc_create(
+                DprcId::ROOT,
+                crate::families::dprc::Options::DEFAULT,
+                &ConstructName::from("a"),
+            )
+            .expect("the child")
+    }
+
+    #[test]
+    fn an_assign_that_does_not_take_leaves_the_row() {
+        let backend = FakeBackend::new().with_assign_that_does_not_take();
+        let child = child(&backend);
+        let object = backend
+            .dpbp_create(None, &ConstructName::from("p"))
+            .expect("dpbp");
+        backend
+            .dprc_assign(DprcId::ROOT, object, Some(child), Some(false))
+            .expect("assign");
+        assert!(
+            row(&backend, DprcId::ROOT, object)
+                .expect("still in the root")
+                .plugged
+        );
+    }
+
+    #[test]
+    fn an_unassign_that_does_not_take_leaves_the_row() {
+        let backend = FakeBackend::new().with_unassign_that_does_not_take();
+        let child = child(&backend);
+        let object = backend
+            .dpbp_create(Some(child), &ConstructName::from("p"))
+            .expect("dpbp");
+        backend
+            .dprc_unassign(DprcId::ROOT, child, object)
+            .expect("unassign");
+        assert!(row(&backend, child, object).is_some());
+    }
+
+    fn child_interface(backend: &FakeBackend) -> DpniId {
+        backend
+            .create_dpni_in(
+                DprcId::new(2),
+                &DpniCfg::defaults(),
+                &ConstructName::from("p"),
+            )
+            .expect("create child dpni")
+    }
+
+    #[test]
+    fn a_connect_that_does_not_take_records_no_edge() {
+        let backend = FakeBackend::new().with_connect_that_does_not_take();
+        let dpni = child_interface(&backend);
+        backend
+            .dprc_connect(DprcId::ROOT, dpni, ObjectRef::new(Family::Dpmac, 7))
+            .expect("connect");
+        assert_eq!(backend.dprc_get_connection(dpni).expect("read"), None);
+    }
+
+    #[test]
+    fn a_disconnect_that_does_not_take_leaves_the_edge() {
+        let backend = FakeBackend::new().with_disconnect_that_does_not_take();
+        let dpni = child_interface(&backend);
+        let peer = ObjectRef::new(Family::Dpmac, 7);
+        backend
+            .dprc_connect(DprcId::ROOT, dpni, peer)
+            .expect("connect");
+        backend
+            .dprc_disconnect(DprcId::ROOT, dpni)
+            .expect("disconnect");
+        assert_eq!(backend.dprc_get_connection(dpni).expect("read"), Some(peer));
+    }
+
+    #[test]
+    fn a_container_label_set_that_does_not_take_keeps_the_label() {
+        let backend = FakeBackend::new().with_container_label_set_that_does_not_take();
+        let child = child(&backend);
+        backend
+            .dprc_set_label(child, &ConstructName::from("b"))
+            .expect("set_label");
+        let observed = backend
+            .observe_container(child)
+            .expect("read")
+            .expect("the child");
+        assert_eq!(observed.label, ConstructName::from("a"));
+    }
+
+    #[test]
+    fn a_driver_override_that_does_not_take_sets_none() {
+        let backend = FakeBackend::new().with_driver_override_that_does_not_take();
+        let child = child(&backend);
+        backend.vfio_set_override(child).expect("override");
+        assert_eq!(backend.driver_override(child).expect("read"), None);
+    }
+
+    #[test]
+    fn a_container_bind_that_does_not_bind_leaves_no_driver() {
+        let backend = FakeBackend::new().with_container_bind_that_does_not_bind();
+        let child = child(&backend);
+        backend.dprc_kernel_bind(child).expect("kernel bind");
+        backend.vfio_bind(child).expect("vfio bind");
+        assert_eq!(backend.bound_driver(child).expect("read"), None);
+    }
+
+    #[test]
+    fn a_container_unbind_that_leaves_the_driver_keeps_it() {
+        let driver = RawDriver::from(crate::families::dprc::VFIO_FSL_MC_DRIVER);
+        let backend = FakeBackend::new()
+            .with_bound_dprc(DprcId::new(2), driver.clone())
+            .with_container_unbind_that_leaves_the_driver();
+        let child = child(&backend);
+        backend.vfio_unbind(child).expect("vfio unbind");
+        backend
+            .unbind_current(&ObjectRef::new(Family::Dprc, child.into_inner()))
+            .expect("unbind");
+        assert_eq!(backend.bound_driver(child).expect("read"), Some(driver));
     }
 }

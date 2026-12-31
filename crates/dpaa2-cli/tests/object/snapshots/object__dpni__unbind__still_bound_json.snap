@@ -1,0 +1,60 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpni.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0419",
+      "name": "still-bound",
+      "detail": "dpni.3 is still held by fsl_dpaa2_eth after the unbind",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "unbind",
+        "object": {
+          "tenant": null,
+          "family": "dpni",
+          "label": null,
+          "interface": null,
+          "id": "dpni.3"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "attributes": {
+      "dist_key_size": null,
+      "fs_entries": 64,
+      "mac_filter_entries": 16,
+      "num_ceetm_ch": 1,
+      "num_cgs": 1,
+      "num_opr": 0,
+      "num_queues": 8,
+      "num_tcs": 1,
+      "options": [
+        "single_sender",
+        "custom_cg"
+      ],
+      "qos_entries": 0,
+      "vlan_filter_entries": 0
+    },
+    "connection": "connected",
+    "container": "dprc.1",
+    "driver": "fsl_dpaa2_eth",
+    "family": "dpni",
+    "id": "dpni.3",
+    "interface": "eth3",
+    "kind": "dpni",
+    "label": "wan0",
+    "link": "down",
+    "mac": "00:00:5e:00:53:03",
+    "peer": "dpmac.7",
+    "plugged": true,
+    "schema_version": 1
+  }
+}

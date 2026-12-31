@@ -114,6 +114,18 @@ impl ActError {
     /// `object` it was preparing.
     #[must_use]
     pub fn preparing(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
+        Self::naming(verb, object, cause)
+    }
+
+    /// The error of a check a verb made after its act: the backend accepted the act and the
+    /// board does not show it, or the read the check needed failed. `cause` sits beside the act
+    /// `verb` on `object`.
+    #[must_use]
+    pub fn checking(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
+        Self::naming(verb, object, cause)
+    }
+
+    fn naming(verb: ActVerb, object: ObjectRef, cause: Error) -> Self {
         Self {
             act: Some(on(verb, object, None)),
             cause,
@@ -600,6 +612,22 @@ mod tests {
             Some(expected(
                 ActVerb::Assign,
                 existing(Family::Dpbp, 4),
+                None,
+                None
+            ))
+        );
+        assert!(matches!(&error.cause, Error::Backend(detail) if detail == "read"));
+    }
+
+    #[test]
+    fn a_failed_check_names_the_act_it_checked() {
+        let object = ObjectRef::new(Family::Dpni, 3);
+        let error = ActError::checking(ActVerb::Bind, object, Error::Backend("read".to_owned()));
+        assert_eq!(
+            error.act,
+            Some(expected(
+                ActVerb::Bind,
+                existing(Family::Dpni, 3),
                 None,
                 None
             ))

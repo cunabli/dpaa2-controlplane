@@ -529,6 +529,76 @@
         "detail": "{object} could not be read: {reason}",
         "explanation": "The tool reads the board through the device of the root container,\nand some facts of an object through the device of the container\nthat holds it, and that read did not happen. The device is\nmissing, the caller may not open it, or the kernel does not allow\nthat command.\n\nThe board gives those facts through that device only, so the tool\ncannot show the object in full, and cannot run a command at all\nwhen the root container's device does not open. It shows nothing\nrather than a report with facts left out.\n\nNothing was read and the board is unchanged. The message names the\nobject or the device and carries the reason the read did not\nhappen."
     },
+    "E0417": {
+        "code": "E0417",
+        "name": "interface-not-bound",
+        "summary": "The kernel driver did not take a network interface after its bind.",
+        "detail": "the kernel driver did not take {dpni}",
+        "explanation": "The board accepted the bind of a network interface, and the kernel\ndriver does not hold the interface after it.\n\nThe container that holds the interface has a free object of every\nfamily the driver needs, so why the driver did not take it is not\nknown.\n\nThe interface has no driver and no kernel interface name. Nothing\nwas undone."
+    },
+    "E0418": {
+        "code": "E0418",
+        "name": "interface-bind-deferred",
+        "summary": "The kernel put off the bind of a network interface for lack of free objects.",
+        "detail": "the kernel driver did not take {dpni}: its container has no free {missing}",
+        "explanation": "The board accepted the bind of a network interface, and the kernel\ndriver does not hold the interface after it.\n\nThe kernel driver takes an interface only when the container that\nholds it has a free buffer pool, a free command portal, and a free\nconcentrator with an I/O object to serve it. The container lacks a\nfree object of the families the message names, so the kernel puts\nthe bind off.\n\nThe interface has no driver and no kernel interface name. Nothing\nwas undone."
+    },
+    "E0419": {
+        "code": "E0419",
+        "name": "still-bound",
+        "summary": "An object is still held by its driver after its unbind.",
+        "detail": "{object} is still held by {driver} after the unbind",
+        "explanation": "The kernel accepted the unbind of an object, an interface or a\ncontainer, and a driver still holds the object after it.\n\nThe tool reads the driver back after each unbind and does not take\nthe accepted write as proof. Why the driver stayed is not known.\n\nThe object keeps its driver. The message names the driver that\nholds it."
+    },
+    "E0420": {
+        "code": "E0420",
+        "name": "mac-not-set",
+        "summary": "A network interface still reads another MAC after its MAC was set.",
+        "detail": "{dpni} still reads MAC {read}; the board accepted {asked} and did not apply it",
+        "explanation": "The board accepted a new primary MAC address for a network\ninterface, and the interface reads another address after it.\n\nThe tool reads the address back after each set and does not take\nthe accepted command as proof. Why the board kept the old address\nis not known.\n\nThe interface keeps the address it reads. A label set in the same\ncommand was set before the address and stays. The message names\nthe address asked for and the one the interface reads."
+    },
+    "E0421": {
+        "code": "E0421",
+        "name": "label-not-set",
+        "summary": "An object still reads another label after its label was set.",
+        "detail": "{object} still reads its label as {read}; the board accepted {asked} and did not apply it",
+        "explanation": "The board accepted a new label for an object, and the object reads\nanother label after it.\n\nThe tool reads the label back after each set and does not take the\naccepted command as proof. Why the board kept the old label is not\nknown.\n\nThe object keeps the label it reads, and nothing after the label\nwas sent. The message names the label asked for and the one the\nobject reads."
+    },
+    "E0422": {
+        "code": "E0422",
+        "name": "placement-not-set",
+        "summary": "An object does not read the container or the plugged state the board accepted for it.",
+        "detail": "{object} still reads held in {container}, plugged {plugged}; the board accepted the change and did not apply it",
+        "explanation": "The board accepted an assign, an unassign or the plug of a connect,\nand the object does not read the container or the plugged state\nthat act asked for.\n\nThe tool reads the container that holds the object and its plugged\nstate back after each such act and does not take the accepted\ncommand as proof. Why the board kept the old placement is not\nknown.\n\nThe object stays where it reads, and nothing after that act was\nsent. The message names the container and the plugged state the\nobject reads."
+    },
+    "E0423": {
+        "code": "E0423",
+        "name": "connection-not-set",
+        "summary": "An object is not connected to the peer the board accepted for it.",
+        "detail": "{object} is not connected to {asked}; the board accepted the connect and did not apply it",
+        "explanation": "The board accepted the connect of an object to a peer, and the\nobject does not read that peer after it.\n\nThe tool reads the connection back after each connect and does not\ntake the accepted command as proof. Why the board did not connect\nthe two is not known.\n\nThe object keeps the connection it reads. The message names the\npeer asked for."
+    },
+    "E0424": {
+        "code": "E0424",
+        "name": "still-connected",
+        "summary": "An object is still connected after its disconnect.",
+        "detail": "{object} is still connected to {peer} after the disconnect",
+        "explanation": "The board accepted the disconnect of an object, and the object\nstill reads a peer after it.\n\nThe tool reads the connection back after each disconnect and does\nnot take the accepted command as proof. Why the connection stayed\nis not known.\n\nThe object keeps its connection. The message names the peer it\nstill faces."
+    },
+    "E0425": {
+        "code": "E0425",
+        "name": "driver-not-set",
+        "summary": "A container is not bound to the driver the kernel accepted for it.",
+        "detail": "{dprc} is not bound to {asked}; the kernel accepted the bind and did not apply it",
+        "explanation": "The kernel accepted the bind of a container to a driver, and the\ncontainer does not read that driver after it.\n\nThe tool reads the driver back after each bind and does not take\nthe accepted write as proof. Why the driver did not take the\ncontainer is not known.\n\nThe container keeps the driver it reads, or none. Nothing was\nundone. The message names the driver asked for."
+    },
+    "E0426": {
+        "code": "E0426",
+        "name": "driver-override-not-set",
+        "summary": "A container does not read the driver override that was set.",
+        "detail": "{dprc} does not read the driver override {asked} after it was set",
+        "explanation": "The kernel accepted the driver override of a container, and the\ncontainer does not read that override after it.\n\nThe override names the driver the next bind hands the container\nto. The tool reads it back before the bind and does not take the\naccepted write as proof. Why the override did not take is not\nknown.\n\nNo bind was sent. The message names the override asked for."
+    },
     "steps": {
         "pool-grow": "growing the root container's object pools",
         "ports": "setting up the ports",
