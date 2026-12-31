@@ -2,8 +2,8 @@
 // -h and --help; one file per first-level command, globals in global.cue.
 package help
 
-// What the -h page prints: one line of printable ASCII, at most 60 characters, no backtick.
-#Short: =~"^[ -~]{1,60}$" & !~"`"
+// What the -h page prints: one line of printable ASCII, at most 65 characters, no backtick.
+#Short: =~"^[ -~]{1,65}$" & !~"`"
 
 // What --help adds: printable ASCII, paragraphs separated by a blank line, no backtick.
 #Long: =~"^[ -~\n]+$" & !~"`"

@@ -15,6 +15,14 @@ const PARENTS: [&str; 4] = ["intent", "object", "mc", "systemd"];
 /// whether to plug.
 const NOT_ATTRIBUTES: [&str; 5] = ["container", "to", "from", "driver", "plug"];
 
+/// The options that set several report keys, by command path: each key must be in that
+/// command's JSON snapshot.
+const SETS_SEVERAL: [(&str, &str, &[&str]); 1] = [(
+    "object dpseci create",
+    "num-queues",
+    &["num_tx_queues", "num_rx_queues"],
+)];
+
 fn tests() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")
 }
@@ -80,11 +88,23 @@ fn options_without_keys(command: &clap::Command, path: &[&str], tests: &Path) ->
                 })
                 .filter_map(clap::Arg::get_long)
                 .filter(|long| !NOT_ATTRIBUTES.contains(long))
-                .filter(|long| !keys.contains(long.replace('-', "_").as_str()))
+                .filter(|long| !sets_keys(&child_path.join(" "), long, &keys))
                 .map(|long| format!("{} --{long}", child_path.join(" "))),
         );
     }
     missing
+}
+
+/// Whether the keys `option` of the command at `path` sets are all among `keys`: the keys
+/// `SETS_SEVERAL` lists for it, else the option's own name.
+fn sets_keys(path: &str, option: &str, keys: &BTreeSet<&str>) -> bool {
+    match SETS_SEVERAL
+        .iter()
+        .find(|(command, name, _)| *command == path && *name == option)
+    {
+        Some((_, _, several)) => several.iter().all(|key| keys.contains(key)),
+        None => keys.contains(option.replace('-', "_").as_str()),
+    }
 }
 
 /// Every object key in `value`, at any depth.

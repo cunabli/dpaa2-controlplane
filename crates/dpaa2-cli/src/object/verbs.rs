@@ -144,6 +144,53 @@ macro_rules! object_arguments {
 
 pub(crate) use object_arguments;
 
+/// The arguments of a verb whose values must agree with one another, a mistake the command line
+/// alone shows.
+pub(crate) trait CrossChecked {
+    /// Checks the parsed values against one another.
+    ///
+    /// # Errors
+    /// The help-catalogue sentence that says why the values disagree.
+    fn check(&self) -> Result<(), String>;
+}
+
+/// The arguments `A`, checked against one another once clap has parsed each; a disagreement is
+/// a usage error, as a value clap refuses is.
+#[derive(Debug)]
+pub(crate) struct Checked<A>(pub(crate) A);
+
+impl<A: clap::FromArgMatches + CrossChecked> clap::FromArgMatches for Checked<A> {
+    fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
+        let arguments = A::from_arg_matches(matches)?;
+        arguments.check().map_err(disagreement)?;
+        Ok(Self(arguments))
+    }
+
+    fn update_from_arg_matches(&mut self, matches: &clap::ArgMatches) -> Result<(), clap::Error> {
+        self.0.update_from_arg_matches(matches)?;
+        self.0.check().map_err(disagreement)
+    }
+}
+
+impl<A: clap::Args + CrossChecked> clap::Args for Checked<A> {
+    fn augment_args(command: clap::Command) -> clap::Command {
+        A::augment_args(command)
+    }
+
+    fn augment_args_for_update(command: clap::Command) -> clap::Command {
+        A::augment_args_for_update(command)
+    }
+
+    fn group_id() -> Option<clap::Id> {
+        A::group_id()
+    }
+}
+
+/// The usage error of values that disagree, saying `sentence`.
+fn disagreement(sentence: String) -> clap::Error {
+    clap::Error::raw(clap::error::ErrorKind::ValueValidation, sentence)
+}
+
 /// The parser of the create number `option` of the command at catalogue path `path`, which
 /// takes only what the library's range type `new` takes; `high` is the type's upper bound. Each
 /// refusal is a catalogue sentence.
@@ -284,8 +331,45 @@ impl ObjectList {
 
 #[cfg(test)]
 mod tests {
+    use clap::{Args, FromArgMatches};
+
+    use super::{Checked, CrossChecked};
     use crate::error::exit::Exit;
     use crate::report::Format;
+
+    // Two numbers that must be equal.
+    #[derive(clap::Args, Debug)]
+    struct Pair {
+        #[arg(long)]
+        left: u8,
+        #[arg(long)]
+        right: u8,
+    }
+
+    impl CrossChecked for Pair {
+        fn check(&self) -> Result<(), String> {
+            if self.left == self.right {
+                Ok(())
+            } else {
+                Err("the numbers differ".to_owned())
+            }
+        }
+    }
+
+    fn checked(words: &[&str]) -> Result<Checked<Pair>, clap::Error> {
+        let command = Checked::<Pair>::augment_args(clap::Command::new("pair"));
+        let matches = command.try_get_matches_from(words)?;
+        Checked::<Pair>::from_arg_matches(&matches)
+    }
+
+    #[test]
+    fn values_that_disagree_are_a_usage_error_with_the_check_sentence() {
+        let error = checked(&["pair", "--left", "1", "--right", "2"]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ValueValidation);
+        assert!(error.to_string().contains("the numbers differ"), "{error}");
+        let agreed = checked(&["pair", "--left", "3", "--right", "3"]).unwrap();
+        assert_eq!((agreed.0.left, agreed.0.right), (3, 3));
+    }
 
     #[test]
     fn a_read_that_answered_another_probe_is_a_coded_refusal() {

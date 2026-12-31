@@ -1,19 +1,22 @@
 //! `object dpseci show` on a fake board with a crypto interface read in full and one whose read
-//! the board refuses (nested-cli task 5.5).
+//! the board refuses (nested-cli task 5.5), and the verbs that create, destroy and label crypto
+//! interfaces on a board the test keeps (object-mutations task 3.2).
 
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout};
+use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout, McControl};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{ContainerState, Options};
-use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask, RawEscape};
+use dpaa2_api::families::dpseci::{DpseciCfg, DpseciOpt, OptionMask, RawEscape};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
 
+use crate::common::board::Kept;
 use crate::common::{BoardOf, run_on};
 
 /// Asserts a snapshot kept beside the other `object` snapshots, named by its command path.
@@ -165,4 +168,299 @@ fn show_of_an_absent_dpseci_is_a_coded_refusal() {
 fn show_takes_only_a_dpseci() {
     let (code, stdout, _) = dpseci("table", &["show", "dpni.0"]);
     assert_eq!((code, stdout.as_str()), (Exit::Usage, ""));
+}
+
+/// An empty board with one child container, `dprc.2`, made by the board's own create.
+fn with_child() -> FakeBackend {
+    let board = FakeBackend::new();
+    let child = board
+        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .unwrap();
+    assert_eq!(child, DprcId::new(2));
+    board
+}
+
+/// Runs `object dpseci` with `arguments`, in `format`, on a fresh board `fresh` builds and the
+/// test keeps: the exit, stdout, stderr and the board as the run left it.
+fn act(
+    fresh: fn() -> FakeBackend,
+    format: &str,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::new(fresh());
+    let mut command = vec!["dpaa2ctl", "--format", format, "object", "dpseci"];
+    command.extend_from_slice(arguments);
+    let (code, stdout, stderr) = run_on(&command, board.clone());
+    (code, stdout, stderr, board)
+}
+
+/// The row `container`, the root when `None`, lists for `object` on the kept board.
+fn listed(kept: &Kept, container: Option<DprcId>, object: &str) -> Option<ObservedPoolObject> {
+    kept.0
+        .observe_objects(container)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.object.to_string() == object)
+}
+
+/// The create of two queues with priorities 2 and 4, then `more`.
+fn create_words<'a>(more: &[&'a str]) -> Vec<&'a str> {
+    let mut words = vec![
+        "create",
+        "--label",
+        "sec0",
+        "--num-queues",
+        "2",
+        "--tx-priorities",
+        "2,4",
+    ];
+    words.extend_from_slice(more);
+    words
+}
+
+/// Runs the create `words` on a fresh board `fresh` builds: the new crypto interface is read
+/// back as `container` holds it, labelled sec0, plugged, with two queues of priorities 2 and 4
+/// and the `options`.
+fn creates(
+    fresh: fn() -> FakeBackend,
+    words: &[&str],
+    container: Option<DprcId>,
+    options: &[&str],
+    case: &str,
+) {
+    let holder = container.map_or_else(|| "dprc.1".to_owned(), |child| child.to_string());
+    let (code, stdout, stderr, kept) = act(fresh, "json", words);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = json(&stdout);
+    let id = created["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        created,
+        serde_json::json!({
+            "kind": "dpseci",
+            "schema_version": 1,
+            "family": "dpseci",
+            "id": id,
+            "container": holder,
+            "label": "sec0",
+            "plugged": true,
+            "num_tx_queues": 2,
+            "num_rx_queues": 2,
+            "tx_priorities": [2, 4],
+            "options": options,
+            "api_version": { "major": 5, "minor": 4 },
+        })
+    );
+    let row = listed(&kept, container, &id).expect("the holder lists the crypto interface");
+    assert_eq!((row.label.as_str(), row.plugged), ("sec0", true));
+    if container.is_some() {
+        assert_eq!(listed(&kept, None, &id), None);
+    }
+    snapshot!(format!("create__{case}json"), stdout);
+    let (code, stdout, _, _) = act(fresh, "table", words);
+    assert_eq!(code, Exit::Done);
+    snapshot!(format!("create__{case}table"), stdout);
+}
+
+#[test]
+fn a_root_create_answers_with_the_new_crypto_interface() {
+    creates(FakeBackend::new, &create_words(&[]), None, &[], "");
+}
+
+#[test]
+fn a_create_in_a_child_is_held_there() {
+    let words = create_words(&["--container", "dprc.2"]);
+    creates(with_child, &words, Some(DprcId::new(2)), &[], "child_");
+}
+
+#[test]
+fn a_create_giving_every_option_reads_each_back() {
+    let words = create_words(&["--options", "has_cg,has_opr"]);
+    creates(
+        FakeBackend::new,
+        &words,
+        None,
+        &["has_cg", "has_opr"],
+        "every_option_",
+    );
+}
+
+/// Runs the create `words` on an empty board: a usage error that creates nothing; its stderr.
+fn refused(words: &[&str]) -> String {
+    let (code, stdout, stderr, kept) = act(FakeBackend::new, "table", words);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""), "{stderr}");
+    assert_eq!(kept.0.observe_objects(None).unwrap(), Vec::new());
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    stderr
+}
+
+#[test]
+fn a_create_without_its_queues_or_its_priorities_is_a_usage_error() {
+    let stderr = refused(&["create", "--label", "sec0", "--tx-priorities", "1"]);
+    assert!(stderr.contains("--num-queues"), "{stderr}");
+    let stderr = refused(&["create", "--label", "sec0", "--num-queues", "1"]);
+    assert!(stderr.contains("--tx-priorities"), "{stderr}");
+}
+
+#[test]
+fn a_queue_count_out_of_range_is_a_usage_error() {
+    for count in ["0", "17"] {
+        let words = [
+            "create",
+            "--label",
+            "sec0",
+            "--num-queues",
+            count,
+            "--tx-priorities",
+            "1",
+        ];
+        let stderr = refused(&words);
+        let sentence = format!("{count} is outside 1 to {}", DpseciCfg::MAX_QUEUE_NUM);
+        assert!(stderr.contains(&sentence), "{stderr}");
+        if count == "17" {
+            snapshot!("create__queues_out_of_range_table", stderr);
+        }
+    }
+}
+
+#[test]
+fn a_priority_out_of_range_is_a_usage_error() {
+    for priority in ["0", "9"] {
+        let list = format!("1,{priority}");
+        let words = [
+            "create",
+            "--label",
+            "sec0",
+            "--num-queues",
+            "2",
+            "--tx-priorities",
+            &list,
+        ];
+        let stderr = refused(&words);
+        let sentence = format!("{priority} is outside 1 to {}", DpseciCfg::MAX_PRIORITY);
+        assert!(stderr.contains(&sentence), "{stderr}");
+        if priority == "9" {
+            snapshot!("create__priority_out_of_range_table", stderr);
+        }
+    }
+}
+
+// The check runs once each value is parsed, so its usage line names the whole command.
+#[test]
+fn a_priority_count_unlike_the_queue_count_is_a_usage_error() {
+    let words = [
+        "create",
+        "--label",
+        "sec0",
+        "--num-queues",
+        "2",
+        "--tx-priorities",
+        "1",
+    ];
+    let stderr = refused(&words);
+    assert!(
+        stderr.starts_with(
+            "error: --num-queues says 2 and --tx-priorities lists 1; give one priority per queue\n"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Usage: dpaa2ctl object dpseci create "),
+        "{stderr}"
+    );
+    snapshot!("create__priority_count_table", stderr);
+}
+
+#[test]
+fn an_unknown_option_word_or_a_repeated_list_is_a_usage_error() {
+    let stderr = refused(&create_words(&["--options", "bogus"]));
+    assert!(stderr.contains("bogus"), "{stderr}");
+    for repeated in [
+        create_words(&["--options", "has_cg", "--options", "has_opr"]),
+        create_words(&["--tx-priorities", "2,4"]),
+    ] {
+        let stderr = refused(&repeated);
+        assert!(stderr.contains("cannot be used multiple times"), "{stderr}");
+    }
+}
+
+#[test]
+fn a_destroy_unlists_the_crypto_interface() {
+    let arguments = ["destroy", "dpseci.0"];
+    let (code, stdout, stderr, kept) = act(board, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let destroyed = json(&stdout);
+    assert_eq!(destroyed["kind"], "object_presence");
+    assert_eq!(destroyed["listed"], false);
+    assert_eq!(listed(&kept, Some(DprcId::new(2)), "dpseci.0"), None);
+    snapshot!("destroy__json", stdout);
+    let (code, stdout, _, _) = act(board, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("destroy__table", stdout);
+}
+
+#[test]
+fn a_destroy_of_an_absent_crypto_interface_is_refused_before_any_act() {
+    let arguments = ["destroy", "dpseci.9"];
+    let (code, stdout, stderr, kept) = act(board, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    assert_eq!(json(&stdout)["errors"][0]["code"], "E0415");
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("destroy__absent_json", stdout);
+    let (code, stdout, stderr, _) = act(board, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("destroy__absent_table", stderr);
+}
+
+#[test]
+fn a_config_sets_the_label_and_reads_it_back() {
+    let arguments = ["config", "dpseci.0", "--label", "sec1"];
+    let (code, stdout, stderr, kept) = act(board, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    assert_eq!(json(&stdout)["label"], "sec1");
+    let row = listed(&kept, Some(DprcId::new(2)), "dpseci.0").unwrap();
+    assert_eq!(row.label.as_str(), "sec1");
+    snapshot!("config__json", stdout);
+    let (code, stdout, _, _) = act(board, "table", &arguments);
+    assert_eq!(code, Exit::Done);
+    snapshot!("config__table", stdout);
+}
+
+#[test]
+fn a_config_needs_its_label() {
+    let (code, stdout, stderr, _) = act(board, "table", &["config", "dpseci.0"]);
+    assert_eq!((code, stdout.as_str()), (Exit::Usage, ""));
+    assert!(stderr.contains("--label"), "{stderr}");
+}
+
+/// The shown board with dpseci.2 labelled sec0 in the root, whose wire label set is accepted
+/// and not applied.
+fn label_not_set() -> FakeBackend {
+    let detail = DpseciDetail {
+        num_tx_queues: Some(1),
+        num_rx_queues: Some(1),
+        tx_priorities: vec![1],
+        portal: DpseciPortalReadout::Observed {
+            options: OptionMask::empty(),
+            api_major: 5,
+            api_minor: 3,
+        },
+    };
+    board()
+        .with_pool_object(DprcId::ROOT, row(2, "sec0"))
+        .with_dpseci_detail(ObjectRef::new(Family::Dpseci, 2), detail)
+        .with_wire_label_set_that_does_not_take()
+}
+
+#[test]
+fn a_label_the_board_does_not_apply_is_refused_with_what_it_reads() {
+    let arguments = ["config", "dpseci.2", "--label", "sec1"];
+    let (code, stdout, stderr, _) = act(label_not_set, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = json(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0421");
+    assert_eq!(refused["standing"]["label"], "sec0");
+    snapshot!("config__label_not_set_json", stdout);
+    let (code, stdout, stderr, _) = act(label_not_set, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("config__label_not_set_table", stderr);
 }

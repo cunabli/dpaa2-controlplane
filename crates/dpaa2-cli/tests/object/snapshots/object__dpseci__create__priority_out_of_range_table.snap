@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stderr
+---
+error: invalid value '9' for '--tx-priorities <LIST>': 9 is outside 1 to 8
+
+For more information, try '--help'.

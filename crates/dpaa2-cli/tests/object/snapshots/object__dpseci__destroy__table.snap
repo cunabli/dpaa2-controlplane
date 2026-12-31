@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stdout
+---
+id: dpseci.0
+listed: no

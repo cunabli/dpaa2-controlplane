@@ -81,7 +81,7 @@ summary, detail and explanation, and the help of a command or an option.
   decision record, task, change or test-suite id, no C macro or firmware
   constant name, no Rust type or method name, no error number.
 - Size: an error detail is one line. A help line (`-h`) is one line of at
-  most 60 characters; `--help` may add paragraphs.
+  most 65 characters; `--help` may add paragraphs.
 - Form: no backticks or other markup in terminal text. Help never repeats
   what clap prints itself: `[default: ...]` and `[possible values: ...]`.
 

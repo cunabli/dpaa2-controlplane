@@ -100,7 +100,7 @@ families! {
     dpio: [list, show, create, destroy, config],
     dpcon: [list, show, create, destroy, config],
     dpmcp: [list, show, create, destroy, config],
-    dpseci: [list, show],
+    dpseci: [list, show, create, destroy, config],
     dpsw: [list, show],
     dpdmux: [list, show],
     dpaiop: [list],

@@ -137,6 +137,11 @@ pub fn holding<M: McControl + ?Sized>(
     Ok(None)
 }
 
+/// The child container `container` names; `None` when it is the root.
+pub(super) fn child(container: Option<DprcId>) -> Option<DprcId> {
+    container.filter(|container| *container != DprcId::ROOT)
+}
+
 /// The container that holds `object`, the root included, and the board's row of it, read for
 /// a verb about to act on it or checking its act.
 ///

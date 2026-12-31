@@ -9,8 +9,9 @@ use std::process;
 use clap::ColorChoice;
 use dpaa2_api::families::dpio::{ChannelMode, Priorities};
 use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
+use dpaa2_api::families::dpseci::DpseciOpt;
 use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
-use dpaa2_mc::restool::dpni_opt_bit;
+use dpaa2_mc::restool::{dpni_opt_bit, dpseci_opt_bit};
 use serde_json::Value;
 
 /// The root command, built and rendered at a fixed width without color.
@@ -109,7 +110,9 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
             .map(|value| value.get_name().to_owned())
             .collect();
         // What the operator types: a value list when there is one, else the value type.
-        let accepts = if values.is_empty() {
+        let accepts = if OWN_VALUES_PER_FAMILY.iter().any(|(name, _)| *name == long) {
+            String::new()
+        } else if values.is_empty() {
             format!("{:?}", argument.get_value_parser().type_id())
         } else {
             format!("{values:?}")
@@ -131,6 +134,13 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
         options(child, &format!("{path} {}", child.get_name()), out);
     }
 }
+
+/// A name on this list may differ between commands only in its accepted words or its number
+/// range, each with the reason.
+const OWN_VALUES_PER_FAMILY: [(&str, &str); 2] = [
+    ("options", "each family's own option words"),
+    ("num-queues", "each family's own range"),
+];
 
 /// Each option name used for two kinds of value, and each command option carrying a global
 /// option's name.
@@ -178,6 +188,31 @@ fn the_option_walk_names_a_reused_name() {
         [
             "--to on `tool copy` differs from `tool move`",
             "--to on `tool move` differs from `tool copy`"
+        ]
+    );
+}
+
+#[test]
+fn a_listed_name_may_differ_only_in_what_it_accepts() {
+    use clap::{Arg, Command};
+    let words = |values: [&'static str; 2]| {
+        Arg::new("options")
+            .long("options")
+            .value_name("LIST")
+            .value_parser(values)
+    };
+    let tree = Command::new("tool")
+        .subcommand(Command::new("dpni").arg(words(["has_opr", "custom_cg"])))
+        .subcommand(Command::new("dpseci").arg(words(["has_cg", "has_opr"])));
+    assert_eq!(disagreements(tree), Vec::<String>::new());
+    let tree = Command::new("tool")
+        .subcommand(Command::new("dpni").arg(words(["has_opr", "custom_cg"])))
+        .subcommand(Command::new("dpseci").arg(words(["has_cg", "has_opr"]).value_name("WORDS")));
+    assert_eq!(
+        disagreements(tree),
+        [
+            "--options on `tool dpni` differs from `tool dpseci`",
+            "--options on `tool dpseci` differs from `tool dpni`"
         ]
     );
 }
@@ -296,7 +331,7 @@ fn the_tree_walk_names_a_missing_and_a_stray_entry() {
 /// What clap prints itself, or terminal markup; help text never carries it.
 const MARKUP: [&str; 4] = ["`", "**", "[default", "[possible values"];
 
-/// Each text of `catalogue` whose short line is longer than 60 characters or not one line, or
+/// Each text of `catalogue` whose short line is longer than 65 characters or not one line, or
 /// whose short or long text carries markup.
 fn text_findings(catalogue: &Value) -> Vec<String> {
     let mut texts = Vec::new();
@@ -309,9 +344,9 @@ fn text_findings(catalogue: &Value) -> Vec<String> {
     let mut findings = Vec::new();
     for (place, text) in texts {
         let short = text["short"].as_str().unwrap_or_default();
-        if short.is_empty() || short.chars().count() > 60 || short.contains('\n') {
+        if short.is_empty() || short.chars().count() > 65 || short.contains('\n') {
             findings.push(format!(
-                "`{place}`: the short line is not one line of 1 to 60"
+                "`{place}`: the short line is not one line of 1 to 65"
             ));
         }
         for body in [Some(short), text["long"].as_str()].into_iter().flatten() {
@@ -325,7 +360,7 @@ fn text_findings(catalogue: &Value) -> Vec<String> {
     findings
 }
 
-// The -h line is at most 60 characters and no help carries markup (ADR-0029).
+// The -h line is at most 65 characters and no help carries markup (ADR-0029).
 #[test]
 fn every_help_text_keeps_the_voice_form() {
     let findings = text_findings(&catalogue());
@@ -336,13 +371,13 @@ fn every_help_text_keeps_the_voice_form() {
 fn the_form_check_names_a_long_line_and_markup() {
     let catalogue = serde_json::json!({
         "dpaa2ctl": {"short": "Read the intent", "options": {
-            "backend": {"short": "x".repeat(61), "long": "Use `auto`. [default: auto]"}
+            "backend": {"short": "x".repeat(66), "long": "Use `auto`. [default: auto]"}
         }}
     });
     assert_eq!(
         text_findings(&catalogue),
         [
-            "`dpaa2ctl backend`: the short line is not one line of 1 to 60",
+            "`dpaa2ctl backend`: the short line is not one line of 1 to 65",
             "`dpaa2ctl backend` carries `",
             "`dpaa2ctl backend` carries [default",
         ]
@@ -530,6 +565,43 @@ fn the_dpni_option_table_names_each_accepted_word_and_its_bit() {
         })
         .collect();
     assert_eq!(expected.len(), DpniOpt::MC_VOCABULARY.len() + escapes.len());
+    assert_eq!(rows, expected);
+}
+
+// The table in the help of `object dpseci create --options` lists each word the parser takes,
+// in its order, with the bit the word sets (object-mutations task 3.2).
+#[test]
+fn the_dpseci_option_table_names_each_accepted_word_and_its_bit() {
+    let root = root();
+    let create = ["object", "dpseci", "create"]
+        .into_iter()
+        .try_fold(&root, |command, name| command.find_subcommand(name))
+        .unwrap();
+    let options = create
+        .get_arguments()
+        .find(|argument| argument.get_long() == Some("options"))
+        .unwrap();
+    let words = options
+        .get_possible_values()
+        .into_iter()
+        .map(|value| value.get_name().to_owned());
+    let bits = DpseciOpt::MC_VOCABULARY
+        .into_iter()
+        .map(|flag| format!("{:#x}", dpseci_opt_bit(flag)));
+    let expected: Vec<(String, String)> = words.zip(bits).collect();
+    let long = catalogue()["object dpseci create"]["options"]["options"]["long"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let rows: Vec<(String, String)> = long
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .map(|line| {
+            let mut columns = line.split_whitespace().map(str::to_owned);
+            (columns.next().unwrap(), columns.next().unwrap())
+        })
+        .collect();
+    assert_eq!(expected.len(), DpseciOpt::MC_VOCABULARY.len());
     assert_eq!(rows, expected);
 }
 

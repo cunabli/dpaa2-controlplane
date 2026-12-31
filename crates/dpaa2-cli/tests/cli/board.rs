@@ -33,6 +33,14 @@ fn leaves() -> Vec<String> {
 fn operands(family: &str, verb: &str) -> Vec<String> {
     let object = format!("{family}.1");
     let words: &[&str] = match verb {
+        "create" if family == "dpseci" => &[
+            "--label",
+            "spare",
+            "--num-queues",
+            "1",
+            "--tx-priorities",
+            "1",
+        ],
         "create" => &["--label", "spare"],
         "assign" => &[&object, "--plugged", "true"],
         "unassign" => &[&object, "--from", "dprc.2"],

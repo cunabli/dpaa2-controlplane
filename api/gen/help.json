@@ -2,7 +2,9 @@
     "dpaa2ctl": {
         "short": "Configure the DPAA2 data plane of the NXP LX2160",
         "invalid": {
-            "number": "{value} is not a number"
+            "number": "{value} is not a number",
+            "explain_alone": "--explain takes no command; give it alone",
+            "command_required": "a command is required, unless --explain is given"
         },
         "long": "Declare the board's network objects in one intent file. The intent\ncommands bring the board to it; the object and mc commands read what\nthe board holds.",
         "options": {
@@ -245,7 +247,7 @@
         }
     },
     "object dpseci": {
-        "short": "Read the crypto interfaces of the board"
+        "short": "Read and change the crypto interfaces of the board"
     },
     "object dpseci list": {
         "short": "List the crypto interfaces a container holds",
@@ -478,15 +480,34 @@
             }
         }
     },
-    "object dpbp create": {
-        "short": "Create a buffer pool and show it as the board reports it",
+    "object dpseci create": {
+        "short": "Create a crypto interface and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new buffer pool carries"
+                "short": "The label the new crypto interface carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "num-queues": {
+                "short": "The number of queues, 1 to 16, the same for sending and receiving",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "tx-priorities": {
+                "short": "One priority per queue, 1 to 8, as a comma-separated list",
+                "invalid": {
+                    "range": "{value} is outside 1 to {high}"
+                }
+            },
+            "options": {
+                "short": "The options of the crypto interface, as a comma-separated list",
+                "long": "Each option is written as the show report prints it. None when omitted.\n\n  has_cg      0x20  Congestion groups are supported\n  has_opr     0x40  Order restoration is supported\n  opr_shared  0x80  Order records are shared"
             }
+        },
+        "invalid": {
+            "count": "--num-queues says {queues} and --tx-priorities lists {given}; give one priority per queue"
         }
     },
     "object dpio destroy": {
@@ -508,11 +529,11 @@
             }
         }
     },
-    "object dpmcp create": {
-        "short": "Create a command portal and show it as the board reports it",
+    "object dpbp create": {
+        "short": "Create a buffer pool and show it as the board reports it",
         "options": {
             "label": {
-                "short": "The label the new command portal carries"
+                "short": "The label the new buffer pool carries"
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
@@ -535,6 +556,36 @@
             },
             "label": {
                 "short": "The label the command portal carries"
+            }
+        }
+    },
+    "object dpmcp create": {
+        "short": "Create a command portal and show it as the board reports it",
+        "options": {
+            "label": {
+                "short": "The label the new command portal carries"
+            },
+            "container": {
+                "short": "The container to hold it, written dprc.N; root if omitted"
+            }
+        }
+    },
+    "object dpseci destroy": {
+        "short": "Destroy a crypto interface and say whether it is still listed",
+        "options": {
+            "object": {
+                "short": "The crypto interface to destroy, written dpseci.N"
+            }
+        }
+    },
+    "object dpseci config": {
+        "short": "Set the label of a crypto interface",
+        "options": {
+            "object": {
+                "short": "The crypto interface to change, written dpseci.N"
+            },
+            "label": {
+                "short": "The label the crypto interface carries"
             }
         }
     },

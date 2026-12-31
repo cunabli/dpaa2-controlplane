@@ -1,0 +1,13 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stdout
+---
+id: dpseci.0
+container: dprc.2
+label: sec0
+plugged: yes
+num_tx_queues: 2
+num_rx_queues: 2
+tx_priorities: 2,4
+options: -
+api_version: 5.4

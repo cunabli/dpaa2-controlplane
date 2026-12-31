@@ -1,0 +1,48 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stdout
+---
+{
+  "kind": "error",
+  "schema_version": 1,
+  "errors": [
+    {
+      "code": "E0421",
+      "name": "label-not-set",
+      "detail": "dpseci.2 still reads its label as sec0; the board accepted sec1 and did not apply it",
+      "object": null,
+      "firmware_status": null,
+      "act": {
+        "action": "config",
+        "object": {
+          "tenant": null,
+          "family": "dpseci",
+          "label": null,
+          "interface": null,
+          "id": "dpseci.2"
+        },
+        "peer": null,
+        "in": null
+      }
+    }
+  ],
+  "standing": {
+    "api_version": {
+      "major": 5,
+      "minor": 3
+    },
+    "container": "dprc.1",
+    "family": "dpseci",
+    "id": "dpseci.2",
+    "kind": "dpseci",
+    "label": "sec0",
+    "num_rx_queues": 1,
+    "num_tx_queues": 1,
+    "options": [],
+    "plugged": true,
+    "schema_version": 1,
+    "tx_priorities": [
+      1
+    ]
+  }
+}

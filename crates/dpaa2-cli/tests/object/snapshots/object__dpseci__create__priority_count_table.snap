@@ -1,0 +1,9 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stderr
+---
+error: --num-queues says 2 and --tx-priorities lists 1; give one priority per queue
+
+Usage: dpaa2ctl object dpseci create [OPTIONS] --label <LABEL> --num-queues <NUM_QUEUES> --tx-priorities <LIST>
+
+For more information, try '--help'.

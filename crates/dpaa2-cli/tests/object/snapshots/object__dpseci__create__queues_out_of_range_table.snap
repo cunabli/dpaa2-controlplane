@@ -1,0 +1,7 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stderr
+---
+error: invalid value '17' for '--num-queues <NUM_QUEUES>': 17 is outside 1 to 16
+
+For more information, try '--help'.

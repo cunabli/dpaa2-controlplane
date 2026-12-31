@@ -54,11 +54,11 @@ for name, family in _families {
 	}
 }
 
-// The pool families, which the commands also create, destroy and label, each with the article
+// The families that share one wording for create, destroy and config, each with the article
 // its one object takes.
-_pools: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a"}
+_articles: {dpbp: "a", dpio: "an", dpcon: "a", dpmcp: "a", dpseci: "a"}
 
-for name, article in _pools {
+for name, article in _articles {
 	let one = _families[name].one
 	"object \(name)": short: "Read and change the \(_families[name].many) of the board"
 	"object \(name) create": {
@@ -112,6 +112,30 @@ _priorities: {
 	The firmware does not return a destroyed command portal to its pool
 	until the board reboots.
 	"""
+
+"object dpseci create": {
+	invalid: count: "--num-queues says {queues} and --tx-priorities lists {given}; give one priority per queue"
+	options: {
+		"num-queues": {
+			short: "The number of queues, 1 to 16, the same for sending and receiving"
+			invalid: range: "{value} is outside 1 to {high}"
+		}
+		"tx-priorities": {
+			short: "One priority per queue, 1 to 8, as a comma-separated list"
+			invalid: range: "{value} is outside 1 to {high}"
+		}
+		options: {
+			short: "The options of the crypto interface, as a comma-separated list"
+			long: """
+				Each option is written as the show report prints it. None when omitted.
+
+				  has_cg      0x20  Congestion groups are supported
+				  has_opr     0x40  Order restoration is supported
+				  opr_shared  0x80  Order records are shared
+				"""
+		}
+	}
+}
 
 "object dprc": short: "Read and change the containers of the board"
 "object dprc create": {

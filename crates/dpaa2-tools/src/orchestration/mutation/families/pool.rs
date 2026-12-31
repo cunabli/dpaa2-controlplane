@@ -12,7 +12,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 
-use crate::orchestration::mutation::command::label_on_the_wire;
+use crate::orchestration::mutation::command::{child, label_on_the_wire};
 use crate::orchestration::mutation::{Accepted, Config, Create, Destroy, Settled};
 
 /// The buffer pool family, `dpbp`.
@@ -67,11 +67,6 @@ pub struct ConfigOperands {
     pub object: ObjectRef,
     /// The label to stamp.
     pub label: ConstructName,
-}
-
-/// The child container `container` names; `None` when it is the root.
-fn child(container: Option<DprcId>) -> Option<DprcId> {
-    container.filter(|container| *container != DprcId::ROOT)
 }
 
 /// What a create leaves: a new object, left to the verdict.

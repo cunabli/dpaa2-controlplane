@@ -18,7 +18,7 @@ Commands:
   dpio    Read and change the I/O portals of the board
   dpcon   Read and change the concentrators of the board
   dpmcp   Read and change the command portals of the board
-  dpseci  Read the crypto interfaces of the board
+  dpseci  Read and change the crypto interfaces of the board
   dpsw    Read the switches of the board
   dpdmux  Read the demultiplexers of the board
   dpaiop  Read the AIOP containers of the board

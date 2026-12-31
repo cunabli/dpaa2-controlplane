@@ -55,7 +55,7 @@ where
     let parsed = command()
         .try_get_matches_from(&arguments)
         .and_then(|matches| {
-            Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut command()))
+            Cli::from_arg_matches(&matches).map_err(|error| error.format(&mut matched(&matches)))
         });
     let cli = match parsed {
         Ok(cli) => cli,
@@ -84,14 +84,14 @@ where
         (Some(_), Some(_)) => {
             let error = crate::command().error(
                 ErrorKind::ArgumentConflict,
-                "--explain takes no command; give it alone",
+                help::invalid(help::ROOT, None, "explain_alone", &[]),
             );
             return usage_error(&error, &arguments, terminal, stdout, &mut stderr);
         }
         (None, None) => {
             let error = crate::command().error(
                 ErrorKind::MissingSubcommand,
-                "a command is required, unless --explain is given",
+                help::invalid(help::ROOT, None, "command_required", &[]),
             );
             return usage_error(&error, &arguments, terminal, stdout, &mut stderr);
         }
@@ -232,6 +232,23 @@ fn parent_help(error: &clap::Error) -> Option<StyledStr> {
         parent = parent.find_subcommand_mut(word)?;
     }
     Some(parent.render_help())
+}
+
+/// The command `matches` ends at, taken from the built tree so its usage line names its whole
+/// path.
+fn matched(matches: &clap::ArgMatches) -> clap::Command {
+    let mut root = command();
+    root.build();
+    let mut leaf = root;
+    let mut matches = matches;
+    while let Some((name, inner)) = matches.subcommand() {
+        let Some(child) = leaf.find_subcommand(name).cloned() else {
+            break;
+        };
+        leaf = child;
+        matches = inner;
+    }
+    leaf
 }
 
 /// The root parser's command tree with its help filled from the catalogue: what parsing, help

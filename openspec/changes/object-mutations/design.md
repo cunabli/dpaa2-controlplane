@@ -204,6 +204,11 @@ line below. It knows no exit code: the frontend maps each case to one.
   identity listed, or a create it accepted does not show the new identity
   listed.
 
+No verdict exists before the arguments parse. A mistake the command line
+alone shows is a usage error, exit 2, with a sentence from the help
+catalogue: a value out of range, or values that disagree with one another.
+A refusal that needs the board or the intent exits 3.
+
 ### D6. Refusals keep their codes
 
 Refusals the library already types (the forbidden demux-uplink pairing,

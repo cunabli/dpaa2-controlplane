@@ -31,7 +31,7 @@ families! {
     Dpio as super::families::pool::IoPortals: [Create, Destroy, Config],
     Dpcon as super::families::pool::Concentrators: [Create, Destroy, Config],
     Dpmcp as super::families::pool::CommandPortals: [Create, Destroy, Config],
-    Dpseci: [],
+    Dpseci as super::families::dpseci::CryptoInterfaces: [Create, Destroy, Config],
     Dpsw: [],
     Dpdmux: [],
     Dpaiop: [],

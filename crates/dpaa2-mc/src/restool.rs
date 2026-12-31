@@ -331,8 +331,9 @@ fn dpni_create_args(cfg: &DpniCfg, queues: usize) -> Vec<String> {
 /// 0x80 :64). Adapter policy stays in the southbound, not on the domain surface (ADR-0018);
 /// the wildcard-free match forces a new `DpseciOpt` variant to state its bit before it
 /// compiles. This is the single spelling of the bits, shared by the create render
-/// ([`dpseci_options_mask`]) and the `GET_ATTR` decode ([`decode_dpseci_options`]).
-const fn dpseci_opt_bit(opt: dpseci::DpseciOpt) -> u32 {
+/// (`dpseci_options_mask`) and the `GET_ATTR` decode (`decode_dpseci_options`).
+#[must_use]
+pub const fn dpseci_opt_bit(opt: dpseci::DpseciOpt) -> u32 {
     match opt {
         dpseci::DpseciOpt::HasCg => 0x20,
         dpseci::DpseciOpt::HasOpr => 0x40,

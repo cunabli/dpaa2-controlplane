@@ -2,14 +2,17 @@
 source: crates/dpaa2-cli/tests/cli/help.rs
 expression: text
 ---
-Read the crypto interfaces of the board
+Read and change the crypto interfaces of the board
 
 Usage: dpaa2ctl object dpseci [OPTIONS] <COMMAND>
 
 Commands:
-  list  List the crypto interfaces a container holds
-  show  Show one crypto interface as the board reports it
-  help  Print this message or the help of the given subcommand(s)
+  list     List the crypto interfaces a container holds
+  show     Show one crypto interface as the board reports it
+  create   Create a crypto interface and show it as the board reports it
+  destroy  Destroy a crypto interface and say whether it is still listed
+  config   Set the label of a crypto interface
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>

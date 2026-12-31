@@ -1,0 +1,16 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stderr
+---
+error[E0421]: label-not-set: dpseci.2 still reads its label as sec0; the board accepted sec1 and did not apply it
+  act: config dpseci.2
+standing:
+  id: dpseci.2
+  container: dprc.1
+  label: sec0
+  plugged: yes
+  num_tx_queues: 1
+  num_rx_queues: 1
+  tx_priorities: 1
+  options: -
+  api_version: 5.3

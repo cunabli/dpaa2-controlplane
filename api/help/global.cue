@@ -3,7 +3,11 @@ package help
 
 dpaa2ctl: {
 	short: "Configure the DPAA2 data plane of the NXP LX2160"
-	invalid: number: "{value} is not a number"
+	invalid: {
+		number:           "{value} is not a number"
+		explain_alone:    "--explain takes no command; give it alone"
+		command_required: "a command is required, unless --explain is given"
+	}
 	long: """
 		Declare the board's network objects in one intent file. The intent
 		commands bring the board to it; the object and mc commands read what
