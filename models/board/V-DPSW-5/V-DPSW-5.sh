@@ -4,6 +4,9 @@
 # HAND-AUTHORED — not emitted by dpaa2-verify. The steps are `dpaa2ctl`
 # invocations (intent plan -> intent apply -> read-back hooks -> teardown), not
 # model-trace restool verbs, so there is no generator to regenerate from. Edit directly.
+# rev: 9 (object-mutations task 4.1): the capture filter takes dpaa2ctl as well as restool,
+# since dpaa2ctl sends the MC commands itself on the portal backend, and the capture self-test
+# proves a CMD/RSP pair from each. Every step is rev 8's, unchanged.
 # rev: 8 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
 # apply); the converged-plan check reads the plan's `changes: none`. The operands, the
 # capture tap, the restool read-backs, the bridge and the census are rev 7's, unchanged.
@@ -62,6 +65,7 @@
 #   - The apply grows the kernel's root pool; dpio seats are grow-only (ADR-0003 §7)
 #     and this suite CANNOT reclaim them at teardown — run V-DPSW-5 LAST in a sitting
 #     and REBOOT after. The post-suite census shows the grow-only residue until then.
+#   - The traffic leg hung the board at rev 8 (docs/upstream/findings.md finding 52): be ready to power-cycle.
 set -u
 RESULTS="${1:?usage: $0 <results-dir>}"
 case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac
@@ -108,16 +112,16 @@ if grep -nE 'dpmac[.]3([^0-9]|$)|dpmac[.]17([^0-9]|$)|dpni[.]0([^0-9]|$)' "$SELF
 fi
 
 # --- passive ioctl-payload capture tap (dpsw-typestate design D7; ADR-0004 §6/§8) ---
-# A bpftrace program on the ioctl syscall tracepoints, filtered to comm==restool and
-# restool's SEND_MC_COMMAND request, records the 64-byte MC command+response of every
-# MC ioctl. It is SYSTEM-WIDE and comm-filtered, so dpaa2ctl's restool children are
-# captured with no per-spawn plumbing. Observation-only: it never alters a step. The
-# payloads parse offline into the #10 encode-fixture corpus (crates/dpaa2-verify
+# A bpftrace program on the ioctl syscall tracepoints, filtered to comm restool or dpaa2ctl
+# and the SEND_MC_COMMAND request, records the 64-byte MC command+response of every
+# MC ioctl. It is SYSTEM-WIDE and comm-filtered, so dpaa2ctl's own portal commands and
+# any restool it runs are captured with no per-spawn plumbing. Observation-only: it never
+# alters a step. The payloads parse offline into the #10 encode-fixture corpus (crates/dpaa2-verify
 # src/board/capture.rs). A dead tap fails the sitting loudly before any mutating step.
 BPFTRACE="${BPFTRACE:-bpftrace}"
 # dpaa2-hal portal::SEND_MC_COMMAND = _IOWR('R', 0xE0, 64); the single pinned request.
 CAP_CMD="0xc04052e0"
-CAP_PROG='tracepoint:syscalls:sys_enter_ioctl /comm == "restool" && args->cmd == '"$CAP_CMD"'/ { @p[tid] = args->arg; printf("CMD fd=%d %r\n", args->fd, buf(args->arg, 64)); } tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ { printf("RSP ret=%d %r\n", args->ret, buf(@p[tid], 64)); delete(@p[tid]); }'
+CAP_PROG='tracepoint:syscalls:sys_enter_ioctl /(comm == "restool" || comm == "dpaa2ctl") && args->cmd == '"$CAP_CMD"'/ { @p[tid] = args->arg; printf("CMD fd=%d %r\n", args->fd, buf(args->arg, 64)); } tracepoint:syscalls:sys_exit_ioctl /@p[tid] != 0/ { printf("RSP ret=%d %r\n", args->ret, buf(@p[tid], 64)); delete(@p[tid]); }'
 CAP_PID=""
 # cap_wait_attach FILE...: bounded wait for bpftrace's "Attaching" banner on ANY of the
 # recorder's streams — the banner moved between stdout and stderr across bpftrace
@@ -134,15 +138,22 @@ cap_start() {
 }
 # cap_stop: SIGINT the recorder so bpftrace flushes, then reap it.
 cap_stop() { [ -n "$CAP_PID" ] || return 0; kill -INT "$CAP_PID" 2>/dev/null || true; wait "$CAP_PID" 2>/dev/null || true; CAP_PID=""; }
-# capture_preamble: prove the whole chain before any mutating step — bpftrace present,
-# probes attach, and a read-only self-query yields >=1 CMD/RSP pair — else refuse.
-capture_preamble() {
-  command -v "$BPFTRACE" >/dev/null 2>&1 || { echo "refusing: capture tap requested but bpftrace ($BPFTRACE) not found (dpsw-typestate design D7)" >&2; return 1; }
-  cap_start selftest || return 1
-  restool dprc list >/dev/null 2>&1 || true
+# cap_selftest WHO cmd...: run one read-only cmd under its own recorder (capture-selftest-WHO.mc);
+# refuse unless it yields >=1 CMD/RSP pair. One binary per capture tells the two apart.
+cap_selftest() {
+  who="$1"; shift
+  cap_start "selftest-$who" || return 1
+  "$@" >/dev/null 2>&1 || true
   sleep 1
   cap_stop
-  { grep -q '^CMD ' "$RESULTS/capture-selftest.mc" && grep -q '^RSP ' "$RESULTS/capture-selftest.mc"; } || { echo "refusing: capture self-test yielded no CMD/RSP pair — a dead tap (dpsw-typestate design D7)" >&2; return 1; }
+  { grep -q '^CMD ' "$RESULTS/capture-selftest-$who.mc" && grep -q '^RSP ' "$RESULTS/capture-selftest-$who.mc"; } || { echo "refusing: capture self-test yielded no CMD/RSP pair from $who — a dead tap (dpsw-typestate design D7)" >&2; return 1; }
+}
+# capture_preamble: prove the whole chain before any mutating step — bpftrace present,
+# probes attach, and a read-only self-query by each binary yields >=1 CMD/RSP pair — else refuse.
+capture_preamble() {
+  command -v "$BPFTRACE" >/dev/null 2>&1 || { echo "refusing: capture tap requested but bpftrace ($BPFTRACE) not found (dpsw-typestate design D7)" >&2; return 1; }
+  cap_selftest restool restool dprc list || return 1
+  cap_selftest dpaa2ctl "$DPAA2CTL" mc objects
 }
 
 # --- helpers ---

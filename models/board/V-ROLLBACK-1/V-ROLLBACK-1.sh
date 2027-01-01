@@ -1,6 +1,12 @@
 #!/bin/sh
 # suite: V-ROLLBACK-1
 # class: mutating
+# rev: 14 (object-mutations task 4.1.1): the step-3 residents check no longer prints the
+# helper's FAIL line for the port the run itself takes, since a sitting driver stops a slot on
+# any FAIL line; the helper's lines stay in residents.txt.
+# rev: 13 (object-mutations task 4.1): before any mutating step the suite refuses a dpaa2ctl
+# built without the board-witness feature, since the step-2 hold exists only in that build.
+# Every step is rev 12's, unchanged.
 # rev: 12 (nested-cli task 5.10): the steps call the nested commands (intent plan, intent
 # apply); the checks read the plan's admission table (the root container's dpbp row for D
 # and F, the board-wide dpbp row for G) and the coded report on stderr (the overcommit code,
@@ -166,6 +172,13 @@ if [ -z "${DPAA2CTL:-}" ]; then
   fi
 fi
 { echo "$DPAA2CTL"; sha256sum "$DPAA2CTL" 2>/dev/null || ls -l "$DPAA2CTL"; } > "$RESULTS/dpaa2ctl-provenance.txt"
+
+# --- the witness build (ADR-0024) ---
+# The step-2 hold exists only in a build with the board-witness feature. A malformed hold
+# value is refused with E0006 there and ignored by a default build; `intent check` passes
+# the hold check and reads only the intent file, never the board.
+WITNESS="$(DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=malformed "$DPAA2CTL" --config "$OPERAND" intent check 2>&1)"
+case "$WITNESS" in *E0006*) ;; *) echo "refusing: $DPAA2CTL lacks the board-witness feature — run: cargo build --release -p dpaa2-cli --features board-witness" >&2; exit 1 ;; esac
 
 # --- kernel-log window (ADR-0008) + single EXIT-trap teardown ---
 # A marker stamps the sitting's start; the close saves everything after it. The
@@ -430,7 +443,7 @@ fi
 probe step-3-show-dprc1.txt restool dprc show dprc.1
 pool_capture pool-post.txt
 save_dmesg
-if residents_post; then
+if residents_post >/dev/null; then
   log "PASS step 3: no boot resident off its reference driver (dpmac.4 rebound after the unwind)"
 else
   # Tolerate exactly dpmac.4 reading unbound — the run's kernel dpni evicted

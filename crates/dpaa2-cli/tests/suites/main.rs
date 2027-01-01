@@ -14,6 +14,7 @@ mod dprc;
 mod dpsw;
 mod hal;
 mod mvp;
+mod object;
 mod pool;
 mod rollback;
 mod show;

@@ -9,12 +9,16 @@ use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
+use dpaa2_cli::report::color::TerminalFacts;
 
-use super::{assert_step, repository, shell_value};
+use super::{assert_step, repository, run_sh, shell_value};
 use crate::common::board::{Kept, fresh};
-use crate::common::{NoBoard, run_on};
+use crate::common::{NoBoard, run_on, run_with};
 
 const SUITE: &str = include_str!("../../../../models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh");
+
+/// The witness-build probe the suite runs before any mutating step.
+const WITNESS_PROBE: &str = "WITNESS=\"$(DPAA2CTL_TEST_HOLD_BEFORE_CHILD_POPULATION=malformed \"$DPAA2CTL\" --config \"$OPERAND\" intent check 2>&1)\"\n";
 
 /// Step 2: the coded overcommit line.
 const OVERCOMMIT: &str = r"^error\[E0500\]: mid-run-overcommit: ";
@@ -134,4 +138,57 @@ fn the_rev10_step4_rerun_refuses_on_the_board_wide_row() {
     );
     assert_eq!(code, Exit::Refused, "{stderr}");
     assert_step(SUITE, &PREFLIGHT_GREPS, 4, &stderr);
+}
+
+/// The witness-build probe reads only the intent file: a witness build refuses the malformed
+/// hold with the E0006 the suite greps for, and a default build ignores it and checks the file.
+#[test]
+fn the_witness_probe_refuses_only_in_the_witness_build() {
+    assert!(
+        SUITE.contains(WITNESS_PROBE),
+        "the suite runs {WITNESS_PROBE:?}"
+    );
+    assert!(SUITE.contains("case \"$WITNESS\" in *E0006*)"));
+    let config = repository("models/board/V-ROLLBACK-1/intent-overcommit.toml");
+    let terminal = TerminalFacts {
+        #[cfg(feature = "board-witness")]
+        test_hold: Some("malformed".to_owned()),
+        ..TerminalFacts::default()
+    };
+    // The board panics if asked for, so the probe never opens it.
+    let (code, _, stderr) = run_with(
+        &["dpaa2ctl", "--config", &config, "intent", "check"],
+        &terminal,
+        NoBoard,
+    );
+    let witness = cfg!(feature = "board-witness");
+    let expected = if witness { Exit::Refused } else { Exit::Done };
+    assert_eq!(code, expected, "{stderr}");
+    assert_eq!(stderr.contains("E0006"), witness, "{stderr}");
+}
+
+/// Step 3 on a board where only the run's own port dpmac.4 reads unbound: the suite's grading
+/// passes and prints no line starting with FAIL, since a sitting driver stops a slot on one.
+#[test]
+fn the_step_3_residents_check_prints_no_fail_for_the_runs_own_port() {
+    let start = SUITE
+        .find("if residents_post >/dev/null; then")
+        .expect("the step-3 residents check");
+    let end = start + SUITE[start..].find("\n\n# step 4").expect("step 4 follows");
+    // The helper reads the given snapshot instead of sysfs; `log` prints as the suite's does.
+    let script = format!(
+        ". {}\nresidents_snapshot() {{ :; }}\nlog() {{ echo \"$1\"; }}\n{}",
+        repository("models/board/residents.sh"),
+        &SUITE[start..end]
+    );
+    let residents = "dpmac.4 fsl_dpaa2_mac unbound\ndpmac.5 fsl_dpaa2_mac fsl_dpaa2_mac\n";
+    let printed = run_sh("step3", &script, &[("residents-post.txt", residents)]);
+    assert!(
+        printed.lines().any(|line| line.starts_with("PASS step 3")),
+        "{printed}"
+    );
+    assert!(
+        !printed.lines().any(|line| line.starts_with("FAIL")),
+        "{printed}"
+    );
 }

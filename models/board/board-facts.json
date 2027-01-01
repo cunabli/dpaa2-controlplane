@@ -5,6 +5,7 @@
     "fsl_dpaa2_eth": "V-ROLLBACK-1 rev4e: dmesg 'fsl_dpaa2_eth dpni.1: Probed interface eth1' (quoted in models/board/V-ROLLBACK-1/V-ROLLBACK-1.sh eth_count); bare-boot driver links in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_dpaa2_mac": "bare-boot driver links (8 dpmacs) in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_dpaa2_ptp": "bare-boot driver link (dprtc.0) in models/board/baselines/reference.json and docs/baseline/reference-environment.md; V-DPRTC-3 probes.json unbind step",
+    "fsl_dpaa2_switch": "V-DPSW-5 rev 8 step 3b: dpsw.0 bound to fsl_dpaa2_switch (models/board/README.md V-DPSW-5 suite ledger row, nested-CLI sitting)",
     "fsl_mc_allocator": "bare-boot driver links (69 dpbp/dpcon/dpmcp) in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_mc_dpio": "bare-boot driver links (16 dpio) in models/board/baselines/reference.json and docs/baseline/reference-environment.md",
     "fsl_mc_dprc": "finding 54 (docs/upstream/findings.md, docs/upstream/fsl-mc-no-autobind-child-dprc.md): V-DPSW-5 rev 7 manual probe binding dprc.2 via drivers/fsl_mc_dprc/bind",

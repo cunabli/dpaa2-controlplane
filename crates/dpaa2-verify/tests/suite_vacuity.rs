@@ -14,12 +14,13 @@ use std::path::{Path, PathBuf};
 
 /// The lint's recorded reach, by suite name. A preflighted suite landing or leaving moves the
 /// discovered set; this pin is then bumped deliberately, never silently.
-const REACH: [&str; 10] = [
+const REACH: [&str; 11] = [
     "V-DPDMUX-4",
     "V-DPMAC-3",
     "V-DPSW-5",
     "V-HAL-1",
     "V-MVP-1",
+    "V-OBJECT-1",
     "V-POOL-6",
     "V-ROLLBACK-1",
     "V-SHOW-1",
