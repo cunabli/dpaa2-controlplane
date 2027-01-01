@@ -47,6 +47,7 @@ use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, Runner};
 
 use contract::State;
+use dpaa2_api::contract::fake::FakeBackend;
 
 /// `DPSECI_CMDID_GET_API_VERSION` (`restool/mc_v10/fsl_dpseci_cmd.h`), sent on token 0.
 const DPSECI_API_VERSION: CommandId = CommandId::v1(0xa09);
@@ -719,7 +720,13 @@ fn portal_dispatch_backend() -> contract::Backend<DispatchMc<PortalMc<FakeMc>, P
             let all_portal = LEDGER_PROJECTION.map(|(family, _)| (family, Backend::Portal));
             let unreached = portal(FakeMc::new(state));
             let portal = portal(FakeMc::new(state));
-            DispatchMc::with_projection(unreached, portal, DprcId::ROOT, &all_portal, false)
+            DispatchMc::with_projection(
+                unreached,
+                portal,
+                FakeBackend::DEFAULT_ROOT,
+                &all_portal,
+                false,
+            )
         },
         labels_stamped: |mc| labels(&mc.portal().carrier()),
         plugged: |mc| plugs(&mc.portal().carrier()),
@@ -882,7 +889,7 @@ fn each_dprc_actuation_sends_its_one_verb() {
     use dpaa2_api::core::model::ObjectRef;
     use dpaa2_hal::{Endpoint, ObjectType};
     let mc = portal(FakeMc::new(State::Populated));
-    let (root, child) = (DprcId::ROOT, DprcId::new(2));
+    let (root, child) = (FakeBackend::DEFAULT_ROOT, DprcId::new(2));
     mc.connect_switch_port(
         root,
         ObjectRef::new(F::Dpsw, 3),
@@ -940,7 +947,7 @@ fn the_container_lifecycle_sends_create_and_destroy_on_the_parent() {
     let mc = portal(FakeMc::new(State::Populated));
     let edge = ConstructName::from("edge");
     assert_eq!(
-        mc.dprc_create(DprcId::ROOT, Options::DEFAULT, &edge)
+        mc.dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &edge)
             .unwrap(),
         DprcId::new(3)
     );
@@ -972,7 +979,7 @@ fn moving_a_plugged_object_is_refused_before_the_assign() {
     let mc = portal(FakeMc::new(State::Populated));
     let err = mc
         .dprc_assign(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObjectRef::new(F::Dpni, 7),
             Some(DprcId::new(2)),
             None,
@@ -1180,7 +1187,7 @@ fn a_flipped_dpseci_create_plugs_then_labels_on_restool() {
     let mc = DispatchMc::with_projection(
         RestoolMc::with_runner(runs, DprcId::new(1)),
         portal(FakeMc::new(State::Populated)),
-        DprcId::ROOT,
+        FakeBackend::DEFAULT_ROOT,
         &flipped,
         false,
     );
@@ -1215,18 +1222,19 @@ fn a_flipped_dpdmux_observe_assembles_what_restool_assembles() {
     let restool = || RestoolMc::with_runner(Runs::default(), DprcId::new(1));
     let dpdmux = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpdmux, 2);
     let whole = restool()
-        .observe_dpdmux(DprcId::ROOT, dpdmux)
+        .observe_dpdmux(FakeBackend::DEFAULT_ROOT, dpdmux)
         .expect("restool");
     let flipped = [(dpaa2_api::core::family::Family::Dpdmux, Backend::Portal)];
     let mc = DispatchMc::with_projection(
         restool(),
         portal(FakeMc::new(State::Populated)),
-        DprcId::ROOT,
+        FakeBackend::DEFAULT_ROOT,
         &flipped,
         false,
     );
     assert_eq!(
-        mc.observe_dpdmux(DprcId::ROOT, dpdmux).expect("composed"),
+        mc.observe_dpdmux(FakeBackend::DEFAULT_ROOT, dpdmux)
+            .expect("composed"),
         whole
     );
     let portal = mc.portal().carrier();
@@ -1258,7 +1266,8 @@ fn recorded(mc: FakeMc) -> (Recording<MidCampaign>, JournalHandle, Wire) {
     .with_queues(0);
     let restool = RestoolMc::with_runner(Runs::default(), DprcId::new(1));
     let flipped = [(dpaa2_api::core::family::Family::Dpni, Backend::Portal)];
-    let backend = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &flipped, false);
+    let backend =
+        DispatchMc::with_projection(restool, portal, FakeBackend::DEFAULT_ROOT, &flipped, false);
     (Recording::new(backend, Rc::clone(&journal)), journal, wire)
 }
 

@@ -62,7 +62,7 @@ fn converged() -> FakeBackend {
     let backend = FakeBackend::new()
         .with_dpmac(DpmacId::new(7), LinkType::Phy, MAC_7)
         .with_carrier(CarrierSource::PeerDpni(DpniId::new(1)), true)
-        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 7));
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpmac, 7));
     let config = ConvergeConfig {
         deadline: Duration::from_secs(5),
         poll_interval: Duration::ZERO,
@@ -145,7 +145,7 @@ fn unobservable() -> FakeBackend {
 fn driverless() -> FakeBackend {
     FakeBackend::new()
         .with_dpmac(DpmacId::new(9), LinkType::Fixed, MAC_9)
-        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 9))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpmac, 9))
 }
 
 /// A root holding dpmac.9 on the uplink of dpdmux.0, whose evb interface reads carrier up.

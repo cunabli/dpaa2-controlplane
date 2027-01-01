@@ -106,7 +106,11 @@ fn listed(kept: &Kept, container: Option<DprcId>, family: Family) -> Vec<Observe
 fn with_child() -> FakeBackend {
     let board = FakeBackend::new();
     let child = board
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
         .unwrap();
     assert_eq!(child, DprcId::new(2));
     board
@@ -298,7 +302,7 @@ fn board() -> FakeBackend {
     FAMILIES.iter().fold(FakeBackend::new(), |board, &family| {
         let ordinal = if family == Family::Dpci { 3 } else { 0 };
         let object = row(family, ordinal, "", family != Family::Dpci);
-        board.with_pool_object(DprcId::ROOT, object)
+        board.with_pool_object(FakeBackend::DEFAULT_ROOT, object)
     })
 }
 

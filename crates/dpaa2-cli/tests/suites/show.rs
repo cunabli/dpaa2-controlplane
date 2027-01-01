@@ -5,7 +5,7 @@
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::families::dpseci::OptionMask;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_cli::error::exit::Exit;
@@ -54,7 +54,7 @@ fn board() -> FakeBackend {
         .into_iter()
         .fold(FakeBackend::new(), |board, family| {
             board.with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ObjectRef::new(family, 0),
                     label: RawLabel::from(""),

@@ -1159,13 +1159,13 @@ mod tests {
         let high = mc.create_dpni(&label, &cfg).expect("root row");
         let b_row = mc.create_dpni_in(child_b, &cfg, &label).expect("b's row");
         mc.dprc_connect(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             low,
             ObjectRef::new(Family::Dpni, b_row.into_inner()),
         )
         .expect("wire b");
         mc.dprc_connect(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             b_row,
             ObjectRef::new(Family::Dpni, low.into_inner()),
         )

@@ -8,7 +8,8 @@
 use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use dpaa2_verify::board::adapter::{
-    EndpointRef, Family, MbtTrace, ModelAction, ObjRef, ROOT_DPRC, created_object, parse_mbt_trace,
+    EndpointRef, Family, MbtTrace, ModelAction, ObjRef, ROOT_CONTAINER, ROOT_DPRC, created_object,
+    parse_mbt_trace,
 };
 use dpaa2_verify::intent::lift::{LiftCause, lift};
 
@@ -78,7 +79,7 @@ fn edge(a: EndpointRef, b: EndpointRef) -> Option<(ActuationRecord, Option<LiftC
         let stop = matches!(peer.family(), Family::Dpsw | Family::Dpdmux)
             .then_some(LiftCause::PortlessPeer { peer });
         let record = ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: ROOT_CONTAINER,
             dpsw: object(sw.obj),
             ifx: sw.port,
             peer,
@@ -93,7 +94,7 @@ fn edge(a: EndpointRef, b: EndpointRef) -> Option<(ActuationRecord, Option<LiftC
         return None;
     };
     let record = ActuationRecord::Connected {
-        ancestor: DprcId::ROOT,
+        ancestor: ROOT_CONTAINER,
         dpni: DpniId::new(dpni.obj.num),
         peer: object(peer.obj),
     };

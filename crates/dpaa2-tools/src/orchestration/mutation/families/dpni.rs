@@ -276,7 +276,7 @@ mod tests {
         let fake = FakeBackend::new();
         let child = fake
             .dprc_create(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 dprc::Options::DEFAULT,
                 &ConstructName::from("neta"),
             )
@@ -355,7 +355,10 @@ mod tests {
     #[test]
     fn a_create_naming_the_root_container_is_the_root_create() {
         let fake = FakeBackend::new();
-        let object = created(&fake, &operands(Some(DprcId::ROOT), DpniCfg::defaults()));
+        let object = created(
+            &fake,
+            &operands(Some(FakeBackend::DEFAULT_ROOT), DpniCfg::defaults()),
+        );
         assert_root_create(&fake, object, &DpniCfg::defaults());
     }
 

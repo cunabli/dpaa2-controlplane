@@ -394,6 +394,7 @@ verbs!(facade);
 
 #[cfg(test)]
 mod tests {
+    use crate::contract::fake::FakeBackend;
     use std::collections::BTreeSet;
 
     use crate::families::dpio::ChannelMode;
@@ -494,7 +495,7 @@ mod tests {
         let label = ConstructName::from("tenant");
         let dpni = DpniId::new(3);
         let child = DprcId::new(2);
-        let root = Some(DprcId::ROOT);
+        let root = Some(FakeBackend::DEFAULT_ROOT);
         let object = ObjectRef::new(Dpbp, 4);
         let peer = ObjectRef::new(Dpni, 5);
         let dpsw = ObjectRef::new(Dpsw, 6);
@@ -524,7 +525,7 @@ mod tests {
                 ),
             ),
             (
-                act(facade.dprc_connect(DprcId::ROOT, dpni, peer)),
+                act(facade.dprc_connect(FakeBackend::DEFAULT_ROOT, dpni, peer)),
                 expected(Connect, existing(Dpni, 3), Some(peer), root),
             ),
             (
@@ -536,7 +537,7 @@ mod tests {
                 expected(Config, existing(Dpni, 3), None, None),
             ),
             (
-                act(facade.dprc_disconnect(DprcId::ROOT, dpni)),
+                act(facade.dprc_disconnect(FakeBackend::DEFAULT_ROOT, dpni)),
                 expected(Disconnect, existing(Dpni, 3), None, root),
             ),
             (
@@ -544,7 +545,7 @@ mod tests {
                 expected(Destroy, existing(Dpni, 3), None, None),
             ),
             (
-                act(facade.dprc_create(DprcId::ROOT, dprc::Options::DEFAULT, &label)),
+                act(facade.dprc_create(FakeBackend::DEFAULT_ROOT, dprc::Options::DEFAULT, &label)),
                 expected(Create, new(Dprc, &label), None, root),
             ),
             (
@@ -552,11 +553,11 @@ mod tests {
                 expected(Destroy, existing(Dprc, 2), None, None),
             ),
             (
-                act(facade.dprc_assign(DprcId::ROOT, object, None, Some(true))),
+                act(facade.dprc_assign(FakeBackend::DEFAULT_ROOT, object, None, Some(true))),
                 expected(Assign, existing(Dpbp, 4), None, root),
             ),
             (
-                act(facade.dprc_unassign(DprcId::ROOT, child, object)),
+                act(facade.dprc_unassign(FakeBackend::DEFAULT_ROOT, child, object)),
                 expected(Unassign, existing(Dpbp, 4), None, root),
             ),
             (
@@ -616,11 +617,11 @@ mod tests {
                 expected(Destroy, existing(Dpdmux, 7), None, Some(child)),
             ),
             (
-                act(facade.connect_switch_port(DprcId::ROOT, dpsw, 1, peer)),
+                act(facade.connect_switch_port(FakeBackend::DEFAULT_ROOT, dpsw, 1, peer)),
                 expected(Connect, existing(Dpsw, 6), Some(peer), root),
             ),
             (
-                act(facade.connect_demux_port(DprcId::ROOT, mux, 1, peer)),
+                act(facade.connect_demux_port(FakeBackend::DEFAULT_ROOT, mux, 1, peer)),
                 expected(Connect, existing(Dpdmux, 7), Some(peer), root),
             ),
             (

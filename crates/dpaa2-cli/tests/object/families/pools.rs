@@ -68,8 +68,8 @@ fn board() -> FakeBackend {
     for family in POOLS {
         board = board
             .with_pool_object(child, row(family, 3, "neta", true))
-            .with_pool_object(DprcId::ROOT, row(family, 4, "", false))
-            .with_pool_object(DprcId::ROOT, row(family, 5, "vendor", true));
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(family, 4, "", false))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(family, 5, "vendor", true));
     }
     board
 }
@@ -230,7 +230,11 @@ fn show_takes_only_an_object_of_its_family() {
 fn with_child() -> FakeBackend {
     let board = FakeBackend::new();
     let child = board
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
         .unwrap();
     assert_eq!(child, DprcId::new(2));
     board

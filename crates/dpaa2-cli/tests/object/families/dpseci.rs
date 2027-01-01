@@ -81,7 +81,7 @@ fn board() -> FakeBackend {
             },
         )
         .with_pool_object(child, row(0, ""))
-        .with_pool_object(DprcId::ROOT, row(1, "crypto0"))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(1, "crypto0"))
         .with_dpseci_detail(ObjectRef::new(Family::Dpseci, 0), observed)
         .with_dpseci_detail(ObjectRef::new(Family::Dpseci, 1), refused)
 }
@@ -174,7 +174,11 @@ fn show_takes_only_a_dpseci() {
 fn with_child() -> FakeBackend {
     let board = FakeBackend::new();
     let child = board
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
         .unwrap();
     assert_eq!(child, DprcId::new(2));
     board
@@ -468,7 +472,7 @@ fn label_not_set() -> FakeBackend {
         },
     };
     board()
-        .with_pool_object(DprcId::ROOT, row(2, "sec0"))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(2, "sec0"))
         .with_dpseci_detail(ObjectRef::new(Family::Dpseci, 2), detail)
         .with_wire_label_set_that_does_not_take()
 }

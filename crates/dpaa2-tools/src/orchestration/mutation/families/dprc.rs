@@ -378,7 +378,7 @@ mod tests {
         let fake = FakeBackend::new();
         let child = fake
             .dprc_create(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 dprc::Options::DEFAULT,
                 &ConstructName::from("neta"),
             )
@@ -418,7 +418,7 @@ mod tests {
         fn read_before(&self) -> Result<Reading<(DprcId, bool)>, Error> {
             Ok(
                 holding(self.mc, self.object)?.map_or(Reading::Missing, |(holder, row)| {
-                    Reading::Held((holder.unwrap_or(DprcId::ROOT), row.plugged))
+                    Reading::Held((holder.unwrap_or(FakeBackend::DEFAULT_ROOT), row.plugged))
                 }),
             )
         }
@@ -572,7 +572,7 @@ mod tests {
     #[test]
     fn an_assign_moves_plugs_or_both_from_wherever_the_object_stands() {
         let object = ObjectRef::new(Family::Dpbp, 4);
-        let in_root = board().with_pool_object(DprcId::ROOT, pool_object(4, false));
+        let in_root = board().with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(4, false));
         let moved = AssignOperands {
             object,
             to: Some(CHILD),
@@ -588,7 +588,7 @@ mod tests {
         };
         assert_eq!(assigned(&in_child, &plugged), Reading::Held((CHILD, true)));
 
-        let in_root = board().with_pool_object(DprcId::ROOT, pool_object(4, false));
+        let in_root = board().with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(4, false));
         let both = AssignOperands {
             object,
             to: Some(CHILD),
@@ -601,7 +601,7 @@ mod tests {
     // would leave the object moved.
     #[test]
     fn a_refused_move_and_unplug_is_one_call_and_leaves_the_object_in_place() {
-        let fake = board().with_in_use_pool_object(DprcId::ROOT, pool_object(4, true));
+        let fake = board().with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(4, true));
         let operands = AssignOperands {
             object: ObjectRef::new(Family::Dpbp, 4),
             to: Some(CHILD),
@@ -615,9 +615,9 @@ mod tests {
         let Ok(Verdict::RefusedUnchanged { error, after }) = verdict else {
             panic!("expected a refused, unchanged verdict, got {verdict:?}");
         };
-        assert_eq!(after, Reading::Held((DprcId::ROOT, true)));
+        assert_eq!(after, Reading::Held((FakeBackend::DEFAULT_ROOT, true)));
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
-        assert_eq!(act_of(&error).container, Some(DprcId::ROOT));
+        assert_eq!(act_of(&error).container, Some(FakeBackend::DEFAULT_ROOT));
     }
 
     #[test]
@@ -655,7 +655,7 @@ mod tests {
         assert!(matches!(
             verdict,
             Ok(Verdict::Done {
-                after: Reading::Held((DprcId::ROOT, true))
+                after: Reading::Held((FakeBackend::DEFAULT_ROOT, true))
             })
         ));
     }
@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn an_assign_that_does_not_take_fails_naming_the_assign() {
         let fake = board()
-            .with_pool_object(DprcId::ROOT, pool_object(4, false))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(4, false))
             .with_assign_that_does_not_take();
         let object = ObjectRef::new(Family::Dpbp, 4);
         let operands = AssignOperands {
@@ -836,7 +836,7 @@ mod tests {
         assert!(matches!(
             error.cause,
             Error::PlacementNotTaken {
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 plugged: false,
                 ..
             }

@@ -5,7 +5,7 @@
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
@@ -52,7 +52,7 @@ pub(super) fn rev10_board(show: &str, pools: &str) -> FakeBackend {
             Family::Dpbp | Family::Dpcon | Family::Dpmcp | Family::Dpio
         ) {
             board = board.with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ObjectRef::new(row.family, row.num),
                     label: RawLabel::from(row.label.as_str()),

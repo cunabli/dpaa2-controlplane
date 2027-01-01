@@ -3128,7 +3128,6 @@ fn log_plan(observed: &ObservedTopology, plan: &Plan) {
 mod tests {
     use dpaa2_api::families::dprc::Options;
     use dpaa2_api::intent::compiled::{Container, ProvenanceKey};
-    use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
     use dpaa2_api::plan::dprc::{ConsumerContainer, ContainerPlan, ContainerVerdict};
 
     use super::*;
@@ -3250,7 +3249,7 @@ mod tests {
         fn seed_child_end(mc: &FakeBackend, tenant: &str) -> (DprcId, ObjectRef) {
             let label = ConstructName::from(tenant);
             let child = mc
-                .dprc_create(DprcId::ROOT, Options::DEFAULT, &label)
+                .dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &label)
                 .expect("child container");
             let id = mc
                 .create_dpni_in(child, &DpniCfg::defaults(), &link_label())
@@ -3267,10 +3266,10 @@ mod tests {
             let mc = FakeBackend::new();
             let label = ConstructName::from("neta");
             let a = mc
-                .dprc_create(DprcId::ROOT, Options::DEFAULT, &label)
+                .dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &label)
                 .unwrap();
             let b = mc
-                .dprc_create(DprcId::ROOT, Options::DEFAULT, &label)
+                .dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &label)
                 .unwrap();
             let before = mc.audit().len();
 
@@ -3441,7 +3440,8 @@ mod tests {
                 .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
                 .unwrap();
             let foreign_ref = ObjectRef::new(Family::Dpni, foreign.into_inner());
-            mc.dprc_connect(CONNECT_ANCESTOR, a, foreign_ref).unwrap();
+            mc.dprc_connect(FakeBackend::DEFAULT_ROOT, a, foreign_ref)
+                .unwrap();
 
             let outcome = converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).unwrap();
             match outcome {
@@ -3470,7 +3470,8 @@ mod tests {
                 .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
                 .unwrap();
             let foreign_ref = ObjectRef::new(Family::Dpni, foreign.into_inner());
-            mc.dprc_connect(CONNECT_ANCESTOR, a, foreign_ref).unwrap();
+            mc.dprc_connect(FakeBackend::DEFAULT_ROOT, a, foreign_ref)
+                .unwrap();
             let before = mc.observe_pool(None, Family::Dpni).unwrap().len();
 
             let outcome = converge_links(&compiled.plan, &mc, link_cfg(Class::Disruptive)).unwrap();
@@ -3560,7 +3561,7 @@ mod tests {
                     ..
                 }
             ));
-            assert_eq!(act.container, Some(DprcId::ROOT));
+            assert_eq!(act.container, Some(FakeBackend::DEFAULT_ROOT));
             assert!(
                 matches!(&error.cause, Error::Backend(detail) if detail == "no container for you")
             );
@@ -3775,7 +3776,7 @@ mod tests {
             };
             let mc = FakeBackend::new()
                 .with_inventory(ref_inventory(16))
-                .with_pool_object(DprcId::ROOT, foreign.clone());
+                .with_pool_object(FakeBackend::DEFAULT_ROOT, foreign.clone());
 
             // Grow-first tops up the deficit; shrink-last reclaims the foreign object (pool-objects design D10).
             assert_eq!(
@@ -3804,7 +3805,10 @@ mod tests {
             let req = derived_requirement(&compiled.plan, &Container::Root, PoolFamily::Dpbp);
             let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
             for ord in 0..u32::try_from(req + 2).unwrap() {
-                mc = mc.with_pool_object(DprcId::ROOT, seeded(ord, RawLabel::from(KERNEL), false));
+                mc = mc.with_pool_object(
+                    FakeBackend::DEFAULT_ROOT,
+                    seeded(ord, RawLabel::from(KERNEL), false),
+                );
             }
 
             assert_eq!(
@@ -3840,7 +3844,10 @@ mod tests {
             let req = derived_requirement(&compiled.plan, &Container::Root, PoolFamily::Dpbp);
             let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
             for ord in 0..u32::try_from(req + 1).unwrap() {
-                mc = mc.with_pool_object(DprcId::ROOT, seeded(ord, RawLabel::from(KERNEL), true));
+                mc = mc.with_pool_object(
+                    FakeBackend::DEFAULT_ROOT,
+                    seeded(ord, RawLabel::from(KERNEL), true),
+                );
             }
 
             match converge_pools(&compiled.plan, &mc, pool_cfg(), PoolPass::Shrink).unwrap() {
@@ -3952,7 +3959,7 @@ mod tests {
                 let req = derived_requirement(&compiled.plan, &Container::Root, family);
                 for ord in 0..u32::try_from(req).unwrap() {
                     mc = mc.with_pool_object(
-                        DprcId::ROOT,
+                        FakeBackend::DEFAULT_ROOT,
                         ObservedPoolObject {
                             object: ObjectRef::new(family.family(), ord),
                             label: RawLabel::from(label.as_str()),
@@ -3965,7 +3972,7 @@ mod tests {
             let seats = derived_seats(&compiled.plan, &Container::Root);
             for ord in 0..u32::try_from(seats).unwrap() {
                 mc = mc.with_pool_object(
-                    DprcId::ROOT,
+                    FakeBackend::DEFAULT_ROOT,
                     ObservedPoolObject {
                         object: ObjectRef::new(Family::Dpio, ord),
                         label: RawLabel::from(KERNEL),
@@ -4457,7 +4464,7 @@ mod tests {
                 .expect("the edge member dpni exists");
             let member_dpni = DpniId::new(member.object.ordinal());
             mc.dprc_connect(
-                CONNECT_ANCESTOR,
+                FakeBackend::DEFAULT_ROOT,
                 member_dpni,
                 ObjectRef::new(Family::Dpmac, 7),
             )
@@ -4480,7 +4487,12 @@ mod tests {
             // A standing dpsw labelled `lan` whose observed signature (4 ports) drifts from the
             // compiled 2-port plan: the repair is destroy-and-recreate, never in-place.
             let old = ObjectRef::new(Family::Dpsw, 77);
-            let mc = mc.with_dpsw_object(DprcId::ROOT, old, &"lan".into(), detail_with_num_ifs(4));
+            let mc = mc.with_dpsw_object(
+                FakeBackend::DEFAULT_ROOT,
+                old,
+                &"lan".into(),
+                detail_with_num_ifs(4),
+            );
 
             assert_eq!(
                 converge_switches(&c.plan, &mc, &mc, disruptive()).unwrap(),
@@ -4583,8 +4595,12 @@ mod tests {
             let mc = FakeBackend::new().with_inventory(ref_inventory(16));
             // A managed-labelled root dpsw the plan does not declare (`ghost`): a prune candidate.
             let ghost = ObjectRef::new(Family::Dpsw, 42);
-            let mc =
-                mc.with_dpsw_object(DprcId::ROOT, ghost, &"ghost".into(), detail_with_num_ifs(2));
+            let mc = mc.with_dpsw_object(
+                FakeBackend::DEFAULT_ROOT,
+                ghost,
+                &"ghost".into(),
+                detail_with_num_ifs(2),
+            );
 
             match prune_family(&c.plan, &mc, &mc, disruptive(), Family::Dpsw, |mc, o| {
                 mc.destroy_dpsw(None, o)
@@ -4613,7 +4629,12 @@ mod tests {
             let ghost = ObjectRef::new(Family::Dpsw, 42);
             let mc = FakeBackend::new()
                 .with_inventory(ref_inventory(16))
-                .with_dpsw_object(DprcId::ROOT, ghost, &"ghost".into(), detail_with_num_ifs(2));
+                .with_dpsw_object(
+                    FakeBackend::DEFAULT_ROOT,
+                    ghost,
+                    &"ghost".into(),
+                    detail_with_num_ifs(2),
+                );
             let no_prune = ConvergeConfig {
                 allow: Class::Disruptive,
                 prune: false,
@@ -4775,7 +4796,7 @@ mod tests {
             for (&family, &draw) in &refused.draw.pool {
                 for _ in 0..=draw {
                     mc = mc.with_pool_object(
-                        DprcId::ROOT,
+                        FakeBackend::DEFAULT_ROOT,
                         ObservedPoolObject {
                             object: ObjectRef::new(family, ordinal),
                             label: RawLabel::from(""),
@@ -4884,7 +4905,7 @@ mod tests {
             for (&family, &draw) in &refused.draw.pool {
                 for _ in 0..=draw {
                     mc = mc.with_pool_object(
-                        DprcId::ROOT,
+                        FakeBackend::DEFAULT_ROOT,
                         ObservedPoolObject {
                             object: ObjectRef::new(family, ordinal),
                             label: RawLabel::from(""),
@@ -5089,7 +5110,7 @@ mod tests {
         /// Seeds a present `up0` demux in root reading back `detail`.
         fn with_demux(mc: FakeBackend, detail: DpdmuxDetail) -> FakeBackend {
             mc.with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: DEMUX,
                     label: RawLabel::from("up0"),
@@ -5141,7 +5162,7 @@ mod tests {
                         plugged: true,
                         drawn: true,
                     };
-                    mc.with_pool_object(DprcId::ROOT, row)
+                    mc.with_pool_object(FakeBackend::DEFAULT_ROOT, row)
                 })
             };
             for family in POOL_TRIO {
@@ -5319,7 +5340,7 @@ mod tests {
             converge_pools(&c.plan, &mc, disruptive(), PoolPass::Grow).expect("root pools");
             let peers = peers(&c, &mc);
             let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers)).with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ObjectRef::new(Family::Dpdmux, 1),
                     label: RawLabel::from("other"),
@@ -5364,7 +5385,7 @@ mod tests {
             let twin = ObjectRef::new(Family::Dpdmux, 951);
             let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers))
                 .with_pool_object(
-                    DprcId::ROOT,
+                    FakeBackend::DEFAULT_ROOT,
                     ObservedPoolObject {
                         object: twin,
                         label: RawLabel::from("up0"),
@@ -5580,7 +5601,7 @@ mod tests {
             for (&family, &draw) in &refused.draw.pool {
                 for _ in 0..=draw {
                     mc = mc.with_pool_object(
-                        DprcId::ROOT,
+                        FakeBackend::DEFAULT_ROOT,
                         ObservedPoolObject {
                             object: ObjectRef::new(family, ordinal),
                             label: RawLabel::from(""),
@@ -5711,7 +5732,7 @@ mod tests {
             assert!(matches!(
                 &work[0].verdict,
                 DemuxVerdict::Judged { plan: MuxPlan::Steps(steps), .. }
-                    if steps == &[MuxStep::PlugDemux { container: DprcId::ROOT }]
+                    if steps == &[MuxStep::PlugDemux { container: FakeBackend::DEFAULT_ROOT }]
             ));
             assert_eq!(
                 converge_demuxes(&c.plan, &mc, &mc, disruptive()).unwrap(),
@@ -5733,7 +5754,7 @@ mod tests {
             let peers = peers(&c, &mc);
             let ghost = ObjectRef::new(Family::Dpdmux, 951);
             let mc = with_demux(mc, detail_of(&demux_cfg(&c), &peers)).with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ghost,
                     label: RawLabel::from("ghost"),
@@ -5777,7 +5798,7 @@ mod tests {
             let c = compiled_shared();
             let ghost = ObjectRef::new(Family::Dpdmux, 951);
             let mc = FakeBackend::new().with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ghost,
                     label: RawLabel::from("ghost"),
@@ -6592,16 +6613,22 @@ mod tests {
             let peer = |d| mc.dprc_get_connection(d).unwrap().expect("a wired br row");
             let (low_peer, high_peer) = (peer(low), peer(high));
             for d in [low, high] {
-                mc.dprc_disconnect(CONNECT_ANCESTOR, d).unwrap();
+                mc.dprc_disconnect(FakeBackend::DEFAULT_ROOT, d).unwrap();
             }
-            mc.dprc_connect(CONNECT_ANCESTOR, low, high_peer).unwrap();
-            mc.dprc_connect(CONNECT_ANCESTOR, high, low_peer).unwrap();
+            mc.dprc_connect(FakeBackend::DEFAULT_ROOT, low, high_peer)
+                .unwrap();
+            mc.dprc_connect(FakeBackend::DEFAULT_ROOT, high, low_peer)
+                .unwrap();
             mc
         }
 
         fn duplicate_vpp_container(_c: &Compiled, mc: FakeBackend) -> FakeBackend {
-            mc.dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("vpp"))
-                .unwrap();
+            mc.dprc_create(
+                FakeBackend::DEFAULT_ROOT,
+                Options::DEFAULT,
+                &ConstructName::from("vpp"),
+            )
+            .unwrap();
             mc
         }
 
@@ -6619,7 +6646,7 @@ mod tests {
                 .iter()
                 .find(|o| o.key().family == Family::Dpdmux)
                 .expect("a planned demux");
-            let scope = scope_of(&mc, demux.container()).unwrap_or(DprcId::ROOT);
+            let scope = scope_of(&mc, demux.container()).unwrap_or(FakeBackend::DEFAULT_ROOT);
             let row = ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpdmux, 9_999),
                 label: RawLabel::from(demux.label().as_str()),
@@ -6746,7 +6773,11 @@ mod tests {
             );
             let member_row = |tenant: &str| {
                 let child = mc
-                    .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from(tenant))
+                    .dprc_create(
+                        FakeBackend::DEFAULT_ROOT,
+                        Options::DEFAULT,
+                        &ConstructName::from(tenant),
+                    )
                     .unwrap();
                 let id = mc.create_dpni_in(child, &cfg, &label).unwrap();
                 ObjectRef::new(Family::Dpni, id.into_inner())
@@ -6758,10 +6789,14 @@ mod tests {
             let low = mc.create_dpni(&label, &cfg).unwrap();
             let high = mc.create_dpni(&label, &cfg).unwrap();
             let high_ref = ObjectRef::new(Family::Dpni, high.into_inner());
-            mc.dprc_connect(CONNECT_ANCESTOR, high, members[&TenantName::from("a")])
-                .unwrap();
             mc.dprc_connect(
-                CONNECT_ANCESTOR,
+                FakeBackend::DEFAULT_ROOT,
+                high,
+                members[&TenantName::from("a")],
+            )
+            .unwrap();
+            mc.dprc_connect(
+                FakeBackend::DEFAULT_ROOT,
                 DpniId::new(members[&TenantName::from("a")].ordinal()),
                 high_ref,
             )

@@ -10,7 +10,7 @@
 // with disconnect-only teardown — no driver handback by construction, so
 // connect.edgeDemandsSeveredWitness stays false for it and no
 // severed-witness machinery lives here (cross-dprc-links design D3). The connect is issued
-// at a common ancestor (root today, the CONNECT_ANCESTOR of cross-dprc-links design D2);
+// at a common ancestor, the run's root (cross-dprc-links design D2);
 // core/connect's canConnect carries no ancestor gate (always satisfiable
 // via the root), so the wire is container-agnostic: root↔root, root↔child
 // and child↔child are all representable, nothing pre-forbidden beyond what
@@ -113,8 +113,8 @@ module link_lifecycle {
 
   // ---- the two dpni ends and the containers they may sit in ----
 
-  // The root container is the common ancestor connect is issued at today
-  // (cross-dprc-links design D2, CONNECT_ANCESTOR); the two child containers let the directed
+  // The root container is the common ancestor connect is issued at
+  // (cross-dprc-links design D2); the two child containers let the directed
   // runs place the ends across containers (root↔child, child↔child).
   pure val rootContainer: ObjId = { fam: Dprc, num: 1 }
   pure val childA: ObjId = { fam: Dprc, num: 2 }

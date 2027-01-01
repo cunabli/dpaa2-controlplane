@@ -16,7 +16,7 @@ mod tests {
     use dpaa2_api::contract::{ActObject, ActVerb};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
-    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::model::ObjectRef;
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
@@ -28,7 +28,7 @@ mod tests {
     /// A fake board whose root lists `dpmac.7`.
     fn board() -> FakeBackend {
         FakeBackend::new().with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: PORT,
                 label: RawLabel::from(""),

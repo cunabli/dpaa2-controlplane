@@ -15,7 +15,7 @@ use dpaa2_hal::{Capabilities, Carrier, Dprc, Frame, FslMcSysfs, ResponseFrame, T
 use dpaa2_hal::{Family as _, Verb as _};
 use dpaa2_mc::portal_judgment::HeldCapabilities;
 use dpaa2_mc::{Backend, DispatchMc, PortalMc, RestoolMc, RunOutcome, Runner};
-use dpaa2_verify::board::adapter::parse_mbt_trace;
+use dpaa2_verify::board::adapter::{ROOT_CONTAINER, parse_mbt_trace};
 use dpaa2_verify::board::driver::{
     BoardIo, Decision, DriveConfig, Outcome, Prompt, RestoolRun, Southbound, StepRecord,
     drive_trace, parse_probe_plan,
@@ -181,7 +181,7 @@ fn walk(rel: &str, southbound: Southbound) -> Run {
     let wire = DispatchMc::with_projection(
         restool,
         portal,
-        dpaa2_api::core::model::DprcId::ROOT,
+        ROOT_CONTAINER,
         &southbound.projection(),
         false,
     );

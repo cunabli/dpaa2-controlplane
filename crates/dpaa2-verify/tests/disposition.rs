@@ -13,7 +13,9 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use dpaa2_trace::{Attempt, CaptureLog, Provenance};
-use dpaa2_verify::board::adapter::{BindView, EndpointRef, MachineView, ObjRef, ObjView};
+use dpaa2_verify::board::adapter::{
+    BindView, EndpointRef, MachineView, ObjRef, ObjView, ROOT_CONTAINER,
+};
 use dpaa2_verify::intent::catalog::Catalog;
 use dpaa2_verify::intent::disposition::{Disposition, of_lifecycle, of_lift, of_orchestration};
 use dpaa2_verify::intent::{conformance, lift, orchestration};
@@ -51,7 +53,7 @@ fn seeded_dpseci(
     journal.append(
         ActuationRecord::DpseciCreated {
             object: ObjectRef::new(Family::Dpseci, 0),
-            container: Some(DprcId::ROOT),
+            container: Some(ROOT_CONTAINER),
         },
         attempts(witnesses),
     );
@@ -92,7 +94,7 @@ fn a_novel_refusal_files_a_finding_with_its_prefix_and_reason() {
 /// The boot posture of `tests/conformance_replay.rs` with dpmac.3 already wired to dpni.99.
 fn occupied_boot() -> MachineView {
     let r = |fam, num| ObjRef { fam, num };
-    let root = r(Family::Dprc, DprcId::ROOT.into_inner());
+    let root = r(Family::Dprc, ROOT_CONTAINER.into_inner());
     let boot_obj = |parent| ObjView {
         parent,
         plugged: true,

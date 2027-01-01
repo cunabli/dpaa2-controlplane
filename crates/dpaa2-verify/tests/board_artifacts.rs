@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use dpaa2_api::core::family::Family;
 use dpaa2_verify::board::adapter::{
-    Actuation, Binding, CreateArgs, MbtTrace, ModelAction, actuation, created_object,
-    parse_mbt_trace,
+    Actuation, Binding, CreateArgs, MbtTrace, ModelAction, ROOT_CONTAINER, actuation,
+    created_object, parse_mbt_trace,
 };
 use dpaa2_verify::board::driver::{check_plan, parse_probe_plan};
 use dpaa2_verify::board::generate::{
@@ -765,7 +765,7 @@ fn trace_portal_steps(itf: &str, projection: &[(Family, dpaa2_mc::Backend)]) -> 
     let wire = dpaa2_mc::DispatchMc::with_projection(
         Counting(std::rc::Rc::default()),
         Counting(std::rc::Rc::clone(&portal)),
-        dpaa2_api::core::model::DprcId::ROOT,
+        ROOT_CONTAINER,
         projection,
         false,
     );

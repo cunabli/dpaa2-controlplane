@@ -10,7 +10,7 @@
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 
-use crate::board::adapter::{EndpointRef, Family, ModelAction, ObjRef};
+use crate::board::adapter::{EndpointRef, Family, ModelAction, ObjRef, ROOT_CONTAINER};
 use crate::board::ioctlpolicy::{verb_verdict, verbs_of};
 
 /// One lifted step: the model action a journal entry maps to and its emitted verbs, each
@@ -140,7 +140,7 @@ fn lift_step(record: &ActuationRecord) -> Result<LiftedStep, LiftCause> {
 fn action_of(record: &ActuationRecord) -> Result<ModelAction, LiftCause> {
     let create = |fam, container: Option<DprcId>| ModelAction::CreateObject {
         fam,
-        container: dprc(container.unwrap_or(DprcId::ROOT)),
+        container: dprc(container.unwrap_or(ROOT_CONTAINER)),
     };
     Ok(match *record {
         ActuationRecord::DpniCreated { container, .. } => create(Family::Dpni, container),
@@ -204,7 +204,7 @@ fn dprc(d: DprcId) -> ObjRef {
 
 /// The model connects at the root only; another ancestor is an operand it cannot express.
 fn root_ancestor(ancestor: DprcId) -> Result<(), LiftCause> {
-    if ancestor == DprcId::ROOT {
+    if ancestor == ROOT_CONTAINER {
         Ok(())
     } else {
         Err(LiftCause::NonRootAncestor { ancestor })
@@ -239,7 +239,7 @@ mod tests {
         let dpsw = ObjectRef::new(Family::Dpsw, 2);
         let peer = ObjectRef::new(Family::Dpmac, 5);
         let steps = lift(&journal(&[ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: ROOT_CONTAINER,
             dpsw,
             ifx: 3,
             peer,
@@ -267,7 +267,7 @@ mod tests {
         let records = [
             ActuationRecord::DpniBound { dpni },
             ActuationRecord::Connected {
-                ancestor: DprcId::ROOT,
+                ancestor: ROOT_CONTAINER,
                 dpni,
                 peer: ObjectRef::new(Family::Dpsw, 1),
             },

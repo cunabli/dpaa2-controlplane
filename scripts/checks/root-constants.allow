@@ -1,5 +1,5 @@
 # root-constants.sh allowlist: `<path>:<fragment><TAB><reason>`, one row per exempt line.
 # A row without a reason fails; a row that exempts no hit is stale.
 crates/dpaa2-mc/src/restool.rs:pub const DEFAULT_CONTAINER	the text default of --root, which the parser reads
-crates/dpaa2-api/src/plan/connect.rs:pub const CONNECT_ANCESTOR	the definition of the constant, kept until its callers read the root from the backend
 crates/dpaa2-api/src/contract/fake.rs:pub const DEFAULT_ROOT	the fake board's default root, which tests name instead of the library constant
+crates/dpaa2-api/src/contract/recording.rs:const BOARD_ROOT	the journal of single commands, reached by tests and the board harness only; it goes when the journal has one face

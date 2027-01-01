@@ -53,6 +53,20 @@ drift-reporting pass, and the level-triggered next pass is the recovery.
 Revisit trigger: any real deployment where a second initiator becomes
 legitimate (e.g. another management agent on the same bus).
 
+### 5. The root is the container the run opened
+
+The root container is a fact of the running system, one per fsl-mc bus: the
+kernel asks the firmware which container sits behind the portal the device
+tree names and gives only that container a device file. The tool takes it as
+an input of the run (`--root`, default `dprc.1`), and no library code names
+a container id as the root. The models state the root by role
+(`isLinuxRoot`: the container whose parent is the global container); `dprc1`
+there is an instance of the model scope, not a law.
+
+Unknown on this rig: its Linux root is `dprc.1`, so a run on another root is
+witnessed on the fake board only. Revisit trigger: a rig whose Linux root is
+not `dprc.1`, such as a guest given a child container.
+
 ## Amendment 2026-08-29 — the kernel enforces the single writer (task 5.11)
 
 The stance above was written as an operational contract: nothing stops a

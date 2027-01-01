@@ -258,6 +258,7 @@ fn residue_row(residue: &Residue, root: &str) -> Remaining {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
     use dpaa2_api::plan::rollback::{ActuationRecord, Residue};
@@ -280,7 +281,7 @@ mod tests {
         };
         assert_eq!(cells(&created), ["create", "dpni.3", "-", "dprc.1"]);
         let switch = ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             dpsw: ObjectRef::new(Family::Dpsw, 9),
             ifx: 2,
             peer: ObjectRef::new(Family::Dpni, 4),

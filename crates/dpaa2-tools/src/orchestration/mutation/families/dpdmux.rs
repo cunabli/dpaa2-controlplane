@@ -116,7 +116,7 @@ mod tests {
     use dpaa2_api::contract::{
         ActError, ActObject, AttemptedAct, DpdmuxDetail, DpswIfFace, KernelControl, McControl,
     };
-    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
+    use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpdmux::IllegalEdge;
     use dpaa2_api::families::dpni::DpniCfg;
@@ -173,7 +173,7 @@ mod tests {
     }
 
     fn detail(fake: &FakeBackend, object: ObjectRef) -> DpdmuxDetail {
-        fake.observe_dpdmux(DprcId::ROOT, object)
+        fake.observe_dpdmux(FakeBackend::DEFAULT_ROOT, object)
             .expect("the detail")
     }
 

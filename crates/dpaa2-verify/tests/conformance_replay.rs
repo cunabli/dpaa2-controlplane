@@ -9,11 +9,13 @@ use std::rc::Rc;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DprcId};
+use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::RunJournal;
-use dpaa2_verify::board::adapter::{BindView, EndpointRef, MachineView, ObjRef, ObjView};
+use dpaa2_verify::board::adapter::{
+    BindView, EndpointRef, MachineView, ObjRef, ObjView, ROOT_CONTAINER,
+};
 use dpaa2_verify::intent::conformance::{RefusalReason, UnknownConjunct, check};
 use dpaa2_verify::intent::lift::lift;
 
@@ -22,7 +24,7 @@ fn r(fam: Family, num: u32) -> ObjRef {
 }
 
 fn root() -> ObjRef {
-    r(Family::Dprc, DprcId::ROOT.into_inner())
+    r(Family::Dprc, ROOT_CONTAINER.into_inner())
 }
 
 /// The boot posture the run assumes (`initWiredAt`-shaped, `models/core/machine.qnt`):

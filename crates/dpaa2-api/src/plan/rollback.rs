@@ -130,7 +130,7 @@ pub enum ActuationRecord {
         container: Option<DprcId>,
     },
     /// A dpni↔peer edge (`connect` to a dpmac, or `dprc_connect` to any peer), issued at
-    /// `ancestor` (the root [`DprcId::ROOT`] for a plain `connect`).
+    /// `ancestor` (the run's root for a plain `connect`).
     Connected {
         /// The common ancestor the edge was issued at.
         ancestor: DprcId,
@@ -453,6 +453,7 @@ mod tests {
         ActuationRecord, FailurePolicy, Precondition, Residue, Reversal, RunJournal, UndoVerb,
         reverse,
     };
+    use crate::contract::fake::FakeBackend;
     use crate::core::family::Family;
     use crate::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
 
@@ -568,7 +569,7 @@ mod tests {
     #[test]
     fn edge_reverses_to_a_disconnect_at_the_ancestor() {
         let record = ActuationRecord::Connected {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             dpni: DpniId::new(7),
             peer: ObjectRef::new(Family::Dpmac, DpmacId::new(7).into_inner()),
         };
@@ -576,7 +577,7 @@ mod tests {
             reverse(&record),
             Reversal::Reversible {
                 undo: UndoVerb::Disconnect {
-                    ancestor: DprcId::ROOT,
+                    ancestor: FakeBackend::DEFAULT_ROOT,
                     dpni: DpniId::new(7),
                 },
                 preconditions: &[],

@@ -315,7 +315,7 @@ fn converge_links_spends_seven_spawns_per_root_child_link() {
     let child = mc
         .inner
         .dprc_create(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             dprc::Options::DEFAULT,
             &ConstructName::from("neta"),
         )

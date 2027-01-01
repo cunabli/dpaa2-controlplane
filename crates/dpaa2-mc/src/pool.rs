@@ -591,8 +591,11 @@ mod tests {
         };
         // The plugged foreign is seeded FIRST so it sorts ahead of the never-plugged one.
         let mc = FakeBackend::new()
-            .with_pool_object(DprcId::ROOT, foreign(plugged_foreign, true))
-            .with_pool_object(DprcId::ROOT, foreign(never_plugged_foreign, false));
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, foreign(plugged_foreign, true))
+            .with_pool_object(
+                FakeBackend::DEFAULT_ROOT,
+                foreign(never_plugged_foreign, false),
+            );
 
         let out = dispatch_pool_deltas(
             &mc,
@@ -645,7 +648,7 @@ mod tests {
         };
 
         // succeeds-on-free: a plugged, undrawn managed victim reclaims cleanly.
-        let mc = FakeBackend::new().with_pool_object(DprcId::ROOT, row(free));
+        let mc = FakeBackend::new().with_pool_object(FakeBackend::DEFAULT_ROOT, row(free));
         let out = dispatch_pool_deltas(
             &mc,
             None,
@@ -669,7 +672,7 @@ mod tests {
         );
 
         // refused-on-drawn: the sole managed row reads free but is held, no free alternative — the pass returns the typed refusal, not an error.
-        let mc = FakeBackend::new().with_in_use_pool_object(DprcId::ROOT, row(drawn));
+        let mc = FakeBackend::new().with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, row(drawn));
         let out = dispatch_pool_deltas(
             &mc,
             None,

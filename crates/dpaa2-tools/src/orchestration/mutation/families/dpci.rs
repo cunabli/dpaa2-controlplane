@@ -122,7 +122,6 @@ mod tests {
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::DprcId;
     use dpaa2_api::core::types::ConstructName;
-    use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 
     use super::*;
     use crate::orchestration::mutation::command::plug;
@@ -301,7 +300,7 @@ mod tests {
     fn a_refused_wire_connect_names_its_peer() {
         let (first, second) = (PairEnd::new(0).object(), PairEnd::new(1).object());
         let step = Primitive::Connect {
-            ancestor: CONNECT_ANCESTOR,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             a: Endpoint::new(first, None),
             b: Endpoint::new(second, None),
         };
@@ -314,7 +313,7 @@ mod tests {
         ));
         assert_eq!(act_of(&error).verb, ActVerb::Connect);
         assert_eq!(act_of(&error).peer, Some(second));
-        assert_eq!(act_of(&error).container, Some(CONNECT_ANCESTOR));
+        assert_eq!(act_of(&error).container, Some(FakeBackend::DEFAULT_ROOT));
     }
 
     #[test]

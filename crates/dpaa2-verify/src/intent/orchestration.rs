@@ -345,11 +345,12 @@ fn wire(wired: &mut bool) -> Result<Vec<UnknownConjunct>, RefusalReason> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use crate::board::adapter::ROOT_CONTAINER;
+    use dpaa2_api::core::model::ObjectRef;
 
     fn created(fam: Family) -> ActuationRecord {
         let object = ObjectRef::new(fam, 4);
-        let container = Some(DprcId::ROOT);
+        let container = Some(ROOT_CONTAINER);
         match fam {
             Family::Dpseci => ActuationRecord::DpseciCreated { object, container },
             Family::Dpsw => ActuationRecord::DpswCreated { object, container },
@@ -359,7 +360,7 @@ mod tests {
 
     fn wired() -> ActuationRecord {
         ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: ROOT_CONTAINER,
             dpsw: ObjectRef::new(Family::Dpsw, 4),
             ifx: 0,
             peer: ObjectRef::new(Family::Dpmac, 3),

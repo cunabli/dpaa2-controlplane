@@ -46,7 +46,7 @@ const MISSING: &str = "tests/intent/fixtures/no-such-file.toml";
 pub fn seed_free(board: FakeBackend, family: Family, first: u32, count: u32) -> FakeBackend {
     (first..first + count).fold(board, |board, ordinal| {
         board.with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(family, ordinal),
                 label: RawLabel::from(""),
@@ -91,7 +91,7 @@ fn aged() -> FakeBackend {
         for index in 0..free + drawn {
             let drawn = index >= free;
             board = board.with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ObjectRef::new(family, ordinal),
                     label: RawLabel::from(""),

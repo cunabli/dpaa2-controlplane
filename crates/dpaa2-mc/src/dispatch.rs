@@ -668,6 +668,7 @@ impl<
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use std::cell::RefCell;
     use std::collections::BTreeSet;
     use std::rc::Rc;
@@ -1110,7 +1111,13 @@ mod tests {
             Tag("restool", Rc::clone(&log), RefCell::default()),
             Tag("portal", log, RefCell::default()),
         );
-        DispatchMc::with_projection(restool, portal, DprcId::ROOT, projection, force_restool)
+        DispatchMc::with_projection(
+            restool,
+            portal,
+            FakeBackend::DEFAULT_ROOT,
+            projection,
+            force_restool,
+        )
     }
 
     // object-mutations task 3.9.1: the dispatch answers the root it was built with.
@@ -1316,7 +1323,8 @@ mod tests {
     #[test]
     fn a_flipped_dpdmux_observes_its_own_reads_on_the_portal_and_dprc_facts_on_restool() {
         let mc = dispatch(&[(Family::Dpdmux, Backend::Portal)], false);
-        let detail = mc.observe_dpdmux(DprcId::ROOT, ObjectRef::new(Family::Dpdmux, 2));
+        let detail =
+            mc.observe_dpdmux(FakeBackend::DEFAULT_ROOT, ObjectRef::new(Family::Dpdmux, 2));
         assert_eq!(detail.unwrap().ifaces.len(), 2);
         assert_eq!(
             drain(&mc),
@@ -1347,8 +1355,14 @@ mod tests {
             .unwrap();
         let restool = Tag("restool", Log::default(), RefCell::default());
         let projection = [(Family::Dpsw, Backend::Portal)];
-        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
-        let detail = mc.observe_dpsw(DprcId::ROOT, dpsw).unwrap();
+        let mc = DispatchMc::with_projection(
+            restool,
+            portal,
+            FakeBackend::DEFAULT_ROOT,
+            &projection,
+            false,
+        );
+        let detail = mc.observe_dpsw(FakeBackend::DEFAULT_ROOT, dpsw).unwrap();
         let faces: Vec<_> = detail.ifaces.values().map(|iface| &iface.face).collect();
         let peer = |k| DpswIfFace::Connected(ObjectRef::new(Family::Dpni, k));
         assert_eq!(faces, [&peer(0), &peer(1)]);
@@ -1376,13 +1390,24 @@ mod tests {
         let dpsw = restool
             .create_dpsw_in(None, &cfg, &ConstructName::from("x"))
             .unwrap();
-        let mut own = restool.observe_dpsw(DprcId::ROOT, dpsw).unwrap();
+        let mut own = restool
+            .observe_dpsw(FakeBackend::DEFAULT_ROOT, dpsw)
+            .unwrap();
         own.ifaces.get_mut(&0).unwrap().max_frame_length = Some(1536);
         let restool = restool.with_dpsw_detail(dpsw, own.clone());
         let portal = Tag("portal", Log::default(), RefCell::default());
         let projection = [(Family::Dprc, Backend::Portal)];
-        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
-        assert_eq!(mc.observe_dpsw(DprcId::ROOT, dpsw).unwrap(), own);
+        let mc = DispatchMc::with_projection(
+            restool,
+            portal,
+            FakeBackend::DEFAULT_ROOT,
+            &projection,
+            false,
+        );
+        assert_eq!(
+            mc.observe_dpsw(FakeBackend::DEFAULT_ROOT, dpsw).unwrap(),
+            own
+        );
         assert!(mc.portal().1.borrow().is_empty());
     }
 
@@ -1453,7 +1478,7 @@ mod tests {
         let on_portal = [
             Primitive::Create {
                 family: Family::Dpni,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: None,
                 shape: None,
             },
@@ -1463,7 +1488,7 @@ mod tests {
                 mac: MacAddr::new([0; 6]),
             },
             Primitive::SetPlugged {
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 object: dpni,
                 plugged: true,
             },
@@ -1473,7 +1498,7 @@ mod tests {
         }
         let on_restool = [Primitive::Create {
             family: Family::Dpaiop,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         }];
@@ -1821,7 +1846,13 @@ mod tests {
             );
             let restool = Tag("restool", Log::default(), RefCell::default());
             let projection = [(family, Backend::Portal)];
-            let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &projection, false);
+            let mc = DispatchMc::with_projection(
+                restool,
+                portal,
+                FakeBackend::DEFAULT_ROOT,
+                &projection,
+                false,
+            );
             let errors = named_errors(&mc);
             let mine: Vec<&String> = routed
                 .get(family.as_str())
@@ -2080,7 +2111,7 @@ mod tests {
             dpaa2_trace::Provenance::ObservedFake,
         );
         let restool = Tag("restool", Log::default(), RefCell::default());
-        let mc = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &[], true);
+        let mc = DispatchMc::with_projection(restool, portal, FakeBackend::DEFAULT_ROOT, &[], true);
         let a = mc.actuate(&Primitive::Rescan);
         assert!(
             matches!(a.outcome, Ok(Ok(Applied::Done))),
@@ -2098,14 +2129,14 @@ mod tests {
         let mc = dispatch(&[(Family::Dpbp, Backend::Portal)], false);
         let create = Primitive::Create {
             family: Family::Dpbp,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         };
         mc.actuate(&create);
         mc.actuate(&Primitive::Create {
             family: Family::Dpci,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         });

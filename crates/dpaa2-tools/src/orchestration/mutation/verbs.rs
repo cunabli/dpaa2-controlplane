@@ -203,7 +203,7 @@ mod tests {
         ) -> Result<Settled, ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
             let acting = Acting::new(mc);
-            acting.dprc_assign(DprcId::ROOT, operands.object, None, Some(true))?;
+            acting.dprc_assign(FakeBackend::DEFAULT_ROOT, operands.object, None, Some(true))?;
             if operands.lost {
                 acting.pool_destroy(&operands.object)?;
             }
@@ -216,7 +216,7 @@ mod tests {
     /// The fake board: dpbp.3 in the root container.
     fn board() -> FakeBackend {
         FakeBackend::new().with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpbp, HELD),
                 label: RawLabel::from(""),

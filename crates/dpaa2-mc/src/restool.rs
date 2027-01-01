@@ -2553,6 +2553,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use std::cell::RefCell;
     use std::collections::{HashMap, VecDeque};
 
@@ -2821,7 +2822,7 @@ mod tests {
         let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         mc.connect_switch_port(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObjectRef::new(Family::Dpsw, 7),
             0,
             ObjectRef::new(Family::Dpmac, 3),
@@ -2866,10 +2867,20 @@ mod tests {
         let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let dpdmux = ObjectRef::new(Family::Dpdmux, 3);
 
-        mc.connect_demux_port(DprcId::ROOT, dpdmux, 0, ObjectRef::new(Family::Dpmac, 4))
-            .expect("uplink connect");
-        mc.connect_demux_port(DprcId::ROOT, dpdmux, 1, ObjectRef::new(Family::Dpni, 7))
-            .expect("downlink connect");
+        mc.connect_demux_port(
+            FakeBackend::DEFAULT_ROOT,
+            dpdmux,
+            0,
+            ObjectRef::new(Family::Dpmac, 4),
+        )
+        .expect("uplink connect");
+        mc.connect_demux_port(
+            FakeBackend::DEFAULT_ROOT,
+            dpdmux,
+            1,
+            ObjectRef::new(Family::Dpni, 7),
+        )
+        .expect("downlink connect");
 
         let calls = mc.runner().calls();
         assert_eq!(

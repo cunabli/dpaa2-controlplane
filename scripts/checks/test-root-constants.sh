@@ -3,7 +3,7 @@
 #
 # Builds a throwaway git repo and exercises each listed form, the skips (test
 # modules, whole test-module files, tests/ trees, comments, dpaa2-verify), the
-# allowlist rules and the report-only switch.
+# allowlist rules, the enforcing default and the report-only switch.
 set -eu
 
 checks=$(cd "$(dirname "$0")" && pwd)
@@ -36,8 +36,16 @@ for text in 'DprcId::ROOT' 'CONNECT_ANCESTOR' 'DprcId::new(1)' '"dprc.1"'; do
   check 1 "$text"
   grep -qF "$source_file:2: " "$tmp/out" || fail "missed $text"
 done
+# A planted root constant is a hit, in either spelling the removed one could return in.
+for text in 'const BOARD_ROOT: DprcId = DprcId::new(1);' 'pub const ROOT: Self = Self(1);'; do
+  printf 'impl DprcId {\n    %s\n}\n' "$text" > "$source_file"
+  check 1 "$text"
+  grep -qF "$source_file:2: " "$tmp/out" || fail "missed $text"
+done
 printf 'fn f() { let _ = DprcId::ROOTS; let _ = DprcId::new(10); let _ = "dprc.12"; }\n' > "$source_file"
 check 0 "look-alikes"
+printf 'impl DprcId {\n    const LAST: Self = Self(10);\n}\n' > "$source_file"
+check 0 "const look-alike"
 
 # Skips: a test module, a whole test-module file, a tests/ tree, a comment, dpaa2-verify.
 printf 'fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() { let _ = "{"; let _ = DprcId::ROOT; }\n}\n' > "$source_file"
@@ -65,11 +73,18 @@ allow=$tmp/stale.allow enforce=1
 check 1 "stale row"
 grep -q "stale allowlist row: $source_file:gone" "$tmp/out" || fail "stale row not named"
 
-# Report-only by default: a dirty tree exits 0 and still prints the hit and the count.
+# Enforcing by default: a dirty tree exits 1 and prints the hit and the count.
 unset enforce
-ROOT_CONSTANTS_ALLOW=$tmp/none.allow sh "$checks/root-constants.sh" > "$tmp/out" ||
-  fail "report-only failed"
+rc=0
+ROOT_CONSTANTS_ALLOW=$tmp/none.allow sh "$checks/root-constants.sh" > "$tmp/out" || rc=$?
+[ "$rc" = 1 ] || fail "default exited $rc, want 1"
+grep -qF "$source_file:1: " "$tmp/out" || fail "default hid the hit"
+grep -q '^root-constants: 1 hits, 0 allowlisted (enforce=1)$' "$tmp/out" || fail "count line"
+
+# Report-only on request: the same tree exits 0 and still prints the hit.
+ROOT_CONSTANTS_ENFORCE=0 ROOT_CONSTANTS_ALLOW=$tmp/none.allow sh "$checks/root-constants.sh" \
+  > "$tmp/out" || fail "report-only failed"
 grep -qF "$source_file:1: " "$tmp/out" || fail "report-only hid the hit"
-grep -q '^root-constants: 1 hits, 0 allowlisted (enforce=0)$' "$tmp/out" || fail "count line"
+grep -q '^root-constants: 1 hits, 0 allowlisted (enforce=0)$' "$tmp/out" || fail "report-only count line"
 
 echo "test-root-constants: all checks passed"

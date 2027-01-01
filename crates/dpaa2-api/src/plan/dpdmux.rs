@@ -287,12 +287,13 @@ pub fn plan_shared_uplink(
 mod tests {
     use super::*;
     use crate::contract::DpdmuxIfDetail;
+    use crate::contract::fake::FakeBackend;
     use crate::core::model::DpniId;
     use crate::families::dpdmux::{KERNEL_CFG, Method, observable_sig_of};
     use crate::families::dpsw::CounterReadout;
     use crate::plan::connect::{LinkEndState, WireEnd, WirePlan, edge_destroy_only, plan_wire};
 
-    const CONTAINER: DprcId = DprcId::ROOT;
+    const CONTAINER: DprcId = FakeBackend::DEFAULT_ROOT;
 
     fn shared2() -> DpdmuxCfg {
         DpdmuxCfg {

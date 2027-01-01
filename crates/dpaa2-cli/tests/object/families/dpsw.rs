@@ -141,9 +141,9 @@ fn board() -> FakeBackend {
                 residents: BTreeMap::new(),
             },
         )
-        .with_pool_object(DprcId::ROOT, row(3, ""))
-        .with_pool_object(DprcId::ROOT, row(7, ""))
-        .with_pool_object(DprcId::ROOT, row(9, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(3, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(7, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(9, ""))
         .with_pool_object(child, row(5, "fabric0"))
         .with_dpsw_detail(dpsw(3), live())
         .with_dpsw_detail(dpsw(7), omitted())
@@ -742,7 +742,12 @@ fn connect_not_taken() -> FakeBackend {
 fn facing() -> FakeBackend {
     let board = switch();
     board
-        .connect_switch_port(DprcId::ROOT, dpsw(0), 1, ObjectRef::new(Family::Dpmac, 7))
+        .connect_switch_port(
+            FakeBackend::DEFAULT_ROOT,
+            dpsw(0),
+            1,
+            ObjectRef::new(Family::Dpmac, 7),
+        )
         .unwrap();
     board
 }

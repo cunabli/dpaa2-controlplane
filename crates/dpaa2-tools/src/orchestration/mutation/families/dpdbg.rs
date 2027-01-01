@@ -102,8 +102,10 @@ mod tests {
     #[test]
     fn a_create_naming_the_root_container_is_the_root_create() {
         let fake = FakeBackend::new();
-        let object =
-            created::<DebugObjects>(&fake, &operands::<DebugObjects>(Some(DprcId::ROOT), true));
+        let object = created::<DebugObjects>(
+            &fake,
+            &operands::<DebugObjects>(Some(FakeBackend::DEFAULT_ROOT), true),
+        );
         assert_eq!(row(&fake, object).0, None);
     }
 

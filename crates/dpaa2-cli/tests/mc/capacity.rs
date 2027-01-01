@@ -2,7 +2,7 @@
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
@@ -19,7 +19,7 @@ fn reference() -> FakeBackend {
             plugged: true,
             drawn: false,
         };
-        board = board.with_pool_object(DprcId::ROOT, row);
+        board = board.with_pool_object(FakeBackend::DEFAULT_ROOT, row);
     }
     board
 }

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fs, process};
 
+use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
@@ -419,7 +420,7 @@ fn run_samples() -> Vec<RunSample> {
     let held = |planned_peer| WireHeldRefusal {
         end: WireEnd {
             dpni: DpniId::new(3),
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
         },
         observed_peer: ObjectRef::new(Family::Dpni, 9),
         planned_peer,

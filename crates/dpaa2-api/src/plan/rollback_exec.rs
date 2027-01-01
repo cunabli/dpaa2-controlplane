@@ -272,7 +272,7 @@ mod tests {
     fn failed_undo_is_reported_and_unwind_continues() {
         let backend = FakeBackend::new();
         let dangling = ActuationRecord::Connected {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             dpni: DpniId::new(99),
             peer: ObjectRef::new(Family::Dpmac, 7),
         };
@@ -303,7 +303,7 @@ mod tests {
             container: None,
         };
         let wire = ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             dpsw,
             ifx: 0,
             peer: ObjectRef::new(Family::Dpmac, 7),
@@ -334,7 +334,7 @@ mod tests {
     fn switch_port_on_pre_existing_dpsw_is_unreversed() {
         let backend = FakeBackend::new();
         let wire = ActuationRecord::SwitchPortConnected {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             dpsw: ObjectRef::new(Family::Dpsw, 9),
             ifx: 0,
             peer: ObjectRef::new(Family::Dpmac, 7),

@@ -2510,6 +2510,7 @@ fn label_of(field: &[u8; 16]) -> Option<ConstructName> {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use std::collections::VecDeque;
 
     use dpaa2_hal::{Capabilities, CommandId, Family as _};
@@ -2915,7 +2916,7 @@ mod tests {
         .with_queues(1);
         let create = backend.actuate(&Primitive::Create {
             family: Family::Dpni,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
         });
@@ -2985,7 +2986,7 @@ mod tests {
         .with_exporter(seen.clone());
         let create = Primitive::Create {
             family: Family::Dpni,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpni(DpniCfg::defaults())),
         };
@@ -3039,7 +3040,7 @@ mod tests {
             &backend,
             &Primitive::Create {
                 family: Family::Dpio,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: Some(dpaa2_api::contract::RestoolCreateFlags::new(vec![
                     "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
                 ])),
@@ -3228,7 +3229,7 @@ mod tests {
             let backend = echo_portal(vec![(family.as_str(), 3)]);
             let created = backend.actuate(&Primitive::Create {
                 family,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: None,
                 shape: None,
             });
@@ -3342,7 +3343,7 @@ mod tests {
         ] {
             backend.actuate(&Primitive::Create {
                 family,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: None,
                 shape: None,
             });
@@ -3391,7 +3392,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let create = |flags: Option<&[&str]>| Primitive::Create {
             family: Family::Dpmac,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: flags.map(|f| {
                 dpaa2_api::contract::RestoolCreateFlags::new(
                     f.iter().map(|s| (*s).to_owned()).collect(),
@@ -3517,7 +3518,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let a = backend.actuate(&Primitive::Create {
             family: Family::Dpsw,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpsw(dpsw_cfg(
                 &[DpswOpt::BpPerIf, DpswOpt::LagDis],
@@ -3599,7 +3600,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let create = |cfg| Primitive::Create {
             family: Family::Dpseci,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpseci(cfg)),
         };
@@ -3648,7 +3649,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let a = backend.actuate(&Primitive::Create {
             family: Family::Dpcon,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpcon(Priorities::new(5).expect("in range"))),
         });
@@ -3670,7 +3671,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let a = backend.actuate(&Primitive::Create {
             family: Family::Dpio,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpio(DpioCfg {
                 mode: ChannelMode::NoChannel,
@@ -3699,7 +3700,7 @@ mod tests {
         let backend = echo_portal(vec![]);
         let create = |cfg| Primitive::Create {
             family: Family::Dpdmux,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpdmux(cfg)),
         };
@@ -3759,7 +3760,7 @@ mod tests {
         let backend = echo_portal(vec![]).with_queues(3);
         let create = |cfg: DpniCfg, flags| Primitive::Create {
             family: Family::Dpni,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags,
             shape: Some(CreateShape::Dpni(cfg)),
         };
@@ -3838,22 +3839,22 @@ mod tests {
                 plugged: true,
             },
             Primitive::Assign {
-                parent: DprcId::ROOT,
+                parent: FakeBackend::DEFAULT_ROOT,
                 object: dpni,
                 child,
             },
             Primitive::Unassign {
-                parent: DprcId::ROOT,
+                parent: FakeBackend::DEFAULT_ROOT,
                 object: dpni,
                 child,
             },
             Primitive::Connect {
-                ancestor: DprcId::ROOT,
+                ancestor: FakeBackend::DEFAULT_ROOT,
                 a: api_endpoint(Family::Dpsw, 0, Some(1)),
                 b: api_endpoint(Family::Dpmac, 4, None),
             },
             Primitive::Disconnect {
-                ancestor: DprcId::ROOT,
+                ancestor: FakeBackend::DEFAULT_ROOT,
                 endpoint: api_endpoint(Family::Dpni, 5, None),
             },
             Primitive::SetMac {
@@ -3924,7 +3925,7 @@ mod tests {
     fn an_oversize_label_refuses_before_any_frame() {
         let backend = echo_portal(vec![]);
         let a = backend.actuate(&Primitive::SetLabel {
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             object: ObjectRef::new(Family::Dpio, 3),
             label: ConstructName::from("sixteen-chars-xx"),
         });
@@ -3956,7 +3957,7 @@ mod tests {
             steps.push((
                 Primitive::Create {
                     family,
-                    container: DprcId::ROOT,
+                    container: FakeBackend::DEFAULT_ROOT,
                     flags: None,
                     shape: None,
                 },
@@ -3971,7 +3972,7 @@ mod tests {
         steps.extend([
             (
                 Primitive::CreateContainer {
-                    parent: DprcId::ROOT,
+                    parent: FakeBackend::DEFAULT_ROOT,
                     flags: flags(),
                 },
                 "create with restool create flags",
@@ -3979,7 +3980,7 @@ mod tests {
             (
                 Primitive::Create {
                     family: Family::Dpni,
-                    container: DprcId::ROOT,
+                    container: FakeBackend::DEFAULT_ROOT,
                     flags: flags(),
                     shape: None,
                 },
@@ -3987,7 +3988,7 @@ mod tests {
             ),
             (
                 Primitive::Connect {
-                    ancestor: DprcId::ROOT,
+                    ancestor: FakeBackend::DEFAULT_ROOT,
                     // An interface past the hal endpoint's u16.
                     a: api_endpoint(Family::Dpci, 0, Some(u32::from(u16::MAX) + 1)),
                     b: api_endpoint(Family::Dpni, 5, None),
@@ -4041,7 +4042,7 @@ mod tests {
         let mut backend = echo_portal(vec![]);
         backend.carrier.get_mut().inner.inner.canned = vec![(CreateContainer::ID, 8, &ID)];
         let created = backend.actuate(&Primitive::CreateContainer {
-            parent: DprcId::ROOT,
+            parent: FakeBackend::DEFAULT_ROOT,
             flags: None,
         });
         assert!(
@@ -4088,12 +4089,12 @@ mod tests {
         let object = ObjectRef::new(Family::Dpbp, 3);
         for step in [
             Primitive::Assign {
-                parent: DprcId::ROOT,
+                parent: FakeBackend::DEFAULT_ROOT,
                 object,
                 child: DprcId::new(2),
             },
             Primitive::Unassign {
-                parent: DprcId::ROOT,
+                parent: FakeBackend::DEFAULT_ROOT,
                 object,
                 child: DprcId::new(2),
             },
@@ -4120,7 +4121,7 @@ mod tests {
         backend.carrier.get_mut().inner.inner.refuse = Some((CreateDpbp::ID, 0x8));
         let a = backend.actuate(&Primitive::Create {
             family: Family::Dpbp,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         });

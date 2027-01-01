@@ -425,7 +425,7 @@ pub trait McControl {
 
     /// Carries `DPRC_DISCONNECT` (`docs/baseline/mc-ioctl-policy.md` row 14; mc-backend
     /// spec): disconnects `dpni` from its peer, issued at their common ancestor `ancestor`
-    /// (the root constant `CONNECT_ANCESTOR` today) so the cross-container form is
+    /// (the run's root) so the cross-container form is
     /// ancestor-explicit, never scoped to either child (cross-dprc-links design D6).
     ///
     /// # Errors

@@ -31,8 +31,8 @@ fn board() -> FakeBackend {
     let mut board = FakeBackend::new();
     for family in families() {
         board = board
-            .with_pool_object(DprcId::ROOT, row(family, 1, "lan", true))
-            .with_pool_object(DprcId::ROOT, row(family, 2, "", false));
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(family, 1, "lan", true))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(family, 2, "", false));
     }
     board.with_pool_object(DprcId::new(2), row(Family::Dpni, 5, "wan", true))
 }

@@ -80,7 +80,7 @@ fn seed_labelled(
 ) -> FakeBackend {
     (first..first + count).fold(board, |board, ordinal| {
         board.with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(family, ordinal),
                 label: RawLabel::from(label),

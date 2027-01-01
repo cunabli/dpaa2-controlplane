@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DprcId, ObjectRef};
+use dpaa2_api::core::model::ObjectRef;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::{
     DpdmuxCfg, DriftVerdict, IllegalEdge, KERNEL_CFG, KernelMethod, Method, REFUSAL_VARIANTS,
@@ -36,6 +36,7 @@ use dpaa2_api::families::dpdmux::{
 };
 use dpaa2_api::plan::connect::legal_ports;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep, ObservedDemux, plan_shared_uplink};
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 use dpaa2_verify::intent::dpdmux_itf::{
     Belief, DemuxPhase, DemuxState, DemuxView, DpdmuxWorld, Executor, ModelRefusal, RuleState,
     Scope, StepKind, parse_core_trace, parse_dpdmux_trace,
@@ -273,7 +274,7 @@ fn edge_refusal(file: &str, offered: (u32, ObjectRef)) -> MuxRefusal {
     let label = ConstructName::from("shared");
     match plan_shared_uplink(
         &label,
-        DprcId::ROOT,
+        ROOT_CONTAINER,
         &KERNEL_CFG,
         &[offered],
         true,
@@ -341,7 +342,7 @@ fn live(d: &DemuxView) -> DpdmuxCfg {
 /// Plans the shared uplink for `intent` from a read-back alone — no exit status enters.
 fn plan_from(intent: &DpdmuxCfg, observed: Option<&ObservedDemux>) -> MuxPlan {
     let label = ConstructName::from("shared");
-    plan_shared_uplink(&label, DprcId::ROOT, intent, &[], true, observed)
+    plan_shared_uplink(&label, ROOT_CONTAINER, intent, &[], true, observed)
 }
 
 /// The per-state conformance of a created demux, the belief, and the step vocabulary.
@@ -573,7 +574,7 @@ fn the_plan_judges_from_the_read_back_only() {
                     };
                     assert!(
                         steps.contains(&MuxStep::CreateDemux {
-                            container: DprcId::ROOT,
+                            container: ROOT_CONTAINER,
                             label: ConstructName::from("shared"),
                             cfg: KERNEL_CFG,
                         }),

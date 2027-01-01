@@ -44,6 +44,7 @@ use dpaa2_api::plan::connect::{
     discharge, edge_demands_severed_witness, edge_destroy_only, legal_pair, legal_ports, plan_wire,
     reification_policy,
 };
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 use dpaa2_verify::intent::link_itf::{
     ContainerBind, LinkResidue, LinkStep, LinkWorld, WirePhase, parse_link_trace,
 };
@@ -206,7 +207,7 @@ fn check_state(file: &str, i: usize, w: &LinkWorld) {
                 }
                 // The model residue carries no container; judge the mint's variant and identity
                 // on the destroyed end's dpni (the StaleNode mint is container-agnostic).
-                let we = end(n, DprcId::ROOT.into_inner());
+                let we = end(n, ROOT_CONTAINER.into_inner());
                 let witness =
                     VisibleEndpoint::observe(we, true).expect("a bus-visible end mints a witness");
                 if plugged().destroy_resident_stale(witness) != WireResidue::StaleNode(we) {

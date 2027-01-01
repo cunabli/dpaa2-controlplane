@@ -306,7 +306,9 @@ pub fn check_trace(run: RunClass, trace: &MbtTrace) -> Result<(), Violation> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::adapter::{EndpointRef, Family, MachineView, MbtStep, ModelAction};
+    use crate::board::adapter::{
+        EndpointRef, Family, MachineView, MbtStep, ModelAction, ROOT_CONTAINER,
+    };
 
     const LIFECYCLE: RunClass = RunClass {
         class: TrafficClass::ObjectLifecycleOnly,
@@ -413,10 +415,10 @@ mod tests {
     #[test]
     fn typed_steps_are_screened_like_rendered_commands() {
         use dpaa2_api::contract::RestoolCreateFlags;
-        use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
+        use dpaa2_api::core::model::{Endpoint, ObjectRef};
 
         let connect = |peer: Endpoint| Primitive::Connect {
-            ancestor: DprcId::ROOT,
+            ancestor: ROOT_CONTAINER,
             a: Endpoint::new(ObjectRef::new(Family::Dpni, 5), None),
             b: peer,
         };
@@ -430,7 +432,7 @@ mod tests {
 
         let create = Primitive::Create {
             family: Family::Dpdbg,
-            container: DprcId::ROOT,
+            container: ROOT_CONTAINER,
             flags: Some(RestoolCreateFlags::new(vec!["--uart=1".to_owned()])),
             shape: None,
         };

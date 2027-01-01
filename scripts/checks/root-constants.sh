@@ -3,8 +3,8 @@
 #
 # A run acts in the container --root names, so the library and CLI crates must
 # not assume dprc.1 (object-mutations task 3.9.1). This lists each use of
-# DprcId::ROOT, CONNECT_ANCESTOR, DprcId::new(1) and the literal "dprc.1" in the
-# non-test code of dpaa2-api, dpaa2-mc, dpaa2-hal, dpaa2-config, dpaa2-tools and
+# DprcId::ROOT, CONNECT_ANCESTOR, DprcId::new(1), a const set to DprcId(1) or
+# Self(1), and the literal "dprc.1" in the non-test code of dpaa2-api, dpaa2-mc, dpaa2-hal, dpaa2-config, dpaa2-tools and
 # dpaa2-cli. Test modules (#[cfg(test)] mod … { … }), tests/ trees and
 # comment-only lines are skipped; the test-module skip is the one label-lookups.sh
 # uses. dpaa2-verify is out of scope: it drives a board whose root is dprc.1.
@@ -16,8 +16,8 @@
 # nothing is stale and counts as a hit.
 set -eu
 
-# Report-only; 1 fails on any hit (ROOT_CONSTANTS_ENFORCE overrides it).
-enforce=${ROOT_CONSTANTS_ENFORCE:-0}
+# Fails on any hit; 0 reports only (ROOT_CONSTANTS_ENFORCE overrides it).
+enforce=${ROOT_CONSTANTS_ENFORCE:-1}
 
 here=$(cd "$(dirname "$0")" && pwd)
 allow=${ROOT_CONSTANTS_ALLOW:-$here/root-constants.allow}
@@ -79,7 +79,7 @@ while read -r f; do
       next
     }
     /^[[:space:]]*\/\// { next }
-    /DprcId::ROOT([^A-Za-z0-9_]|$)|CONNECT_ANCESTOR([^A-Za-z0-9_]|$)|DprcId::new\(1\)|"dprc\.1"/ {
+    /DprcId::ROOT([^A-Za-z0-9_]|$)|CONNECT_ANCESTOR([^A-Za-z0-9_]|$)|DprcId::new\(1\)|const [A-Z_0-9]+: (DprcId|Self) = (DprcId|Self)(::new)?\(1\)|"dprc\.1"/ {
       print F ":" NR ": " $0
     }
   ' "$f" >> "$tmp/hits"

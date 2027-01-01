@@ -359,7 +359,7 @@ mod tests {
     use std::path::Path;
 
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::core::model::{DpniId, DprcId, MacAddr, ObjectRef, ObservedDpni};
+    use dpaa2_api::core::model::{DpniId, MacAddr, ObjectRef, ObservedDpni};
     use dpaa2_api::families::dpni::RAW_ESCAPE_VARIANTS;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
@@ -388,7 +388,7 @@ mod tests {
                 cfg_observation: None,
             })
             .with_pool_object(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 ObservedPoolObject {
                     object: ObjectRef::new(FAMILY, 3),
                     label: RawLabel::from("wan0"),

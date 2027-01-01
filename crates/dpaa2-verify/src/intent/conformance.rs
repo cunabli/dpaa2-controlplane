@@ -489,7 +489,8 @@ fn kernel_bind(view: &mut MachineView, o: ObjRef) -> Result<Vec<UnknownConjunct>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dpaa2_api::core::model::{DpniId, DprcId};
+    use crate::board::adapter::ROOT_CONTAINER;
+    use dpaa2_api::core::model::DpniId;
 
     fn r(fam: Family, num: u32) -> ObjRef {
         ObjRef { fam, num }
@@ -617,7 +618,7 @@ mod tests {
     fn a_dpmac_create_is_not_creatable() {
         let record = ActuationRecord::PoolObjectCreated {
             object: ObjectRef::new(Family::Dpmac, 8),
-            container: Some(DprcId::ROOT),
+            container: Some(ROOT_CONTAINER),
         };
         let action = ModelAction::CreateObject {
             fam: Family::Dpmac,
@@ -656,7 +657,7 @@ mod tests {
 
     fn connected(n: u32) -> ActuationRecord {
         ActuationRecord::Connected {
-            ancestor: DprcId::ROOT,
+            ancestor: ROOT_CONTAINER,
             dpni: DpniId::new(n),
             peer: ObjectRef::new(Family::Dpmac, 3),
         }

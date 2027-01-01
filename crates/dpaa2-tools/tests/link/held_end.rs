@@ -2,14 +2,13 @@
 
 use dpaa2_api::contract::McControl;
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpniId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::intent::refuse::{Compiled, compile};
 use dpaa2_api::intent::{Dataplane, Intent, Isolation, Link, Tenant, TenantRef, kernel_tenant};
 use dpaa2_api::plan::Class;
-use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, ConvergeConfig};
 
@@ -42,7 +41,11 @@ fn compiled_root_link() -> Compiled {
 // The child end as population leaves it: neta's container observed, its link dpni resident.
 fn seed_child_end(mc: &FakeBackend) -> DpniId {
     let child = mc
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
         .unwrap();
     mc.create_dpni_in(child, &DpniCfg::defaults(), &link_label())
         .unwrap()
@@ -70,7 +73,7 @@ fn converge_links_refuses_a_foreign_held_b_end() {
         .create_dpni(&ConstructName::from("foreign"), &DpniCfg::defaults())
         .unwrap();
     mc.dprc_connect(
-        CONNECT_ANCESTOR,
+        FakeBackend::DEFAULT_ROOT,
         b,
         ObjectRef::new(dpaa2_api::core::family::Family::Dpni, foreign.into_inner()),
     )

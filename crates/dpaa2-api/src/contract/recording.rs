@@ -379,12 +379,15 @@ impl<B: WireControl + CaptureSource> WireControl for Recording<B> {
     }
 }
 
+// The root of the board this single-command journal is used on, by tests and the board harness.
+const BOARD_ROOT: DprcId = DprcId::new(1);
+
 /// The row a carried primitive appends: the row its [`McControl`] twin appends, or `None`
 /// where the twin journals nothing (placements, plugs, labels, locks, MAC writes,
 /// disconnects, rescans, destroys, demux edges).
 fn wire_record(step: &Primitive, applied: Applied) -> Option<ActuationRecord> {
     // The twin's root call names no container; a child placement names its own.
-    let home = |c: DprcId| (c != DprcId::ROOT).then_some(c);
+    let home = |c: DprcId| (c != BOARD_ROOT).then_some(c);
     match (step, applied) {
         (Primitive::CreateContainer { .. }, Applied::Created(o)) => {
             Some(ActuationRecord::DprcCreated {
@@ -625,7 +628,7 @@ mod tests {
         );
 
         let refused = backend.dprc_create(
-            crate::core::model::DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             crate::families::dprc::Options::DEFAULT,
             &ConstructName::from("child"),
         );
@@ -751,10 +754,13 @@ mod tests {
         );
         let child = DprcId::new(2);
         wire.actuate(&Primitive::CreateContainer {
-            parent: DprcId::ROOT,
+            parent: FakeBackend::DEFAULT_ROOT,
             flags: None,
         });
-        for (family, container) in [(Family::Dpni, child), (Family::Dpbp, DprcId::ROOT)] {
+        for (family, container) in [
+            (Family::Dpni, child),
+            (Family::Dpbp, FakeBackend::DEFAULT_ROOT),
+        ] {
             wire.actuate(&Primitive::Create {
                 family,
                 container,
@@ -786,7 +792,7 @@ mod tests {
     #[test]
     fn a_failed_primitive_leaves_no_row() {
         let create = Primitive::CreateContainer {
-            parent: DprcId::ROOT,
+            parent: FakeBackend::DEFAULT_ROOT,
             flags: None,
         };
         let journal = handle();

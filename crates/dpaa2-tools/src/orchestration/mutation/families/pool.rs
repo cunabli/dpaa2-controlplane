@@ -197,9 +197,12 @@ mod tests {
     #[test]
     fn a_create_naming_the_root_container_is_the_root_create() {
         let fake = FakeBackend::new();
-        let operands = BufferPools::operands(Some(DprcId::ROOT), label(), true);
-        assert_eq!(BufferPools::container(&operands), Some(DprcId::ROOT));
-        for object in each(&fake, Some(DprcId::ROOT)) {
+        let operands = BufferPools::operands(Some(FakeBackend::DEFAULT_ROOT), label(), true);
+        assert_eq!(
+            BufferPools::container(&operands),
+            Some(FakeBackend::DEFAULT_ROOT)
+        );
+        for object in each(&fake, Some(FakeBackend::DEFAULT_ROOT)) {
             assert_listed(&fake, None, object);
         }
     }

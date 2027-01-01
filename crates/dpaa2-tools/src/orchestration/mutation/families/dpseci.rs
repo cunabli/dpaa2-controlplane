@@ -150,7 +150,7 @@ mod tests {
         let fake = FakeBackend::new();
         let object = interface(&fake, None);
         let detail = fake
-            .observe_dpseci(DprcId::ROOT, object)
+            .observe_dpseci(FakeBackend::DEFAULT_ROOT, object)
             .expect("the detail");
         assert_eq!(detail.num_tx_queues, Some(2));
         assert_eq!(detail.num_rx_queues, Some(2));

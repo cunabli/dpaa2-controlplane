@@ -149,7 +149,7 @@ pub fn edge_destroy_only(a: Family, b: Family) -> bool {
 /// Where a kind's `dprc connect` is issued (ADR-0022 edge-kind table).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ConnectAuthority {
-    /// Connect at a common ancestor (`CONNECT_ANCESTOR`), then the kernel binds the
+    /// Connect at a common ancestor (the run's root), then the kernel binds the
     /// dpni face (dpni↔dpmac).
     AncestorConnectThenKernelBind,
     /// Connect at a common ancestor; no kernel face to bind.
@@ -256,12 +256,6 @@ pub struct WireEnd {
     /// The container the dpni resides in — root or child, no arrangement privileged.
     pub container: DprcId,
 }
-
-/// The container a dpni↔dpni `dprc connect` is issued at — the root today
-/// (cross-dprc-links design D2; ADR-0022). The fsl-mc root (`dprc.1`) is a common ancestor of
-/// every container, so every arrangement — root↔root, root↔child, child↔child — resolves
-/// here. A named constant, never an assumption left implicit at a call site.
-pub const CONNECT_ANCESTOR: DprcId = DprcId::ROOT;
 
 /// Resolves the common ancestor a dpni↔dpni connect is issued at, from the two ends'
 /// containers (cross-dprc-links design D2; ADR-0022). Returns `root`, the run's root: it is a
@@ -413,12 +407,13 @@ impl WireTransition {
     ///
     /// ```compile_fail,E0451
     /// use dpaa2_api::plan::connect::{WireDisconnected, WireEnd, WireSide, WireTransition};
-    /// use dpaa2_api::core::model::{DpniId, DprcId};
+    /// use dpaa2_api::contract::fake::FakeBackend;
+    /// use dpaa2_api::core::model::DpniId;
     /// // `WireDisconnected`'s fields are private and its only mint is `disconnect_wire_proving`,
     /// // so a forged proof naming a never-disconnected end does not construct (disconnect-before-destroy POLICY).
     /// let forged = WireDisconnected {
-    ///     a: WireEnd { dpni: DpniId::new(0), container: DprcId::ROOT },
-    ///     b: WireEnd { dpni: DpniId::new(1), container: DprcId::ROOT },
+    ///     a: WireEnd { dpni: DpniId::new(0), container: FakeBackend::DEFAULT_ROOT },
+    ///     b: WireEnd { dpni: DpniId::new(1), container: FakeBackend::DEFAULT_ROOT },
     /// };
     /// let _ = WireTransition::destroy_end(forged, WireSide::A);
     /// ```
@@ -736,7 +731,7 @@ pub enum WireRefusal {
     /// A connect issued below the common ancestor (child-issued) refused No privilege
     /// (`0x4`) because the issuing child lacks `TOPOLOGY_CHANGES_ALLOWED`, while the same
     /// connect at the root ancestor is accepted (V-DPCI-1; docs/baseline/dprc.md connect
-    /// rows). Issuing at [`CONNECT_ANCESTOR`] is the resolution that avoids this pattern.
+    /// rows). Issuing at the run's root is the resolution that avoids this pattern.
     ChildIssuedConnectUnprivileged,
 }
 
@@ -748,7 +743,7 @@ pub enum WireRefusal {
 /// re-spelling the status byte (the classification lives once, core-side). An unrelated
 /// error passes through as `None` — never swallowed, never collapsed to a backend string.
 ///
-/// No production caller BY DESIGN: root-issued connects ([`CONNECT_ANCESTOR`]) cannot hit the
+/// No production caller BY DESIGN: root-issued connects (at the run's root) cannot hit the
 /// child-privilege pattern, so this is the typed carrier of the banked V-DPCI-1 refusal, consumed
 /// by the `LINK_I4` property twin (`wire_refusal_attribution_is_total`).
 #[must_use]
@@ -824,14 +819,15 @@ impl DeferredVisibility {
 /// ```compile_fail
 /// use dpaa2_api::families::dprc::{Container, Options, ResidentId, ResidentStep};
 /// use dpaa2_api::plan::connect::WireEnd;
-/// use dpaa2_api::core::model::{DpniId, DprcId};
+/// use dpaa2_api::contract::fake::FakeBackend;
+/// use dpaa2_api::core::model::DpniId;
 /// let created = Container::declare().create(Options::DEFAULT);
 /// let populated = match created.create_resident(ResidentId::new(1)) {
 ///     ResidentStep::Placed(c) => c,
 ///     _ => unreachable!(),
 /// };
 /// let plugged = populated.plug();
-/// let end = WireEnd { dpni: DpniId::new(2), container: DprcId::ROOT };
+/// let end = WireEnd { dpni: DpniId::new(2), container: FakeBackend::DEFAULT_ROOT };
 /// let plan = plugged.create_resident_deferred(end);
 /// // The discharge field is private and no accessor yields it: reaching the RebindCycle
 /// // outside the `discharge` consent gate does not type-check (link-hardening task 2.1).
@@ -1018,6 +1014,7 @@ pub fn discharge_child(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::fake::FakeBackend;
 
     #[test]
     fn every_legal_pair_accepts_in_both_orders() {
@@ -1179,7 +1176,7 @@ mod tests {
     fn every_arrangement_connects_at_the_root_ancestor() {
         // root↔root, root↔child and child↔child all build the same ConnectWire shape, the
         // ancestor resolved to the root (cross-dprc-links design D2).
-        let root = DprcId::ROOT;
+        let root = FakeBackend::DEFAULT_ROOT;
         let child_a = DprcId::new(2);
         let child_b = DprcId::new(3);
         for (left, right) in [(root, root), (root, child_a), (child_a, child_b)] {
@@ -1188,11 +1185,10 @@ mod tests {
                 WireTransition::ConnectWire {
                     a: end(0, left),
                     b: end(1, right),
-                    ancestor: CONNECT_ANCESTOR,
+                    ancestor: FakeBackend::DEFAULT_ROOT,
                 }
             );
         }
-        assert_eq!(CONNECT_ANCESTOR, DprcId::ROOT);
     }
 
     #[test]
@@ -1202,30 +1198,33 @@ mod tests {
         // ancestor, differing only in an end's container field (cross-dprc-links design D2).
         let root_root = WireTransition::connect_wire(
             DprcId::new(1),
-            end(0, DprcId::ROOT),
-            end(1, DprcId::ROOT),
+            end(0, FakeBackend::DEFAULT_ROOT),
+            end(1, FakeBackend::DEFAULT_ROOT),
         );
         let cross = WireTransition::connect_wire(
             DprcId::new(1),
-            end(0, DprcId::ROOT),
+            end(0, FakeBackend::DEFAULT_ROOT),
             end(1, DprcId::new(2)),
         );
         assert!(matches!(
             root_root,
-            WireTransition::ConnectWire { ancestor, .. } if ancestor == DprcId::ROOT
+            WireTransition::ConnectWire { ancestor, .. } if ancestor == FakeBackend::DEFAULT_ROOT
         ));
         assert!(matches!(
             cross,
-            WireTransition::ConnectWire { ancestor, .. } if ancestor == DprcId::ROOT
+            WireTransition::ConnectWire { ancestor, .. } if ancestor == FakeBackend::DEFAULT_ROOT
         ));
     }
 
     #[test]
     fn disconnect_carries_the_ends() {
         assert_eq!(
-            WireTransition::disconnect_wire(end(0, DprcId::ROOT), end(1, DprcId::new(2))),
+            WireTransition::disconnect_wire(
+                end(0, FakeBackend::DEFAULT_ROOT),
+                end(1, DprcId::new(2))
+            ),
             WireTransition::DisconnectWire {
-                a: end(0, DprcId::ROOT),
+                a: end(0, FakeBackend::DEFAULT_ROOT),
                 b: end(1, DprcId::new(2)),
             }
         );
@@ -1236,7 +1235,7 @@ mod tests {
 
     #[test]
     fn disconnect_proving_mints_a_proof_naming_both_ends() {
-        let a = end(0, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
         let b = end(1, DprcId::new(2));
         let (step, proof) = WireTransition::disconnect_wire_proving(a, b);
         // The plain disconnect is the same step with the witness dropped.
@@ -1248,7 +1247,7 @@ mod tests {
 
     #[test]
     fn destroy_with_proof_builds_and_names_the_freed_end() {
-        let a = end(0, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
         let b = end(1, DprcId::new(2));
         let (_step, proof) = WireTransition::disconnect_wire_proving(a, b);
         let destroy = WireTransition::destroy_end(proof, WireSide::B);
@@ -1261,7 +1260,7 @@ mod tests {
     #[test]
     fn reconnect_with_proof_builds_a_connect_for_the_freed_end() {
         // DPRC-I5: reconnect rewires the freed end through the fresh-connect builder (cross-dprc-links design D7).
-        let a = end(0, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
         let b = end(1, DprcId::new(2));
         let peer = end(5, DprcId::new(3));
         let (_step, proof) = WireTransition::disconnect_wire_proving(a, b);
@@ -1272,23 +1271,27 @@ mod tests {
         );
         assert!(matches!(
             reconnect,
-            WireTransition::ConnectWire { ancestor, .. } if ancestor == CONNECT_ANCESTOR
+            WireTransition::ConnectWire { ancestor, .. } if ancestor == FakeBackend::DEFAULT_ROOT
         ));
     }
 
     #[test]
     fn connect_ancestor_is_the_root_for_any_pair() {
         assert_eq!(
-            connect_ancestor(DprcId::new(1), DprcId::ROOT, DprcId::ROOT),
-            DprcId::ROOT
+            connect_ancestor(
+                DprcId::new(1),
+                FakeBackend::DEFAULT_ROOT,
+                FakeBackend::DEFAULT_ROOT
+            ),
+            FakeBackend::DEFAULT_ROOT
         );
         assert_eq!(
             connect_ancestor(DprcId::new(1), DprcId::new(2), DprcId::new(3)),
-            DprcId::ROOT
+            FakeBackend::DEFAULT_ROOT
         );
         assert_eq!(
-            connect_ancestor(DprcId::new(1), DprcId::ROOT, DprcId::new(9)),
-            CONNECT_ANCESTOR
+            connect_ancestor(DprcId::new(1), FakeBackend::DEFAULT_ROOT, DprcId::new(9)),
+            FakeBackend::DEFAULT_ROOT
         );
     }
 
@@ -1378,8 +1381,8 @@ mod tests {
     #[test]
     fn plan_wire_fresh_connect_when_unconnected_and_both_resolved() {
         // Both ends resolved, end a unconnected: a fresh connect at the ancestor (cross-dprc-links design D2).
-        let a = end(0, DprcId::ROOT);
-        let b = end(1, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
+        let b = end(1, FakeBackend::DEFAULT_ROOT);
         assert_eq!(
             plan_wire(
                 DprcId::new(1),
@@ -1395,7 +1398,7 @@ mod tests {
     #[test]
     fn plan_wire_already_connected_to_the_planned_peer_plans_nothing() {
         // Idempotence: end a already wired to the planned peer, so the re-run issues nothing.
-        let a = end(0, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
         let b = end(1, DprcId::new(2));
         assert_eq!(
             plan_wire(
@@ -1412,8 +1415,8 @@ mod tests {
     #[test]
     fn plan_wire_held_by_a_different_peer_is_refused() {
         // DPRC-I5: end a is wired to a different peer than planned, so the pass refuses — never a silent rewire.
-        let a = end(0, DprcId::ROOT);
-        let b = end(1, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
+        let b = end(1, FakeBackend::DEFAULT_ROOT);
         assert_eq!(
             plan_wire(
                 DprcId::new(1),
@@ -1433,8 +1436,8 @@ mod tests {
     #[test]
     fn plan_wire_foreign_held_b_names_end_b() {
         // DPRC-I5 on the b side: a free, b foreign-held → refuse naming end b (cross-dprc-links design D7).
-        let a = end(0, DprcId::ROOT);
-        let b = end(1, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
+        let b = end(1, FakeBackend::DEFAULT_ROOT);
         assert_eq!(
             plan_wire(
                 DprcId::new(1),
@@ -1454,8 +1457,8 @@ mod tests {
     #[test]
     fn plan_wire_asymmetric_b_already_names_a_plans_nothing() {
         // Mid-transition asymmetry (a free, b already names a): level-triggered, this pass plans nothing.
-        let a = end(0, DprcId::ROOT);
-        let b = end(1, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
+        let b = end(1, FakeBackend::DEFAULT_ROOT);
         assert_eq!(
             plan_wire(
                 DprcId::new(1),
@@ -1471,7 +1474,7 @@ mod tests {
     #[test]
     fn plan_wire_pending_end_plans_nothing() {
         // A pending end plans nothing this pass; the level-triggered re-run resolves it.
-        let a = end(0, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
         assert_eq!(
             plan_wire(
                 DprcId::new(1),
@@ -1511,8 +1514,8 @@ mod tests {
             link_edge_plan(
                 DprcId::new(1),
                 &label,
-                (DprcId::ROOT, &cfg, a),
-                (DprcId::ROOT, &cfg, b),
+                (FakeBackend::DEFAULT_ROOT, &cfg, a),
+                (FakeBackend::DEFAULT_ROOT, &cfg, b),
             )
         };
         let create = || LinkSlot::CreateRoot {
@@ -1529,15 +1532,15 @@ mod tests {
         assert_eq!(
             census(Some(dpni(4)), None),
             LinkEdgePlan::Wire {
-                a: have(4, DprcId::ROOT),
+                a: have(4, FakeBackend::DEFAULT_ROOT),
                 b: create()
             }
         );
         assert_eq!(
             census(Some(dpni(4)), Some(dpni(7))),
             LinkEdgePlan::Wire {
-                a: have(4, DprcId::ROOT),
-                b: have(7, DprcId::ROOT)
+                a: have(4, FakeBackend::DEFAULT_ROOT),
+                b: have(7, FakeBackend::DEFAULT_ROOT)
             }
         );
     }
@@ -1569,7 +1572,7 @@ mod tests {
                 DprcId::new(1),
                 &label,
                 (child, &cfg, Some(dpni(5))),
-                (DprcId::ROOT, &cfg, None)
+                (FakeBackend::DEFAULT_ROOT, &cfg, None)
             ),
             LinkEdgePlan::Wire {
                 a: have(5, child),
@@ -1584,7 +1587,7 @@ mod tests {
             link_edge_plan(
                 DprcId::new(1),
                 &label,
-                (DprcId::ROOT, &cfg, Some(dpni(4))),
+                (FakeBackend::DEFAULT_ROOT, &cfg, Some(dpni(4))),
                 (child, &cfg, None)
             ),
             LinkEdgePlan::Skip
@@ -1594,8 +1597,8 @@ mod tests {
     #[test]
     fn wire_plan_class_and_lift_per_variant() {
         // Only a fresh connect is Disruptive; a held refusal changes nothing (ADR-0015 decision 12; DPRC-I5).
-        let a = end(0, DprcId::ROOT);
-        let b = end(1, DprcId::ROOT);
+        let a = end(0, FakeBackend::DEFAULT_ROOT);
+        let b = end(1, FakeBackend::DEFAULT_ROOT);
         let held = WireHeldRefusal {
             end: a,
             observed_peer: peer_ref(9),
@@ -1629,7 +1632,7 @@ mod tests {
     #[test]
     fn consent_covering_disruptive_yields_the_rebind_cycle() {
         // Granted == an allow covering Disruptive via Class's derived Ord (cross-dprc-links design D5).
-        let there = end(2, DprcId::ROOT);
+        let there = end(2, FakeBackend::DEFAULT_ROOT);
         let cycle = discharge(PostBindCreate::new(there), Class::Disruptive)
             .expect("a Disruptive allow discharges");
         assert_eq!(cycle.class(), Class::Disruptive);

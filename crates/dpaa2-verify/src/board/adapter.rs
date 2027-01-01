@@ -1912,7 +1912,7 @@ mod tests {
             actuation(&create, &pre, &names, &overrides).unwrap(),
             Actuation::Wire(Primitive::Create {
                 family: Family::Dpio,
-                container: DprcId::ROOT,
+                container: ROOT_CONTAINER,
                 flags: Some(RestoolCreateFlags::new(flags)),
                 shape: None,
             })
@@ -1921,7 +1921,7 @@ mod tests {
             actuation(&create, &pre, &names, &CreateArgs::default()).unwrap(),
             Actuation::Wire(Primitive::Create {
                 family: Family::Dpio,
-                container: DprcId::ROOT,
+                container: ROOT_CONTAINER,
                 flags: None,
                 shape: None,
             })
@@ -1968,7 +1968,7 @@ mod tests {
                 actuation(&create, &pre, &names, &shaped).unwrap(),
                 Actuation::Wire(Primitive::Create {
                     family: fam,
-                    container: DprcId::ROOT,
+                    container: ROOT_CONTAINER,
                     flags: None,
                     shape: Some(shape),
                 }),
@@ -2029,7 +2029,7 @@ mod tests {
             actuation(&create, &pre, &names, &CreateArgs::default()).unwrap(),
             Actuation::Wire(Primitive::Create {
                 family: Family::Dpni,
-                container: DprcId::ROOT,
+                container: ROOT_CONTAINER,
                 flags: None,
                 shape: None,
             })

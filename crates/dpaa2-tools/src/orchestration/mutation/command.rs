@@ -774,7 +774,7 @@ mod tests {
 
     #[test]
     fn a_listed_pool_object_destroyed_on_the_fake_is_done() {
-        let fake = FakeBackend::new().with_pool_object(DprcId::ROOT, pool_object(3));
+        let fake = FakeBackend::new().with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(3));
         let object = ObjectRef::new(Family::Dpbp, 3);
         let acting = Acting::new(&fake);
         let verdict = Observed::read(Listing::new(&fake, None, object))
@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn destroying_an_unlisted_object_on_the_fake_is_absent() {
-        let fake = FakeBackend::new().with_pool_object(DprcId::ROOT, pool_object(3));
+        let fake = FakeBackend::new().with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(3));
         let object = ObjectRef::new(Family::Dpbp, 4);
         let acting = Acting::new(&fake);
         let listed = fake.observe_objects(None).expect("listing");
@@ -809,13 +809,14 @@ mod tests {
 
     #[test]
     fn a_refused_unplug_on_the_fake_is_refused_unchanged_and_names_its_act() {
-        let fake = FakeBackend::new().with_in_use_pool_object(DprcId::ROOT, pool_object(3));
+        let fake =
+            FakeBackend::new().with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(3));
         let object = ObjectRef::new(Family::Dpbp, 3);
         let acting = Acting::new(&fake);
         let verdict = Observed::read(Listing::new(&fake, None, object))
             .expect("the listing is read")
             .issue(Expectation::ShowsEither, || {
-                acting.dprc_assign(DprcId::ROOT, object, None, Some(false))?;
+                acting.dprc_assign(FakeBackend::DEFAULT_ROOT, object, None, Some(false))?;
                 Ok(None)
             });
         let Verdict::RefusedUnchanged { error, after } = verdict else {
@@ -829,10 +830,10 @@ mod tests {
     fn holding_finds_the_root_first_then_each_child() {
         let fake = FakeBackend::new();
         let child = fake
-            .dprc_create(DprcId::ROOT, Options::DEFAULT, &"neta".into())
+            .dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &"neta".into())
             .expect("the child is created");
         let fake = fake
-            .with_pool_object(DprcId::ROOT, pool_object(3))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(3))
             .with_pool_object(child, pool_object(4));
         let holder = |ordinal| {
             holding(&fake, ObjectRef::new(Family::Dpbp, ordinal))
@@ -847,8 +848,8 @@ mod tests {
     #[test]
     fn a_container_listing_reads_one_family_in_listing_order() {
         let fake = FakeBackend::new()
-            .with_pool_object(DprcId::ROOT, pool_object(5))
-            .with_pool_object(DprcId::ROOT, pool_object(2));
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(5))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, pool_object(2));
         let listing = ContainerListing::new(&fake, None, Family::Dpbp);
         let listed = vec![
             ObjectRef::new(Family::Dpbp, 5),

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr, ObjectRef, ObservedDpni};
+use dpaa2_api::core::model::{DpmacId, DpniId, MacAddr, ObjectRef, ObservedDpni};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
 use super::{REFERENCE, document, intent_file, reference, table};
@@ -62,7 +62,7 @@ fn a_declared_extra_is_the_last_input() {
 fn strangers() -> FakeBackend {
     (300..302).fold(reference(), |board, ordinal| {
         board.with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpbp, ordinal),
                 label: RawLabel::from("stranger"),

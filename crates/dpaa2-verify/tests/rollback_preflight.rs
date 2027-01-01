@@ -35,6 +35,7 @@ use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::Admission;
 use dpaa2_tools::{Gate, GateRefusal};
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 
 const CPUS: u32 = 16;
 
@@ -151,7 +152,7 @@ fn the_operator_staged_board_admits_the_intent() {
         if d > 0 && family != Family::Dpio {
             for _ in 0..=d {
                 staged = staged.with_pool_object(
-                    DprcId::ROOT,
+                    ROOT_CONTAINER,
                     ObservedPoolObject {
                         object: ObjectRef::new(family, ordinal),
                         label: RawLabel::from(""),
@@ -282,7 +283,7 @@ fn an_aged_board_sums_the_child_remainder_against_the_live_global_free() {
     // 60 foreign standing dpbp in root (drawn, not free) and one managed dpbp in the child.
     for ordinal in 0..60 {
         mc = mc.with_pool_object(
-            DprcId::ROOT,
+            ROOT_CONTAINER,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpbp, ordinal),
                 label: RawLabel::from("foreign"),
@@ -390,7 +391,7 @@ fn an_aged_rev9_board_refuses_the_child_draw_on_the_drained_bp_row() {
     for ordinal in 0..61 {
         let kernel = ordinal >= 59;
         mc = mc.with_pool_object(
-            DprcId::ROOT,
+            ROOT_CONTAINER,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpbp, ordinal),
                 label: RawLabel::from(if kernel { "kernel" } else { "" }),
@@ -426,7 +427,7 @@ fn rev10_board(show: &str, pools: &str) -> FakeBackend {
             Family::Dpbp | Family::Dpcon | Family::Dpmcp | Family::Dpio
         ) {
             mc = mc.with_pool_object(
-                DprcId::ROOT,
+                ROOT_CONTAINER,
                 ObservedPoolObject {
                     object: ObjectRef::new(row.family, row.num),
                     label: RawLabel::from(row.label.as_str()),
@@ -556,7 +557,7 @@ fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
         }
         let at = match o.container() {
             Container::Child(_) => child,
-            Container::Root => DprcId::ROOT,
+            Container::Root => ROOT_CONTAINER,
         };
         mc = mc.with_pool_object(
             at,

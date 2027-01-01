@@ -9,10 +9,11 @@ use std::rc::Rc;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 use dpaa2_verify::intent::orchestration::{
     OrchAction, RefusalReason, UnknownConjunct as U, check, lift,
 };
@@ -93,7 +94,7 @@ fn a_seeded_dpseci_create_refuses_as_unimplemented() {
     journal.append(
         ActuationRecord::DpseciCreated {
             object: ObjectRef::new(Family::Dpseci, 0),
-            container: Some(DprcId::ROOT),
+            container: Some(ROOT_CONTAINER),
         },
         Vec::new(),
     );

@@ -30,6 +30,7 @@ use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, FdbBudget, GlobalBudget, PoolBudget, PoolHeadroom};
 use dpaa2_api::plan::rollback::{ActuationRecord, FailurePolicy, Residue, RunJournal};
 use dpaa2_api::plan::rollback_exec::{FailureDisposition, apply_failure_policy};
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 
 fn dpio_cfg() -> DpioCfg {
     DpioCfg {
@@ -115,7 +116,7 @@ fn run_overcommit() -> Overcommit {
 
     // The overcommit: the next create refuses, and a failed verb leaves no journal row.
     let refused = backend.dprc_create(
-        DprcId::ROOT,
+        ROOT_CONTAINER,
         Options::DEFAULT,
         &ConstructName::from("child"),
     );
@@ -259,7 +260,7 @@ fn rollback_leaves_orphaned_container_unreversed_and_continues_past_it() {
     let dpni = backend.create_dpni(&lbl, &DpniCfg::defaults()).unwrap();
     let created_child = backend
         .dprc_create(
-            DprcId::ROOT,
+            ROOT_CONTAINER,
             Options::DEFAULT,
             &ConstructName::from("child"),
         )

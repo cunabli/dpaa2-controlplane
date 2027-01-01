@@ -56,7 +56,7 @@ fn child(label: &str, options: Options, residents: &[(Family, u32, bool)]) -> Ob
 /// A root with neighbouring pool objects, a populated child with one unplugged resident and an
 /// empty child that has no option set.
 fn board() -> FakeBackend {
-    let root = DprcId::ROOT;
+    let root = FakeBackend::DEFAULT_ROOT;
     let mut board = FakeBackend::new();
     for id in 0..4 {
         board = board.with_pool_object(root, row(Family::Dpbp, id, true));

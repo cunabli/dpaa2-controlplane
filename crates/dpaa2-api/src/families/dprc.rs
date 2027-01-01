@@ -1109,14 +1109,15 @@ impl Container<Plugged> {
     /// ```compile_fail
     /// use dpaa2_api::families::dprc::{Container, Options, ResidentId, ResidentStep};
     /// use dpaa2_api::plan::connect::WireEnd;
-    /// use dpaa2_api::core::model::{DpniId, DprcId};
+    /// use dpaa2_api::contract::fake::FakeBackend;
+    /// use dpaa2_api::core::model::DpniId;
     /// let created = Container::declare().create(Options::DEFAULT);
     /// let populated = match created.create_resident(ResidentId::new(1)) {
     ///     ResidentStep::Placed(c) => c,
     ///     _ => unreachable!(),
     /// };
     /// let plugged = populated.plug();
-    /// let we = WireEnd { dpni: DpniId::new(3), container: DprcId::ROOT };
+    /// let we = WireEnd { dpni: DpniId::new(3), container: FakeBackend::DEFAULT_ROOT };
     /// // The stale-node mint demands a VisibleEndpoint witness; a bare WireEnd does not type-check.
     /// let _ = plugged.destroy_resident_stale(we);
     /// ```
@@ -1223,6 +1224,7 @@ mod tests {
     //! doctest on [`Container::plug`] rather than a runtime test.
 
     use super::*;
+    use crate::contract::fake::FakeBackend;
 
     // ---- parity: each model sum's Rust copy is complete, both directions ----
 
@@ -1657,13 +1659,13 @@ mod tests {
     fn fresh_order_populate_connect_then_bind() {
         // Connect lives on the unplugged Populated face, before plug (cross-dprc-links design D4).
         let populated = placed(created(), 1, ResidentKind::CreatedIn);
-        let a = wire_end(0, DprcId::ROOT);
-        let b = wire_end(1, DprcId::ROOT);
+        let a = wire_end(0, FakeBackend::DEFAULT_ROOT);
+        let b = wire_end(1, FakeBackend::DEFAULT_ROOT);
         let wire = populated.connect_wire(DprcId::new(1), a, b);
         assert_eq!(wire, WireTransition::connect_wire(DprcId::new(1), a, b));
         assert!(matches!(
             wire,
-            WireTransition::ConnectWire { ancestor, .. } if ancestor == DprcId::ROOT
+            WireTransition::ConnectWire { ancestor, .. } if ancestor == FakeBackend::DEFAULT_ROOT
         ));
         let plugged = populated.plug();
         assert_eq!(plugged.phase(), ContainerState::Plugged(VfioBind::Unbound));
@@ -1673,7 +1675,7 @@ mod tests {
     fn post_bind_connect_of_visible_ends_yields_the_wire_shape() {
         // Post-bind connect/disconnect is legal only for scan-visible ends (cross-dprc-links design D4).
         let plugged = placed(created(), 1, ResidentKind::CreatedIn).plug();
-        let a_end = wire_end(0, DprcId::ROOT);
+        let a_end = wire_end(0, FakeBackend::DEFAULT_ROOT);
         let b_end = wire_end(1, DprcId::new(2));
         let a = VisibleEndpoint::observe(a_end, true).expect("a visible end mints a witness");
         let b = VisibleEndpoint::observe(b_end, true).expect("a visible end mints a witness");
@@ -1690,7 +1692,7 @@ mod tests {
     #[test]
     fn a_kernel_invisible_end_mints_no_visibility_witness() {
         // A kernel-invisible end mints no witness, so it cannot be named post-bind (cross-dprc-links task 3.4).
-        let end = wire_end(2, DprcId::ROOT);
+        let end = wire_end(2, FakeBackend::DEFAULT_ROOT);
         assert_eq!(VisibleEndpoint::observe(end, false), None);
         assert!(VisibleEndpoint::observe(end, true).is_some());
     }
@@ -1703,7 +1705,7 @@ mod tests {
         use crate::plan::connect::discharge;
         // The sole mint bundles the eager obligation and its Disruptive discharge (cross-dprc-links design D5).
         let plugged = placed(created(), 1, ResidentKind::CreatedIn).plug();
-        let end = wire_end(2, DprcId::ROOT);
+        let end = wire_end(2, FakeBackend::DEFAULT_ROOT);
         let create = plugged.create_resident_deferred(end);
         // The discharge leaves the bundle only through the consented gate (link-hardening task 2.1).
         let cycle = discharge(create, Class::Disruptive).expect("a Disruptive allow discharges");
@@ -1716,7 +1718,7 @@ mod tests {
     fn post_bind_destroy_leaves_a_stale_node_that_displays_and_carries_no_discharge() {
         // The lazy mirror: a StaleNode residue that renders and demands no discharge (cross-dprc-links design D5).
         let plugged = placed(created(), 1, ResidentKind::CreatedIn).plug();
-        let end = wire_end(3, DprcId::ROOT);
+        let end = wire_end(3, FakeBackend::DEFAULT_ROOT);
         let witness = VisibleEndpoint::observe(end, true).expect("a visible end mints a witness");
         let residue = plugged.destroy_resident_stale(witness);
         assert_eq!(residue, WireResidue::StaleNode(end));

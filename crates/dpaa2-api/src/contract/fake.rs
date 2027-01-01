@@ -2482,7 +2482,11 @@ mod tests {
             )
             .expect("create child dpni");
         let peer = ObjectRef::new(Family::Dpmac, 7);
-        assert!(backend.dprc_connect(DprcId::ROOT, dpni, peer).is_err());
+        assert!(
+            backend
+                .dprc_connect(FakeBackend::DEFAULT_ROOT, dpni, peer)
+                .is_err()
+        );
         assert_eq!(backend.dprc_get_connection(dpni).expect("read"), Some(peer));
     }
 
@@ -2553,18 +2557,18 @@ mod tests {
         let b_ref = ObjectRef::new(Family::Dpni, b.into_inner());
 
         backend
-            .dprc_connect(DprcId::ROOT, a, b_ref)
+            .dprc_connect(FakeBackend::DEFAULT_ROOT, a, b_ref)
             .expect("connect");
         assert_eq!(backend.dprc_get_connection(a).expect("read"), Some(b_ref));
         assert_eq!(backend.dprc_get_connection(b).expect("read"), Some(a_ref));
         backend
-            .dprc_disconnect(DprcId::ROOT, a)
+            .dprc_disconnect(FakeBackend::DEFAULT_ROOT, a)
             .expect("disconnect");
         assert_eq!(backend.dprc_get_connection(a).expect("read"), None);
         assert_eq!(backend.dprc_get_connection(b).expect("read"), None);
 
         backend
-            .dprc_connect(DprcId::ROOT, a, b_ref)
+            .dprc_connect(FakeBackend::DEFAULT_ROOT, a, b_ref)
             .expect("reconnect");
         backend.destroy(b).expect("destroy b");
         assert_eq!(backend.dprc_get_connection(a).expect("read"), None);
@@ -2643,10 +2647,10 @@ mod tests {
             drawn: false,
         };
         let backend = FakeBackend::new()
-            .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 1))
-            .with_pool_object(DprcId::ROOT, row(Family::Dprc, 2))
-            .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 0))
-            .with_pool_object(DprcId::ROOT, row(Family::Dpni, 3))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpbp, 1))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dprc, 2))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpbp, 0))
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpni, 3))
             .with_pool_object(DprcId::new(2), row(Family::Dpio, 4));
         for container in [None, Some(DprcId::new(2))] {
             let per_family: Vec<ObservedPoolObject> = crate::core::family::ALL_FAMILIES
@@ -2712,10 +2716,10 @@ mod tests {
     #[test]
     fn wire_destroy_unlists_the_object_and_refuses_a_second_time() {
         let backend = FakeBackend::new();
-        let object = create(&backend, Family::Dpci, DprcId::ROOT);
+        let object = create(&backend, Family::Dpci, FakeBackend::DEFAULT_ROOT);
         let destroy = || take(&backend, &Primitive::Destroy { object });
         assert!(matches!(destroy(), Ok(Applied::Done)));
-        assert_eq!(row(&backend, DprcId::ROOT, object), None);
+        assert_eq!(row(&backend, FakeBackend::DEFAULT_ROOT, object), None);
         assert!(matches!(destroy(), Err(Error::Backend(_))));
     }
 
@@ -2724,14 +2728,14 @@ mod tests {
         let backend = FakeBackend::new();
         let both = Primitive::Create {
             family: Family::Dpdbg,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: Some(crate::contract::RestoolCreateFlags::new(Vec::new())),
             shape: Some(CreateShape::Dpdbg),
         };
         assert!(matches!(take(&backend, &both), Err(Error::Config(_))));
         let foreign = Primitive::Create {
             family: Family::Dpci,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dprtc),
         };
@@ -2745,7 +2749,7 @@ mod tests {
         let priorities = crate::families::dpci::Priorities::new(1).expect("in range");
         let step = Primitive::Create {
             family: Family::Dpci,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: Some(CreateShape::Dpci(priorities)),
         };
@@ -2772,7 +2776,7 @@ mod tests {
     fn a_second_wire_created_clock_or_debug_object_is_refused_no_space() {
         for family in [Family::Dprtc, Family::Dpdbg] {
             let backend = FakeBackend::new();
-            create(&backend, family, DprcId::ROOT);
+            create(&backend, family, FakeBackend::DEFAULT_ROOT);
             let again = Primitive::Create {
                 family,
                 container: DprcId::new(2),
@@ -2791,7 +2795,7 @@ mod tests {
         let backend = FakeBackend::new().with_wire_create_refusal();
         let step = Primitive::Create {
             family: Family::Dpci,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         };
@@ -2851,13 +2855,13 @@ mod tests {
     #[test]
     fn wire_disconnect_of_a_switch_interface_drops_the_whole_edge() {
         let backend = FakeBackend::new();
-        let dpsw = create(&backend, Family::Dpsw, DprcId::ROOT);
-        let dpni = create(&backend, Family::Dpni, DprcId::ROOT);
+        let dpsw = create(&backend, Family::Dpsw, FakeBackend::DEFAULT_ROOT);
+        let dpni = create(&backend, Family::Dpni, FakeBackend::DEFAULT_ROOT);
         let switch_port = Endpoint::new(dpsw, Some(1));
         take(
             &backend,
             &Primitive::Connect {
-                ancestor: DprcId::ROOT,
+                ancestor: FakeBackend::DEFAULT_ROOT,
                 a: switch_port,
                 b: Endpoint::new(dpni, None),
             },
@@ -2871,7 +2875,7 @@ mod tests {
         take(
             &backend,
             &Primitive::Disconnect {
-                ancestor: DprcId::ROOT,
+                ancestor: FakeBackend::DEFAULT_ROOT,
                 endpoint: switch_port,
             },
         )
@@ -2900,21 +2904,21 @@ mod tests {
         let peer = Endpoint::new(ObjectRef::new(Family::Dpmac, 7), None);
         let face = |backend: &FakeBackend| {
             backend
-                .observe_dpsw(DprcId::ROOT, dpsw)
+                .observe_dpsw(FakeBackend::DEFAULT_ROOT, dpsw)
                 .expect("detail")
                 .ifaces[&1]
                 .face
                 .clone()
         };
         let connect = Primitive::Connect {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             a: switch_port,
             b: peer,
         };
         take(&backend, &connect).expect("connect");
         assert_eq!(face(&backend), DpswIfFace::Connected(peer.object()));
         let disconnect = Primitive::Disconnect {
-            ancestor: DprcId::ROOT,
+            ancestor: FakeBackend::DEFAULT_ROOT,
             endpoint: switch_port,
         };
         take(&backend, &disconnect).expect("disconnect");
@@ -2926,16 +2930,16 @@ mod tests {
     fn assign_to_a_child_moves_the_row_and_unassign_brings_it_back() {
         let backend = FakeBackend::new();
         let child = child(&backend);
-        let object = create(&backend, Family::Dpbp, DprcId::ROOT);
+        let object = create(&backend, Family::Dpbp, FakeBackend::DEFAULT_ROOT);
         backend
-            .dprc_assign(DprcId::ROOT, object, Some(child), None)
+            .dprc_assign(FakeBackend::DEFAULT_ROOT, object, Some(child), None)
             .expect("assign");
         assert!(row(&backend, child, object).is_some());
-        assert_eq!(row(&backend, DprcId::ROOT, object), None);
+        assert_eq!(row(&backend, FakeBackend::DEFAULT_ROOT, object), None);
         backend
-            .dprc_unassign(DprcId::ROOT, child, object)
+            .dprc_unassign(FakeBackend::DEFAULT_ROOT, child, object)
             .expect("unassign");
-        assert!(row(&backend, DprcId::ROOT, object).is_some());
+        assert!(row(&backend, FakeBackend::DEFAULT_ROOT, object).is_some());
         assert_eq!(row(&backend, child, object), None);
     }
 
@@ -2943,9 +2947,9 @@ mod tests {
     fn assign_with_a_child_and_a_plug_moves_and_plugs_the_row() {
         let backend = FakeBackend::new();
         let child = child(&backend);
-        let object = create(&backend, Family::Dpbp, DprcId::ROOT);
+        let object = create(&backend, Family::Dpbp, FakeBackend::DEFAULT_ROOT);
         backend
-            .dprc_assign(DprcId::ROOT, object, Some(child), Some(true))
+            .dprc_assign(FakeBackend::DEFAULT_ROOT, object, Some(child), Some(true))
             .expect("assign");
         assert!(row(&backend, child, object).expect("moved").plugged);
     }
@@ -2954,11 +2958,11 @@ mod tests {
     fn wire_assign_moves_the_row() {
         let backend = FakeBackend::new();
         let child = child(&backend);
-        let object = create(&backend, Family::Dpci, DprcId::ROOT);
+        let object = create(&backend, Family::Dpci, FakeBackend::DEFAULT_ROOT);
         take(
             &backend,
             &Primitive::Assign {
-                parent: DprcId::ROOT,
+                parent: FakeBackend::DEFAULT_ROOT,
                 object,
                 child,
             },
@@ -2971,7 +2975,7 @@ mod tests {
     fn wire_create_container_surfaces_the_scripted_refusal() {
         let backend = FakeBackend::new().with_dprc_create_refusal(Error::McStatus { status: 0x8 });
         let step = Primitive::CreateContainer {
-            parent: DprcId::ROOT,
+            parent: FakeBackend::DEFAULT_ROOT,
             flags: None,
         };
         assert!(matches!(
@@ -2991,7 +2995,7 @@ mod tests {
 
     fn listed_label(backend: &FakeBackend, dpni: DpniId) -> String {
         let object = ObjectRef::new(Family::Dpni, dpni.into_inner());
-        row(backend, DprcId::ROOT, object)
+        row(backend, FakeBackend::DEFAULT_ROOT, object)
             .expect("the root lists the interface")
             .label
             .as_str()
@@ -3079,7 +3083,7 @@ mod tests {
     fn child(backend: &FakeBackend) -> DprcId {
         backend
             .dprc_create(
-                DprcId::ROOT,
+                FakeBackend::DEFAULT_ROOT,
                 crate::families::dprc::Options::DEFAULT,
                 &ConstructName::from("a"),
             )
@@ -3094,10 +3098,10 @@ mod tests {
             .dpbp_create(None, &ConstructName::from("p"))
             .expect("dpbp");
         backend
-            .dprc_assign(DprcId::ROOT, object, Some(child), Some(false))
+            .dprc_assign(FakeBackend::DEFAULT_ROOT, object, Some(child), Some(false))
             .expect("assign");
         assert!(
-            row(&backend, DprcId::ROOT, object)
+            row(&backend, FakeBackend::DEFAULT_ROOT, object)
                 .expect("still in the root")
                 .plugged
         );
@@ -3111,7 +3115,7 @@ mod tests {
             .dpbp_create(Some(child), &ConstructName::from("p"))
             .expect("dpbp");
         backend
-            .dprc_unassign(DprcId::ROOT, child, object)
+            .dprc_unassign(FakeBackend::DEFAULT_ROOT, child, object)
             .expect("unassign");
         assert!(row(&backend, child, object).is_some());
     }
@@ -3223,7 +3227,11 @@ mod tests {
         let backend = FakeBackend::new().with_connect_that_does_not_take();
         let dpni = child_interface(&backend);
         backend
-            .dprc_connect(DprcId::ROOT, dpni, ObjectRef::new(Family::Dpmac, 7))
+            .dprc_connect(
+                FakeBackend::DEFAULT_ROOT,
+                dpni,
+                ObjectRef::new(Family::Dpmac, 7),
+            )
             .expect("connect");
         assert_eq!(backend.dprc_get_connection(dpni).expect("read"), None);
     }
@@ -3234,10 +3242,10 @@ mod tests {
         let dpni = child_interface(&backend);
         let peer = ObjectRef::new(Family::Dpmac, 7);
         backend
-            .dprc_connect(DprcId::ROOT, dpni, peer)
+            .dprc_connect(FakeBackend::DEFAULT_ROOT, dpni, peer)
             .expect("connect");
         backend
-            .dprc_disconnect(DprcId::ROOT, dpni)
+            .dprc_disconnect(FakeBackend::DEFAULT_ROOT, dpni)
             .expect("disconnect");
         assert_eq!(backend.dprc_get_connection(dpni).expect("read"), Some(peer));
     }

@@ -369,6 +369,7 @@ impl<R: Runner> WireControl for RestoolMc<R> {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use std::cell::RefCell;
 
     use dpaa2_api::contract::{McControl, RestoolCreateFlags, RestoolInvocation};
@@ -435,7 +436,7 @@ mod tests {
 
     /// One of every primitive shape, the gap families included.
     fn every_primitive() -> Vec<Primitive> {
-        let root = DprcId::ROOT;
+        let root = FakeBackend::DEFAULT_ROOT;
         let mut steps = vec![
             Primitive::CreateContainer {
                 parent: root,
@@ -550,7 +551,7 @@ mod tests {
         assert_eq!(
             run(Primitive::Create {
                 family: Family::Dpdbg,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: None,
                 shape: None,
             }),
@@ -565,7 +566,7 @@ mod tests {
         assert_eq!(
             run(Primitive::Create {
                 family: Family::Dprtc,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags: None,
                 shape: None,
             }),
@@ -586,7 +587,7 @@ mod tests {
         let mc = mc(Echo::ok());
         let a = mc.actuate(&Primitive::Create {
             family: Family::Dpio,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: Some(RestoolCreateFlags::new(vec![
                 "--channel-mode=DPIO_NO_CHANNEL".to_owned(),
                 "--num-priorities=8".to_owned(),
@@ -599,7 +600,7 @@ mod tests {
         );
         mc.actuate(&Primitive::Create {
             family: Family::Dpio,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: None,
             shape: None,
         });
@@ -639,7 +640,7 @@ mod tests {
             flags,
             shape: shape(),
         };
-        let a = mc.actuate(&create(DprcId::ROOT, None, Family::Dpni));
+        let a = mc.actuate(&create(FakeBackend::DEFAULT_ROOT, None, Family::Dpni));
         assert_eq!(
             a.outcome.unwrap().unwrap(),
             Applied::Created(ObjectRef::new(Family::Dpni, 7))
@@ -654,8 +655,8 @@ mod tests {
 
         let flags = Some(RestoolCreateFlags::new(vec!["--x".to_owned()]));
         for step in [
-            create(DprcId::ROOT, flags, Family::Dpni),
-            create(DprcId::ROOT, None, Family::Dpbp),
+            create(FakeBackend::DEFAULT_ROOT, flags, Family::Dpni),
+            create(FakeBackend::DEFAULT_ROOT, None, Family::Dpbp),
         ] {
             let a = mc.actuate(&step);
             assert!(matches!(a.outcome, Ok(Err(Error::Config(_)))), "{step:?}");
@@ -669,7 +670,7 @@ mod tests {
         let mc = mc(Echo::ok());
         mc.actuate(&Primitive::Create {
             family: Family::Dpmac,
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             flags: Some(RestoolCreateFlags::new(vec!["--mac-id=5".to_owned()])),
             shape: None,
         });
@@ -926,7 +927,7 @@ mod tests {
         ] {
             let a = mc.actuate(&Primitive::Create {
                 family: Family::Dpdbg,
-                container: DprcId::ROOT,
+                container: FakeBackend::DEFAULT_ROOT,
                 flags,
                 shape: Some(shape),
             });
@@ -1011,7 +1012,7 @@ mod tests {
     #[test]
     fn composite_topology_verbs_render_the_primitive_step() {
         let mc = mc(Echo::ok());
-        let root = DprcId::ROOT;
+        let root = FakeBackend::DEFAULT_ROOT;
         let prim = |step: Primitive| prim(&mc, &step);
         let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
 
@@ -1062,7 +1063,7 @@ mod tests {
     #[test]
     fn composite_container_and_lifecycle_verbs_render_the_primitive_step() {
         let mc = mc(Echo::ok());
-        let root = DprcId::ROOT;
+        let root = FakeBackend::DEFAULT_ROOT;
         let child = DprcId::new(2);
         let label = ConstructName::from("t");
         let prim = |step: Primitive| prim(&mc, &step);
@@ -1172,7 +1173,7 @@ mod tests {
     #[test]
     fn composite_dpni_creates_render_the_primitive_steps() {
         let mc = mc(Echo::ok());
-        let (root, child) = (DprcId::ROOT, DprcId::new(2));
+        let (root, child) = (FakeBackend::DEFAULT_ROOT, DprcId::new(2));
         let label = ConstructName::from("t");
         let prim = |step: Primitive| prim(&mc, &step);
         let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);

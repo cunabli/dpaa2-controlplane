@@ -56,8 +56,8 @@ declared reification policy — never a parallel code path.**
 
 1. **Container-agnostic construct, surface-otherwise.** root↔root,
    root↔child, and child↔child links are all representable; connect is
-   issued at a common ancestor of both endpoints (`CONNECT_ANCESTOR`;
-   the root satisfies every pair). Patterns the MC refuses surface as
+   issued at a common ancestor of both endpoints (the run's root,
+   which satisfies every pair). Patterns the MC refuses surface as
    typed refusals — nothing is pre-forbidden in the plan surface except
    what intent already refuses (`LinkSelfLoop`, a programmatic-parity
    refusal). Cardinality one and disconnect-before-reconnect are laws
@@ -96,9 +96,9 @@ ledger R-rule cross-checking every row against `core/connect.qnt`).
 | Edge kind | Corpus meaning | Reification policy |
 |---|---|---|
 | dpni ↔ dpmac | physical port; MAC inherited dpmac→dpni (DPNI-I3) | connect + kernel bind; **severed-witness teardown**: the edge is severed (dpmac handed back KernelOwned→Offered, minting `SeveredProof`) before the dpni's kernel face unbinds (`edgeDemandsSeveredWitness`; ADR-0008 §8) |
-| dpni ↔ dpni (incl. loopback) | point-to-point pair, incl. cross-container (DPNI-I9) | root-issued connect at `CONNECT_ANCESTOR`; **disconnect-only teardown** — no driver handback exists by construction (`edgeDemandsSeveredWitness` is false for the kind) |
+| dpni ↔ dpni (incl. loopback) | point-to-point pair, incl. cross-container (DPNI-I9) | connect issued at the run's root; **disconnect-only teardown** — no driver handback exists by construction (`edgeDemandsSeveredWitness` is false for the kind) |
 | dpni ↔ dpsw.N.M | switch port membership | root-issued connect; the member dpni is kernel-owned (kernel-netlink regime, ADR-0012); the switch is plugged with `assign --plugged=1` **last**, after all port connects (`dpsw-typestate` reconciler delta); **no teardown witness** (`edgeDemandsSeveredWitness` false for the kind) — the MC accepts `destroy` with endpoints standing, so teardown carries no port-disconnect step and the engine unbinds the dpsw's kernel face before destroy (`docs/baseline/dpsw.md` "Lifecycle ordering") |
-| dpni ↔ dpdmux.N.M | demux downlink; interface M ≥ 1, dpni only (`legalPorts`) | root-issued connect at `CONNECT_ANCESTOR`, cross-container included; **destroy-only teardown** (`edgeDestroyOnly`): a dpni accepted on any interface is un-disconnectable from every end, so the edge falls only with an endpoint's destroy (V-DPDMUX-2; ADR-0009). Board-proven order: create → uplink → downlinks → plug, a plugged dpni accepted on the downlink (V-DPDMUX-4 rev 1; `dpdmux-typestate` design D3) |
+| dpni ↔ dpdmux.N.M | demux downlink; interface M ≥ 1, dpni only (`legalPorts`) | connect issued at the run's root, cross-container included; **destroy-only teardown** (`edgeDestroyOnly`): a dpni accepted on any interface is un-disconnectable from every end, so the edge falls only with an endpoint's destroy (V-DPDMUX-2; ADR-0009). Board-proven order: create → uplink → downlinks → plug, a plugged dpni accepted on the downlink (V-DPDMUX-4 rev 1; `dpdmux-typestate` design D3) |
 | dpsw.N.M ↔ dpmac | switch uplink | connect + kernel bind; **no teardown witness** (`edgeDemandsSeveredWitness` false for the kind — both dpsw edge kinds carry none, `dpsw-typestate` design D5). The interposition severed-witness is the *displaced* edge's law, not this kind's: when the uplink dpmac already faces a dpni holder, that **dpni↔dpmac** edge is severed (handed back KernelOwned→Offered, minting `SeveredProof`; `core/connect.qnt:55-56`; ADR-0008 §8) **before** the switch-side connect, so no plan ordering strands the port driverless (`dpsw-typestate` design D10). Row linted against the model by the bead-yfa R-rule. Board-witnessed structurally: V-DPSW-5 rev 6, 2026-10-18 |
 | dpdmux.N.0 ↔ dpmac | demux uplink; port 0 only, MC ≥ 10.37 refuses the rest (`legalPorts`); dpmac only — a dpni here is refused at compile, because the firmware accepts it but cannot undo it (ADR-0009) | connect + kernel bind; **severed-witness teardown** (`edgeDemandsSeveredWitness`): the uplink disconnects cleanly from the bare-name demux end, both ends reading back free (V-DPDMUX-3 rev 1; `dpdmux-typestate` design D3); **no re-home**: a held uplink refuses `UplinkHeld`, destroy-and-recreate moves it |
 | dpci ↔ dpci | inter-partition link; the only same-family-only edge (DPCI-I1) | awaits its own change; no recorded teardown hazard |

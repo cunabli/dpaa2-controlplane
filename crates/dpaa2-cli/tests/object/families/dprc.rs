@@ -40,7 +40,7 @@ fn row(family: Family, id: u32, label: &str, plugged: bool) -> ObservedPoolObjec
 /// A root holding two child containers, one labelled, and a dpni and a dpbp; the labelled child
 /// holds a labelled dpni and an unlabelled dpio.
 fn board() -> FakeBackend {
-    let root = DprcId::ROOT;
+    let root = FakeBackend::DEFAULT_ROOT;
     let child = DprcId::new(2);
     let mut board = FakeBackend::new();
     for listed in [
@@ -200,7 +200,7 @@ fn acting() -> FakeBackend {
             attributes: BTreeMap::new(),
             cfg_observation: None,
         })
-        .with_pool_object(DprcId::ROOT, row(Family::Dpni, 3, "", true))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpni, 3, "", true))
         .with_pool_object(DprcId::new(2), row(Family::Dpbp, 5, "", false))
 }
 

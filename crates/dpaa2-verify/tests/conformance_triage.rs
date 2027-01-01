@@ -16,7 +16,9 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
 use dpaa2_trace::{Attempt, CaptureLog, Provenance};
-use dpaa2_verify::board::adapter::{BindView, EndpointRef, MachineView, ObjRef, ObjView};
+use dpaa2_verify::board::adapter::{
+    BindView, EndpointRef, MachineView, ObjRef, ObjView, ROOT_CONTAINER,
+};
 use dpaa2_verify::intent::promotion::{PromotedTrace, replay};
 use dpaa2_verify::intent::triage::{Class, Request, Triage, triage};
 use dpaa2_verify::intent::witness;
@@ -27,7 +29,7 @@ fn r(fam: Family, num: u32) -> ObjRef {
 
 /// The boot posture of `tests/conformance_replay.rs`.
 fn boot() -> MachineView {
-    let root = r(Family::Dprc, DprcId::ROOT.into_inner());
+    let root = r(Family::Dprc, ROOT_CONTAINER.into_inner());
     let boot_obj = |parent| ObjView {
         parent,
         plugged: true,
@@ -47,7 +49,7 @@ fn boot() -> MachineView {
 /// The boot posture with dpmac.3 already wired to dpni.99, so the connect refuses.
 fn occupied_boot() -> MachineView {
     let mut v = boot();
-    let root = r(Family::Dprc, DprcId::ROOT.into_inner());
+    let root = r(Family::Dprc, ROOT_CONTAINER.into_inner());
     v.objs.insert(
         r(Family::Dpni, 99),
         ObjView {

@@ -13,12 +13,12 @@ use std::rc::Rc;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DprcId};
+use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::RunJournal;
 use dpaa2_trace::Provenance;
-use dpaa2_verify::board::adapter::{BindView, MachineView, ObjRef, ObjView};
+use dpaa2_verify::board::adapter::{BindView, MachineView, ObjRef, ObjView, ROOT_CONTAINER};
 use dpaa2_verify::intent::promotion::{PromotedTrace, promote, replay};
 use serde_json::{Value, json};
 
@@ -34,7 +34,7 @@ fn r(fam: Family, num: u32) -> ObjRef {
 
 /// The boot posture of `tests/conformance_replay.rs`.
 fn boot() -> MachineView {
-    let root = r(Family::Dprc, DprcId::ROOT.into_inner());
+    let root = r(Family::Dprc, ROOT_CONTAINER.into_inner());
     let boot_obj = |parent| ObjView {
         parent,
         plugged: true,

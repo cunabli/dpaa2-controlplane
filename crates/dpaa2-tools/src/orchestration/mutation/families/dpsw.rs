@@ -125,7 +125,7 @@ mod tests {
     use dpaa2_api::contract::{
         ActError, ActObject, AttemptedAct, DpswDetail, DpswIfFace, KernelControl, McControl,
     };
-    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
+    use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpni::DpniCfg;
     use dpaa2_api::families::pool_lifecycle::RawDriver;
@@ -185,7 +185,8 @@ mod tests {
     }
 
     fn detail(fake: &FakeBackend, object: ObjectRef) -> DpswDetail {
-        fake.observe_dpsw(DprcId::ROOT, object).expect("the detail")
+        fake.observe_dpsw(FakeBackend::DEFAULT_ROOT, object)
+            .expect("the detail")
     }
 
     fn face(fake: &FakeBackend, interface: Interface<Switches>) -> DpswIfFace {

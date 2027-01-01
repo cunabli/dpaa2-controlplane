@@ -679,7 +679,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     let wire = dpaa2_mc::DispatchMc::with_projection(
                         restool,
                         portal,
-                        dpaa2_api::core::model::DprcId::ROOT,
+                        ROOT_CONTAINER,
                         &southbound.projection(),
                         false,
                     );
@@ -996,7 +996,7 @@ fn leg_wire(
     Ok(Box::new(dpaa2_mc::DispatchMc::with_projection(
         restool,
         portal,
-        dpaa2_api::core::model::DprcId::ROOT,
+        ROOT_CONTAINER,
         &forcing.projection(),
         false,
     )))
@@ -1027,7 +1027,7 @@ fn dead_read(
         dpaa2_verify::board::livediff::Run::Candidate => portal,
     };
     let object = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpsw, id);
-    mc.observe_dpsw(dpaa2_api::core::model::DprcId::ROOT, object)
+    mc.observe_dpsw(ROOT_CONTAINER, object)
         .map(|d| format!("{d:?}"))
         .map_err(|e| e.to_string())
 }
@@ -1040,7 +1040,6 @@ fn lock_step(
     restool: &dyn dpaa2_api::contract::McControl,
     portal: &dyn dpaa2_api::contract::McControl,
 ) -> Result<String, String> {
-    use dpaa2_api::core::model::DprcId;
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_verify::board::livediff::{LOCK_PROBE_CREATE_LABEL, LOCK_PROBE_LABEL, LockStep};
     let mc = match run {
@@ -1051,7 +1050,7 @@ fn lock_step(
     match step {
         LockStep::Create => mc
             .dprc_create(
-                DprcId::ROOT,
+                ROOT_CONTAINER,
                 dpaa2_api::families::dprc::Options::DEFAULT,
                 &ConstructName::from(LOCK_PROBE_CREATE_LABEL),
             )
@@ -1149,24 +1148,22 @@ fn family_reads(
             let mut reads = Vec::new();
             let rows = mc.observe_pool(None, Family::Dpsw);
             for row in rows.map_err(|e| e.to_string())? {
-                let stable = mc
-                    .observe_dpsw(dpaa2_api::core::model::DprcId::ROOT, row.object)
-                    .map(|d| {
-                        format!(
-                            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-                            d.num_ifs,
-                            d.max_vlans,
-                            d.max_fdbs,
-                            d.max_fdb_entries,
-                            d.max_fdb_mc_groups,
-                            d.fdb_aging_time,
-                            d.component_type,
-                            d.flooding_cfg,
-                            d.broadcast_cfg,
-                            d.options,
-                            d.mem_size
-                        )
-                    });
+                let stable = mc.observe_dpsw(ROOT_CONTAINER, row.object).map(|d| {
+                    format!(
+                        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                        d.num_ifs,
+                        d.max_vlans,
+                        d.max_fdbs,
+                        d.max_fdb_entries,
+                        d.max_fdb_mc_groups,
+                        d.fdb_aging_time,
+                        d.component_type,
+                        d.flooding_cfg,
+                        d.broadcast_cfg,
+                        d.options,
+                        d.mem_size
+                    )
+                });
                 reads.push((format!("observe_dpsw({})", row.object), read(stable)?));
             }
             Ok((reads, vec!["dpsw ifaces".to_owned()]))
@@ -1177,30 +1174,28 @@ fn family_reads(
             let mut reads = Vec::new();
             let rows = mc.observe_pool(None, Family::Dpdmux);
             for row in rows.map_err(|e| e.to_string())? {
-                let stable = mc
-                    .observe_dpdmux(dpaa2_api::core::model::DprcId::ROOT, row.object)
-                    .map(|d| {
-                        let ports: Vec<_> = d
-                            .ifaces
-                            .iter()
-                            .map(|(k, i)| (k, &i.face, &i.link, i.max_frame_length))
-                            .collect();
-                        format!(
-                            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {ports:?}",
-                            d.id,
-                            d.plugged,
-                            d.options,
-                            d.method,
-                            d.manip,
-                            d.num_ifs,
-                            d.default_if,
-                            d.mem_size,
-                            d.max_dmat_entries,
-                            d.max_mc_groups,
-                            d.max_vlan_ids,
-                            d.custom_key_size
-                        )
-                    });
+                let stable = mc.observe_dpdmux(ROOT_CONTAINER, row.object).map(|d| {
+                    let ports: Vec<_> = d
+                        .ifaces
+                        .iter()
+                        .map(|(k, i)| (k, &i.face, &i.link, i.max_frame_length))
+                        .collect();
+                    format!(
+                        "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {ports:?}",
+                        d.id,
+                        d.plugged,
+                        d.options,
+                        d.method,
+                        d.manip,
+                        d.num_ifs,
+                        d.default_if,
+                        d.mem_size,
+                        d.max_dmat_entries,
+                        d.max_mc_groups,
+                        d.max_vlan_ids,
+                        d.custom_key_size
+                    )
+                });
                 reads.push((format!("observe_dpdmux({})", row.object), read(stable)?));
             }
             Ok((reads, vec!["dpdmux counters".to_owned()]))
@@ -1212,14 +1207,12 @@ fn family_reads(
             let mut reads = Vec::new();
             let rows = mc.observe_pool(None, Family::Dpseci);
             for row in rows.map_err(|e| e.to_string())? {
-                let stable = mc
-                    .observe_dpseci(dpaa2_api::core::model::DprcId::ROOT, row.object)
-                    .map(|d| {
-                        format!(
-                            "{:?} {:?} {:?} {:?}",
-                            d.num_tx_queues, d.num_rx_queues, d.tx_priorities, d.portal
-                        )
-                    });
+                let stable = mc.observe_dpseci(ROOT_CONTAINER, row.object).map(|d| {
+                    format!(
+                        "{:?} {:?} {:?} {:?}",
+                        d.num_tx_queues, d.num_rx_queues, d.tx_priorities, d.portal
+                    )
+                });
                 reads.push((format!("observe_dpseci({})", row.object), read(stable)?));
             }
             Ok((reads, Vec::new()))
@@ -2133,7 +2126,7 @@ mod tests {
     #[test]
     fn dpsw_family_reads_compare_stable_fields_and_name_the_ifaces() {
         use dpaa2_api::contract::{DpswDetail, DpswIfDetail, DpswIfFace};
-        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::core::model::ObjectRef;
         use dpaa2_api::families::dpsw::{
             ComponentType, CounterReadout, DpswCounterRead, IfLinkState, NumIfs, ObservedOpts,
         };
@@ -2166,7 +2159,7 @@ mod tests {
         };
         let mc = dpaa2_api::contract::fake::FakeBackend::new()
             .with_pool_object(
-                DprcId::ROOT,
+                ROOT_CONTAINER,
                 ObservedPoolObject {
                     object: dpsw,
                     label: RawLabel::from(""),
@@ -2192,7 +2185,7 @@ mod tests {
     #[test]
     fn dpdmux_family_reads_compare_attributes_and_ports_and_name_the_counters() {
         use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace};
-        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::core::model::ObjectRef;
         use dpaa2_api::families::dpdmux::{Method, ObservedOpts};
         use dpaa2_api::families::dpsw::{CounterReadout, DpswCounterRead, IfLinkState};
         use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
@@ -2225,7 +2218,7 @@ mod tests {
         };
         let mc = dpaa2_api::contract::fake::FakeBackend::new()
             .with_pool_object(
-                DprcId::ROOT,
+                ROOT_CONTAINER,
                 ObservedPoolObject {
                     object: dpdmux,
                     label: RawLabel::from(""),
@@ -2254,7 +2247,7 @@ mod tests {
     #[test]
     fn dpseci_family_reads_compare_the_whole_detail_and_name_no_gap() {
         use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout};
-        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::core::model::ObjectRef;
         use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
         use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
         let dpseci = ObjectRef::new(dpaa2_api::core::family::Family::Dpseci, 0);
@@ -2270,7 +2263,7 @@ mod tests {
         };
         let mc = dpaa2_api::contract::fake::FakeBackend::new()
             .with_pool_object(
-                DprcId::ROOT,
+                ROOT_CONTAINER,
                 ObservedPoolObject {
                     object: dpseci,
                     label: RawLabel::from(""),
@@ -2300,7 +2293,7 @@ mod tests {
     /// dpaa2-controlplane-lah.27.23).
     #[test]
     fn dpcon_family_reads_compare_the_root_rows_and_name_no_gap() {
-        use dpaa2_api::core::model::{DprcId, ObjectRef};
+        use dpaa2_api::core::model::ObjectRef;
         use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
         let row = |id, drawn| ObservedPoolObject {
             object: ObjectRef::new(dpaa2_api::core::family::Family::Dpcon, id),
@@ -2309,8 +2302,8 @@ mod tests {
             drawn,
         };
         let mc = dpaa2_api::contract::fake::FakeBackend::new()
-            .with_pool_object(DprcId::ROOT, row(0, false))
-            .with_pool_object(DprcId::ROOT, row(1, true));
+            .with_pool_object(ROOT_CONTAINER, row(0, false))
+            .with_pool_object(ROOT_CONTAINER, row(1, true));
         let run = dpaa2_verify::board::livediff::Run::Candidate;
         let (reads, gaps) =
             family_reads(dpaa2_api::core::family::Family::Dpcon, run, &mc, &mc).unwrap();

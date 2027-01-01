@@ -6,14 +6,13 @@ use std::collections::BTreeMap;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{DpdmuxDetail, DpdmuxIfDetail, DpswIfFace, McControl};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
+use dpaa2_api::core::model::{DpniId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::DpdmuxCfg;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::dpsw::CounterReadout;
 use dpaa2_api::intent::compiled::Attributes;
-use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxStep};
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, DemuxVerdict};
@@ -37,7 +36,7 @@ fn label(text: &str) -> ConstructName {
 /// The child end as population leaves it: neta's container, its link dpni resident.
 fn seed_child_end(board: &FakeBackend) -> DpniId {
     let child = board
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &label("neta"))
+        .dprc_create(FakeBackend::DEFAULT_ROOT, Options::DEFAULT, &label("neta"))
         .unwrap();
     board
         .create_dpni_in(child, &DpniCfg::defaults(), &label("l0"))
@@ -68,7 +67,7 @@ fn held(end_a: bool) -> FakeBackend {
     let end = if end_a { a } else { b };
     board
         .dprc_connect(
-            CONNECT_ANCESTOR,
+            FakeBackend::DEFAULT_ROOT,
             end,
             ObjectRef::new(Family::Dpni, foreign.into_inner()),
         )

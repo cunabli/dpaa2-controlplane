@@ -8,6 +8,7 @@ use dpaa2_api::contract::{DpseciPortalReadout, DpswIfFace};
 use dpaa2_api::families::dpseci::DpseciOpt;
 use std::fmt::Write as _;
 
+use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{McControl, Probe, Readback, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -187,7 +188,7 @@ pub fn dpni_get_link_state_reads_the_link_up<M: McControl>(b: &Backend<M>) {
 /// reads the attributes alone (ruling R-3.3-1 on bead dpaa2-controlplane-teb.9).
 pub fn observe_dpsw_reads_the_attributes<M: McControl>(b: &Backend<M>) {
     let d = (b.build)(State::Populated)
-        .observe_dpsw(DprcId::ROOT, ObjectRef::new(Family::Dpsw, 3))
+        .observe_dpsw(FakeBackend::DEFAULT_ROOT, ObjectRef::new(Family::Dpsw, 3))
         .expect("observe");
     assert_eq!(d.num_ifs.map(NumIfs::get), Some(2));
     assert_eq!(d.max_vlans.map(MaxVlans::get), Some(16));
@@ -313,7 +314,7 @@ pub fn dpdmux_info_text() -> String {
 /// version, never zero.
 pub fn observe_dpdmux_reads_the_composed_detail<M: McControl>(b: &Backend<M>) {
     let d = (b.build)(State::Populated)
-        .observe_dpdmux(DprcId::ROOT, ObjectRef::new(Family::Dpdmux, 2))
+        .observe_dpdmux(FakeBackend::DEFAULT_ROOT, ObjectRef::new(Family::Dpdmux, 2))
         .expect("observe");
     assert_eq!(d.id, Some(2));
     assert_eq!(d.plugged, Some(true));
@@ -381,7 +382,7 @@ pub fn observe_dpdmux_reads_the_composed_detail<M: McControl>(b: &Backend<M>) {
 /// API 5.4) or the honest unobservable form, never anything else (dpseci-typestate design D5).
 pub fn observe_dpseci_reads_the_queues_and_priorities<M: McControl>(b: &Backend<M>) {
     let d = (b.build)(State::Populated)
-        .observe_dpseci(DprcId::ROOT, ObjectRef::new(Family::Dpseci, 0))
+        .observe_dpseci(FakeBackend::DEFAULT_ROOT, ObjectRef::new(Family::Dpseci, 0))
         .expect("observe");
     assert_eq!((d.num_tx_queues, d.num_rx_queues), (Some(8), Some(8)));
     assert_eq!(d.tx_priorities, vec![2; 8]);
@@ -630,7 +631,7 @@ pub fn read_inventory_offers_the_dpmacs_labels_and_ceilings<M: McControl>(b: &Ba
 /// disconnect.
 pub fn dprc_wiring_verbs_succeed<M: McControl>(b: &Backend<M>) {
     let mc = (b.build)(State::Populated);
-    let (root, dpni7) = (DprcId::ROOT, ObjectRef::new(Family::Dpni, 7));
+    let (root, dpni7) = (FakeBackend::DEFAULT_ROOT, ObjectRef::new(Family::Dpni, 7));
     mc.dprc_connect(root, DpniId::new(7), ObjectRef::new(Family::Dpmac, 3))
         .expect("dprc connect");
     mc.connect_switch_port(root, ObjectRef::new(Family::Dpsw, 3), 1, dpni7)
@@ -667,7 +668,7 @@ pub fn dprc_set_label_stamps_the_container<M: McControl>(b: &Backend<M>) {
 pub fn dprc_assign_plugs_in_place<M: McControl>(b: &Backend<M>) {
     let mc = (b.build)(State::Populated);
     mc.dprc_assign(
-        DprcId::ROOT,
+        FakeBackend::DEFAULT_ROOT,
         ObjectRef::new(Family::Dpbp, 0),
         None,
         Some(true),
@@ -681,14 +682,18 @@ pub fn dprc_assign_moves_and_unassign_returns<M: McControl>(b: &Backend<M>) {
     let mc = (b.build)(State::Populated);
     let child = DprcId::new(2);
     mc.dprc_assign(
-        DprcId::ROOT,
+        FakeBackend::DEFAULT_ROOT,
         ObjectRef::new(Family::Dpmac, 3),
         Some(child),
         None,
     )
     .expect("move");
-    mc.dprc_unassign(DprcId::ROOT, child, ObjectRef::new(Family::Dpni, 8))
-        .expect("unassign");
+    mc.dprc_unassign(
+        FakeBackend::DEFAULT_ROOT,
+        child,
+        ObjectRef::new(Family::Dpni, 8),
+    )
+    .expect("unassign");
     assert_eq!((b.plugged)(&mc), Vec::<String>::new());
 }
 
@@ -703,7 +708,11 @@ pub fn dprc_set_locked_succeeds<M: McControl>(b: &Backend<M>) {
 pub fn dprc_create_returns_the_new_child<M: McControl>(b: &Backend<M>) {
     use dpaa2_api::families::dprc::Options;
     let child = (b.build)(State::Populated)
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("edge"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("edge"),
+        )
         .expect("dprc create");
     assert_eq!(child, DprcId::new(3));
 }

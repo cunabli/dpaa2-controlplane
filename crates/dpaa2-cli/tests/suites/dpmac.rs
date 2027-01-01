@@ -40,8 +40,8 @@ fn port(number: u32) -> ObservedPoolObject {
 /// the remote child the run makes reads bound to vfio-fsl-mc.
 fn board() -> FakeBackend {
     fresh()
-        .with_pool_object(DprcId::ROOT, port(7))
-        .with_pool_object(DprcId::ROOT, port(5))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, port(7))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, port(5))
         .with_carrier(CarrierSource::PeerDpni(DpniId::new(1)), true)
         .with_bound_dprc(DprcId::new(2), RawDriver::from("vfio-fsl-mc"))
 }

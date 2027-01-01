@@ -371,7 +371,9 @@ mod tests {
         family: Family,
         container: Option<Identity>,
     ) -> Result<Identity, Error> {
-        let container = container.map_or(DprcId::ROOT, |dprc| DprcId::new(dprc.object.ordinal()));
+        let container = container.map_or(FakeBackend::DEFAULT_ROOT, |dprc| {
+            DprcId::new(dprc.object.ordinal())
+        });
         let step = Primitive::Create {
             family,
             container,
@@ -402,7 +404,7 @@ mod tests {
     /// Stamps `label` on `object` in the root container.
     fn stamp<M: WireControl>(mc: &M, object: Identity, label: &ConstructName) -> Result<(), Error> {
         let step = Primitive::SetLabel {
-            container: DprcId::ROOT,
+            container: FakeBackend::DEFAULT_ROOT,
             object: object.object,
             label: label.clone(),
         };
@@ -869,9 +871,9 @@ mod tests {
                 Family::Dpbp
             };
             let board = FakeBackend::new()
-                .with_pool_object(DprcId::ROOT, row(Family::Dpbp, 4))
-                .with_pool_object(DprcId::ROOT, row(Family::Dpcon, 5))
-                .with_pool_object(DprcId::ROOT, row(sixth, 6));
+                .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpbp, 4))
+                .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpcon, 5))
+                .with_pool_object(FakeBackend::DEFAULT_ROOT, row(sixth, 6));
             visitor
                 .visit(board, FakeBackend::new())
                 .map_err(SeatFailure::Command)

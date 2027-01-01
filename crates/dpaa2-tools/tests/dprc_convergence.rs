@@ -873,8 +873,8 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
     let compiled = compiled_empty();
     let backend = FakeBackend::new()
         .with_dpni(root_dpni(1, Some(ConstructName::from("kern0")), Some(4)))
-        .with_in_use_pool_object(DprcId::ROOT, kern_row(Family::Dpbp, 1))
-        .with_in_use_pool_object(DprcId::ROOT, kern_row(Family::Dpmcp, 2));
+        .with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, kern_row(Family::Dpbp, 1))
+        .with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, kern_row(Family::Dpmcp, 2));
 
     assert_eq!(
         engine::converge_pools(
@@ -963,7 +963,7 @@ fn container_prune_unbinds_and_disconnects_before_destroy() {
     // The child dpni is connected to a root dpmac from the common ancestor (DPNI-I9 form).
     backend
         .dprc_connect(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             DpniId::new(10),
             ObjectRef::new(Family::Dpmac, 4),
         )
@@ -1075,7 +1075,7 @@ fn container_prune_skips_disconnect_for_an_unconnected_child_dpni() {
     // Only dpni.10 stands connected; dpni.11 is left unconnected (its edge already severed).
     backend
         .dprc_connect(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             DpniId::new(10),
             ObjectRef::new(Family::Dpmac, 4),
         )
@@ -1106,7 +1106,7 @@ fn dpio_seat_residue_reads_observed_above_required() {
     let compiled = compiled_empty(); // derived dpio requirement 0
     let backend = FakeBackend::new()
         .with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpio, 0),
                 label: RawLabel::from("kern0"),
@@ -1115,7 +1115,7 @@ fn dpio_seat_residue_reads_observed_above_required() {
             },
         )
         .with_pool_object(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpio, 1),
                 label: RawLabel::from("kern0"),

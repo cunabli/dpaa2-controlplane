@@ -26,8 +26,8 @@ use dpaa2_mc::equivalence::{Equivalence, Leg, classify};
 use dpaa2_trace::{Attempt, CaptureSource};
 
 use crate::board::adapter::{
-    CreateArgs, ExpectedStatus, Family, MachineView, MbtTrace, ModelAction, ROOT_DPRC,
-    created_object, refusal_probes, tier_c_shape,
+    CreateArgs, ExpectedStatus, Family, MachineView, MbtTrace, ModelAction, ROOT_CONTAINER,
+    ROOT_DPRC, created_object, refusal_probes, tier_c_shape,
 };
 use crate::board::capture::{Corpus, Recorder};
 use crate::board::differential::{Summary, diff};
@@ -909,7 +909,7 @@ fn refusal_probe(
 ) -> Result<Result<Option<Verdict>, Incomplete>, String> {
     let step = Primitive::Create {
         family,
-        container: DprcId::ROOT,
+        container: ROOT_CONTAINER,
         flags: Some(RestoolCreateFlags::new(flags.to_vec())),
         shape: None,
     };
@@ -1300,7 +1300,7 @@ fn recreate_probe(
     };
     let step = Primitive::Create {
         family,
-        container: DprcId::ROOT,
+        container: ROOT_CONTAINER,
         flags: None,
         shape: Some(shape),
     };

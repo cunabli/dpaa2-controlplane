@@ -182,9 +182,9 @@ fn board() -> FakeBackend {
                 residents: BTreeMap::new(),
             },
         )
-        .with_pool_object(DprcId::ROOT, row(2, ""))
-        .with_pool_object(DprcId::ROOT, row(0, ""))
-        .with_pool_object(DprcId::ROOT, row(9, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(2, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(0, ""))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(9, ""))
         .with_pool_object(child, row(5, "wan-shared"))
         .with_dpdmux_detail(dpdmux(2), full())
         .with_dpdmux_detail(dpdmux(0), gated())
@@ -734,10 +734,10 @@ fn facing() -> FakeBackend {
     let port = ObjectRef::new(Family::Dpmac, 7);
     let interface = ObjectRef::new(Family::Dpni, 1);
     board
-        .connect_demux_port(DprcId::ROOT, dpdmux(0), 0, port)
+        .connect_demux_port(FakeBackend::DEFAULT_ROOT, dpdmux(0), 0, port)
         .unwrap();
     board
-        .connect_demux_port(DprcId::ROOT, dpdmux(0), 1, interface)
+        .connect_demux_port(FakeBackend::DEFAULT_ROOT, dpdmux(0), 1, interface)
         .unwrap();
     board
 }

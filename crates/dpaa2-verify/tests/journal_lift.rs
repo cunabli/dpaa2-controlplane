@@ -9,11 +9,11 @@ use std::rc::Rc;
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::contract::{JournalHandle, KernelControl, McControl, Recording};
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DprcId};
+use dpaa2_api::core::model::DpmacId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpni::DpniCfg;
 use dpaa2_api::plan::rollback::RunJournal;
-use dpaa2_verify::board::adapter::{EndpointRef, ModelAction, ObjRef};
+use dpaa2_verify::board::adapter::{EndpointRef, ModelAction, ObjRef, ROOT_CONTAINER};
 use dpaa2_verify::intent::lift::lift;
 
 #[test]
@@ -30,7 +30,7 @@ fn a_converge_run_becomes_a_model_trace() {
 
     let root = ObjRef {
         fam: Family::Dprc,
-        num: DprcId::ROOT.into_inner(),
+        num: ROOT_CONTAINER.into_inner(),
     };
     let dpni_ref = ObjRef {
         fam: Family::Dpni,

@@ -24,7 +24,7 @@ fn pool_objects(board: &Kept) -> usize {
         .map(|family| {
             board
                 .0
-                .observe_pool(Some(DprcId::ROOT), family)
+                .observe_pool(Some(FakeBackend::DEFAULT_ROOT), family)
                 .unwrap()
                 .len()
         })

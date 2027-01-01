@@ -80,7 +80,7 @@ fn board() -> FakeBackend {
             attributes: BTreeMap::new(),
             cfg_observation: Some(observation),
         })
-        .with_pool_object(DprcId::ROOT, row(3, "wan0"))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(3, "wan0"))
         .with_pool_object(child, row(4, "lan0"))
         .with_container(
             child,
@@ -247,7 +247,11 @@ fn show_of_a_root_dpni_on_an_unobservable_board_is_a_coded_failure() {
 fn with_child() -> FakeBackend {
     let board = FakeBackend::new();
     let child = board
-        .dprc_create(DprcId::ROOT, Options::DEFAULT, &ConstructName::from("neta"))
+        .dprc_create(
+            FakeBackend::DEFAULT_ROOT,
+            Options::DEFAULT,
+            &ConstructName::from("neta"),
+        )
         .unwrap();
     assert_eq!(child, DprcId::new(2));
     board
@@ -450,7 +454,7 @@ fn facing() -> FakeBackend {
     let board = board();
     board
         .dprc_connect(
-            DprcId::ROOT,
+            FakeBackend::DEFAULT_ROOT,
             DpniId::new(4),
             ObjectRef::new(Family::Dpmac, 8),
         )
