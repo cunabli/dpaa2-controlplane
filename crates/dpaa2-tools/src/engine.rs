@@ -34,9 +34,8 @@ use dpaa2_api::intent::compiled::{
 use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw, admit};
 use dpaa2_api::plan::capacity::{CapacityFace, capacity_face};
 use dpaa2_api::plan::connect::{
-    CONNECT_ANCESTOR, ChildDeferredVisibility, LinkDryRunAction, LinkEdgePlan, LinkEndState,
-    LinkSlot, WireEnd, WireHeldRefusal, WirePlan, WireTransition, discharge_child, link_edge_plan,
-    plan_wire,
+    ChildDeferredVisibility, LinkDryRunAction, LinkEdgePlan, LinkEndState, LinkSlot, WireEnd,
+    WireHeldRefusal, WirePlan, WireTransition, discharge_child, link_edge_plan, plan_wire,
 };
 use dpaa2_api::plan::dispatch::{Disposition, disposition};
 use dpaa2_api::plan::dpdmux::{
@@ -559,7 +558,7 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
             .iter()
             .any(|d| d.id == *dpni && d.connected_to.is_some())
         {
-            mc.dprc_disconnect(CONNECT_ANCESTOR, *dpni)?;
+            mc.dprc_disconnect(mc.root(), *dpni)?;
         }
         kernel.unbind(*dpni)?;
         mc.destroy(*dpni)?;
@@ -613,7 +612,7 @@ fn release_child_bindings<M: McControl, K: KernelControl>(
         if mc.dprc_get_connection(dpni)?.is_none() {
             continue;
         }
-        mc.dprc_disconnect(CONNECT_ANCESTOR, dpni)?;
+        mc.dprc_disconnect(mc.root(), dpni)?;
         tracing::info!(%id, %dpni, "disconnected child dpni before container teardown");
     }
     Ok(())
@@ -834,7 +833,7 @@ fn resolve_switch_peer<M: McControl>(
         .iter()
         .find(|o| o.key() == key)
         .ok_or_else(|| Error::Backend(format!("planned peer {key} is not in the plan")))?;
-    if link_container_id(member.container(), children).is_none() {
+    if link_container_id(cache.mc.root(), member.container(), children).is_none() {
         let interlock = format!("planned peer {key}'s container is not observed yet");
         return Ok(Err(container_pending(member.container(), interlock)));
     }
@@ -931,7 +930,7 @@ fn dispatch_switch_create<M: McControl>(
         for step in &interpose {
             match step {
                 InterposeStep::Sever(Transition::Disconnect { dpni }) => {
-                    mc.dprc_disconnect(CONNECT_ANCESTOR, *dpni)?;
+                    mc.dprc_disconnect(mc.root(), *dpni)?;
                 }
                 // ConnectUplink/ConnectMember name the edges the plan's ConnectPort steps already carry in order — honored there, not re-dispatched (dpsw-hardening design D1 fold).
                 InterposeStep::Sever(_)
@@ -950,12 +949,12 @@ fn dispatch_switch_create<M: McControl>(
             SwitchStep::ConnectPort { ifx, endpoint } => {
                 let dpsw =
                     created.expect("plan_switched_domain emits CreateSwitch before ConnectPort");
-                mc.connect_switch_port(CONNECT_ANCESTOR, dpsw, ifx, endpoint)?;
+                mc.connect_switch_port(mc.root(), dpsw, ifx, endpoint)?;
             }
             SwitchStep::PlugSwitch => {
                 let dpsw =
                     created.expect("plan_switched_domain emits CreateSwitch before PlugSwitch");
-                mc.dprc_assign(DprcId::ROOT, dpsw, None, Some(true))?;
+                mc.dprc_assign(mc.root(), dpsw, None, Some(true))?;
             }
         }
     }
@@ -996,7 +995,7 @@ pub fn plan_switches<'a, M: McControl>(
         let (verdict, class) = match present.get(obj.label()) {
             None => (SwitchVerdict::Create, SWITCH_CREATE_CLASS),
             Some(&row) => {
-                let face = observed_face_of(&mc.observe_dpsw(DprcId::ROOT, row)?);
+                let face = observed_face_of(&mc.observe_dpsw(mc.root(), row)?);
                 let repair = plan_cfg_drift(&desired, row, &face);
                 let verdict = match &repair {
                     DriftRepair::Converged => SwitchVerdict::Converged,
@@ -1199,6 +1198,7 @@ pub fn plan_demuxes<'a, M: McControl>(
         return Ok(Vec::new());
     }
 
+    let root = mc.root();
     let children = children_of(plan, &mc.observe_containers()?)?;
     let declared = root_declared(plan);
     let cache = LinkPoolCache::new(mc);
@@ -1209,7 +1209,7 @@ pub fn plan_demuxes<'a, M: McControl>(
             verdict: DemuxVerdict::Pending(p),
             class: Class::default(),
         };
-        let Some(container) = link_container_id(obj.container(), &children) else {
+        let Some(container) = link_container_id(root, obj.container(), &children) else {
             let interlock = format!(
                 "shared uplink `{}`'s container is not observed yet",
                 obj.label()
@@ -1217,7 +1217,7 @@ pub fn plan_demuxes<'a, M: McControl>(
             work.push(pending(container_pending(obj.container(), interlock)));
             continue;
         };
-        let scope = link_observe_scope(container);
+        let scope = link_observe_scope(root, container);
         // Uplink is interface 0, downlinks 1 and above (DPDMUX-I8); the plan judges legality.
         let mut edges = Vec::new();
         let mut waits = None;
@@ -1300,11 +1300,12 @@ fn dispatch_demux_steps<M: McControl, K: KernelControl>(
 ) -> Result<(), ActError> {
     let mc = &Acting::new(mc);
     let kernel = &Acting::new(kernel);
+    let root = mc.root();
     let mut demux = present;
     for step in steps {
         match step {
             MuxStep::CreateCompanion { container } => {
-                mc.dpmcp_create(link_observe_scope(container), obj.label())?;
+                mc.dpmcp_create(link_observe_scope(root, container), obj.label())?;
             }
             MuxStep::CreateDemux {
                 container,
@@ -1315,11 +1316,11 @@ fn dispatch_demux_steps<M: McControl, K: KernelControl>(
             }
             MuxStep::ConnectUplink { dpmac } => {
                 let mux = demux.expect("a connect follows CreateDemux or a present demux");
-                mc.connect_demux_port(CONNECT_ANCESTOR, mux, UPLINK_IF, dpmac)?;
+                mc.connect_demux_port(root, mux, UPLINK_IF, dpmac)?;
             }
             MuxStep::ConnectDownlink { ifx, dpni } => {
                 let mux = demux.expect("a connect follows CreateDemux or a present demux");
-                mc.connect_demux_port(CONNECT_ANCESTOR, mux, ifx, dpni)?;
+                mc.connect_demux_port(root, mux, ifx, dpni)?;
             }
             MuxStep::DestroyEndpoint { object } => {
                 // The downlink's only teardown is the endpoint's destroy (dpdmux-typestate design D3).
@@ -1558,7 +1559,7 @@ fn dispatch_container_step<M: McControl>(
             placement,
         } => {
             let parent = match placement {
-                Container::Root => DprcId::ROOT,
+                Container::Root => mc.root(),
                 Container::Child(tenant) => {
                     return Err(Error::Backend(format!(
                         "consumer container places in root, not child:{tenant}"
@@ -1704,13 +1705,14 @@ fn pending_demux_creates<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<i6
     if demuxes.is_empty() {
         return Ok(0);
     }
+    let root = mc.root();
     let children = children_of(plan, &mc.observe_containers()?)?;
     let mut pending = 0;
     for obj in demuxes {
-        let present = match link_container_id(obj.container(), &children) {
+        let present = match link_container_id(root, obj.container(), &children) {
             None => false,
             Some(id) => {
-                let rows = mc.observe_pool(link_observe_scope(id), Family::Dpdmux)?;
+                let rows = mc.observe_pool(link_observe_scope(root, id), Family::Dpdmux)?;
                 census_of(&rows, &BTreeSet::from([obj.label().clone()])).managed() > 0
             }
         };
@@ -2333,22 +2335,24 @@ fn children_of(
 }
 
 /// The MC container id a planned [`Container`] resolves to, or `None` when a child container is
-/// not yet observed (cross-dprc-links design D2): the root is [`DprcId::ROOT`]; a child is read
-/// from the observed label→id map `plan_population` also builds.
+/// not yet observed (cross-dprc-links design D2): the root is `root`, the run's root; a child is
+/// read from the observed label→id map `plan_population` also builds.
 fn link_container_id(
+    root: DprcId,
     container: &Container,
     children: &BTreeMap<ConstructName, DprcId>,
 ) -> Option<DprcId> {
     match container {
-        Container::Root => Some(DprcId::ROOT),
+        Container::Root => Some(root),
         Container::Child(tenant) => children.get(&ConstructName::from(tenant)).copied(),
     }
 }
 
-/// The `observe_pool` scope for a container id — `None` for the root (the `dprc.1` sentinel),
-/// `Some(id)` for a child, matching the child-population resolution (pool-objects design D11).
-fn link_observe_scope(id: DprcId) -> Option<DprcId> {
-    (id != DprcId::ROOT).then_some(id)
+/// The `observe_pool` scope for a container id — `None` for `root`, the run's root (the
+/// sentinel), `Some(id)` for a child, matching the child-population resolution
+/// (pool-objects design D11).
+fn link_observe_scope(root: DprcId, id: DprcId) -> Option<DprcId> {
+    (id != root).then_some(id)
 }
 
 /// A per-pass dpni pool-row cache for the link pass (link-hardening task 5.1, S27): each
@@ -2385,15 +2389,16 @@ impl<'m, M: McControl> LinkPoolCache<'m, M> {
         if let Some(fabric) = self.fabric.borrow().as_ref() {
             return Ok(fabric.clone());
         }
+        let root = self.mc.root();
         let ends = fabric_dpnis(plan);
         let mut rows = BTreeMap::new();
         for end in &ends {
-            if let Some(id) = link_container_id(end.container(), children)
+            if let Some(id) = link_container_id(root, end.container(), children)
                 && !rows.contains_key(end.container())
             {
                 rows.insert(
                     end.container().clone(),
-                    self.dpni_rows(link_observe_scope(id))?,
+                    self.dpni_rows(link_observe_scope(root, id))?,
                 );
             }
         }
@@ -2462,14 +2467,16 @@ fn resolve_link_edge<'a, M: McControl>(
     };
     // Both ends carry the link name as their label (derive link-end dpnis).
     let label = a_obj.label();
+    let root = cache.mc.root();
     let (Some(a_id), Some(b_id)) = (
-        link_container_id(a_obj.container(), children),
-        link_container_id(b_obj.container(), children),
+        link_container_id(root, a_obj.container(), children),
+        link_container_id(root, b_obj.container(), children),
     ) else {
         return Ok(LinkEdgePlan::Skip);
     };
     let ends = cache.link_ends(plan, children)?;
     Ok(link_edge_plan(
+        root,
         label,
         (a_id, a_cfg, ends.get(a_key).copied()),
         (b_id, b_cfg, ends.get(b_key).copied()),
@@ -2491,11 +2498,11 @@ fn materialize_link_end<M: McControl, C: McControl>(
         LinkSlot::Have(end) => Ok(end),
         LinkSlot::CreateRoot { label, cfg } => {
             let dpni = mc.create_dpni(label, cfg)?;
-            // The new root row lands in `dprc.1`, so the cached root rows are now stale (step 4).
+            // The new row lands in the run's root, so the cached root rows are now stale (step 4).
             cache.invalidate(None);
             Ok(WireEnd {
                 dpni,
-                container: DprcId::ROOT,
+                container: mc.root(),
             })
         }
     }
@@ -2516,7 +2523,8 @@ fn plug_root_link_end<M: McControl, C: McControl>(
     fresh: bool,
 ) -> Result<(), ActError> {
     let mc = &Acting::new(mc);
-    if end.container != DprcId::ROOT {
+    let root = mc.root();
+    if end.container != root {
         return Ok(());
     }
     let object = ObjectRef::new(Family::Dpni, end.dpni.into_inner());
@@ -2526,7 +2534,7 @@ fn plug_root_link_end<M: McControl, C: McControl>(
             .iter()
             .any(|r| r.object == object && r.plugged);
     if !plugged {
-        mc.dprc_assign(DprcId::ROOT, object, None, Some(true))?;
+        mc.dprc_assign(root, object, None, Some(true))?;
     }
     Ok(())
 }
@@ -2561,6 +2569,7 @@ fn materialize_root_fabric_dpnis<M: McControl>(
     children: &BTreeMap<ConstructName, DprcId>,
     consumers: Vec<&PlannedObject>,
 ) -> Result<(), ActError> {
+    let root = mc.root();
     for obj in consumers {
         let Attributes::Dpni { cfg: dpni_cfg } = obj.attributes() else {
             continue;
@@ -2568,7 +2577,7 @@ fn materialize_root_fabric_dpnis<M: McControl>(
         let present = cache.fabric_dpnis(plan, children)?.get(obj.key()).map(|r| {
             LinkSlot::Have(WireEnd {
                 dpni: DpniId::new(r.ordinal()),
-                container: DprcId::ROOT,
+                container: root,
             })
         });
         let fresh = present.is_none();
@@ -2630,6 +2639,7 @@ fn dispatch_link_edge<M: McControl>(
                 mc.dprc_get_connection(b.dpni)?
             };
             let wp = plan_wire(
+                mc.root(),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 a_obs,
@@ -2665,7 +2675,7 @@ fn dispatch_link_edge<M: McControl>(
 ///   rewire), and gates the headline against `cfg.allow` (ADR-0015 decision 12): a root-end
 ///   create or a fresh connect is [`Class::Disruptive`].
 /// - Creates each absent root end, connects each fresh pair at the common ancestor
-///   ([`WireTransition::connect_wire`]'s resolved [`CONNECT_ANCESTOR`]), then plugs the root ends
+///   ([`WireTransition::connect_wire`]'s resolved ancestor, the run's root), then plugs the root ends
 ///   — the populate-connect-bind order (cross-dprc-links design D4). A both-present edge reuses the
 ///   connection reads the pre-pass took, a freshly created end is known disconnected-and-unplugged
 ///   by construction, and the plug-check judges from the cached row — so the dispatch arm re-reads
@@ -2700,6 +2710,7 @@ pub fn converge_links<M: McControl>(
     if edges.is_empty() && consumers.is_empty() {
         return Ok(LinkOutcome::Converged);
     }
+    let root = mc.root();
     let observed = mc.observe_containers()?;
     let children = children_of(plan, &observed)?;
 
@@ -2725,6 +2736,7 @@ pub fn converge_links<M: McControl>(
                 b: LinkSlot::Have(b),
             } => {
                 let wp = plan_wire(
+                    root,
                     LinkEndState::Resolved(*a),
                     LinkEndState::Resolved(*b),
                     mc.dprc_get_connection(a.dpni)?,
@@ -2747,6 +2759,7 @@ pub fn converge_links<M: McControl>(
                 };
                 if let Some(have) = lone
                     && let WirePlan::HeldByOtherPeer(r) = plan_wire(
+                        root,
                         LinkEndState::Resolved(have),
                         LinkEndState::Pending,
                         mc.dprc_get_connection(have.dpni)?,
@@ -2825,6 +2838,7 @@ pub struct LinkDryRun {
 /// # Errors
 /// Propagates a backend read failure.
 pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkDryRun>, Error> {
+    let root = mc.root();
     let children = children_of(plan, &mc.observe_containers()?)?;
     // Read-only, so one pool read per container serves every edge's resolution (S27).
     let cache = LinkPoolCache::new(mc);
@@ -2839,6 +2853,7 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
                 a: LinkSlot::Have(ea),
                 b: LinkSlot::Have(eb),
             } => LinkDryRunAction::from(&plan_wire(
+                root,
                 LinkEndState::Resolved(ea),
                 LinkEndState::Resolved(eb),
                 mc.dprc_get_connection(ea.dpni)?,
@@ -2850,7 +2865,7 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
         out.push(LinkDryRun {
             a: a_key.clone(),
             b: b_key.clone(),
-            ancestor: CONNECT_ANCESTOR,
+            ancestor: root,
             provenance: edge.provenance().clone(),
             action,
         });
@@ -2863,7 +2878,7 @@ pub fn plan_links<M: McControl>(plan: &CompiledPlan, mc: &M) -> Result<Vec<LinkD
                 out.push(LinkDryRun {
                     a: obj.key().clone(),
                     b: obj.key().clone(),
-                    ancestor: CONNECT_ANCESTOR,
+                    ancestor: root,
                     provenance: obj.provenance().clone(),
                     action: LinkDryRunAction::CreateRootFabricDpni,
                 });
@@ -3037,7 +3052,7 @@ pub fn apply<M: McControl, K: KernelControl>(
                 tracing::debug!(%port, %id, "nudged bind; awaiting netdev");
             }
             Transition::Disconnect { dpni } => {
-                mc.dprc_disconnect(CONNECT_ANCESTOR, *dpni)?;
+                mc.dprc_disconnect(mc.root(), *dpni)?;
                 tracing::info!(%dpni, "disconnected dpni");
             }
             Transition::Unbind { proof } => {
@@ -3113,6 +3128,7 @@ fn log_plan(observed: &ObservedTopology, plan: &Plan) {
 mod tests {
     use dpaa2_api::families::dprc::Options;
     use dpaa2_api::intent::compiled::{Container, ProvenanceKey};
+    use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
     use dpaa2_api::plan::dprc::{ConsumerContainer, ContainerPlan, ContainerVerdict};
 
     use super::*;
@@ -5208,11 +5224,11 @@ mod tests {
             let mut relation = BTreeMap::new();
             let containers: BTreeSet<&Container> = ends.iter().map(|e| e.container()).collect();
             for container in containers {
-                let Some(id) = link_container_id(container, &children) else {
+                let Some(id) = link_container_id(mc.root(), container, &children) else {
                     continue;
                 };
                 let board: BTreeSet<BoardObject> = mc
-                    .observe_pool(link_observe_scope(id), Family::Dpni)
+                    .observe_pool(link_observe_scope(mc.root(), id), Family::Dpni)
                     .unwrap()
                     .into_iter()
                     .map(|r| BoardObject {
@@ -6311,9 +6327,16 @@ mod tests {
         /// draw + 1 free DPL-born rows per pool family, beside the inventory's DPC-born dpmacs
         /// (the dispatch table's `NoCreate` row, which no pass creates).
         fn with_headroom(c: &Compiled) -> FakeBackend {
+            with_headroom_at(c, FakeBackend::DEFAULT_ROOT)
+        }
+
+        /// [`with_headroom`] on a board opened at `root`.
+        fn with_headroom_at(c: &Compiled, root: DprcId) -> FakeBackend {
             let snapshot = FakeBackend::new().with_inventory(ref_inventory(16));
             let (admission, _drift, _switches) = plan_admission(&c.plan, &snapshot).unwrap();
-            let mut mc = FakeBackend::new().with_inventory(ref_inventory(16));
+            let mut mc = FakeBackend::new()
+                .with_root(root)
+                .with_inventory(ref_inventory(16));
             for &id in ref_inventory(16).dpmacs.keys() {
                 let last = u8::try_from(id.into_inner()).unwrap();
                 mc = mc.with_dpmac(id, LinkType::Phy, MacAddr::new([0x02, 0, 0, 0, 0, last]));
@@ -6327,7 +6350,7 @@ mod tests {
                         plugged: true,
                         drawn: false,
                     };
-                    mc = mc.with_pool_object(DprcId::ROOT, row);
+                    mc = mc.with_pool_object(root, row);
                     ordinal += 1;
                 }
             }
@@ -6413,6 +6436,49 @@ mod tests {
                 mc.audit()
             );
             assert_eq!(mc.created_cfgs().len(), created, "no dpni is re-created");
+        }
+
+        /// On a board opened at dprc.5, a root demux with its ports, a root link end and a
+        /// root-to-child link converge in dprc.5, and the re-run dispatches nothing
+        /// (object-mutations task 3.9.3). The fake refuses any act sent to a container it does
+        /// not hold, dprc.1 included.
+        #[test]
+        fn another_root_converges_in_it_and_reruns_clean() {
+            let root = DprcId::new(5);
+            let mut intent = shapes::shared_uplink_kernel_steered();
+            intent.tenants.push(poll("vpp"));
+            intent.links.push(link("l0", KERNEL, "vpp"));
+            let (intent, c) = compiled(intent);
+            let mc = with_headroom_at(&c, root);
+            all_ensure_passes(&intent, &c, &mc);
+            assert_every_dpni_reified(&c, &mc);
+
+            let mc = with_board_only_read_backs(&c, mc);
+            let before = mc.audit().len();
+            all_ensure_passes(&intent, &c, &mc);
+            assert_eq!(
+                mc.audit()[before..],
+                [] as [String; 0],
+                "the re-run dispatches nothing"
+            );
+
+            let listed = mc.observe_objects(None).unwrap();
+            let lists = |object: ObjectRef| listed.iter().any(|row| row.object == object);
+            for family in [Family::Dpdmux, Family::Dpni] {
+                assert!(
+                    listed.iter().any(|row| row.object.family() == family),
+                    "dprc.5 lists no {family}: {listed:?}"
+                );
+            }
+            let children = mc.observe_containers().unwrap();
+            assert_eq!(children.len(), 2, "{children:?}");
+            for id in children.keys() {
+                assert!(*id > root, "{id} is numbered past the root");
+                assert!(
+                    lists(ObjectRef::new(Family::Dprc, id.into_inner())),
+                    "dprc.5 is the parent of {id}"
+                );
+            }
         }
 
         /// The refusal row: the same typed refusal on both runs, before any verb.

@@ -225,9 +225,9 @@ fn plan<M: McControl, K: KernelControl>(
     }
     let mut wiring = Wiring::default();
     wiring::pool_refusals(&pool_drift, &population, &mut wiring);
-    wiring::links(&compiled.plan, &links, &root, &mut wiring);
+    wiring::links(&compiled.plan, &links, mc.root(), &root, &mut wiring);
     wiring::switches(&switch_work, &root, &mut wiring);
-    wiring::demuxes(&demuxes, &root, &children, &mut wiring);
+    wiring::demuxes(&demuxes, mc.root(), &root, &children, &mut wiring);
     changes.extend(wiring.changes);
     for change in &mut changes {
         if let Some(peer) = &mut change.peer.0 {

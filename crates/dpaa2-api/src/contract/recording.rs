@@ -130,9 +130,9 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
         self.backend.connect(dpni, dpmac)?;
-        // A plain connect is issued at the root; the peer is the `dpmac.N` ref (rollback.rs mapping).
+        // A plain connect is issued at the backend's root; the peer is the `dpmac.N` ref (rollback.rs mapping).
         self.record_session(ActuationRecord::Connected {
-            ancestor: DprcId::ROOT,
+            ancestor: self.backend.root(),
             dpni,
             peer: ObjectRef::new(Family::Dpmac, dpmac.into_inner()),
         });
@@ -591,6 +591,27 @@ mod tests {
                 object,
                 container: home,
             }],
+        );
+    }
+
+    // A plain connect journals the backend's root as its ancestor, on any root
+    // (object-mutations task 3.9.3).
+    #[test]
+    fn a_plain_connect_journals_the_backend_root() {
+        let journal = handle();
+        let root = DprcId::new(5);
+        let backend = Recording::new(FakeBackend::new().with_root(root), Rc::clone(&journal));
+        let dpni = backend
+            .create_dpni(&ConstructName::from("port"), &DpniCfg::defaults())
+            .unwrap();
+        backend.connect(dpni, DpmacId::new(3)).unwrap();
+        assert_eq!(
+            rows(&journal)[1],
+            ActuationRecord::Connected {
+                ancestor: root,
+                dpni,
+                peer: ObjectRef::new(Family::Dpmac, 3),
+            },
         );
     }
 

@@ -47,7 +47,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::core::model::ObjectRef;
+use crate::core::model::{DprcId, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::plan::connect::{PostBindCreate, WireEnd, WireResidue, WireTransition};
 
@@ -997,7 +997,8 @@ impl Container<Populated> {
     /// before [`plug`](Self::plug): connect-before-populate (an empty [`Created`] carries no
     /// such method) and a forced bind-then-connect reshape are thus both unrepresentable.
     /// Emits the cross-dprc-links task 3.2 wire vocabulary
-    /// ([`WireTransition::connect_wire`]), resolving the issuing ancestor. This types the
+    /// ([`WireTransition::connect_wire`]), resolving the issuing ancestor from `root`, the
+    /// run's root. This types the
     /// ORDER — distinct from [`connect_endpoints`](Self::connect_endpoints), which types the
     /// `0x4` permission gate and stays unchanged.
     ///
@@ -1009,14 +1010,15 @@ impl Container<Populated> {
     /// use dpaa2_api::plan::connect::WireEnd;
     /// use dpaa2_api::core::model::{DpniId, DprcId};
     /// let created = Container::declare().create(Options::DEFAULT);
-    /// let a = WireEnd { dpni: DpniId::new(0), container: DprcId::ROOT };
-    /// let b = WireEnd { dpni: DpniId::new(1), container: DprcId::ROOT };
+    /// let root = DprcId::new(1);
+    /// let a = WireEnd { dpni: DpniId::new(0), container: root };
+    /// let b = WireEnd { dpni: DpniId::new(1), container: root };
     /// // No `connect_wire` on `Container<Created>`: connect-before-populate is unrepresentable.
-    /// let _ = created.connect_wire(a, b);
+    /// let _ = created.connect_wire(root, a, b);
     /// ```
     #[must_use]
-    pub fn connect_wire(&self, a: WireEnd, b: WireEnd) -> WireTransition {
-        WireTransition::connect_wire(a, b)
+    pub fn connect_wire(&self, root: DprcId, a: WireEnd, b: WireEnd) -> WireTransition {
+        WireTransition::connect_wire(root, a, b)
     }
 }
 
@@ -1042,14 +1044,20 @@ impl Container<Plugged> {
     ///     _ => unreachable!(),
     /// };
     /// let plugged = populated.plug();
-    /// let a = WireEnd { dpni: DpniId::new(0), container: DprcId::ROOT };
-    /// let b = WireEnd { dpni: DpniId::new(1), container: DprcId::ROOT };
+    /// let root = DprcId::new(1);
+    /// let a = WireEnd { dpni: DpniId::new(0), container: root };
+    /// let b = WireEnd { dpni: DpniId::new(1), container: root };
     /// // Post-bind connect demands a VisibleEndpoint witness; a bare WireEnd does not type-check.
-    /// let _ = plugged.connect_wire(a, b);
+    /// let _ = plugged.connect_wire(root, a, b);
     /// ```
     #[must_use]
-    pub fn connect_wire(&self, a: VisibleEndpoint, b: VisibleEndpoint) -> WireTransition {
-        WireTransition::connect_wire(a.end(), b.end())
+    pub fn connect_wire(
+        &self,
+        root: DprcId,
+        a: VisibleEndpoint,
+        b: VisibleEndpoint,
+    ) -> WireTransition {
+        WireTransition::connect_wire(root, a.end(), b.end())
     }
 
     /// Disconnect two already-visible dpni ends after bind — the disconnect-only teardown the
@@ -1651,8 +1659,8 @@ mod tests {
         let populated = placed(created(), 1, ResidentKind::CreatedIn);
         let a = wire_end(0, DprcId::ROOT);
         let b = wire_end(1, DprcId::ROOT);
-        let wire = populated.connect_wire(a, b);
-        assert_eq!(wire, WireTransition::connect_wire(a, b));
+        let wire = populated.connect_wire(DprcId::new(1), a, b);
+        assert_eq!(wire, WireTransition::connect_wire(DprcId::new(1), a, b));
         assert!(matches!(
             wire,
             WireTransition::ConnectWire { ancestor, .. } if ancestor == DprcId::ROOT
@@ -1670,8 +1678,8 @@ mod tests {
         let a = VisibleEndpoint::observe(a_end, true).expect("a visible end mints a witness");
         let b = VisibleEndpoint::observe(b_end, true).expect("a visible end mints a witness");
         assert_eq!(
-            plugged.connect_wire(a, b),
-            WireTransition::connect_wire(a_end, b_end)
+            plugged.connect_wire(DprcId::new(1), a, b),
+            WireTransition::connect_wire(DprcId::new(1), a_end, b_end)
         );
         assert_eq!(
             plugged.disconnect_wire(a, b),

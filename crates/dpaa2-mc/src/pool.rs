@@ -308,7 +308,7 @@ fn reclaim<M: McControl>(
     let mc = &Acting::new(mc);
     if victim.plugged {
         mc.dprc_assign(
-            container.unwrap_or(DprcId::ROOT),
+            container.unwrap_or_else(|| mc.root()),
             victim.object,
             None,
             Some(false),

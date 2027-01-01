@@ -2323,7 +2323,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     // destroyed id is generic (bead dpaa2-controlplane-teb.11.1, V-FLIP-DPSW-1 rev 1).
     fn destroy_dpseci(&self, _container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
         self.wire_destroy(*dpseci)?;
-        match self.observe_dpseci(DprcId::ROOT, *dpseci) {
+        match self.observe_dpseci(self.root(), *dpseci) {
             Err(Error::PortalAmbiguous {
                 errno: ENAVAIL,
                 status,
@@ -2403,7 +2403,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     // NO_RESOURCE (`models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc`, rev 1).
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
         self.wire_destroy(*dpsw)?;
-        match self.observe_dpsw(container.unwrap_or(DprcId::ROOT), *dpsw) {
+        match self.observe_dpsw(container.unwrap_or_else(|| self.root()), *dpsw) {
             Err(Error::PortalAmbiguous {
                 errno: ENAVAIL,
                 status,

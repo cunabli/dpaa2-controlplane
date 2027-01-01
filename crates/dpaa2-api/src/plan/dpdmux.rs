@@ -560,7 +560,7 @@ mod tests {
             (Some(dpni(9)), EdgeCensus::HeldA(dpni(9))),
         ] {
             assert_eq!(edge_census(dpni(4), a_observed, None), census);
-            let wire = plan_wire(end(1), end(4), a_observed, None);
+            let wire = plan_wire(DprcId::new(1), end(1), end(4), a_observed, None);
             let mut interfaces = base.to_vec();
             interfaces.extend(a_observed.map(|peer| (2, peer)));
             let downlink = plan(&edges(), Some(&observed(&shared2(), &interfaces)));

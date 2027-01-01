@@ -47,7 +47,6 @@ use dpaa2_api::families::pool_lifecycle::{
     census_of, derived_requirement, drift_disposition,
 };
 use dpaa2_api::intent::compiled::{Attributes, CompiledPlan, Container, ObjectKey, PlannedObject};
-use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_api::plan::dpseci::{ObservedSig, census_delta, observed_sig_of, sig_census, sig_of};
 use dpaa2_api::plan::matcher::{
     LinkCensus, link_claimable, link_containers, pair_fabric_dpnis, pair_link_ends,
@@ -395,7 +394,7 @@ pub fn dispatch_child_population<M: McControl>(
         if let Some(peer) = d.peer
             && d.needs_connect()
         {
-            mc.dprc_connect(CONNECT_ANCESTOR, id, peer)?;
+            mc.dprc_connect(mc.root(), id, peer)?;
         }
     }
 

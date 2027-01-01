@@ -278,7 +278,9 @@ fn replay_wire_law(actions: &[WireAction]) -> Result<Vec<WireTransition>, &'stat
     let mut out = Vec::new();
     for action in actions {
         match *action {
-            WireAction::Connect(a, b) => out.push(WireTransition::connect_wire(a, b)),
+            WireAction::Connect(a, b) => {
+                out.push(WireTransition::connect_wire(DprcId::new(1), a, b));
+            }
             WireAction::Disconnect(a, b) => {
                 let (step, p) = WireTransition::disconnect_wire_proving(a, b);
                 proof = Some(p);
@@ -330,6 +332,7 @@ fn link_traces_replay_green() {
                     let standing_peer = ObjectRef::new(Family::Dpni, peer_ord);
                     let fresh = end(peer_ord + 100, held.container.into_inner());
                     let verdict = plan_wire(
+                        DprcId::new(1),
                         LinkEndState::Resolved(held),
                         LinkEndState::Resolved(fresh),
                         Some(standing_peer),
@@ -555,8 +558,11 @@ fn reconnect_threads_the_disconnect_proof() {
     };
     let (_step, proof) = WireTransition::disconnect_wire_proving(a, b);
     // The freed `a` end reconnects to its former peer `b`, via the proof — the frozen reconnect.
-    let reconnect = WireTransition::reconnect_wire(proof, WireSide::A, b);
-    assert_eq!(reconnect, WireTransition::connect_wire(a, b));
+    let reconnect = WireTransition::reconnect_wire(DprcId::new(1), proof, WireSide::A, b);
+    assert_eq!(
+        reconnect,
+        WireTransition::connect_wire(DprcId::new(1), a, b)
+    );
 }
 
 /// The refusal-attribution law is not a wire-connect refusal here (none of the frozen runs are

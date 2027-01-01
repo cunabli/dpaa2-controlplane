@@ -2,10 +2,14 @@
 //!
 //! Every table run here is checked for a Rust debug form and a process reference.
 
+use dpaa2_api::contract::McControl;
+use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::families::pool_lifecycle::RawDriver;
 use dpaa2_api::intent::compiled::dprc_default_options;
 use dpaa2_api::plan::dprc::options_from_permissions;
+use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::engine;
 
@@ -13,6 +17,7 @@ use super::apply::board::Kept;
 use super::apply::{ONE_PORT, ROUTER, apply, fresh, json};
 use super::plan::changes::{DECLARED, READ_BACK, asserted, other_mac};
 use super::plan::{assert_plain_words, compiled, container_with, disruptive, intent_file};
+use crate::common::board::{seed, with_ports};
 use crate::common::run_on;
 
 /// Two ports the kernel terminates.
@@ -216,4 +221,87 @@ fn an_asserted_mac_the_board_does_not_hold_is_diverged() {
     assert_eq!(document["kind"], "intent_status");
     assert!(document.get("errors").is_none(), "{document}");
     assert_eq!(document["assertions"][0]["field"], "mac");
+}
+
+/// Every container id `value` names, anywhere in the document.
+fn containers_named(value: &serde_json::Value, named: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) if text.starts_with("dprc.") => named.push(text.clone()),
+        serde_json::Value::Array(items) => {
+            for item in items {
+                containers_named(item, named);
+            }
+        }
+        serde_json::Value::Object(fields) => {
+            for field in fields.values() {
+                containers_named(field, named);
+            }
+        }
+        _ => {}
+    }
+}
+
+// A run opened at dprc.5 converges there, and plan and status then find nothing to do
+// (object-mutations task 3.9.3). The fake refuses any act sent to a container it does not hold.
+#[test]
+fn on_another_root_apply_then_plan_and_status_find_nothing_to_do() {
+    let root = DprcId::new(5);
+    let board = with_ports(
+        FakeBackend::new()
+            .with_root(root)
+            .with_inventory(ref_inventory(16)),
+    );
+    let board = seed(board, Family::Dpbp, 0, 16, false);
+    let board = seed(board, Family::Dpmcp, 16, 64, false);
+    let board = Kept::new(seed(board, Family::Dpcon, 80, 64, false));
+    let text = format!(
+        "{ROUTER}{ONE_PORT}[link.l0]\ninterface_a = \"kernel\"\ninterface_b = \"router\"\n"
+    );
+    let on_root = ["--root", "dprc.5"];
+    let run = |verb: &str| {
+        let file = intent_file(&text);
+        let mut arguments = vec!["dpaa2ctl", "--format", "json"];
+        arguments.extend_from_slice(&on_root);
+        arguments.extend_from_slice(&["intent", verb, "--config", &file]);
+        let (code, stdout, stderr) = run_on(&arguments, board.clone());
+        assert_eq!(
+            (code, stderr.as_str()),
+            (Exit::Done, ""),
+            "{verb}: {stdout}"
+        );
+        json(&stdout)
+    };
+
+    let (code, stdout, stderr) = apply(
+        &board,
+        "json",
+        &text,
+        &["--allow", "disruptive", "--root", "dprc.5"],
+    );
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{stdout}");
+    let applied = json(&stdout);
+
+    let planned = run("plan");
+    assert_eq!(planned["changes"], serde_json::json!([]), "{planned}");
+    for document in [&applied, &planned] {
+        let mut named = Vec::new();
+        containers_named(document, &mut named);
+        assert!(named.iter().any(|id| id == "dprc.5"), "{document}");
+    }
+    let status = run("status");
+    assert_eq!(status["status"], "converged", "{status}");
+    assert_eq!(status["changes"], serde_json::json!([]), "{status}");
+
+    let children = board.0.observe_containers().unwrap();
+    for document in [&applied, &planned, &status] {
+        let mut named = Vec::new();
+        containers_named(document, &mut named);
+        for id in named {
+            let child = children.keys().any(|child| child.to_string() == id);
+            assert!(
+                id == "dprc.5" || child,
+                "{id} is neither the root nor a child: {document}"
+            );
+        }
+    }
 }

@@ -133,8 +133,10 @@ fn change(
     }
 }
 
-fn board_container(id: DprcId, root: &ContainerName) -> ContainerName {
-    if id == DprcId::ROOT {
+/// The name of container `id`: `root`'s name when it is `board_root`, the root the board was
+/// opened at.
+fn board_container(id: DprcId, board_root: DprcId, root: &ContainerName) -> ContainerName {
+    if id == board_root {
         root.clone()
     } else {
         ContainerName {
@@ -157,7 +159,13 @@ fn held(object: ObjectName, refusal: &WireHeldRefusal) -> Refused {
 }
 
 /// Each link: a connect, or the root fabric dpni the link pass creates; a held end is refused.
-pub(super) fn links(plan: &CompiledPlan, links: &[LinkDryRun], root: &ContainerName, out: &mut Wiring) {
+pub(super) fn links(
+    plan: &CompiledPlan,
+    links: &[LinkDryRun],
+    board_root: DprcId,
+    root: &ContainerName,
+    out: &mut Wiring,
+) {
     let object_of = |key| {
         plan.objects
             .iter()
@@ -173,7 +181,7 @@ pub(super) fn links(plan: &CompiledPlan, links: &[LinkDryRun], root: &ContainerN
             construct: link.provenance.construct.clone(),
         };
         let class = link.action.class();
-        let container = board_container(link.ancestor, root);
+        let container = board_container(link.ancestor, board_root, root);
         match &link.action {
             LinkDryRunAction::Connect => out.changes.push(change(
                 class,
@@ -232,6 +240,7 @@ fn existing(object: ObjectRef) -> ObjectName {
 /// container the step names or else the demux's own; a refused demux is a refused row.
 pub(super) fn demuxes(
     work: &[DemuxWork<'_>],
+    board_root: DprcId,
     root: &ContainerName,
     children: &BTreeMap<ConstructName, DprcId>,
     out: &mut Wiring,
@@ -288,7 +297,7 @@ pub(super) fn demuxes(
                         action,
                         object,
                         peer,
-                        container.map_or_else(|| home.clone(), |id| board_container(id, root)),
+                        container.map_or_else(|| home.clone(), |id| board_container(id, board_root, root)),
                         Some(from.clone()),
                     ));
                 }

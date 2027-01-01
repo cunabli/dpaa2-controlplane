@@ -264,13 +264,13 @@ pub struct WireEnd {
 pub const CONNECT_ANCESTOR: DprcId = DprcId::ROOT;
 
 /// Resolves the common ancestor a dpni↔dpni connect is issued at, from the two ends'
-/// containers (cross-dprc-links design D2; ADR-0022). Constant-rooted today:
-/// [`CONNECT_ANCESTOR`], the root, which is a common ancestor of any pair of containers — so
-/// the resolution is container-agnostic. The signature takes both containers so a later
-/// change can resolve a nearer common ancestor without reshaping call sites.
+/// containers (cross-dprc-links design D2; ADR-0022). Returns `root`, the run's root: it is a
+/// common ancestor of every container the run can see, so the resolution is
+/// container-agnostic. The signature takes both containers so a later change can resolve a
+/// nearer common ancestor without reshaping call sites.
 #[must_use]
-pub fn connect_ancestor(_left: DprcId, _right: DprcId) -> DprcId {
-    CONNECT_ANCESTOR
+pub fn connect_ancestor(root: DprcId, _left: DprcId, _right: DprcId) -> DprcId {
+    root
 }
 
 /// Which freed end of a disconnected wire a teardown or reconnect names
@@ -339,7 +339,7 @@ pub enum WireTransition {
         a: WireEnd,
         /// The other end.
         b: WireEnd,
-        /// The container the connect is issued at ([`connect_ancestor`], the root today).
+        /// The container the connect is issued at ([`connect_ancestor`], the run's root today).
         ancestor: DprcId,
     },
     /// `dprc disconnect` of the wire between two dpni ends — the only teardown verb the kind
@@ -369,13 +369,14 @@ impl WireTransition {
     /// Builds a [`WireTransition::ConnectWire`], resolving the issuing ancestor from the two
     /// ends' containers via [`connect_ancestor`] (cross-dprc-links design D2) rather than
     /// leaving it to a call site. Container-agnostic: root↔root, root↔child and child↔child
-    /// all build the same shape, differing only in the ends' `container` fields.
+    /// all build the same shape, differing only in the ends' `container` fields. `root` is the
+    /// run's root.
     #[must_use]
-    pub fn connect_wire(a: WireEnd, b: WireEnd) -> Self {
+    pub fn connect_wire(root: DprcId, a: WireEnd, b: WireEnd) -> Self {
         Self::ConnectWire {
             a,
             b,
-            ancestor: connect_ancestor(a.container, b.container),
+            ancestor: connect_ancestor(root, a.container, b.container),
         }
     }
 
@@ -439,18 +440,24 @@ impl WireTransition {
     /// use dpaa2_api::plan::connect::{WireDisconnected, WireEnd, WireSide, WireTransition};
     /// use dpaa2_api::core::model::{DpniId, DprcId};
     /// // No disconnect proof, no reconnect: a held end cannot be rewired without one (DPRC-I5).
+    /// let root = DprcId::new(1);
     /// let forged = WireDisconnected {
-    ///     a: WireEnd { dpni: DpniId::new(0), container: DprcId::ROOT },
-    ///     b: WireEnd { dpni: DpniId::new(1), container: DprcId::ROOT },
+    ///     a: WireEnd { dpni: DpniId::new(0), container: root },
+    ///     b: WireEnd { dpni: DpniId::new(1), container: root },
     /// };
-    /// let peer = WireEnd { dpni: DpniId::new(2), container: DprcId::ROOT };
-    /// let _ = WireTransition::reconnect_wire(forged, WireSide::A, peer);
+    /// let peer = WireEnd { dpni: DpniId::new(2), container: root };
+    /// let _ = WireTransition::reconnect_wire(root, forged, WireSide::A, peer);
     /// ```
     // Proof consumed on purpose — the law's demand, as `Link::wire` consumes its `Interface`.
     #[allow(clippy::needless_pass_by_value)]
     #[must_use]
-    pub fn reconnect_wire(proof: WireDisconnected, side: WireSide, new_peer: WireEnd) -> Self {
-        Self::connect_wire(proof.end(side), new_peer)
+    pub fn reconnect_wire(
+        root: DprcId,
+        proof: WireDisconnected,
+        side: WireSide,
+        new_peer: WireEnd,
+    ) -> Self {
+        Self::connect_wire(root, proof.end(side), new_peer)
     }
 }
 
@@ -571,7 +578,7 @@ impl From<&WirePlan> for LinkDryRunAction {
 /// `a` names end `b`; the mid-transition asymmetry where `a` is free and `b` already names `a`
 /// plans nothing (a later pass re-reads); only two free ends plan a fresh
 /// [`WireTransition::connect_wire`] at the resolved common ancestor. The planned peer is end `b`'s
-/// dpni as an [`ObjectRef`], the identity the `dprc connect` names.
+/// dpni as an [`ObjectRef`], the identity the `dprc connect` names; `root` is the run's root.
 ///
 /// A mixed edge — exactly one end resolved — whose resolved end is observed connected to ANY peer
 /// while its planned peer is still to-create is held with [`WireHeldRefusal::planned_peer`] `None`:
@@ -579,6 +586,7 @@ impl From<&WirePlan> for LinkDryRunAction {
 /// (link-hardening review PASS2-F1; DPRC-I5).
 #[must_use]
 pub fn plan_wire(
+    root: DprcId,
     a: LinkEndState,
     b: LinkEndState,
     a_observed: Option<ObjectRef>,
@@ -619,7 +627,7 @@ pub fn plan_wire(
             observed_peer: peer,
             planned_peer: Some(a_ref),
         }),
-        EdgeCensus::Free => WirePlan::Connect(WireTransition::connect_wire(a, b)),
+        EdgeCensus::Free => WirePlan::Connect(WireTransition::connect_wire(root, a, b)),
     }
 }
 
@@ -694,11 +702,12 @@ pub enum LinkEdgePlan<'a> {
 /// rows, wired peer first and each row claimed once (design D5; matcher-unification). Pure and
 /// sans-io.
 ///
-/// A resolved end is present; an absent ROOT end is created with the planned block; an absent
-/// child end is pending, so the edge skips (population's job, level-triggered). Ends sharing one
-/// container arrive as two distinct rows of the link-name multiset, so the same rule covers them.
+/// A resolved end is present; an absent end in `root`, the run's root, is created with the
+/// planned block; an absent child end is pending, so the edge skips (population's job,
+/// level-triggered). Ends sharing one container arrive as two distinct rows of the link-name multiset, so the same rule covers them.
 #[must_use]
 pub fn link_edge_plan<'a>(
+    root: DprcId,
     label: &'a ConstructName,
     a: (DprcId, &'a DpniCfg, Option<ObjectRef>),
     b: (DprcId, &'a DpniCfg, Option<ObjectRef>),
@@ -708,7 +717,7 @@ pub fn link_edge_plan<'a>(
             dpni: DpniId::new(r.ordinal()),
             container: id,
         })),
-        None => (id == DprcId::ROOT).then_some(LinkSlot::CreateRoot { label, cfg }),
+        None => (id == root).then_some(LinkSlot::CreateRoot { label, cfg }),
     };
     match (end(a), end(b)) {
         (Some(a), Some(b)) => LinkEdgePlan::Wire { a, b },
@@ -1175,7 +1184,7 @@ mod tests {
         let child_b = DprcId::new(3);
         for (left, right) in [(root, root), (root, child_a), (child_a, child_b)] {
             assert_eq!(
-                WireTransition::connect_wire(end(0, left), end(1, right)),
+                WireTransition::connect_wire(DprcId::new(1), end(0, left), end(1, right)),
                 WireTransition::ConnectWire {
                     a: end(0, left),
                     b: end(1, right),
@@ -1191,8 +1200,16 @@ mod tests {
         // Container-agnostic representability: two root-resident ends build a ConnectWire no
         // different in shape from a cross-container one — same variant, same resolved
         // ancestor, differing only in an end's container field (cross-dprc-links design D2).
-        let root_root = WireTransition::connect_wire(end(0, DprcId::ROOT), end(1, DprcId::ROOT));
-        let cross = WireTransition::connect_wire(end(0, DprcId::ROOT), end(1, DprcId::new(2)));
+        let root_root = WireTransition::connect_wire(
+            DprcId::new(1),
+            end(0, DprcId::ROOT),
+            end(1, DprcId::ROOT),
+        );
+        let cross = WireTransition::connect_wire(
+            DprcId::new(1),
+            end(0, DprcId::ROOT),
+            end(1, DprcId::new(2)),
+        );
         assert!(matches!(
             root_root,
             WireTransition::ConnectWire { ancestor, .. } if ancestor == DprcId::ROOT
@@ -1248,8 +1265,11 @@ mod tests {
         let b = end(1, DprcId::new(2));
         let peer = end(5, DprcId::new(3));
         let (_step, proof) = WireTransition::disconnect_wire_proving(a, b);
-        let reconnect = WireTransition::reconnect_wire(proof, WireSide::A, peer);
-        assert_eq!(reconnect, WireTransition::connect_wire(a, peer));
+        let reconnect = WireTransition::reconnect_wire(DprcId::new(1), proof, WireSide::A, peer);
+        assert_eq!(
+            reconnect,
+            WireTransition::connect_wire(DprcId::new(1), a, peer)
+        );
         assert!(matches!(
             reconnect,
             WireTransition::ConnectWire { ancestor, .. } if ancestor == CONNECT_ANCESTOR
@@ -1258,14 +1278,73 @@ mod tests {
 
     #[test]
     fn connect_ancestor_is_the_root_for_any_pair() {
-        assert_eq!(connect_ancestor(DprcId::ROOT, DprcId::ROOT), DprcId::ROOT);
         assert_eq!(
-            connect_ancestor(DprcId::new(2), DprcId::new(3)),
+            connect_ancestor(DprcId::new(1), DprcId::ROOT, DprcId::ROOT),
             DprcId::ROOT
         );
         assert_eq!(
-            connect_ancestor(DprcId::ROOT, DprcId::new(9)),
+            connect_ancestor(DprcId::new(1), DprcId::new(2), DprcId::new(3)),
+            DprcId::ROOT
+        );
+        assert_eq!(
+            connect_ancestor(DprcId::new(1), DprcId::ROOT, DprcId::new(9)),
             CONNECT_ANCESTOR
+        );
+    }
+
+    // A run opened at another root connects there (object-mutations task 3.9.3).
+    #[test]
+    fn connect_ancestor_is_the_run_root_on_another_root() {
+        let root = DprcId::new(5);
+        for (left, right) in [
+            (root, root),
+            (root, DprcId::new(6)),
+            (DprcId::new(6), DprcId::new(7)),
+        ] {
+            assert_eq!(connect_ancestor(root, left, right), root);
+        }
+        assert!(matches!(
+            plan_wire(
+                root,
+                LinkEndState::Resolved(end(0, root)),
+                LinkEndState::Resolved(end(1, DprcId::new(6))),
+                None,
+                None
+            ),
+            WirePlan::Connect(WireTransition::ConnectWire { ancestor, .. }) if ancestor == root
+        ));
+    }
+
+    // Only an absent end in the run's root is created (object-mutations task 3.9.3); an absent
+    // end in dprc.1 is a child end there, so it is pending.
+    #[test]
+    fn link_edge_plan_creates_absent_ends_in_the_run_root_only() {
+        let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
+        let root = DprcId::new(5);
+        let create = || LinkSlot::CreateRoot {
+            label: &label,
+            cfg: &cfg,
+        };
+        assert_eq!(
+            link_edge_plan(
+                root,
+                &label,
+                (root, &cfg, None),
+                (root, &cfg, Some(dpni(4)))
+            ),
+            LinkEdgePlan::Wire {
+                a: create(),
+                b: have(4, root)
+            }
+        );
+        assert_eq!(
+            link_edge_plan(
+                root,
+                &label,
+                (DprcId::new(1), &cfg, None),
+                (root, &cfg, None)
+            ),
+            LinkEdgePlan::Skip
         );
     }
 
@@ -1303,12 +1382,13 @@ mod tests {
         let b = end(1, DprcId::ROOT);
         assert_eq!(
             plan_wire(
+                DprcId::new(1),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 None,
                 None
             ),
-            WirePlan::Connect(WireTransition::connect_wire(a, b))
+            WirePlan::Connect(WireTransition::connect_wire(DprcId::new(1), a, b))
         );
     }
 
@@ -1319,6 +1399,7 @@ mod tests {
         let b = end(1, DprcId::new(2));
         assert_eq!(
             plan_wire(
+                DprcId::new(1),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 Some(peer_ref(1)),
@@ -1335,6 +1416,7 @@ mod tests {
         let b = end(1, DprcId::ROOT);
         assert_eq!(
             plan_wire(
+                DprcId::new(1),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 Some(peer_ref(9)),
@@ -1355,6 +1437,7 @@ mod tests {
         let b = end(1, DprcId::ROOT);
         assert_eq!(
             plan_wire(
+                DprcId::new(1),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 None,
@@ -1375,6 +1458,7 @@ mod tests {
         let b = end(1, DprcId::ROOT);
         assert_eq!(
             plan_wire(
+                DprcId::new(1),
                 LinkEndState::Resolved(a),
                 LinkEndState::Resolved(b),
                 None,
@@ -1389,11 +1473,23 @@ mod tests {
         // A pending end plans nothing this pass; the level-triggered re-run resolves it.
         let a = end(0, DprcId::ROOT);
         assert_eq!(
-            plan_wire(LinkEndState::Resolved(a), LinkEndState::Pending, None, None),
+            plan_wire(
+                DprcId::new(1),
+                LinkEndState::Resolved(a),
+                LinkEndState::Pending,
+                None,
+                None
+            ),
             WirePlan::Nothing
         );
         assert_eq!(
-            plan_wire(LinkEndState::Pending, LinkEndState::Pending, None, None),
+            plan_wire(
+                DprcId::new(1),
+                LinkEndState::Pending,
+                LinkEndState::Pending,
+                None,
+                None
+            ),
             WirePlan::Nothing
         );
     }
@@ -1411,8 +1507,14 @@ mod tests {
     #[test]
     fn same_container_root_deficit_creates_and_two_rows_connect() {
         let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
-        let census =
-            |a, b| link_edge_plan(&label, (DprcId::ROOT, &cfg, a), (DprcId::ROOT, &cfg, b));
+        let census = |a, b| {
+            link_edge_plan(
+                DprcId::new(1),
+                &label,
+                (DprcId::ROOT, &cfg, a),
+                (DprcId::ROOT, &cfg, b),
+            )
+        };
         let create = || LinkSlot::CreateRoot {
             label: &label,
             cfg: &cfg,
@@ -1444,7 +1546,8 @@ mod tests {
     fn same_child_container_connects_two_rows_and_skips_a_deficit() {
         let (label, cfg) = (ConstructName::from("wire"), DpniCfg::defaults());
         let child = DprcId::new(3);
-        let census = |a, b| link_edge_plan(&label, (child, &cfg, a), (child, &cfg, b));
+        let census =
+            |a, b| link_edge_plan(DprcId::new(1), &label, (child, &cfg, a), (child, &cfg, b));
         assert_eq!(census(None, None), LinkEdgePlan::Skip);
         assert_eq!(census(Some(dpni(4)), None), LinkEdgePlan::Skip);
         assert_eq!(
@@ -1463,6 +1566,7 @@ mod tests {
         // Observed child row → Have; absent root end → CreateRoot.
         assert_eq!(
             link_edge_plan(
+                DprcId::new(1),
                 &label,
                 (child, &cfg, Some(dpni(5))),
                 (DprcId::ROOT, &cfg, None)
@@ -1478,6 +1582,7 @@ mod tests {
         // An absent child end is pending, whatever the root end resolves to.
         assert_eq!(
             link_edge_plan(
+                DprcId::new(1),
                 &label,
                 (DprcId::ROOT, &cfg, Some(dpni(4))),
                 (child, &cfg, None)
@@ -1498,7 +1603,7 @@ mod tests {
         };
         for (wp, action, class) in [
             (
-                WirePlan::Connect(WireTransition::connect_wire(a, b)),
+                WirePlan::Connect(WireTransition::connect_wire(DprcId::new(1), a, b)),
                 LinkDryRunAction::Connect,
                 Class::Disruptive,
             ),
