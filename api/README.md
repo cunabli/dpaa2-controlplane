@@ -100,7 +100,10 @@ Rust. The text follows "Voice".
   the root is `dpaa2ctl`. An entry holds `short`, the `-h` line, and may
   hold `long`, the paragraphs `--help` adds. Under `options`, each option
   of the command is keyed by its long name and each positional by its id,
-  with the same `short` and optional `long`.
+  with the same `short` and optional `long`. An option or positional may
+  also hold `invalid`: a map from a reason name to the one sentence the
+  tool prints when it refuses a value for that reason. A refused value is
+  worded there, never in Rust and never by the library's own error text.
 - `help/global.cue` — the root and the options every command accepts;
   `intent.cue`, `object.cue`, `mc.cue`, `systemd.cue` — one file per
   first-level command.

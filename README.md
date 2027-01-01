@@ -59,13 +59,25 @@ vocabulary, its derived quantities, and its refusals are
 | `dpaa2ctl intent apply` | Converges the board to the intent; writes no host file. |
 | `dpaa2ctl intent status` | Says whether the board matches the intent; changes nothing. |
 | `dpaa2ctl object <family> list` | Lists the objects of one family a container holds, for all sixteen families. |
-| `dpaa2ctl object <family> show <object>` | Shows one object as the board reports it, for every family but dpaiop and dpdbg. |
+| `dpaa2ctl object <family> show <object>` | Shows one object as the board reports it, for every family but dpaiop. |
+| `dpaa2ctl object <family> create`, `destroy` | Creates or destroys one object, for every family the board can create. |
+| `dpaa2ctl object <family> connect`, `disconnect` | Wires two endpoints together, or takes the connection apart. |
+| `dpaa2ctl object dprc assign`, `unassign` | Moves an object between containers, or plugs it where it stands. |
+| `dpaa2ctl object <family> config`, `bind`, `unbind` | Sets a label or an attribute; hands an object to a driver, or takes it back. |
 | `dpaa2ctl mc version`, `objects`, `capacity`, `backend`, `wait-ready` | Reads board-wide facts: firmware version, every object by container, family capacity, the backend per family, readiness. |
 | `dpaa2ctl systemd service plan`, `apply` | The provisioning service: converges the board, then names its network interfaces. |
 
 The intent file is `/etc/dpaa2/topology.toml` unless `--config` names another.
 `--format json` writes one JSON document instead of tables; `--explain <CODE>`
-says what an error code means. Checking an intent file:
+says what an error code means.
+
+The `object` commands that change the board act on it directly: they ask
+nothing, read no intent file and undo nothing. Each one answers with the
+object as the board holds it afterwards, and fails with its own error code
+when the board accepted an act and does not show it. A later `intent apply`
+may undo what they did.
+
+Checking an intent file:
 
 ```console
 $ dpaa2ctl intent check --config topology.toml
@@ -77,11 +89,12 @@ valid: yes
 
 | Crate | Role |
 |-------|------|
-| `dpaa2-api` | Neutral topology model, trait seams, and the pure reconciler (the hexagon's core). |
+| `dpaa2-trace` | Zero-dependency leaf below `dpaa2-api`: the ordered captures of what was sent to the board, which journals embed and emitters consume. |
+| `dpaa2-api` | Neutral topology model, trait seams with the names of the acts a backend is asked for, and the pure reconciler (the hexagon's core). |
 | `dpaa2-mc` | Southbound adapter over `restool` and the kernel primitives; owns all policy. |
 | `dpaa2-hal` | Typed, policy-free primitives for the kernel interfaces (fsl-mc sysfs today; VFIO, netlink, ioctl portal as they are consumed). |
 | `dpaa2-config` | Northbound `topology.toml` frontend. |
-| `dpaa2-tools` | The engine library: the imperative shell that drives convergence, and the stable-naming stage. |
+| `dpaa2-tools` | The engine library: the imperative shell that drives convergence, the orchestration of an intent run and of one object verb (read, act, check, read again, judge), and the stable-naming stage. |
 | `dpaa2-cli` | Owns the `dpaa2ctl` binary: the command tree, the table and JSON views, the mapping onto the public error catalogue, and color. |
 | `dpaa2-verify` | Model-based-test harness: board suites (`board/`) and offline trace oracles (`intent/`). |
 

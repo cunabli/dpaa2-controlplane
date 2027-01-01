@@ -84,7 +84,11 @@ quote.
 
 9. **The frontend adds no judgment.** A command is a projection of what
    the library observed or decided. A value shown by a read gates
-   nothing.
+   nothing. The domain, the order of acts and every judgment live in the
+   library; the frontend parses, words and renders. An object verb is a
+   mutation of the library: it reads the object, issues the verb's acts in
+   order, checks each accepted act against the board, reads again and
+   judges the two reads. The frontend maps that verdict to an exit code.
 
 ## Rejected alternatives
 
