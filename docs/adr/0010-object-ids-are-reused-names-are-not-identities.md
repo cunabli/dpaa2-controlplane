@@ -73,6 +73,21 @@ guarantee).
    recognise; an object at an expected name without that label is
    somebody else's and is left alone. This is the cheapest ABA guard
    the hardware offers and the first thing `#3` should do.
+
+   **The label comes before the plug.** A create that both labels and
+   plugs an object issues the label first. A run that stops between the
+   two acts then leaves an object that is labelled and unplugged: the
+   next read recognises it as the tool's own, and no consumer has taken
+   it. The other order leaves a plugged object with an empty label, which
+   reads as the DPL resident, is handed to its consumer, and is never
+   recognised again. Nothing in the firmware sets the order: a label is
+   accepted on an unplugged object and the plug succeeds after it
+   (V-DPRC-3). The object verbs follow this order on every route. The
+   convergence engine's creates of `dpbp`, `dpmcp`, `dpcon` and `dpseci`
+   plug first, and `dpio` does on the restool route: a labelled unplugged
+   pool object is counted as managed capacity although the kernel cannot
+   allocate from it, so the engine takes this order together with the
+   read that recognises that object and the act that plugs it.
 5. **Numeric ranges are never reserved.** No plan may assume "our
    objects are `dpni.4` and up" or that a freed id stays free; the DPL
    tape-out (`#14`) must emit whatever names the board reports at
@@ -103,5 +118,8 @@ guarantee).
 - A family whose objects carry no label (the `dprc show` label column
   empty by construction): decision 4 needs a substitute identity for
   that family — record which and why.
+- A family whose firmware refuses a label on an unplugged object, or a
+  plug on a labelled one: its order is stated in the model as its own
+  row.
 - The first reconciler bug traced to a stale name: file it against this
   ADR and add the cycle suite decision 2 describes.

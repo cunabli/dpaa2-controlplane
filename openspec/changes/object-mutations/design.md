@@ -45,6 +45,11 @@ input documents), R17 (table from both seams), R27 (traits and one table).
   create gains the `dpio` shape, the one created family whose channel
   mode and priority count it could not carry, so that a `dpio` can be
   created unplugged like every other family with no endpoint (D3).
+- Moving the convergence engine onto the object verbs. The engine keeps
+  its own creates, with the label and plug order they have, and reads the
+  run's root from the backend it is given. One run value that owns the
+  root, adapters that carry single commands only, and an engine that
+  issues the verbs are the work of the change that follows this one.
 - Consent gates, confirmation, dry-run or rollback for plumbing verbs.
 - Coordination with the reconciler: the plumbing does not mark, protect or
   adopt what it creates.
