@@ -163,3 +163,35 @@ fn a_udev_trigger_that_fails_fails_with_the_host_code() {
     assert_eq!(code, Exit::Failed);
     assert_eq!(json(&stdout)["errors"][0]["code"], "E0505");
 }
+
+#[test]
+fn the_unit_runs_one_apply_command_the_tool_parses() {
+    let unit = include_str!("../../../../../packaging/systemd/dpaa2-provision.service");
+    let lines: Vec<(&str, &str)> = unit
+        .lines()
+        .filter(|line| line.starts_with("Exec"))
+        .map(|line| line.split_once('=').unwrap())
+        .collect();
+    let keys: Vec<&str> = lines.iter().map(|(key, _)| *key).collect();
+    assert_eq!(keys, ["ExecStartPre", "ExecStart", "ExecReload"]);
+
+    // Each value parses under the tool's own command tree; the path is its subcommand names.
+    let path = |value: &str| {
+        let arguments = value.strip_prefix("/usr/bin/dpaa2ctl ").unwrap();
+        let matches = dpaa2_cli::command()
+            .try_get_matches_from(std::iter::once("dpaa2ctl").chain(arguments.split(' ')))
+            .unwrap_or_else(|error| panic!("{value}: {error}"));
+        let mut names = Vec::new();
+        let mut current = &matches;
+        while let Some((name, next)) = current.subcommand() {
+            names.push(name.to_owned());
+            current = next;
+        }
+        names
+    };
+    let (start_pre, start, reload) = (lines[0].1, lines[1].1, lines[2].1);
+    assert_eq!(path(start_pre), ["mc", "wait-ready"]);
+    assert_eq!(path(start), ["systemd", "service", "apply"]);
+    assert_eq!(path(reload), ["systemd", "service", "apply"]);
+    assert_eq!(start, reload);
+}
