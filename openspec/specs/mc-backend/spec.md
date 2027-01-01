@@ -355,7 +355,7 @@ presence.
 `McControl` SHALL actuate the dpni↔dpni edge — connect, disconnect, and
 observe — with the issuing container named explicitly: the connect and
 disconnect SHALL be issued at a common ancestor of both endpoints (the
-root constant today, `CONNECT_ANCESTOR`), rendering the cross-container
+root container of the run), rendering the cross-container
 form `connect_in(ancestor, dpni, peer)` (design D2/D6). A child-issued
 connect the MC refuses `No privilege (0x4)` without
 `TOPOLOGY_CHANGES_ALLOWED` (V-DPCI-1) SHALL surface as a typed refusal,

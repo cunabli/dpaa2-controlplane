@@ -726,7 +726,7 @@ two families per kind.
 The connection surface SHALL make a dpni↔dpni link representable
 container-agnostically — root↔root, root↔child, and child↔child all
 representable — with the connect issued at a common ancestor of both
-endpoints (the root constant today, `CONNECT_ANCESTOR`; design D2). The
+endpoints (the root container of the run; design D2). The
 surface SHALL NOT pre-forbid any container arrangement in the Rust types
 except the loopback intent already refuses (`LinkSelfLoop`,
 programmatic-parity); a pattern the MC refuses SHALL surface as a typed
