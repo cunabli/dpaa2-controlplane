@@ -512,6 +512,48 @@ mod tests {
         assert_eq!(connection(&fake, interface), Some(port()));
     }
 
+    /// The `plug_dpni:` entries the fake audited from index `from` on.
+    fn plugs_since(fake: &FakeBackend, from: usize) -> Vec<String> {
+        fake.audit()[from..]
+            .iter()
+            .filter(|entry| entry.starts_with("plug_dpni:"))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_connect_of_a_plugged_interface_sends_no_plug() {
+        let fake = board();
+        let interface = fake
+            .create_dpni_in(CHILD, &DpniCfg::defaults(), &ConstructName::from("eth0"))
+            .expect("the engine's create");
+        assert!(plugged(&fake, interface));
+        let before = fake.audit().len();
+        let verdict = connect::<NetworkInterfaces, _, _, _>(
+            Listing::new(&fake, Some(CHILD), interface_object(interface)),
+            &fake,
+            &fake,
+            &EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
+                .expect("a pair the family takes"),
+        );
+        assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
+        assert_eq!(plugs_since(&fake, before), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_connect_of_an_unplugged_interface_sends_one_plug() {
+        let fake = FakeBackend::new();
+        let interface = interface(&fake);
+        assert!(!plugged(&fake, interface));
+        let before = fake.audit().len();
+        let verdict = connected(&fake, interface, Peer::Port(PORT));
+        assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
+        assert_eq!(
+            plugs_since(&fake, before),
+            [format!("plug_dpni:{}", interface_object(interface))]
+        );
+    }
+
     #[test]
     fn a_connect_without_the_plug_leaves_the_interface_unplugged() {
         let fake = FakeBackend::new();

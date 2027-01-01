@@ -1451,8 +1451,12 @@ impl McControl for FakeBackend {
         if let Some(plugged) = plugged {
             // The dpsw and dpdmux plugs are audited so a create test asserts each lands last, after
             // the port connects (dpsw-typestate task 6.4; bead dpaa2-controlplane-17y.28).
+            // The network interface plug is audited so a connect test counts it (object-mutations task 4.2.2).
             if object.family() == Family::Dpsw && plugged {
                 st.audit.push(format!("plug_dpsw:{object}"));
+            }
+            if object.family() == Family::Dpni && plugged {
+                st.audit.push(format!("plug_dpni:{object}"));
             }
             if object.family() == Family::Dpdmux {
                 if plugged {

@@ -430,8 +430,6 @@ is not listed.
 - Every verb on `--backend restool`: the suite runs the default route.
   This leaves unshown that restool's destroy of a `dpseci` addresses the
   child container that holds it.
-- That a connect on an already plugged interface issues no assign: it is
-  the code's reading, and no test counts the acts.
 - Traffic through a switch and its teardown (suite V-DPSW-5): the run met
   the kernel fault of `docs/upstream/findings.md` finding 52 before its
   traffic steps. The fault follows a failed interface-driver probe of a
