@@ -192,6 +192,43 @@ fn the_intent_copies_agree() {
     );
 }
 
+/// Each family's endpoint role in the library is the one its model's `endpointPorts` gives, by
+/// the rule of `models/core/connect.qnt` `endpointRole`: none a leaf, one an edge, more a hub
+/// (ADR-0030).
+#[test]
+fn every_family_takes_the_role_its_model_endpoint_ports_give() {
+    use dpaa2_api::core::family::{ALL_FAMILIES, EndpointRole};
+    let root = repo_root();
+    let mut findings = Vec::new();
+    for family in ALL_FAMILIES {
+        let rel = format!("models/families/{family}.qnt");
+        let ports: Vec<u32> = read(&root, &rel)
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("endpointPorts:"))
+            .filter_map(|value| value.split(',').next()?.trim().parse().ok())
+            .collect();
+        let [ports] = ports[..] else {
+            findings.push(format!(
+                "{rel}: {} endpointPorts fields, not one",
+                ports.len()
+            ));
+            continue;
+        };
+        let role = match ports {
+            0 => EndpointRole::Leaf,
+            1 => EndpointRole::Edge,
+            _ => EndpointRole::Hub,
+        };
+        if family.endpoint_role() != role {
+            findings.push(format!(
+                "{family}: the library says {:?}, the model's endpointPorts {ports} says {role:?}",
+                family.endpoint_role()
+            ));
+        }
+    }
+    assert!(findings.is_empty(), "{}", findings.join("\n"));
+}
+
 /// Every committed bank entry since the archive-stamp floor names its durable
 /// raw record (portal-evidence-hardening design D7; bead dpaa2-controlplane-ova.4).
 #[test]

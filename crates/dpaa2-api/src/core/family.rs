@@ -228,21 +228,6 @@ pub enum Permission {
 mod tests {
     use super::*;
 
-    // The endpointPorts of each family's params in models/families/*.qnt, in ALL_FAMILIES order.
-    const ENDPOINT_PORTS: [u32; 16] = [0, 1, 1, 0, 0, 0, 0, 0, 2, 2, 0, 1, 0, 0, 0, 0];
-
-    #[test]
-    fn every_family_takes_the_role_its_endpoint_ports_give() {
-        for (family, ports) in ALL_FAMILIES.into_iter().zip(ENDPOINT_PORTS) {
-            let role = match ports {
-                0 => EndpointRole::Leaf,
-                1 => EndpointRole::Edge,
-                _ => EndpointRole::Hub,
-            };
-            assert_eq!(family.endpoint_role(), role, "{family}");
-        }
-    }
-
     #[test]
     fn only_the_debug_object_and_the_mac_port_live_in_the_root_only() {
         let root_only: Vec<Family> = ALL_FAMILIES.into_iter().filter(|f| f.root_only()).collect();

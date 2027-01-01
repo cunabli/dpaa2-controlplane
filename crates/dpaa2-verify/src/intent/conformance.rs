@@ -499,6 +499,21 @@ mod tests {
         EndpointRef { obj, port: 0 }
     }
 
+    // The row's port count is the guards' numeric copy; its role agrees with the library's (ADR-0030).
+    #[test]
+    fn every_row_endpoint_ports_give_the_library_role() {
+        use dpaa2_api::core::family::{ALL_FAMILIES, EndpointRole};
+        for family in ALL_FAMILIES {
+            let Some(row) = row(family) else { continue };
+            let role = match row.endpoint_ports {
+                0 => EndpointRole::Leaf,
+                1 => EndpointRole::Edge,
+                _ => EndpointRole::Hub,
+            };
+            assert_eq!(family.endpoint_role(), role, "{family}");
+        }
+    }
+
     fn obj(parent: Option<ObjRef>) -> ObjView {
         ObjView {
             parent,

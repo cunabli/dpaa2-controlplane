@@ -215,10 +215,9 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 "object dpni create": {
 	short: "Create an interface and show it as the board reports it"
 	long: """
-		Without --container, the interface is created in the root container
-		and left unplugged. With --container, it is created plugged in that
-		container, and the board reports no attributes of an interface
-		outside the root.
+		The interface is created unplugged, in the root container or in the
+		one --container names; its connect plugs it. The board reports no
+		attributes of an interface outside the root.
 		"""
 	options: {
 		label: short:     "The label the new interface carries"

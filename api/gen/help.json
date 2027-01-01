@@ -1169,7 +1169,7 @@
     },
     "object dpni create": {
         "short": "Create an interface and show it as the board reports it",
-        "long": "Without --container, the interface is created in the root container\nand left unplugged. With --container, it is created plugged in that\ncontainer, and the board reports no attributes of an interface\noutside the root.",
+        "long": "The interface is created unplugged, in the root container or in the\none --container names; its connect plugs it. The board reports no\nattributes of an interface outside the root.",
         "options": {
             "label": {
                 "short": "The label the new interface carries"

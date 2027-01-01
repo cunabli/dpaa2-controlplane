@@ -9,7 +9,7 @@ expression: stdout
   "id": "dpni.0",
   "container": "dprc.2",
   "label": "wan0",
-  "plugged": true,
+  "plugged": false,
   "mac": null,
   "connection": "disconnected",
   "peer": null,

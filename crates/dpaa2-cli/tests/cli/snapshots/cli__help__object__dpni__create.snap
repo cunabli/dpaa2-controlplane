@@ -4,10 +4,9 @@ expression: text
 ---
 Create an interface and show it as the board reports it
 
-Without --container, the interface is created in the root container
-and left unplugged. With --container, it is created plugged in that
-container, and the board reports no attributes of an interface
-outside the root.
+The interface is created unplugged, in the root container or in the
+one --container names; its connect plugs it. The board reports no
+attributes of an interface outside the root.
 
 Usage: dpaa2ctl object dpni create [OPTIONS] --label <LABEL>
 

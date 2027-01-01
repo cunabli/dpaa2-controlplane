@@ -310,7 +310,7 @@ fn a_create_in_a_child_is_held_there_with_unknown_attributes() {
     let created = document(&stdout);
     assert_eq!(created["container"], "dprc.2");
     assert_eq!(created["label"], "wan0");
-    assert_eq!(created["plugged"], true);
+    assert_eq!(created["plugged"], false);
     assert_eq!(created["attributes"], serde_json::Value::Null);
     snapshot!("create__child_json", stdout);
     let (code, stdout, _, _) = act(with_child, "table", &arguments);

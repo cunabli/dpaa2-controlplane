@@ -65,6 +65,29 @@ every new family adds a case.
    plugged. A `dpmac` is born with the board and never created. A family
    the board cannot create has no create to plug.
 
+## The family-by-verb matrix
+
+The matrix states, for each family, its role, how a create leaves the object, the verb that plugs it and the opt-out. A test holds each row to the library's role and to the command tree, and the role to the `endpointPorts` of the family's model.
+
+| Family | Role | A create leaves it | Plugged by | Opt-out |
+|---|---|---|---|---|
+| `dprc` | outside the rule | bound, not plugged | none | none |
+| `dpni` | edge | unplugged | `object dpni connect` | `--plug false` on the connect |
+| `dpmac` | outside the rule | never created | none | none |
+| `dpbp` | leaf | plugged | `object dpbp create` | `--plug false` on the create |
+| `dpio` | leaf | plugged | `object dpio create` | `--plug false` on the create |
+| `dpcon` | leaf | plugged | `object dpcon create` | `--plug false` on the create |
+| `dpmcp` | leaf | plugged | `object dpmcp create` | `--plug false` on the create |
+| `dpseci` | leaf | plugged | `object dpseci create` | `--plug false` on the create |
+| `dpsw` | hub | unplugged | `object dprc assign` | none |
+| `dpdmux` | hub | unplugged | `object dprc assign` | none |
+| `dpaiop` | outside the rule | never created | none | none |
+| `dpci` | edge | unplugged | `object dpci connect` | `--plug false` on the connect |
+| `dpdcei` | leaf | plugged | `object dpdcei create` | `--plug false` on the create |
+| `dpdmai` | leaf | plugged | `object dpdmai create` | `--plug false` on the create |
+| `dprtc` | leaf | plugged | `object dprtc create` | `--plug false` on the create |
+| `dpdbg` | leaf | plugged | `object dpdbg create` | `--plug false` on the create |
+
 ## Rejected alternatives
 
 - **Every create leaves the object as the backend's act leaves it.** One

@@ -7,7 +7,7 @@
 //! next, and one the board does not show fails its verb (object-mutations design D5).
 
 use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, KernelControl, McControl, WireControl, WireRead,
+    ActError, ActVerb, Acting, CreateShape, KernelControl, McControl, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{BindProbe, DpniId, DprcId, MacAddr, ObjectRef};
@@ -18,8 +18,8 @@ use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
 use crate::orchestration::mutation::command::{
-    Created, Destroyed, Labelled, Released, child, held_for, interface_object, listed_label,
-    nothing_asked, peer_object, released,
+    Created, Destroyed, Labelled, Released, child, create_on_the_wire, held_for, interface_object,
+    listed_label, nothing_asked, peer_object, released,
 };
 use crate::orchestration::mutation::edge::edges;
 use crate::orchestration::mutation::{
@@ -69,8 +69,8 @@ impl Create for NetworkInterfaces {
         child(operands.container)
     }
 
-    // A root interface lands labelled and unplugged; a child's lands labelled and plugged in
-    // that child (object-mutations design D1).
+    // An interface lands labelled and unplugged in the root or in a child; its connect plugs it
+    // (ADR-0030). A child's is created over the wire seam, then labelled.
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
         mc: &M,
         _kernel: &K,
@@ -81,11 +81,12 @@ impl Create for NetworkInterfaces {
             root_container: placement.is_none(),
             ..operands.configuration.clone()
         };
-        let acting = Acting::new(mc);
-        let created = interface_object(match placement {
-            None => acting.create_dpni(&operands.label, &configuration)?,
-            Some(container) => acting.create_dpni_in(container, &configuration, &operands.label)?,
-        });
+        if placement.is_some() {
+            let shape = CreateShape::Dpni(configuration);
+            return create_on_the_wire(mc, placement, &operands.label, shape, false);
+        }
+        let created =
+            interface_object(Acting::new(mc).create_dpni(&operands.label, &configuration)?);
         let settled = Accepted::<Created>::new(ActVerb::Create, created).left_to_the_verdict();
         Ok((created, settled))
     }
@@ -359,11 +360,11 @@ mod tests {
     }
 
     #[test]
-    fn a_create_in_a_child_lists_the_interface_plugged_there_only() {
+    fn a_create_in_a_child_lists_the_interface_labelled_and_unplugged_there_only() {
         let fake = board();
         let object = created(&fake, &operands(Some(CHILD), DpniCfg::defaults()));
         let listed = row(&fake, Some(CHILD), object).expect("the child lists the interface");
-        assert!(listed.plugged);
+        assert!(!listed.plugged);
         assert_eq!(listed.label.as_str(), "eth0");
         assert_eq!(row(&fake, None, object), None);
         assert_eq!(fake.created_cfgs(), Vec::new());
@@ -483,10 +484,30 @@ mod tests {
     }
 
     #[test]
+    fn a_connect_plugs_an_unplugged_child_interface_in_its_child() {
+        let fake = board();
+        let object = created(&fake, &operands(Some(CHILD), DpniCfg::defaults()));
+        let interface = DpniId::new(object.ordinal());
+        assert!(!plugged(&fake, interface));
+        let operands = EdgeConnectOperands {
+            interface,
+            peer: Peer::Port(PORT),
+            plug: true,
+        };
+        NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
+        let listed = row(&fake, Some(CHILD), object).expect("the child lists the interface");
+        assert!(listed.plugged);
+        assert_eq!(connection(&fake, interface), Some(port()));
+    }
+
+    // The engine's own create plugs a child's interface; the connect sends no second plug.
+    #[test]
     fn a_connect_of_a_plugged_child_interface_keeps_it_plugged() {
         let fake = board();
-        let interface =
-            DpniId::new(created(&fake, &operands(Some(CHILD), DpniCfg::defaults())).ordinal());
+        let interface = fake
+            .create_dpni_in(CHILD, &DpniCfg::defaults(), &ConstructName::from("eth0"))
+            .expect("the engine's create");
+        assert!(plugged(&fake, interface));
         let operands = EdgeConnectOperands {
             interface,
             peer: Peer::Port(PORT),
