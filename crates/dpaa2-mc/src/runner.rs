@@ -83,12 +83,7 @@ impl Runner for RestoolRunner {
     fn run(&self, args: &[&str]) -> Result<String, Error> {
         let out = self.run_capture(args)?;
         if out.code != Some(0) {
-            return Err(Error::Backend(format!(
-                "restool {} failed (exit {:?}): {}",
-                args.join(" "),
-                out.code,
-                out.stderr.trim()
-            )));
+            return Err(Error::Backend(failure(args, &out)));
         }
         Ok(out.stdout)
     }
@@ -104,5 +99,41 @@ impl Runner for RestoolRunner {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             code: output.status.code(),
         })
+    }
+}
+
+/// The sentence a failed `restool` run reports: its exit code, or that a signal killed it.
+fn failure(args: &[&str], out: &RunOutcome) -> String {
+    let args = args.join(" ");
+    let stderr = out.stderr.trim();
+    match out.code {
+        Some(code) => format!("restool {args} failed with exit code {code}: {stderr}"),
+        None => format!("restool {args} was killed by a signal: {stderr}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RunOutcome, failure};
+
+    fn outcome(code: Option<i32>) -> RunOutcome {
+        RunOutcome {
+            stdout: String::new(),
+            stderr: "  no such object\n".to_owned(),
+            code,
+        }
+    }
+
+    #[test]
+    fn a_failed_run_names_its_exit_code_or_the_signal_in_plain_words() {
+        let args = ["dpni", "info", "dpni.9"];
+        assert_eq!(
+            failure(&args, &outcome(Some(1))),
+            "restool dpni info dpni.9 failed with exit code 1: no such object"
+        );
+        assert_eq!(
+            failure(&args, &outcome(None)),
+            "restool dpni info dpni.9 was killed by a signal: no such object"
+        );
     }
 }
