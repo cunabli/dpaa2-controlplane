@@ -98,6 +98,7 @@ pub(crate) struct Convergence {
     #[arg(
         long,
         value_name = "SECONDS",
+        value_parser = crate::help::seconds,
         default_value_t = ConvergeConfig::default().deadline.as_secs()
     )]
     deadline: u64,

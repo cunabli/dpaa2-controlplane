@@ -770,9 +770,6 @@ fn fills(template: &str, text: &str) -> bool {
     text.ends_with(last)
 }
 
-/// The arguments whose refusal is clap's own: its number parsers.
-const REASONS_OUTSIDE_THE_CATALOGUE: [&str; 2] = ["deadline", "timeout"];
-
 /// Each refusal of a probe value by a parser below `command` that is not a catalogue sentence.
 fn foreign_reasons(command: &clap::Command, sentences: &[String], out: &mut Vec<String>) {
     let probes = [
@@ -780,7 +777,7 @@ fn foreign_reasons(command: &clap::Command, sentences: &[String], out: &mut Vec<
     ];
     for argument in command.get_arguments() {
         let name = argument.get_id().as_str();
-        if !argument.get_action().takes_values() || REASONS_OUTSIDE_THE_CATALOGUE.contains(&name) {
+        if !argument.get_action().takes_values() {
             continue;
         }
         // A one-option command with the argument's own parser parses each probe alone.

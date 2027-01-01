@@ -110,6 +110,12 @@ pub(crate) fn invalid(
         )
 }
 
+/// Parses a count of seconds; a non-number is refused with the catalogue's `number` sentence.
+pub(crate) fn seconds(text: &str) -> Result<u64, String> {
+    text.parse()
+        .map_err(|_| invalid(ROOT, None, "number", &[("value", text.to_owned())]))
+}
+
 /// What `--help` prints: the `-h` line, then the paragraphs the catalogue adds.
 fn after(short: &str, long: &str) -> String {
     format!("{short}\n\n{long}")
