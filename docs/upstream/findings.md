@@ -494,7 +494,10 @@ cites the suite and the design record that carry the numbers.
     device probe ran; a later `restool dprc sync` never returned and
     the board needed a forced power cycle. Evidence:
     `~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz`
-    (`V-DPSW-5-rev9/dmesg-hang.txt`). — candidate
+    (`V-DPSW-5-rev9/dmesg-hang.txt`). Open question: in both
+    recurrences the Oops follows `fsl_dpaa2_eth` probes of dpnis
+    created at run time that fail with `qbman: wqchan config failed,
+    no response`; why those probes fail is not known. — candidate
 
 ## From the cross-dprc-links sitting (task 7.3, 2026-10-05)
 

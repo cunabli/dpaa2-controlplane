@@ -296,8 +296,8 @@ shows a change, the error report SHALL carry the object as it stands.
   holds, and the exit code is 4
 
 ### Requirement: Mutating verbs ask nothing and undo nothing
-A mutating object verb SHALL consult no intent file, SHALL take no consent
-option and SHALL never prompt. A verb made of several library calls SHALL
+A mutating object verb SHALL consult no intent file and SHALL take no
+consent option. A verb made of several library calls SHALL
 stop at the first failure and report what stands, and SHALL NOT undo the
 part already done. The exit code SHALL be 0 when the act is done and read
 back, 3 when it was refused, or accepted and not shown by the board, and

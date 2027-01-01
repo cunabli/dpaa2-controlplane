@@ -34,11 +34,18 @@ whose notes hold the grilling rulings R1–R29. It is applied after
 This change alters no business logic. Each verb calls a library operation
 that exists today; where the library carries no operation for a family and
 verb, the verb is absent and the gap is recorded, never filled here.
+[SUPERSEDED — by rulings taken at apply, what is domain, orchestration
+or a judgment lives in the library: the verb traits, the mutation that
+runs a verb between two reads of the board and its verdict are the
+engine library's (design D1, D2, D5).]
 
 Out of scope: input documents for plumbing commands (R12), variadic
 subjects (R9), `mc metrics` (bead `dpaa2-controlplane-8xgi`), a TUI (bead
 `dpaa2-controlplane-i6sf`), and any library operation the families lack
 today.
+[SUPERSEDED in part — one was added: the wire seam's create gained the
+`dpio` shape, so a `dpio` can be created unplugged (design Non-Goals,
+D3).]
 
 ## Capabilities
 
@@ -60,6 +67,11 @@ None.
   mutating paths can return. Two stated library exceptions: the library's
   fake board implements the wire-primitive port (test support), and the
   engine's error carries the act a run failed on.
+  [SUPERSEDED — the change also touches `crates/dpaa2-tools` (the
+  mutation and the intent run as one command), `crates/dpaa2-api` (the
+  act vocabulary, the errors of a check, the family facts, the method by
+  which a backend answers its root) and `crates/dpaa2-mc` (design D1, D2,
+  D6).]
 - **Data**: new document kinds and error codes under `api/`.
 - **Tests**: in-process runs on the fake board for every family and verb,
   `trycmd` cases for the usage surface. The fake board accepts what the

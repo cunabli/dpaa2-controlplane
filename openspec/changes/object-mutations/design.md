@@ -9,6 +9,9 @@ judges the result (D1, D2, D5). No backend gains an act. Two reads are
 added so that an act can be checked: the kernel port reads the driver of
 any object, and the backend dispatch fills a switch's interfaces from a
 read the backends already carry (D2).
+[SUPERSEDED in part — the library gained two more things: the intent run
+as one command of the engine library, and a contract method by which a
+backend answers the root container it opened.]
 
 The library operations the mutating verbs call exist on three seams:
 
@@ -446,7 +449,9 @@ is not listed.
 - It reads a `dpni` created without sizes as zero queues and zero traffic
   classes, and no refusal hook reaches a `dpni` create or destroy.
 - It answers the reads of `dpci`, `dpdcei`, `dpdmai` and `dprtc` for
-  fixed ordinals only, and cannot show a `dpdbg` create in a child.
+  fixed ordinals only, and cannot show a `dpdbg` create in a child, which
+  no verb can ask for: the library refuses the create of a root-only
+  family in a child before any act.
 - Its probe of a bound interface reads deferred unless a test sets it.
 
 ### Two debts the next change deletes
