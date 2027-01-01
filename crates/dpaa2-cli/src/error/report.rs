@@ -695,6 +695,15 @@ mod tests {
                      of a connection must match",
                 ),
             ),
+            (
+                Error::ConnectedToItself {
+                    object: ObjectRef::new(Family::Dpci, 0),
+                },
+                Some(
+                    "dpci.0 was named as both ends of the connection; a connection joins two \
+                     different communication interfaces",
+                ),
+            ),
         ]
     }
 

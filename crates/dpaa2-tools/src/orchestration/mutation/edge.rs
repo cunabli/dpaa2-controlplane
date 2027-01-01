@@ -27,16 +27,42 @@ pub trait EdgeFamily {
 
     /// The peer's object when the connect plugs it too, `None` for a peer it never plugs.
     fn plugged_peer(peer: &Self::Peer) -> Option<ObjectRef>;
+
+    /// Whether the family ever takes the pair `object` and `peer`, decided from the two names
+    /// alone.
+    ///
+    /// # Errors
+    /// The family's refusal of a pair it never takes.
+    fn pairs(object: Self::Object, peer: &Self::Peer) -> Result<(), Error>;
 }
 
-/// What a connect of the edge family `F` acts with.
+/// What a connect of the edge family `F` acts with: only a pair the family takes.
 pub struct EdgeConnectOperands<F: EdgeFamily> {
+    interface: F::Object,
+    peer: F::Peer,
+    plug: bool,
+}
+
+impl<F: EdgeFamily> EdgeConnectOperands<F> {
+    /// Connects `interface` to `peer`; `plug` says whether the ends not yet plugged are plugged
+    /// before the connect.
+    ///
+    /// # Errors
+    /// The family's refusal of the pair.
+    pub fn new(interface: F::Object, peer: F::Peer, plug: bool) -> Result<Self, Error> {
+        F::pairs(interface, &peer)?;
+        Ok(Self {
+            interface,
+            peer,
+            plug,
+        })
+    }
+
     /// The object to connect.
-    pub interface: F::Object,
-    /// What the object is connected to.
-    pub peer: F::Peer,
-    /// Whether the ends not yet plugged are plugged before the connect.
-    pub plug: bool,
+    #[must_use]
+    pub fn interface(&self) -> F::Object {
+        self.interface
+    }
 }
 
 /// What a disconnect of the edge family `F` acts with.
@@ -112,18 +138,20 @@ pub(super) fn disconnect<F: EdgeFamily>(
 }
 
 /// `edges!(Family: Object, Peer => object |object| expr, peer |peer| expr, plugged |peer| expr,
-/// admit |mc, object, peer| expr, connection |mc, object| expr, connect |mc, object, peer| expr,
-/// disconnect |mc, object| expr; ...)` writes each family's connect and disconnect onto the
-/// marker `Family`, which names its objects by `Object` and connects them to a `Peer`. The
-/// plugged peer is the peer's object when the connect plugs it too; the admission refuses a pair
-/// before any act, the plugs included; the connection is the peer the object reads connected
-/// to; the connect and disconnect are the family's acts.
+/// pairs |object, peer| expr, admit |mc, object, peer| expr, connection |mc, object| expr,
+/// connect |mc, object, peer| expr, disconnect |mc, object| expr; ...)` writes each family's
+/// connect and disconnect onto the marker `Family`, which names its objects by `Object` and
+/// connects them to a `Peer`. The plugged peer is the peer's object when the connect plugs it
+/// too; the pair law refuses from the two names alone a pair the family never takes; the
+/// admission refuses a pair before any act, the plugs included; the connection is the peer the
+/// object reads connected to; the connect and disconnect are the family's acts.
 macro_rules! edges {
     ($(
         $family:ident: $object:ty, $peer:ty =>
             object |$named:ident| $object_of:expr,
             peer |$offered:ident| $peer_of:expr,
             plugged |$plugged:ident| $plugged_of:expr,
+            pairs |$paired:ident, $paired_peer:ident| $pairs:expr,
             admit |$admit_mc:ident, $admitted:ident, $admitted_peer:ident| $admit:expr,
             connection |$read_mc:ident, $read:ident| $connection:expr,
             connect |$connect_mc:ident, $connected:ident, $to:ident| $connect:expr,
@@ -144,6 +172,13 @@ macro_rules! edges {
             fn plugged_peer($plugged: &$peer) -> Option<::dpaa2_api::core::model::ObjectRef> {
                 $plugged_of
             }
+
+            fn pairs(
+                $paired: $object,
+                $paired_peer: &$peer,
+            ) -> Result<(), ::dpaa2_api::core::error::Error> {
+                $pairs
+            }
         }
 
         impl $crate::orchestration::mutation::Connect for $family {
@@ -151,7 +186,7 @@ macro_rules! edges {
 
             fn object(operands: &Self::Operands) -> ::dpaa2_api::core::model::ObjectRef {
                 <$family as $crate::orchestration::mutation::EdgeFamily>::object(
-                    operands.interface,
+                    operands.interface(),
                 )
             }
 

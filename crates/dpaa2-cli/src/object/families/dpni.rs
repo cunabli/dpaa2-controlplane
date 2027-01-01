@@ -17,7 +17,9 @@ use dpaa2_api::families::dpni::{
 use dpaa2_tools::orchestration::mutation::families::dpni::{
     BindOperands, ConfigOperands, DestroyOperands, NetworkInterfaces, UnbindOperands,
 };
-use dpaa2_tools::orchestration::mutation::{CreateOperands, EdgeConnectOperands, plug_by_default};
+use dpaa2_tools::orchestration::mutation::{
+    CreateOperands, EdgeConnectOperands, Peer, plug_by_default,
+};
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -227,7 +229,7 @@ pub(crate) struct ConnectArguments {
     #[arg(value_name = "OBJECT", value_parser = identity::of(FAMILY))]
     object: Identity,
     #[arg(value_name = "PEER", value_parser = verbs::peer("object dpni connect"))]
-    peer: Identity,
+    peer: Peer,
     #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
     plug: bool,
 }
@@ -239,11 +241,11 @@ impl Connect for Objects {
     fn operands(
         arguments: &ConnectArguments,
     ) -> Result<EdgeConnectOperands<NetworkInterfaces>, Failure> {
-        Ok(EdgeConnectOperands {
-            interface: DpniId::new(arguments.object.object.ordinal()),
-            peer: verbs::peer_of(arguments.peer),
-            plug: arguments.plug,
-        })
+        Ok(EdgeConnectOperands::new(
+            DpniId::new(arguments.object.object.ordinal()),
+            arguments.peer,
+            arguments.plug,
+        )?)
     }
 }
 

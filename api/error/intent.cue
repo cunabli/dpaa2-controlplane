@@ -804,3 +804,17 @@ E0148: {
 		The command is refused before any act; nothing is sent to the board.
 		"""
 }
+
+E0149: {
+	name:    "communication-interface-self-connection"
+	summary: "A communication interface would be connected to itself."
+	detail:  "{object} was named as both ends of the connection; a connection joins two different communication interfaces"
+	explanation: """
+		A command or a library call names one communication interface as
+		both ends of a connection.
+
+		A connection joins two different communication interfaces.
+
+		It is refused before any act; nothing is sent to the board.
+		"""
+}

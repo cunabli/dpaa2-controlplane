@@ -41,18 +41,6 @@ impl PairEnd {
     }
 }
 
-/// The communication interface a connect faces: never the one it connects.
-pub struct OtherEnd(PairEnd);
-
-impl OtherEnd {
-    /// The end `peer` that `object` faces, `None` when both name the same communication
-    /// interface.
-    #[must_use]
-    pub fn new(object: PairEnd, peer: PairEnd) -> Option<Self> {
-        (object != peer).then_some(Self(peer))
-    }
-}
-
 /// The priority count `object` reads.
 fn priorities<M: WireRead + ?Sized>(mc: &M, object: ObjectRef) -> Result<u8, Error> {
     match mc.read(&Probe::DpciAttributes { dpci: object })? {
@@ -63,8 +51,8 @@ fn priorities<M: WireRead + ?Sized>(mc: &M, object: ObjectRef) -> Result<u8, Err
 }
 
 /// Admits the pair `object` and `peer` when both ends read one priority count (DPCI-I1).
-fn admits<M: WireRead + ?Sized>(mc: &M, object: PairEnd, peer: &OtherEnd) -> Result<(), Error> {
-    let (object, peer) = (object.object(), peer.0.object());
+fn admits<M: WireRead + ?Sized>(mc: &M, object: PairEnd, peer: PairEnd) -> Result<(), Error> {
+    let (object, peer) = (object.object(), peer.object());
     let (priorities, peer_priorities) = (priorities(mc, object)?, priorities(mc, peer)?);
     if dpci_pair_priorities_agree(priorities, peer_priorities) {
         Ok(())
@@ -90,13 +78,19 @@ fn connection<M: WireRead + ?Sized>(mc: &M, object: PairEnd) -> Result<Option<Ob
     }
 }
 
-// Both ends are plugged, unless told not to, and connected on the wire seam.
+// Both ends are plugged, unless told not to, and connected on the wire seam; an end never
+// faces itself.
 edges! {
-    CommunicationInterfaces: PairEnd, OtherEnd =>
+    CommunicationInterfaces: PairEnd, PairEnd =>
         object |object| object.object(),
-        peer |peer| peer.0.object(),
-        plugged |peer| Some(peer.0.object()),
-        admit |mc, object, peer| admits(mc, object, peer),
+        peer |peer| peer.object(),
+        plugged |peer| Some(peer.object()),
+        pairs |object, peer| if object == *peer {
+            Err(Error::ConnectedToItself { object: object.object() })
+        } else {
+            Ok(())
+        },
+        admit |mc, object, peer| admits(mc, object, *peer),
         connection |mc, object| connection(mc, object),
         connect |mc, object, peer| {
             let step = Primitive::Connect {
@@ -173,11 +167,7 @@ mod tests {
         peer: PairEnd,
         plug: bool,
     ) -> EdgeConnectOperands<CommunicationInterfaces> {
-        EdgeConnectOperands {
-            interface: object,
-            peer: OtherEnd::new(object, peer).expect("two ends"),
-            plug,
-        }
+        EdgeConnectOperands::new(object, peer, plug).expect("two ends")
     }
 
     fn plugged(fake: &FakeBackend, end: PairEnd) -> bool {
@@ -337,8 +327,14 @@ mod tests {
     #[test]
     fn the_other_end_is_never_the_end_itself() {
         let end = PairEnd::new(0);
-        assert!(OtherEnd::new(end, end).is_none());
-        assert!(OtherEnd::new(end, PairEnd::new(1)).is_some());
+        let refused = EdgeConnectOperands::<CommunicationInterfaces>::new(end, end, true);
+        assert!(matches!(
+            refused,
+            Err(Error::ConnectedToItself { object }) if object == end.object()
+        ));
+        assert!(
+            EdgeConnectOperands::<CommunicationInterfaces>::new(end, PairEnd::new(1), true).is_ok()
+        );
     }
 
     #[test]

@@ -119,6 +119,7 @@ edges! {
             Peer::Interface(interface) => Some(interface_object(*interface)),
             Peer::Port(_) => None,
         },
+        pairs |_interface, _peer| Ok(()),
         admit |_mc, _interface, _peer| Ok(()),
         connection |mc, interface| mc.dprc_get_connection(interface),
         connect |mc, interface, peer| Acting::new(mc).dprc_connect(mc.root(), interface, peer),
@@ -455,11 +456,7 @@ mod tests {
             Listing::new(fake, None, interface_object(interface)),
             fake,
             fake,
-            &EdgeConnectOperands {
-                interface,
-                peer,
-                plug: true,
-            },
+            &EdgeConnectOperands::new(interface, peer, true).expect("a pair the family takes"),
         )
     }
 
@@ -492,11 +489,8 @@ mod tests {
         let object = created(&fake, &operands(Some(CHILD), DpniCfg::defaults()));
         let interface = DpniId::new(object.ordinal());
         assert!(!plugged(&fake, interface));
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: true,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
+            .expect("a pair the family takes");
         NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
         let listed = row(&fake, Some(CHILD), object).expect("the child lists the interface");
         assert!(listed.plugged);
@@ -511,11 +505,8 @@ mod tests {
             .create_dpni_in(CHILD, &DpniCfg::defaults(), &ConstructName::from("eth0"))
             .expect("the engine's create");
         assert!(plugged(&fake, interface));
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: true,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
+            .expect("a pair the family takes");
         NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
         assert!(plugged(&fake, interface));
         assert_eq!(connection(&fake, interface), Some(port()));
@@ -525,11 +516,8 @@ mod tests {
     fn a_connect_without_the_plug_leaves_the_interface_unplugged() {
         let fake = FakeBackend::new();
         let interface = interface(&fake);
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: false,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), false)
+            .expect("a pair the family takes");
         NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
         assert!(!plugged(&fake, interface));
         assert_eq!(connection(&fake, interface), Some(port()));
@@ -540,11 +528,8 @@ mod tests {
         let fake = FakeBackend::new();
         let interface = interface(&fake);
         let absent = DpniId::new(9);
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Interface(absent),
-            plug: true,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Interface(absent), true)
+            .expect("a pair the family takes");
         let error = failed(
             NetworkInterfaces::connect(&fake, &fake, &operands),
             "a refusal",
@@ -589,11 +574,8 @@ mod tests {
     fn a_refused_connect_that_connects_returns_the_error_and_leaves_the_edge() {
         let fake = FakeBackend::new().with_connect_refusal_that_connects(refused);
         let interface = interface(&fake);
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: true,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
+            .expect("a pair the family takes");
         let error = failed(
             NetworkInterfaces::connect(&fake, &fake, &operands),
             "a refusal",
@@ -827,11 +809,8 @@ mod tests {
     fn a_plug_that_does_not_take_sends_no_connect() {
         let fake = FakeBackend::new().with_assign_that_does_not_take();
         let interface = interface(&fake);
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: true,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
+            .expect("a pair the family takes");
         let error = failed(
             NetworkInterfaces::connect(&fake, &fake, &operands),
             "not plugged",
@@ -848,11 +827,8 @@ mod tests {
     fn a_connect_that_does_not_take_fails_naming_the_connect() {
         let fake = FakeBackend::new().with_connect_that_does_not_take();
         let interface = interface(&fake);
-        let operands = EdgeConnectOperands {
-            interface,
-            peer: Peer::Port(PORT),
-            plug: false,
-        };
+        let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), false)
+            .expect("a pair the family takes");
         let error = failed(
             NetworkInterfaces::connect(&fake, &fake, &operands),
             "not connected",

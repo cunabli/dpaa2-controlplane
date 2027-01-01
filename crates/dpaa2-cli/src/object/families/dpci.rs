@@ -5,14 +5,13 @@
 use std::path::Path;
 
 use dpaa2_api::contract::{KernelControl, McControl, Probe, Readback, WireRead};
+use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpci::{DpciPeer, Priorities};
 use dpaa2_api::families::dpni::LinkState;
-use dpaa2_tools::orchestration::mutation::families::dpci::{
-    CommunicationInterfaces, OtherEnd, PairEnd,
-};
+use dpaa2_tools::orchestration::mutation::families::dpci::{CommunicationInterfaces, PairEnd};
 use dpaa2_tools::orchestration::mutation::{CreateOperands, EdgeConnectOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
@@ -138,17 +137,19 @@ pub(crate) struct ConnectArguments {
 }
 
 impl ConnectArguments {
-    /// The interface to connect, and the other end, `None` when both name the same interface.
-    fn ends(&self) -> (PairEnd, Option<OtherEnd>) {
-        let interface = PairEnd::new(self.object.object.ordinal());
-        let other = PairEnd::new(self.other.object.ordinal());
-        (interface, OtherEnd::new(interface, other))
+    /// The connect's operands, or the library's refusal of one interface named twice.
+    fn ends(&self) -> Result<EdgeConnectOperands<CommunicationInterfaces>, Error> {
+        EdgeConnectOperands::new(
+            PairEnd::new(self.object.object.ordinal()),
+            PairEnd::new(self.other.object.ordinal()),
+            self.plug,
+        )
     }
 }
 
 impl CrossChecked for ConnectArguments {
     fn check(&self) -> Result<(), String> {
-        self.ends().1.map(drop).ok_or_else(|| {
+        self.ends().map(drop).map_err(|_| {
             let slots = [("object", self.object.to_string())];
             help::invalid(CONNECT_PATH, None, "same", &slots)
         })
@@ -163,12 +164,7 @@ impl Connect for Objects {
         arguments: &Checked<ConnectArguments>,
     ) -> Result<EdgeConnectOperands<CommunicationInterfaces>, Failure> {
         let Checked(arguments) = arguments;
-        let (interface, peer) = arguments.ends();
-        Ok(EdgeConnectOperands {
-            interface,
-            peer: peer.expect("the cross-check refuses one interface named twice"),
-            plug: arguments.plug,
-        })
+        Ok(arguments.ends()?)
     }
 }
 

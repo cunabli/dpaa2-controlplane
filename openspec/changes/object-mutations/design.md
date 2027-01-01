@@ -211,10 +211,13 @@ port reads for any object.
   takes a `dpmac` and every other interface a `dpni`; the other kind is a
   usage error (D5), because the firmware accepts it and cannot undo it.
   The operands of a connect exist only for a pair the family admits, so
-  the library cannot be handed one either. `dpci connect` takes two
-  communication interfaces and plugs each one that is not plugged, as
-  `dpni connect` does. The same interface named twice is a usage error
-  (D5). Two ends whose priority counts differ are refused before any act:
+  the library cannot be handed one either: their fields are private and
+  the constructors `ConnectOperands::new` and `EdgeConnectOperands::new`,
+  which ask the family's pair law, are the only way to build them.
+  `dpci connect` takes two communication interfaces and plugs each one
+  that is not plugged, as `dpni connect` does. The same interface named
+  twice is a usage error (D5); a caller of the library that names it
+  twice is refused by the constructor with its own error code. Two ends whose priority counts differ are refused before any act:
   the firmware accepts the pair, and each end then reads its own count as
   the other's, so the count the connection carries cannot be read. The
   link stays down until a consumer enables it.

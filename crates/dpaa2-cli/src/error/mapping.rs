@@ -246,6 +246,7 @@ error_codes! {
         SingleObjectExists { .. } => E0428,
         DriverTakesNoNewObject { .. } => E0430,
         PriorityCountsDiffer { .. } => E0429,
+        ConnectedToItself { .. } => E0149,
     }
     open Refusal as REFUSAL_ROWS {
         // Shared by every site that names an undeclared tenant.

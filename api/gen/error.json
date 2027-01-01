@@ -376,6 +376,13 @@
         "detail": "the demux was created with {num_ifs} downlinks, numbered from 1 after its uplink, interface 0, and that count cannot change; asked for: {interface}",
         "explanation": "A command names a demux interface above the demux's downlink count.\n\nA demux has interface 0, its uplink, and one interface per downlink,\nnumbered from 1. The count is fixed when the demux is created.\n\nThe command is refused before any act; nothing is sent to the board."
     },
+    "E0149": {
+        "code": "E0149",
+        "name": "communication-interface-self-connection",
+        "summary": "A communication interface would be connected to itself.",
+        "detail": "{object} was named as both ends of the connection; a connection joins two different communication interfaces",
+        "explanation": "A command or a library call names one communication interface as\nboth ends of a connection.\n\nA connection joins two different communication interfaces.\n\nIt is refused before any act; nothing is sent to the board."
+    },
     "E0200": {
         "code": "E0200",
         "name": "container-budget-exceeded",

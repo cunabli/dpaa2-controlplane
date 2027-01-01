@@ -55,6 +55,7 @@ E0145 crypto-priority-out-of-range
 E0146 dead-interface-option
 E0147 demux-illegal-connection
 E0148 demux-interface-out-of-range
+E0149 communication-interface-self-connection
 E0200 container-budget-exceeded
 E0201 board-budget-exceeded
 E0202 switch-fdb-budget-exceeded

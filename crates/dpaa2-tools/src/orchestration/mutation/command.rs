@@ -284,6 +284,7 @@ pub(super) fn placement<M: McControl + ?Sized>(
 ///
 /// A switch or demux port is not a peer here: a bare demux name is the uplink the firmware
 /// cannot undo (ADR-0009).
+#[derive(Debug, Clone, Copy)]
 pub enum Peer {
     /// A port, `dpmac.N`.
     Port(DpmacId),
@@ -292,7 +293,8 @@ pub enum Peer {
 }
 
 /// The object `peer` names.
-pub(super) fn peer_object(peer: &Peer) -> ObjectRef {
+#[must_use]
+pub fn peer_object(peer: &Peer) -> ObjectRef {
     match peer {
         Peer::Port(port) => ObjectRef::new(Family::Dpmac, port.into_inner()),
         Peer::Interface(interface) => interface_object(*interface),

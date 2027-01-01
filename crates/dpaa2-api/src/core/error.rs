@@ -286,6 +286,13 @@ pub enum Error {
         peer_priorities: u8,
     },
 
+    /// A connect that names one dpci as both of its ends, refused before any act.
+    #[error("{object} cannot be connected to itself")]
+    ConnectedToItself {
+        /// The dpci named twice.
+        object: ObjectRef,
+    },
+
     /// A plug of an object of a family whose kernel driver serves only the objects present at
     /// boot, while that driver already holds one.
     #[error(
@@ -306,7 +313,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 33] = [
+pub const ERROR_VARIANTS: [&str; 34] = [
     "Backend",
     "Parse",
     "Config",
@@ -339,6 +346,7 @@ pub const ERROR_VARIANTS: [&str; 33] = [
     "DriverOverrideNotTaken",
     "SingleObjectExists",
     "PriorityCountsDiffer",
+    "ConnectedToItself",
     "DriverTakesNoNewObject",
 ];
 
@@ -381,6 +389,7 @@ impl Error {
             Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
             Self::SingleObjectExists { .. } => "SingleObjectExists",
             Self::PriorityCountsDiffer { .. } => "PriorityCountsDiffer",
+            Self::ConnectedToItself { .. } => "ConnectedToItself",
             Self::DriverTakesNoNewObject { .. } => "DriverTakesNoNewObject",
         }
     }

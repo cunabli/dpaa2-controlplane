@@ -13,7 +13,8 @@ mod verdict;
 
 pub use check::{Accepted, Finding, Settled, Shown};
 pub use command::{
-    ContainerListing, Listing, Observed, Peer, Reader, UnbindOperands, holding, plug_by_default,
+    ContainerListing, Listing, Observed, Peer, Reader, UnbindOperands, holding, peer_object,
+    plug_by_default,
 };
 pub use edge::{EdgeConnectOperands, EdgeDisconnectOperands, EdgeFamily};
 pub use interface::{ConnectOperands, DisconnectOperands, Interface, InterfaceFamily};

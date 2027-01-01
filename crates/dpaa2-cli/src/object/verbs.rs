@@ -226,7 +226,7 @@ macro_rules! interface_verbs {
                     )]
             interface: dpaa2_tools::orchestration::mutation::Interface<$library>,
             #[arg(value_name = "PEER", value_parser = $crate::object::verbs::peer($connect))]
-            peer: $crate::object::identity::Identity,
+            peer: dpaa2_tools::orchestration::mutation::Peer,
             #[arg(
                 long,
                 action = clap::ArgAction::Set,
@@ -237,9 +237,10 @@ macro_rules! interface_verbs {
 
         impl $crate::object::verbs::CrossChecked for ConnectArguments {
             fn check(&self) -> Result<(), String> {
+                let peer = dpaa2_tools::orchestration::mutation::peer_object(&self.peer);
                 <$library as dpaa2_tools::orchestration::mutation::InterfaceFamily>::admits(
                     self.interface.index,
-                    self.peer.object,
+                    peer,
                 )
                 .map_err(|_| {
                     let interface = dpaa2_api::core::model::ObjectRef::new(
@@ -248,7 +249,7 @@ macro_rules! interface_verbs {
                     );
                     let slots = [
                         ("interface", format!("{interface}.{}", self.interface.index)),
-                        ("peer", self.peer.to_string()),
+                        ("peer", peer.to_string()),
                     ];
                     $crate::help::invalid($connect, None, "pair", &slots)
                 })
@@ -268,7 +269,7 @@ macro_rules! interface_verbs {
                 let $crate::object::verbs::Checked(arguments) = arguments;
                 Ok(dpaa2_tools::orchestration::mutation::ConnectOperands::new(
                     arguments.interface,
-                    $crate::object::verbs::peer_of(arguments.peer),
+                    arguments.peer,
                     arguments.plug,
                 )?)
             }
@@ -470,7 +471,7 @@ pub(crate) fn interface<F: mutation::InterfaceFamily>(
 /// The parser of what a network interface or an interface of another object connects to, a
 /// `dpmac.N` or a `dpni.N`, for the `connect` at catalogue path `path`, which holds why a peer is
 /// refused; clap reports its refusal as a usage error.
-pub(crate) fn peer(path: &'static str) -> impl Fn(&str) -> Result<Identity, String> + Clone {
+pub(crate) fn peer(path: &'static str) -> impl Fn(&str) -> Result<mutation::Peer, String> + Clone {
     move |text: &str| {
         let identity = Identity::parse(text)?;
         let own = identity.object.family();
@@ -482,23 +483,18 @@ pub(crate) fn peer(path: &'static str) -> impl Fn(&str) -> Result<Identity, Stri
             let slots = [("family", own.to_string())];
             return Err(help::invalid("object", None, "no_interfaces", &slots));
         }
-        if !matches!(own, Family::Dpmac | Family::Dpni) {
-            let slots = [
-                ("object", identity.object.to_string()),
-                ("own", own.to_string()),
-            ];
-            return Err(help::invalid(path, None, "family", &slots));
+        let ordinal = identity.object.ordinal();
+        match own {
+            Family::Dpmac => Ok(mutation::Peer::Port(DpmacId::new(ordinal))),
+            Family::Dpni => Ok(mutation::Peer::Interface(DpniId::new(ordinal))),
+            _ => {
+                let slots = [
+                    ("object", identity.object.to_string()),
+                    ("own", own.to_string()),
+                ];
+                Err(help::invalid(path, None, "family", &slots))
+            }
         }
-        Ok(identity)
-    }
-}
-
-/// The library peer `identity` names; the peer parser takes only a dpmac or a dpni.
-pub(crate) fn peer_of(identity: Identity) -> mutation::Peer {
-    let ordinal = identity.object.ordinal();
-    match identity.object.family() {
-        Family::Dpmac => mutation::Peer::Port(DpmacId::new(ordinal)),
-        _ => mutation::Peer::Interface(DpniId::new(ordinal)),
     }
 }
 

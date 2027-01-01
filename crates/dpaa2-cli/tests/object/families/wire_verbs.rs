@@ -12,9 +12,7 @@ use dpaa2_api::families::dpci::Priorities;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_cli::error::exit::Exit;
-use dpaa2_tools::orchestration::mutation::families::dpci::{
-    CommunicationInterfaces, OtherEnd, PairEnd,
-};
+use dpaa2_tools::orchestration::mutation::families::dpci::{CommunicationInterfaces, PairEnd};
 use dpaa2_tools::orchestration::mutation::{Connect, Create, CreateOperands, EdgeConnectOperands};
 
 use crate::common::board::Kept;
@@ -563,12 +561,8 @@ fn mismatched() -> FakeBackend {
 /// The pair, dpci.0 connected to dpci.1 and both plugged.
 fn wired() -> FakeBackend {
     let board = pair();
-    let (object, peer) = (PairEnd::new(0), PairEnd::new(1));
-    let operands = EdgeConnectOperands {
-        interface: object,
-        peer: OtherEnd::new(object, peer).unwrap(),
-        plug: true,
-    };
+    let operands = EdgeConnectOperands::new(PairEnd::new(0), PairEnd::new(1), true)
+        .expect("a pair the family takes");
     CommunicationInterfaces::connect(&board, &board, &operands).unwrap();
     board
 }

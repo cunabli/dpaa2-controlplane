@@ -459,6 +459,7 @@ enum Error {
     SingleObjectExists { object } derived { family = object.family().as_str() };
     DriverTakesNoNewObject { served } derived { family = served.family().as_str() };
     PriorityCountsDiffer { object, priorities, peer, peer_priorities };
+    ConnectedToItself { object };
 }
 enum Attribution {
     PermissionGap { bit as permission };
