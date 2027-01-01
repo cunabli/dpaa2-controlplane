@@ -149,9 +149,10 @@ fn holding_one<M: McControl + ?Sized>(
     Ok(None)
 }
 
-/// The child container `container` names; `None` when it is the root.
-pub(super) fn child(container: Option<DprcId>) -> Option<DprcId> {
-    container.filter(|container| *container != DprcId::ROOT)
+/// The child container `container` names; `None` when it is the root `mc` was opened at.
+pub(super) fn child<M: McControl + ?Sized>(mc: &M, container: Option<DprcId>) -> Option<DprcId> {
+    let root = mc.root();
+    container.filter(|container| *container != root)
 }
 
 /// The container that holds `object`, the root included, and the board's row of it, read for
@@ -165,7 +166,7 @@ pub(super) fn held_for<M: McControl + ?Sized>(
     object: ObjectRef,
 ) -> Result<(DprcId, ObservedPoolObject), ActError> {
     match holding(mc, object) {
-        Ok(Some((holder, row))) => Ok((holder.unwrap_or(DprcId::ROOT), row)),
+        Ok(Some((holder, row))) => Ok((holder.unwrap_or_else(|| mc.root()), row)),
         Ok(None) => {
             let cause = Error::Backend(format!("no container holds {object}"));
             Err(ActError::preparing(verb, object, cause))
@@ -311,14 +312,15 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
     asked: bool,
 ) -> Result<(ObjectRef, Settled), ActError> {
     let family = shape.family();
-    if family.root_only() && child(container).is_some() {
+    let placement = child(mc, container);
+    if family.root_only() && placement.is_some() {
         let cause = Error::Config(format!(
             "a {family} can be created in the root container only"
         ));
-        return Err(ActError::creating(family, label, child(container), cause));
+        return Err(ActError::creating(family, label, placement, cause));
     }
     if family.singleton() {
-        let refused = |cause| ActError::creating(family, label, child(container), cause);
+        let refused = |cause| ActError::creating(family, label, placement, cause);
         let listed = holding_one(mc, |row| row.object.family() == family).map_err(refused)?;
         if let Some((_, row)) = listed {
             return Err(refused(Error::SingleObjectExists { object: row.object }));
@@ -326,11 +328,11 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
     }
     let step = Primitive::Create {
         family,
-        container: container.unwrap_or(DprcId::ROOT),
+        container: container.unwrap_or_else(|| mc.root()),
         flags: None,
         shape: Some(shape),
     };
-    let refused = |cause| ActError::creating(family, label, child(container), cause);
+    let refused = |cause| ActError::creating(family, label, placement, cause);
     let object = match mc.actuate(&step).outcome.and_then(|refused| refused) {
         Ok(Applied::Created(object)) => object,
         Ok(Applied::Done) => {

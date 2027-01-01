@@ -25,7 +25,8 @@ mod tests {
 
     use super::*;
     use crate::orchestration::mutation::lifecycle::tests::{
-        CHILD, WireRow, act_of, board, created, failed, label, operands, row, wire_row_tests,
+        CHILD, RUN_ROOT, WireRow, act_of, board, board_on, created, failed, label, operands, row,
+        wire_row_tests,
     };
     use crate::orchestration::mutation::{Create, LeafCreateOperands};
 
@@ -104,5 +105,15 @@ mod tests {
         let object =
             created::<DebugObjects>(&fake, &operands::<DebugObjects>(Some(DprcId::ROOT), true));
         assert_eq!(row(&fake, object).0, None);
+    }
+
+    #[test]
+    fn a_create_naming_another_root_is_the_root_create() {
+        let (fake, _) = board_on(RUN_ROOT);
+        let object =
+            created::<DebugObjects>(&fake, &operands::<DebugObjects>(Some(RUN_ROOT), true));
+        assert_eq!(row(&fake, object).0, None);
+        let listed = fake.observe_objects(Some(RUN_ROOT)).expect("listing");
+        assert!(listed.iter().any(|row| row.object == object));
     }
 }

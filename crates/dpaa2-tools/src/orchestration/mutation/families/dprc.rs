@@ -114,7 +114,7 @@ impl Create for Containers {
         operands: &CreateOperands,
     ) -> Result<(ObjectRef, Settled), ActError> {
         let created = container_object(Acting::new(mc).dprc_create(
-            operands.parent.unwrap_or(DprcId::ROOT),
+            operands.parent.unwrap_or_else(|| mc.root()),
             operands.options,
             &operands.label,
         )?);
@@ -177,9 +177,10 @@ impl Unassign for Containers {
         operands: &UnassignOperands,
     ) -> Result<Settled, ActError> {
         let object = operands.object;
-        Acting::new(mc).dprc_unassign(DprcId::ROOT, operands.from, object)?;
+        let root = mc.root();
+        Acting::new(mc).dprc_unassign(root, operands.from, object)?;
         Accepted::<Returned>::new(ActVerb::Unassign, object)
-            .check(placement(mc, object, Some(DprcId::ROOT), None))
+            .check(placement(mc, object, Some(root), None))
             .map(Shown::settled)
     }
 }
@@ -356,6 +357,7 @@ mod tests {
     use dpaa2_api::plan::dprc::ObservedContainer;
 
     use super::*;
+    use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on};
     use crate::orchestration::mutation::{
         ContainerListing, Listing, Reader, Reading, Verdict, assign, bind, config, create, destroy,
         holding, unassign, unbind,
@@ -946,5 +948,48 @@ mod tests {
             &error.cause,
             Error::StillBound { driver, .. } if driver.as_str() == FSL_MC_DPRC_DRIVER
         ));
+    }
+
+    /// Whether `container` lists `object`.
+    fn lists(fake: &FakeBackend, container: DprcId, object: ObjectRef) -> bool {
+        let listed = fake.observe_objects(Some(container)).expect("the listing");
+        listed.iter().any(|row| row.object == object)
+    }
+
+    #[test]
+    fn a_create_on_another_root_lists_the_new_container_in_that_root() {
+        let fake = FakeBackend::new().with_root(RUN_ROOT);
+        let operands = CreateOperands {
+            parent: None,
+            label: ConstructName::from("neta"),
+            options: dprc::Options::DEFAULT,
+        };
+        let (created, _) = Containers::create(&fake, &fake, &operands).expect("the create");
+        assert!(lists(&fake, RUN_ROOT, created));
+        assert!(
+            fake.observe_containers()
+                .expect("read")
+                .contains_key(&DprcId::new(6))
+        );
+    }
+
+    #[test]
+    fn an_assign_into_a_child_and_an_unassign_back_on_another_root() {
+        let (fake, child) = board_on(RUN_ROOT);
+        let fake = fake.with_pool_object(RUN_ROOT, pool_object(4, true));
+        let object = ObjectRef::new(Family::Dpbp, 4);
+        let moved = AssignOperands {
+            object,
+            to: Some(child),
+            plugged: None,
+        };
+        Containers::assign(&fake, &fake, &moved).expect("the assign");
+        assert!(lists(&fake, child, object) && !lists(&fake, RUN_ROOT, object));
+        let returned = UnassignOperands {
+            object,
+            from: child,
+        };
+        Containers::unassign(&fake, &fake, &returned).expect("the unassign");
+        assert!(lists(&fake, RUN_ROOT, object) && !lists(&fake, child, object));
     }
 }

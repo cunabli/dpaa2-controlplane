@@ -143,7 +143,7 @@ macro_rules! lifecycle {
             $crate::orchestration::mutation::CreateOperands<$configuration> => |mc, operands| {
                 let $acting = ::dpaa2_api::contract::Acting::new(mc);
                 let $container =
-                    $crate::orchestration::mutation::command::child(operands.container);
+                    $crate::orchestration::mutation::command::child(mc, operands.container);
                 let $given = operands;
                 let created = $create?;
                 let settled = $crate::orchestration::mutation::Accepted::<
@@ -201,7 +201,7 @@ macro_rules! lifecycle {
             type Operands = $operands;
 
             fn container(operands: &Self::Operands) -> Option<::dpaa2_api::core::model::DprcId> {
-                $crate::orchestration::mutation::command::child(operands.container)
+                operands.container
             }
 
             fn create<
@@ -308,18 +308,23 @@ pub(crate) mod tests {
         matches!(F::FAMILY.endpoint_role(), EndpointRole::Leaf)
     }
 
+    /// The root a run opens other than `dprc.1` (object-mutations task 3.9.2).
+    pub(crate) const RUN_ROOT: DprcId = DprcId::new(5);
+
     /// A fake board with one child container, `dprc.2`, made by the fake's own create.
     pub(crate) fn board() -> FakeBackend {
-        let fake = FakeBackend::new();
-        let child = fake
-            .dprc_create(
-                DprcId::ROOT,
-                dprc::Options::DEFAULT,
-                &ConstructName::from("neta"),
-            )
-            .expect("the child is created");
+        let (fake, child) = board_on(FakeBackend::DEFAULT_ROOT);
         assert_eq!(child, CHILD);
         fake
+    }
+
+    /// A fake board opened at `root` with one child container, made by the fake's own create.
+    pub(crate) fn board_on(root: DprcId) -> (FakeBackend, DprcId) {
+        let fake = FakeBackend::new().with_root(root);
+        let child = fake
+            .dprc_create(root, dprc::Options::DEFAULT, &ConstructName::from("neta"))
+            .expect("the child is created");
+        (fake, child)
     }
 
     /// Creates one object of `F` through the verb and gives the one object the listing adds.

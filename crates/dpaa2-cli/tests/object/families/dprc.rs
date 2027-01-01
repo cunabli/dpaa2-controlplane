@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use dpaa2_api::contract::KernelControl;
 use dpaa2_api::contract::fake::FakeBackend;
+use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef, ObservedDpni};
@@ -629,4 +629,24 @@ fn a_bind_that_does_not_bind_is_reported_with_the_override_it_wrote() {
         assert_eq!((exit, stdout.as_str()), (Exit::Failed, ""), "{name}");
         snapshot!(format!("{name}table"), stderr);
     }
+}
+
+#[test]
+fn on_another_root_a_create_lists_the_new_container_in_that_root() {
+    let root = DprcId::new(5);
+    let arguments = ["--root", "dprc.5", "create", "--label", "netb"];
+    let (code, stdout, stderr, kept) = act(
+        || FakeBackend::new().with_root(DprcId::new(5)),
+        "json",
+        &arguments,
+    );
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = document(&stdout);
+    assert_eq!(created["id"], "dprc.6");
+    let listed = kept.0.observe_objects(Some(root)).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|row| row.object == ObjectRef::new(Family::Dprc, 6))
+    );
 }

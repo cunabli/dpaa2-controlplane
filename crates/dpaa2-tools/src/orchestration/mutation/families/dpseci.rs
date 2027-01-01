@@ -18,7 +18,7 @@ lifecycle! {
         shape |configuration| CreateShape::Dpseci(configuration.clone()),
         destroy |mc, object| {
             let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpseci(child(Some(holder)), object)
+            Acting::new(mc).destroy_dpseci(child(mc, Some(holder)), object)
         };
 }
 

@@ -32,7 +32,7 @@
 - [x] 3.8 Every option states its default one way: a default that is a fixed value is printed on the parser's default line, read from the library so it is stated once, and an absence that is not a value is said in one sentence of the help catalogue; a command-tree test holds every optional argument to one of the two
 - [ ] 3.9 The root is the container the run names, everywhere: the object verbs and the reads that take `dprc.1` as the root take the container `--root` names, or the help of `--root` says what it is for, by the ruling on whether a root other than `dprc.1` is supported
 - [x] 3.9.1 The backend answers its root: one contract method returns the container the run opened, on every backend; the fake board takes a root other than `dprc.1` and refuses a container it does not hold; a detector lists each production use of the root constants, report-only
-- [ ] 3.9.2 The object verbs and the reads of the frontend act in the run's root; `--container` naming the root is the root; each verb class runs once on a fake whose root is not `dprc.1`
+- [x] 3.9.2 The object verbs and the reads of the frontend act in the run's root; `--container` naming the root is the root; each verb class runs once on a fake whose root is not `dprc.1`
 - [ ] 3.9.3 `intent apply` follows the run's root throughout: the engine, the connect planning, the recording and the adapter take it, with journals on `dprc.1` unchanged
 - [ ] 3.9.4 The root constants leave the public library and the detector enforces; ADR-0006 states the rule and the unknown this board cannot show; the help of `--root` is read again
 

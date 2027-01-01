@@ -262,7 +262,7 @@ impl Switch {
         root: &str,
     ) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
-        let detail = mc.observe_dpsw(holder.unwrap_or(DprcId::ROOT), id.object)?;
+        let detail = mc.observe_dpsw(holder.unwrap_or_else(|| mc.root()), id.object)?;
         let interfaces: Vec<SwitchInterface> = detail
             .ifaces
             .into_iter()

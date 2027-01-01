@@ -14,7 +14,7 @@ use dpaa2_api::contract::{ActError, ActVerb, DpswIfFace, McControl, Primitive, W
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DprcId, Endpoint, ObjectRef};
-use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, edge_destroy_only};
+use dpaa2_api::plan::connect::edge_destroy_only;
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::command::{
@@ -253,7 +253,7 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized
         ));
     }
     let step = Primitive::Disconnect {
-        ancestor: CONNECT_ANCESTOR,
+        ancestor: mc.root(),
         endpoint: interface.endpoint(),
     };
     act_on_the_wire(mc, ActVerb::Disconnect, interface.object(), None, &step)?;

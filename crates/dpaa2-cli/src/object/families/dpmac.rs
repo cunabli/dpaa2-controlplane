@@ -7,7 +7,7 @@ use std::path::Path;
 use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_api::core::model::{DpmacId, DprcId, MacAddr, ObjectRef};
+use dpaa2_api::core::model::{DpmacId, MacAddr, ObjectRef};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, RootPeer};
 use dpaa2_tools::engine;
 use dpaa2_tools::orchestration::mutation::families::dpmac::MacPorts;
@@ -137,7 +137,7 @@ fn declared_mac(config: &Path, dpmac: DpmacId) -> Result<Option<MacAddr>, Failur
 
 /// The dpmacs that sit on a demux uplink, read from every demux on the board.
 fn uplinks<M: McControl>(mc: &M) -> Result<BTreeMap<DpmacId, ObjectRef>, Error> {
-    let mut rows = status::dpdmux_details(mc, DprcId::ROOT)?;
+    let mut rows = status::dpdmux_details(mc, mc.root())?;
     for child in mc.observe_containers()?.keys() {
         rows.extend(status::dpdmux_details(mc, *child)?);
     }

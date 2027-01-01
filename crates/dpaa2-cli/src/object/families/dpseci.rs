@@ -183,7 +183,7 @@ impl CryptoInterface {
     /// Propagates a backend read error, and refuses an object no container holds.
     pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
         let (holder, row) = verbs::held(mc, id, root)?;
-        let detail = mc.observe_dpseci(holder.unwrap_or(DprcId::ROOT), id.object)?;
+        let detail = mc.observe_dpseci(holder.unwrap_or_else(|| mc.root()), id.object)?;
         let (options, api_version) = match detail.portal {
             DpseciPortalReadout::Observed {
                 options,

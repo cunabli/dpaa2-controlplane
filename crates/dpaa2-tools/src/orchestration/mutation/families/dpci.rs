@@ -12,7 +12,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{Endpoint, ObjectRef};
 use dpaa2_api::families::dpci::{DpciPeer, Priorities};
-use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, dpci_pair_priorities_agree};
+use dpaa2_api::plan::connect::dpci_pair_priorities_agree;
 
 use crate::orchestration::mutation::command::act_on_the_wire;
 use crate::orchestration::mutation::edge::edges;
@@ -100,7 +100,7 @@ edges! {
         connection |mc, object| connection(mc, object),
         connect |mc, object, peer| {
             let step = Primitive::Connect {
-                ancestor: CONNECT_ANCESTOR,
+                ancestor: mc.root(),
                 a: Endpoint::new(object.object(), None),
                 b: Endpoint::new(peer, None),
             };
@@ -108,7 +108,7 @@ edges! {
         },
         disconnect |mc, object| {
             let step = Primitive::Disconnect {
-                ancestor: CONNECT_ANCESTOR,
+                ancestor: mc.root(),
                 endpoint: Endpoint::new(object.object(), None),
             };
             act_on_the_wire(mc, ActVerb::Disconnect, object.object(), None, &step)
@@ -117,15 +117,17 @@ edges! {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::McControl;
     use dpaa2_api::contract::fake::{FakeBackend, FakeWire};
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::DprcId;
     use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 
     use super::*;
     use crate::orchestration::mutation::command::plug;
     use crate::orchestration::mutation::lifecycle::tests::{
-        WireRow, act_of, failed, row, wire_row_tests,
+        RUN_ROOT, WireRow, act_of, failed, row, wire_row_tests,
     };
     use crate::orchestration::mutation::{
         Connect, Create, CreateOperands, Disconnect, EdgeConnectOperands, EdgeDisconnectOperands,
@@ -338,5 +340,30 @@ mod tests {
         let end = PairEnd::new(0);
         assert!(OtherEnd::new(end, end).is_none());
         assert!(OtherEnd::new(end, PairEnd::new(1)).is_some());
+    }
+
+    #[test]
+    fn a_connect_and_a_disconnect_on_another_root_are_issued_there() {
+        let fake = FakeBackend::new().with_root(RUN_ROOT);
+        let (first, second) = pair(&fake, 2, 2);
+        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, true))
+            .expect("the connect");
+        let listed = fake.observe_objects(Some(RUN_ROOT)).expect("the listing");
+        for end in [first, second] {
+            assert!(
+                listed
+                    .iter()
+                    .any(|row| row.object == end.object() && row.plugged)
+            );
+        }
+        assert_eq!(peer_of(&fake, first), Some(second.object()));
+        CommunicationInterfaces::disconnect(
+            &fake,
+            &fake,
+            &EdgeDisconnectOperands { interface: first },
+        )
+        .expect("the disconnect");
+        assert_eq!(peer_of(&fake, first), None);
+        assert_eq!(peer_of(&fake, second), None);
     }
 }

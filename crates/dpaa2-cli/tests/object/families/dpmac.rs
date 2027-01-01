@@ -150,6 +150,12 @@ fn driverless() -> FakeBackend {
 
 /// A root holding dpmac.9 on the uplink of dpdmux.0, whose evb interface reads carrier up.
 fn demux_fed() -> FakeBackend {
+    demux_fed_on(FakeBackend::new())
+}
+
+/// `board`'s root holding dpmac.9 on the uplink of dpdmux.0, as [`demux_fed`] has it.
+fn demux_fed_on(board: FakeBackend) -> FakeBackend {
+    let root = board.root();
     let mux = ObjectRef::new(Family::Dpdmux, 0);
     let uplink = DpdmuxIfDetail {
         face: DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 9)),
@@ -172,11 +178,11 @@ fn demux_fed() -> FakeBackend {
         custom_key_size: None,
         ifaces: BTreeMap::from([(0, uplink)]),
     };
-    FakeBackend::new()
+    board
         .with_dpmac(DpmacId::new(9), LinkType::Phy, MAC_9)
         .with_carrier(CarrierSource::EvbUplink(mux), true)
-        .with_pool_object(DprcId::ROOT, row(Family::Dpmac, 9))
-        .with_pool_object(DprcId::ROOT, row(Family::Dpdmux, 0))
+        .with_pool_object(root, row(Family::Dpmac, 9))
+        .with_pool_object(root, row(Family::Dpdmux, 0))
         .with_dpdmux_detail(mux, detail)
 }
 
@@ -483,4 +489,18 @@ fn the_help_names_no_create_and_no_destroy() {
     for verb in ["create", "destroy"] {
         assert!(!stdout.contains(&format!("\n  {verb} ")), "{stdout}");
     }
+}
+
+#[test]
+fn on_another_root_show_reads_the_demux_uplink_from_that_root() {
+    let command = [
+        "dpaa2ctl", "--root", "dprc.5", "--format", "json", "--config", NO_FILE, "object", "dpmac",
+        "show", "dpmac.9",
+    ];
+    let board = || demux_fed_on(FakeBackend::new().with_root(DprcId::new(5)));
+    let (code, stdout, stderr) = run_on(&command, BoardOf(board));
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let document = json(&stdout);
+    assert_eq!(document["peer"], "dpdmux.0");
+    assert_eq!(document["mac_relation"], serde_json::Value::Null);
 }

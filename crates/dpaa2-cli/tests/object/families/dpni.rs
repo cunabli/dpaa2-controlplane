@@ -849,3 +849,36 @@ fn a_wiring_act_the_board_does_not_show_is_refused_with_the_interface_as_it_stan
         }
     }
 }
+
+// The root named as the container is the root: the create takes its root branch.
+#[test]
+fn on_another_root_a_create_naming_that_root_lands_in_it_unplugged() {
+    let arguments = [
+        "--root",
+        "dprc.5",
+        "create",
+        "--label",
+        "wan0",
+        "--container",
+        "dprc.5",
+    ];
+    let (code, stdout, stderr, kept) = act(
+        || FakeBackend::new().with_root(DprcId::new(5)),
+        "json",
+        &arguments,
+    );
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = document(&stdout);
+    assert_eq!(created["container"], "dprc.5");
+    assert_eq!(created["plugged"], false);
+    let listed = kept.0.observe_objects(Some(DprcId::new(5))).unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|row| created["id"] == row.object.to_string() && !row.plugged)
+    );
+    let [(_, handed)] = &kept.0.created_cfgs()[..] else {
+        panic!("expected one root create");
+    };
+    assert!(handed.root_container);
+}

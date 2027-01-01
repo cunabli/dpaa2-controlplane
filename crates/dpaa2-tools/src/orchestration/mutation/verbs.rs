@@ -16,7 +16,7 @@ pub trait Create {
     /// What the verb acts with.
     type Operands;
 
-    /// The container the operands create the object in; `None` for the root.
+    /// The container the operands name for the object, the root when `None`.
     fn container(operands: &Self::Operands) -> Option<DprcId>;
 
     /// Issues the create's acts on the ports `mc` and `kernel`, and gives the created object

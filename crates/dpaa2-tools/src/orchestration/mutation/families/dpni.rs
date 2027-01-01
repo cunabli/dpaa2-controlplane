@@ -14,7 +14,6 @@ use dpaa2_api::core::model::{BindProbe, DpniId, DprcId, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::mac_read_back_observed;
 use dpaa2_api::families::dpni::DpniCfg;
-use dpaa2_api::plan::connect::CONNECT_ANCESTOR;
 use dpaa2_mc::probe::observe_bind_probe;
 
 use crate::orchestration::mutation::command::{
@@ -66,7 +65,7 @@ impl Create for NetworkInterfaces {
     type Operands = CreateOperands<DpniCfg>;
 
     fn container(operands: &CreateOperands<DpniCfg>) -> Option<DprcId> {
-        child(operands.container)
+        operands.container
     }
 
     // An interface lands labelled and unplugged in the root or in a child; its connect plugs it
@@ -76,7 +75,7 @@ impl Create for NetworkInterfaces {
         _kernel: &K,
         operands: &CreateOperands<DpniCfg>,
     ) -> Result<(ObjectRef, Settled), ActError> {
-        let placement = child(operands.container);
+        let placement = child(mc, operands.container);
         let configuration = DpniCfg {
             root_container: placement.is_none(),
             ..operands.configuration.clone()
@@ -122,8 +121,8 @@ edges! {
         },
         admit |_mc, _interface, _peer| Ok(()),
         connection |mc, interface| mc.dprc_get_connection(interface),
-        connect |mc, interface, peer| Acting::new(mc).dprc_connect(CONNECT_ANCESTOR, interface, peer),
-        disconnect |mc, interface| Acting::new(mc).dprc_disconnect(CONNECT_ANCESTOR, interface);
+        connect |mc, interface, peer| Acting::new(mc).dprc_connect(mc.root(), interface, peer),
+        disconnect |mc, interface| Acting::new(mc).dprc_disconnect(mc.root(), interface);
 }
 
 /// Whether `interface` reads the MAC `mac`; a child's interface reports no MAC, so an unreadable
@@ -207,7 +206,7 @@ impl Bind for NetworkInterfaces {
         let object = interface_object(interface);
         let (holder, _) = held_for(ActVerb::Bind, mc, object)?;
         // The probe reads the root as `None`.
-        let holder = Some(holder).filter(|holder| *holder != DprcId::ROOT);
+        let holder = child(mc, Some(holder));
         Acting::new(kernel).bind(interface)?;
         let finding = observe_bind_probe(mc, kernel, holder, interface).map(|probe| match probe {
             BindProbe::Live { .. } | BindProbe::BoundNoNetdev => Finding::Shows,
@@ -256,6 +255,7 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 
     use super::*;
+    use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on};
     use crate::orchestration::mutation::{
         Connect, ContainerListing, Disconnect, EdgeConnectOperands, EdgeDisconnectOperands,
         Listing, Reading, Verdict, config, connect, create, destroy, disconnect, holding,
@@ -892,5 +892,55 @@ mod tests {
         );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert!(matches!(error.cause, Error::Config(_)));
+    }
+
+    #[test]
+    fn a_create_on_another_root_takes_the_root_create_or_lands_in_its_child() {
+        for container in [None, Some(RUN_ROOT)] {
+            let fake = FakeBackend::new().with_root(RUN_ROOT);
+            let object = created(&fake, &operands(container, DpniCfg::defaults()));
+            assert_root_create(&fake, object, &DpniCfg::defaults());
+            assert!(row(&fake, Some(RUN_ROOT), object).is_some());
+        }
+        let (fake, child) = board_on(RUN_ROOT);
+        let object = created(&fake, &operands(Some(child), DpniCfg::defaults()));
+        assert!(row(&fake, Some(child), object).is_some());
+        assert_eq!(row(&fake, Some(RUN_ROOT), object), None);
+        assert_eq!(fake.created_cfgs(), Vec::new());
+    }
+
+    #[test]
+    fn a_connect_and_a_disconnect_on_another_root_plug_each_end_where_it_is_held() {
+        let (fake, child) = board_on(RUN_ROOT);
+        let first = interface(&fake);
+        let second =
+            DpniId::new(created(&fake, &operands(Some(child), DpniCfg::defaults())).ordinal());
+        let verdict = connected(&fake, first, Peer::Interface(second));
+        assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
+        let held = |container, interface| row(&fake, Some(container), interface_object(interface));
+        assert!(held(RUN_ROOT, first).is_some_and(|row| row.plugged));
+        assert!(held(child, second).is_some_and(|row| row.plugged));
+        assert_eq!(connection(&fake, first), Some(interface_object(second)));
+        let verdict = disconnect::<NetworkInterfaces, _, _, _>(
+            Listing::new(&fake, None, interface_object(first)),
+            &fake,
+            &fake,
+            &EdgeDisconnectOperands { interface: first },
+        );
+        assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
+        assert_eq!(connection(&fake, first), None);
+        assert_eq!(connection(&fake, second), None);
+    }
+
+    #[test]
+    fn an_unbind_and_a_bind_on_another_root_read_the_root_interface() {
+        let fake = phy_board().with_root(RUN_ROOT);
+        seed(&fake, &COMPANIONS);
+        let interface = live(&fake);
+        assert!(row(&fake, Some(RUN_ROOT), interface_object(interface)).is_some());
+        NetworkInterfaces::unbind(&fake, &fake, &UnbindOperands { interface }).expect("unbind");
+        assert_eq!(fake.dpni_driver(interface).expect("driver"), None);
+        NetworkInterfaces::bind(&fake, &fake, &BindOperands { interface }).expect("bind");
+        assert!(fake.dpni_driver(interface).expect("driver").is_some());
     }
 }

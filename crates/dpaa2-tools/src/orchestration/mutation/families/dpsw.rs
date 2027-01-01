@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::contract::{ActVerb, Acting};
+use dpaa2_api::contract::{ActVerb, Acting, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpsw::{
@@ -17,7 +17,7 @@ use dpaa2_api::families::dpsw::{
     DEFAULT_MAX_FDB_ENTRIES, DEFAULT_MAX_FDB_MC_GROUPS, DEFAULT_MAX_VLANS, DpswCfg, DpswCreate,
     DpswOpt, FdbAgingTime, FloodingCfg, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
-use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, dpsw_port_bound};
+use dpaa2_api::plan::connect::dpsw_port_bound;
 use dpaa2_api::plan::dpsw::PortOverflow;
 
 use crate::orchestration::mutation::command::{child, held_for, ranged};
@@ -31,7 +31,7 @@ lifecycle! {
             acting.create_dpsw_in(container, &operands.configuration, &operands.label),
         destroy |mc, object| {
             let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpsw(child(Some(holder)), object)
+            Acting::new(mc).destroy_dpsw(child(mc, Some(holder)), object)
         };
 }
 
@@ -116,7 +116,7 @@ interfaces! {
         }),
         admit |_index, _peer| Ok(()),
         connect |acting, interface, peer|
-            acting.connect_switch_port(CONNECT_ANCESTOR, interface.object(), interface.index, peer);
+            acting.connect_switch_port(acting.root(), interface.object(), interface.index, peer);
 }
 
 #[cfg(test)]
@@ -132,6 +132,7 @@ mod tests {
 
     use super::*;
     use crate::orchestration::mutation::command::{interface_object, peer_object};
+    use crate::orchestration::mutation::lifecycle::tests::RUN_ROOT;
     use crate::orchestration::mutation::{
         Config, Connect, ConnectOperands, ContainerListing, Create, CreateOperands, Destroy,
         DestroyOperands, Disconnect, DisconnectOperands, Interface, LabelOperands, Listing, Peer,
@@ -515,5 +516,24 @@ mod tests {
         let error = failed(unbound(&fake, object), "still bound");
         assert_eq!(act_of(&error).verb, ActVerb::Unbind);
         assert!(matches!(error.cause, Error::StillBound { object: bound, .. } if bound == object));
+    }
+
+    #[test]
+    fn a_connect_and_a_disconnect_on_another_root_are_issued_there() {
+        let fake = FakeBackend::new().with_root(RUN_ROOT);
+        let interface = at(created(&fake, &given(2)), 1);
+        let peer = network_interface(&fake);
+        connected(&fake, interface, Peer::Interface(peer), true).expect("the connect");
+        let listed = fake.observe_objects(Some(RUN_ROOT)).expect("the listing");
+        assert!(listed.iter().any(|row| row.object == interface.object()));
+        assert!(
+            listed
+                .iter()
+                .any(|row| row.object == interface_object(peer) && row.plugged)
+        );
+        let expected = DpswIfFace::Connected(interface_object(peer));
+        assert_eq!(face(&fake, interface), expected);
+        disconnected(&fake, interface).expect("the disconnect");
+        assert_eq!(face(&fake, interface), DpswIfFace::Disconnected);
     }
 }

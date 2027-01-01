@@ -5,11 +5,11 @@
 //! A demux has its uplink, interface 0, which takes a dpmac only, and `num_ifs` downlinks, which
 //! take a dpni only; a downlink has no disconnect (ADR-0009).
 
-use dpaa2_api::contract::{ActVerb, Acting};
+use dpaa2_api::contract::{ActVerb, Acting, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpdmux::{DpdmuxCfg, InterfaceOverflow, KERNEL_CFG, Method};
-use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, demux_edge, dpdmux_port_bound};
+use dpaa2_api::plan::connect::{demux_edge, dpdmux_port_bound};
 
 use crate::orchestration::mutation::command::{child, held_for, ranged};
 use crate::orchestration::mutation::interface::interfaces;
@@ -22,7 +22,7 @@ lifecycle! {
             acting.create_dpdmux_in(container, &operands.configuration, &operands.label),
         destroy |mc, object| {
             let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpdmux(child(Some(holder)), object)
+            Acting::new(mc).destroy_dpdmux(child(mc, Some(holder)), object)
         };
 }
 
@@ -39,7 +39,7 @@ interfaces! {
         ),
         admit |index, peer| demux_edge(index, peer).map_err(Error::DemuxIllegalEdge),
         connect |acting, interface, peer|
-            acting.connect_demux_port(CONNECT_ANCESTOR, interface.object(), interface.index, peer);
+            acting.connect_demux_port(acting.root(), interface.object(), interface.index, peer);
 }
 
 ranged! {

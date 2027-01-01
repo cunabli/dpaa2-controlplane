@@ -40,7 +40,7 @@ mod tests {
 
     use super::*;
     use crate::orchestration::mutation::lifecycle::tests::{
-        CHILD, WireRow, act_of, board, created, failed, wire_row_tests,
+        CHILD, RUN_ROOT, WireRow, act_of, board, board_on, created, failed, wire_row_tests,
     };
     use crate::orchestration::mutation::{
         Config, Create, LabelOperands, LeafCreateOperands, Settled,
@@ -198,7 +198,7 @@ mod tests {
     fn a_create_naming_the_root_container_is_the_root_create() {
         let fake = FakeBackend::new();
         let operands = BufferPools::operands(Some(DprcId::ROOT), label(), true);
-        assert_eq!(BufferPools::container(&operands), None);
+        assert_eq!(BufferPools::container(&operands), Some(DprcId::ROOT));
         for object in each(&fake, Some(DprcId::ROOT)) {
             assert_listed(&fake, None, object);
         }
@@ -229,5 +229,29 @@ mod tests {
         assert!(
             matches!(&error.cause, Error::Backend(detail) if detail.starts_with("no container holds"))
         );
+    }
+
+    #[test]
+    fn a_create_on_another_root_lands_in_that_root_or_its_child() {
+        for container in [None, Some(RUN_ROOT)] {
+            let (fake, _) = board_on(RUN_ROOT);
+            for object in each(&fake, container) {
+                assert_listed(&fake, Some(RUN_ROOT), object);
+            }
+        }
+        let (fake, child) = board_on(RUN_ROOT);
+        for object in each(&fake, Some(child)) {
+            assert_listed(&fake, Some(child), object);
+            assert_eq!(row(&fake, Some(RUN_ROOT), object), None);
+        }
+    }
+
+    #[test]
+    fn a_label_config_on_another_root_relabels_the_row_in_that_root() {
+        let (fake, _) = board_on(RUN_ROOT);
+        let [object, ..] = each(&fake, None);
+        configured(&fake, object, ConstructName::from("pool1")).expect("the config");
+        let listed = row(&fake, Some(RUN_ROOT), object).expect("the root lists the object");
+        assert_eq!(listed.label.as_str(), "pool1");
     }
 }

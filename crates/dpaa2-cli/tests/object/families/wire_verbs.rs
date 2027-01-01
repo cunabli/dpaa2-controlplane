@@ -698,3 +698,43 @@ fn a_wiring_act_the_board_does_not_show_names_the_interface() {
         snapshot!(format!("object__dpci__{name}table"), stderr);
     }
 }
+
+/// An empty board opened at `dprc.5`, a root other than `dprc.1`.
+fn another_root() -> FakeBackend {
+    FakeBackend::new().with_root(DprcId::new(5))
+}
+
+#[test]
+fn on_another_root_a_create_then_a_connect_act_in_that_root() {
+    let kept = Kept::new(another_root());
+    let run = |words: &[&str]| {
+        let mut command = vec!["dpaa2ctl", "--root", "dprc.5", "--format", "json"];
+        command.extend_from_slice(&["object", "dpci"]);
+        command.extend_from_slice(words);
+        let (code, stdout, stderr) = run_on(&command, kept.clone());
+        assert_eq!((code, stderr.as_str()), (Exit::Done, ""), "{words:?}");
+        json(&stdout)
+    };
+    let words = create_words(Family::Dpci, &[]);
+    let ends = [run(&words), run(&words)].map(|created| created["id"].as_str().unwrap().to_owned());
+    let connected = run(&["connect", &ends[0], &ends[1]]);
+    assert_eq!(connected["peer"], ends[1].as_str());
+    assert_eq!(connected["plugged"], true);
+    let listed = listed(&kept, Some(DprcId::new(5)), Family::Dpci);
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|row| row.plugged));
+}
+
+// The debug object's create takes no container, so the run's root is where it lands.
+#[test]
+fn on_another_root_a_debug_object_create_lands_in_that_root() {
+    let words = ["--root", "dprc.5", "create", "--label", "debug0"];
+    let (code, stdout, stderr, kept) = act(another_root, "json", Family::Dpdbg, &words);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let created = json(&stdout);
+    assert_eq!(created["container"], "dprc.5");
+    let [row] = &listed(&kept, Some(DprcId::new(5)), Family::Dpdbg)[..] else {
+        panic!("one debug object is listed in the root");
+    };
+    assert_eq!(created["id"], row.object.to_string());
+}
