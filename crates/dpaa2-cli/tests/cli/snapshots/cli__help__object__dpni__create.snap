@@ -21,7 +21,7 @@ Options:
           The label the new interface carries
 
       --container <CONTAINER>
-          The container to hold it, written dprc.N; root if omitted
+          The container to hold it, written dprc.N; the root if omitted
 
       --root <ROOT>
           Act within this root container
@@ -40,9 +40,9 @@ Options:
           [possible values: auto, restool]
 
       --options <LIST>
-          The options of the interface, as a comma-separated list
+          The options of the interface, comma-separated; none if omitted
           
-          Each option is written as the show report prints it. None when omitted.
+          Each option is written as the show report prints it.
           
             single_sender      0x100       One sender for all traffic classes
             custom_cg          0x200       --num-cgs sets the congestion groups
@@ -67,9 +67,7 @@ Options:
           [possible values: table, json]
 
       --num-queues <NUM_QUEUES>
-          The number of queues of each traffic class
-          
-          The firmware chooses when omitted.
+          The queue count of each traffic class; one per CPU if omitted
 
       --color <COLOR>
           Choose when to color the output
@@ -82,14 +80,10 @@ Options:
           [possible values: auto, always, never]
 
       --num-tcs <NUM_TCS>
-          The number of traffic classes
-          
-          The firmware chooses when omitted.
+          The number of traffic classes; the firmware chooses if omitted
 
       --mac-filter-entries <MAC_FILTER_ENTRIES>
-          The number of entries of the MAC address filter
-          
-          The firmware chooses when omitted.
+          The MAC filter entry count; the firmware chooses if omitted
 
   -v, --verbose...
           Print more diagnostics on stderr; repeat for more
@@ -101,48 +95,37 @@ Options:
           Print only errors on stderr
 
       --vlan-filter-entries <VLAN_FILTER_ENTRIES>
-          The number of entries of the VLAN filter
-          
-          The firmware chooses when omitted.
+          The VLAN filter entry count; the firmware chooses if omitted
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --qos-entries <QOS_ENTRIES>
-          The number of entries of the quality of service table
-          
-          The firmware chooses when omitted.
+          The QoS table entry count; the firmware chooses if omitted
 
       --fs-entries <FS_ENTRIES>
-          The number of entries of the flow steering table
-          
-          The firmware chooses when omitted.
+          The flow steering entry count; the firmware chooses if omitted
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
       --num-cgs <NUM_CGS>
-          The number of congestion groups
-          
-          The firmware chooses when omitted.
+          The number of congestion groups; the firmware chooses if omitted
 
       --dist-key-size <DIST_KEY_SIZE>
-          The size of the key that spreads traffic across queues
+          The traffic spreading key size; the firmware chooses if omitted
           
-          The firmware chooses when omitted. The board does not report it
-          back, so the answer shows it as unknown.
+          The board does not report it back, so the answer shows it as unknown.
 
       --num-ceetm-ch <NUM_CEETM_CH>
-          The number of transmit scheduling channels
-          
-          The firmware chooses when omitted.
+          The transmit scheduler channels; the firmware chooses if omitted
 
       --num-opr <NUM_OPR>
-          The number of order restoration points
-          
-          The firmware chooses when omitted.
+          The order restoration points; the firmware chooses if omitted
 
   -h, --help
           Print help (see a summary with '-h')

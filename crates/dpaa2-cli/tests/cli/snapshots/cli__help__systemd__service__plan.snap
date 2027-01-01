@@ -81,12 +81,14 @@ Options:
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')

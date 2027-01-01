@@ -13,9 +13,9 @@ use dpaa2_api::contract::{ActVerb, Acting};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpsw::{
-    BroadcastCfg, ComponentType, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_ENTRIES,
-    DEFAULT_MAX_FDB_MC_GROUPS, DEFAULT_MAX_VLANS, DpswCfg, DpswCreate, DpswOpt, FdbAgingTime,
-    FloodingCfg, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
+    BroadcastCfg, ComponentType, DEFAULT_COMPONENT_TYPE, DEFAULT_FDB_AGING_TIME,
+    DEFAULT_MAX_FDB_ENTRIES, DEFAULT_MAX_FDB_MC_GROUPS, DEFAULT_MAX_VLANS, DpswCfg, DpswCreate,
+    DpswOpt, FdbAgingTime, FloodingCfg, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
 use dpaa2_api::plan::connect::{CONNECT_ANCESTOR, dpsw_port_bound};
 use dpaa2_api::plan::dpsw::PortOverflow;
@@ -59,7 +59,7 @@ pub struct SwitchCreate {
     pub fdb_aging_time: Option<FdbAgingTime>,
     /// The multicast group count; the engine's is [`DEFAULT_MAX_FDB_MC_GROUPS`].
     pub max_fdb_mc_groups: Option<MaxFdbMcGroups>,
-    /// The component type; the engine's is [`ComponentType::CVlan`].
+    /// The component type; the engine's is [`DEFAULT_COMPONENT_TYPE`].
     pub component_type: Option<ComponentType>,
 }
 
@@ -93,7 +93,7 @@ impl SwitchCreate {
                 .max_fdb_mc_groups
                 .map_or_else(|| MaxFdbMcGroups::new(DEFAULT_MAX_FDB_MC_GROUPS), Ok)?,
             mem_size: 0,
-            component_type: self.component_type.unwrap_or(ComponentType::CVlan),
+            component_type: self.component_type.unwrap_or(DEFAULT_COMPONENT_TYPE),
             flooding_cfg: FloodingCfg::PerFdb,
             broadcast_cfg: BroadcastCfg::PerFdb,
             max_meters_per_if: 0,

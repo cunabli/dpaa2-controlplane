@@ -16,7 +16,7 @@ Options:
           The label the new crypto interface carries
 
       --container <CONTAINER>
-          The container to hold it, written dprc.N; root if omitted
+          The container to hold it, written dprc.N; the root if omitted
 
       --root <ROOT>
           Act within this root container
@@ -60,9 +60,9 @@ Options:
           [possible values: auto, always, never]
 
       --options <LIST>
-          The options of the crypto interface, as a comma-separated list
+          The crypto interface's options, comma-separated; none if omitted
           
-          Each option is written as the show report prints it. None when omitted.
+          Each option is written as the show report prints it.
           
             has_cg      0x20  Congestion groups are supported
             has_opr     0x40  Order restoration is supported
@@ -84,12 +84,14 @@ Options:
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')

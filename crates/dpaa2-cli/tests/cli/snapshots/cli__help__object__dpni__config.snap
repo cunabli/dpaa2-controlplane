@@ -20,10 +20,10 @@ Options:
           [default: /etc/dpaa2/topology.toml]
 
       --label <LABEL>
-          The label the interface carries
+          The label the interface carries; unchanged if omitted
 
       --mac <MAC>
-          The primary MAC address, written 00:00:5e:00:53:07
+          The primary MAC, written 00:00:5e:00:53:07; unchanged if omitted
 
       --root <ROOT>
           Act within this root container
@@ -70,12 +70,14 @@ Options:
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')

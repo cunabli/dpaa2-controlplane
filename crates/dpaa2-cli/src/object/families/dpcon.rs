@@ -101,15 +101,19 @@ impl ReadBack for Objects {
 const CREATE_PATH: &str = "object dpcon create";
 
 // The arguments of `create`: the label of the concentrator, where it goes, and its priority
-// count, the library's default when omitted, and whether to plug it (ADR-0030).
+// count, defaulting to the library's, and whether to plug it (ADR-0030).
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
     label: ConstructName,
     #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
     container: Option<Identity>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "num-priorities", priorities, u16::from(Priorities::MAX)))]
-    num_priorities: Option<Priorities>,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "num-priorities", priorities, u16::from(Priorities::MAX)),
+        default_value_t = dpcon_default_priorities()
+    )]
+    num_priorities: Priorities,
     #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
     plug: bool,
 }
@@ -124,9 +128,7 @@ impl Create for Objects {
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
-            configuration: arguments
-                .num_priorities
-                .unwrap_or_else(dpcon_default_priorities),
+            configuration: arguments.num_priorities,
             plug: arguments.plug,
         })
     }

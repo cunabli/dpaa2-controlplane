@@ -96,22 +96,28 @@ impl ReadBack for Objects {
     }
 }
 
-// The arguments of `create`: where the container goes, its label, and its options, each taking
-// the library's default when omitted.
+// The arguments of `create`: where the container goes, its label, and its options, each
+// defaulting to the library's. The four bools are the four permission bits of the library's
+// own options.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long, value_name = "CONTAINER", value_parser = identity::of(FAMILY))]
     container: Option<Identity>,
     #[arg(long)]
     label: ConstructName,
-    #[arg(long)]
-    spawn: Option<bool>,
-    #[arg(long)]
-    alloc: Option<bool>,
-    #[arg(long)]
-    obj_create: Option<bool>,
-    #[arg(long)]
-    topology_changes: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = Options::DEFAULT.spawn)]
+    spawn: bool,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = Options::DEFAULT.alloc)]
+    alloc: bool,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = Options::DEFAULT.obj_create)]
+    obj_create: bool,
+    #[arg(
+        long,
+        action = clap::ArgAction::Set,
+        default_value_t = Options::DEFAULT.topology_changes
+    )]
+    topology_changes: bool,
 }
 
 impl Create for Objects {
@@ -119,17 +125,14 @@ impl Create for Objects {
     type Library = Containers;
 
     fn operands(arguments: &CreateArguments) -> Result<CreateOperands, Failure> {
-        let default = Options::DEFAULT;
         Ok(CreateOperands {
             parent: arguments.container.map(container),
             label: arguments.label.clone(),
             options: Options {
-                spawn: arguments.spawn.unwrap_or(default.spawn),
-                alloc: arguments.alloc.unwrap_or(default.alloc),
-                obj_create: arguments.obj_create.unwrap_or(default.obj_create),
-                topology_changes: arguments
-                    .topology_changes
-                    .unwrap_or(default.topology_changes),
+                spawn: arguments.spawn,
+                alloc: arguments.alloc,
+                obj_create: arguments.obj_create,
+                topology_changes: arguments.topology_changes,
             },
         })
     }

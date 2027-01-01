@@ -487,6 +487,13 @@ macro_rules! ranged {
                 self.0
             }
         }
+
+        // The number as the operator types it, so a parser can print it as its default.
+        impl ::std::fmt::Display for $name {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                self.0.fmt(f)
+            }
+        }
     };
 }
 

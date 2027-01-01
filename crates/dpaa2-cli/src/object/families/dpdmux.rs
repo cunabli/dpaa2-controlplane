@@ -8,7 +8,7 @@ use dpaa2_api::contract::{DpswIfFace, KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpdmux::{DpdmuxCfg, Method};
+use dpaa2_api::families::dpdmux::{DpdmuxCfg, KERNEL_CFG, Method};
 use dpaa2_api::families::dpsw::DpswCounterRead;
 use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpdmux::{
@@ -18,7 +18,8 @@ use dpaa2_tools::orchestration::mutation::families::dpdmux::{
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
     self, Checked, Counter, Create, CrossChecked, InterfaceCounter, List, ListArguments,
-    ObjectList, ReadBack, Show, interface_verbs, lifecycle_verbs, object_arguments, ranged,
+    ObjectList, ReadBack, Show, interface_verbs, library_default, lifecycle_verbs,
+    object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -137,7 +138,7 @@ pub(crate) enum MethodChoice {
 }
 
 // The arguments of `create`: the label of the demux, where it goes, its method, its downlink
-// count, and its create attributes, each taking the engine's value when omitted.
+// count, and its create attributes, each defaulting to the library's.
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
@@ -148,27 +149,38 @@ pub(crate) struct CreateArguments {
     method: MethodChoice,
     #[arg(long, value_parser = ranged(CREATE_PATH, "num-ifs", DownlinkCount::new, DownlinkCount::HI))]
     num_ifs: DownlinkCount,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "default-if", DefaultInterface::new, DefaultInterface::HI))]
-    default_if: Option<DefaultInterface>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "max-dmat-entries", MaxDmatEntries::new, MaxDmatEntries::HI))]
-    max_dmat_entries: Option<MaxDmatEntries>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "max-mc-groups", MaxMcGroups::new, MaxMcGroups::HI))]
-    max_mc_groups: Option<MaxMcGroups>,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "default-if", DefaultInterface::new, DefaultInterface::HI),
+        default_value_t = library_default(DefaultInterface::new, KERNEL_CFG.default_if)
+    )]
+    default_if: DefaultInterface,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "max-dmat-entries", MaxDmatEntries::new, MaxDmatEntries::HI),
+        default_value_t = library_default(MaxDmatEntries::new, KERNEL_CFG.max_dmat_entries)
+    )]
+    max_dmat_entries: MaxDmatEntries,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "max-mc-groups", MaxMcGroups::new, MaxMcGroups::HI),
+        default_value_t = library_default(MaxMcGroups::new, KERNEL_CFG.max_mc_groups)
+    )]
+    max_mc_groups: MaxMcGroups,
 }
 
 impl CrossChecked for CreateArguments {
     fn check(&self) -> Result<(), String> {
         let downlinks = self.num_ifs.get();
-        match self.default_if {
-            Some(default) if default.get() > downlinks => {
-                let slots = [
-                    ("default", default.get().to_string()),
-                    ("downlinks", downlinks.to_string()),
-                ];
-                Err(help::invalid(CREATE_PATH, None, "default", &slots))
-            }
-            _ => Ok(()),
+        let default = self.default_if.get();
+        if default > downlinks {
+            let slots = [
+                ("default", default.to_string()),
+                ("downlinks", downlinks.to_string()),
+            ];
+            return Err(help::invalid(CREATE_PATH, None, "default", &slots));
         }
+        Ok(())
     }
 }
 
@@ -189,9 +201,9 @@ impl Create for Objects {
                 MethodChoice::Custom => Method::Custom,
             },
             num_ifs: arguments.num_ifs,
-            default_if: arguments.default_if,
-            max_dmat_entries: arguments.max_dmat_entries,
-            max_mc_groups: arguments.max_mc_groups,
+            default_if: Some(arguments.default_if),
+            max_dmat_entries: Some(arguments.max_dmat_entries),
+            max_mc_groups: Some(arguments.max_mc_groups),
         };
         Ok(CreateOperands {
             container: arguments

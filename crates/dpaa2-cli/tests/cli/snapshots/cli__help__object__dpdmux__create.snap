@@ -20,7 +20,7 @@ Options:
           The label the new demux carries
 
       --container <CONTAINER>
-          The container to hold it, written dprc.N; root if omitted
+          The container to hold it, written dprc.N; the root if omitted
 
       --root <ROOT>
           Act within this root container
@@ -70,13 +70,14 @@ Options:
       --default-if <DEFAULT_IF>
           The default interface of the demux, 0 to --num-ifs
           
-          0 when omitted.
+          [default: 0]
 
       --max-dmat-entries <MAX_DMAT_ENTRIES>
           The size of the address table, 1 to 65535
           
-          64 when omitted. Where the board does not report it, the answer
-          shows unknown.
+          Where the board does not report it, the answer shows unknown.
+          
+          [default: 64]
 
   -v, --verbose...
           Print more diagnostics on stderr; repeat for more
@@ -87,19 +88,22 @@ Options:
       --max-mc-groups <MAX_MC_GROUPS>
           The number of multicast groups, 1 to 65535
           
-          32 when omitted. Where the board does not report it, the answer
-          shows unknown.
+          Where the board does not report it, the answer shows unknown.
+          
+          [default: 32]
 
   -q, --quiet
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')

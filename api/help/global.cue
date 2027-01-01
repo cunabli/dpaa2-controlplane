@@ -49,10 +49,13 @@ dpaa2ctl: {
 		}
 		quiet: short: "Print only errors on stderr"
 		explain: {
-			short: "Explain an error code, such as E0001, and exit"
+			short: "The error code to explain, such as E0001; none if omitted"
 			long:  "Give it without a command; it needs no board."
 			invalid: unknown: "the error catalogue has no code {code}"
 		}
-		trace: short: "Write each exchange with the Management Complex to FILE"
+		trace: {
+			short: "The file to write the trace into; no trace if omitted"
+			long:  "The trace holds each exchange with the Management Complex."
+		}
 	}
 }

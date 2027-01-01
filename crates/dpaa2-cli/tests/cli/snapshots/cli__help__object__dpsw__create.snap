@@ -19,7 +19,7 @@ Options:
           The label the new switch carries
 
       --container <CONTAINER>
-          The container to hold it, written dprc.N; root if omitted
+          The container to hold it, written dprc.N; the root if omitted
 
       --root <ROOT>
           Act within this root container
@@ -50,9 +50,9 @@ Options:
           [possible values: table, json]
 
       --options <LIST>
-          The options of the switch, as a comma-separated list
+          The options of the switch, comma-separated; none if omitted
           
-          Each option is written as the show report prints it. None when omitted.
+          Each option is written as the show report prints it.
           
             flooding_dis           0x1    Flooding is disabled
             multicast_dis          0x4    Multicast is disabled
@@ -74,12 +74,12 @@ Options:
       --max-vlans <MAX_VLANS>
           The number of VLANs the switch can hold, up to 65535
           
-          16 when omitted.
+          [default: 16]
 
       --max-fdbs <MAX_FDBS>
-          The number of forwarding tables, from --num-ifs up to 255
+          The number of forwarding tables; the same as --num-ifs if omitted
           
-          The same as --num-ifs when omitted.
+          From --num-ifs up to 255.
 
   -v, --verbose...
           Print more diagnostics on stderr; repeat for more
@@ -90,34 +90,35 @@ Options:
       --max-fdb-entries <MAX_FDB_ENTRIES>
           The number of forwarding entries, up to 65535
           
-          1024 when omitted.
+          [default: 1024]
 
   -q, --quiet
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --fdb-aging-time <FDB_AGING_TIME>
           The seconds a learned address is kept, up to 65535
           
-          300 when omitted.
+          [default: 300]
 
       --max-fdb-mc-groups <MAX_FDB_MC_GROUPS>
           The number of multicast groups, up to 65535
           
-          32 when omitted.
+          [default: 32]
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
       --component-type <COMPONENT_TYPE>
           The VLAN component type, c-vlan or s-vlan
           
-          c-vlan when omitted.
-          
+          [default: c-vlan]
           [possible values: c-vlan, s-vlan]
 
   -h, --help

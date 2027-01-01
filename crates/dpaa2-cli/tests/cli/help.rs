@@ -7,20 +7,15 @@ use std::path::Path;
 use std::process;
 
 use clap::ColorChoice;
-use dpaa2_api::families::dpdmux::Method;
-use dpaa2_api::families::dpio::{ChannelMode, Priorities};
+use dpaa2_api::families::dpio::Priorities;
 use dpaa2_api::families::dpni::{DpniOpt, RAW_ESCAPE_VARIANTS, RawEscape};
 use dpaa2_api::families::dpseci::DpseciOpt;
-use dpaa2_api::families::dpsw::{
-    ComponentType, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_ENTRIES, DEFAULT_MAX_FDB_MC_GROUPS,
-    DEFAULT_MAX_VLANS, DpswOpt,
-};
-use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
+use dpaa2_api::families::dpsw::DpswOpt;
 use dpaa2_mc::restool::{dpni_opt_bit, dpseci_opt_bit, dpsw_opt_bit};
 use dpaa2_tools::orchestration::mutation::families::dpdmux::{
-    DemuxCreate, DownlinkCount, MaxDmatEntries, MaxMcGroups,
+    DownlinkCount, MaxDmatEntries, MaxMcGroups,
 };
-use dpaa2_tools::orchestration::mutation::families::dpsw::{InterfaceCount, SwitchCreate};
+use dpaa2_tools::orchestration::mutation::families::dpsw::InterfaceCount;
 use serde_json::Value;
 
 /// The root command, built and rendered at a fixed width without color.
@@ -118,19 +113,26 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
             .iter()
             .map(|value| value.get_name().to_owned())
             .collect();
-        // What the operator types: a value list when there is one, else the value type.
-        let accepts = if OWN_VALUES_PER_FAMILY.iter().any(|(name, _)| *name == long) {
-            String::new()
+        // What the operator types, a value list when there is one, else the value type, and
+        // the default; a listed name holds neither.
+        let own = OWN_VALUES_PER_FAMILY.iter().any(|(name, _)| *name == long);
+        let (accepts, default) = if own {
+            (String::new(), String::new())
         } else if values.is_empty() {
-            format!("{:?}", argument.get_value_parser().type_id())
+            (
+                format!("{:?}", argument.get_value_parser().type_id()),
+                format!("{:?}", argument.get_default_values()),
+            )
         } else {
-            format!("{values:?}")
+            (
+                format!("{values:?}"),
+                format!("{:?}", argument.get_default_values()),
+            )
         };
         let kind = format!(
-            "{:?} {:?} {accepts} {:?}",
+            "{:?} {:?} {accepts} {default}",
             argument.get_value_names(),
             argument.get_num_args(),
-            argument.get_default_values(),
         );
         out.push((
             path.to_owned(),
@@ -145,7 +147,7 @@ fn options(command: &clap::Command, path: &str, out: &mut Vec<(String, String, b
 }
 
 /// A name on this list may differ between commands only in its accepted words or its number
-/// range, each with the reason.
+/// range, and in its default, each with the reason (ruling R147 on bead dpaa2-controlplane-zkxr.70).
 const OWN_VALUES_PER_FAMILY: [(&str, &str); 4] = [
     ("options", "each family's own option words"),
     ("num-queues", "each family's own range"),
@@ -155,7 +157,8 @@ const OWN_VALUES_PER_FAMILY: [(&str, &str); 4] = [
     ),
     (
         "num-priorities",
-        "a communication interface counts 1 to 2, an I/O portal or a concentrator 1 to 8",
+        "a communication interface counts 1 to 2, an I/O portal or a concentrator 1 to 8, with \
+         each family's own default",
     ),
 ];
 
@@ -210,7 +213,7 @@ fn the_option_walk_names_a_reused_name() {
 }
 
 #[test]
-fn a_listed_name_may_differ_only_in_what_it_accepts() {
+fn a_listed_name_may_differ_only_in_what_it_accepts_and_its_default() {
     use clap::{Arg, Command};
     let words = |values: [&'static str; 2]| {
         Arg::new("options")
@@ -220,7 +223,9 @@ fn a_listed_name_may_differ_only_in_what_it_accepts() {
     };
     let tree = Command::new("tool")
         .subcommand(Command::new("dpni").arg(words(["has_opr", "custom_cg"])))
-        .subcommand(Command::new("dpseci").arg(words(["has_cg", "has_opr"])));
+        .subcommand(
+            Command::new("dpseci").arg(words(["has_cg", "has_opr"]).default_value("has_cg")),
+        );
     assert_eq!(disagreements(tree), Vec::<String>::new());
     let tree = Command::new("tool")
         .subcommand(Command::new("dpni").arg(words(["has_opr", "custom_cg"])))
@@ -341,6 +346,83 @@ fn the_tree_walk_names_a_missing_and_a_stray_entry() {
             "command `mc` shows Some(\"Board facts\"), not its entry",
             "entry `dpaa2ctl` option `gone` names no argument",
             "entry `ghost` names no command",
+        ]
+    );
+}
+
+/// How the help of an option says what its absence does, when that is not a value.
+const IF_OMITTED: &str = " if omitted";
+
+/// Each optional argument below `command` that takes a value and states its default in neither
+/// or in both ways: a parser default, or a short line ending in " if omitted". A global option
+/// is held at the root only.
+fn default_findings(command: &clap::Command, path: &str, root: bool, out: &mut Vec<String>) {
+    for argument in command.get_arguments() {
+        if argument.is_required_set()
+            || !argument.get_action().takes_values()
+            || (!root && argument.is_global_set())
+        {
+            continue;
+        }
+        let name = argument.get_long().unwrap_or(argument.get_id().as_str());
+        let default = !argument.get_default_values().is_empty();
+        let omitted = argument
+            .get_help()
+            .is_some_and(|help| help.to_string().ends_with(IF_OMITTED));
+        if default == omitted {
+            out.push(format!(
+                "`{path}` --{name} states its default {}",
+                if default { "twice" } else { "nowhere" }
+            ));
+        }
+    }
+    for child in command.get_subcommands() {
+        default_findings(child, &format!("{path} {}", child.get_name()), false, out);
+    }
+}
+
+// Every optional option that takes a value states its default one way: the parser prints a
+// fixed value, or the short line says what its absence does (object-mutations task 3.8).
+#[test]
+fn every_option_states_its_default_one_way() {
+    let mut findings = Vec::new();
+    default_findings(&root(), "dpaa2ctl", true, &mut findings);
+    assert!(findings.is_empty(), "{findings:#?}");
+}
+
+#[test]
+fn the_default_walk_names_a_silent_and_a_doubled_option() {
+    use clap::{Arg, Command};
+    let mut tree = Command::new("tool")
+        .arg(
+            Arg::new("root")
+                .long("root")
+                .help("The root; the first if omitted"),
+        )
+        .subcommand(
+            Command::new("make")
+                .arg(Arg::new("size").long("size").help("The size"))
+                .arg(
+                    Arg::new("mode")
+                        .long("mode")
+                        .help("The mode; fast if omitted")
+                        .default_value("fast"),
+                )
+                .arg(
+                    Arg::new("name")
+                        .long("name")
+                        .required(true)
+                        .help("The name"),
+                ),
+        );
+    tree.build();
+    let mut findings = Vec::new();
+    default_findings(&tree, "tool", true, &mut findings);
+    assert_eq!(
+        findings,
+        [
+            "`tool make` --size states its default nowhere",
+            "`tool make` --mode states its default twice",
         ]
     );
 }
@@ -612,97 +694,33 @@ fn each_option_table_names_each_accepted_word_and_its_bit() {
 }
 
 // The help of a pool create, a switch create and a demux create names the library's own range
-// and defaults (object-mutations task 3.1; object-mutations task 3.3; object-mutations task 3.4).
+// (object-mutations task 3.1; object-mutations task 3.3; object-mutations task 3.4); the parser
+// prints each default, read from the library (object-mutations task 3.8).
 #[test]
-fn the_pool_switch_and_demux_create_help_names_the_library_ranges_and_defaults() {
+fn the_pool_switch_and_demux_create_help_names_the_library_ranges() {
     let catalogue = catalogue();
-    let option = |family: &str, name: &str| {
-        catalogue[format!("object {family} create")]["options"][name].clone()
-    };
-    let starts = |text: &Value, word: String| {
-        text["long"]
+    let short = |family: &str, name: &str| {
+        catalogue[format!("object {family} create")]["options"][name]["short"]
             .as_str()
             .unwrap()
-            .starts_with(&format!("{word} when omitted."))
+            .to_owned()
     };
     let range = format!("1 to {}", Priorities::MAX);
-    let dpio = default_dpio_cfg();
     for family in ["dpio", "dpcon"] {
-        let short = option(family, "num-priorities")["short"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let short = short(family, "num-priorities");
         assert!(short.ends_with(&range), "{short}");
     }
-    assert!(starts(
-        &option("dpio", "num-priorities"),
-        dpio.priorities.get().to_string()
-    ));
-    assert!(starts(
-        &option("dpcon", "num-priorities"),
-        dpcon_default_priorities().get().to_string()
-    ));
-    assert_eq!(dpio.mode, ChannelMode::LocalChannel);
-    assert!(starts(
-        &option("dpio", "channel-mode"),
-        "local-channel".to_owned()
-    ));
-    for (name, default) in [
-        ("max-vlans", DEFAULT_MAX_VLANS),
-        ("max-fdb-entries", DEFAULT_MAX_FDB_ENTRIES),
-        ("fdb-aging-time", DEFAULT_FDB_AGING_TIME),
-        ("max-fdb-mc-groups", DEFAULT_MAX_FDB_MC_GROUPS),
-    ] {
-        assert!(starts(&option("dpsw", name), default.to_string()), "{name}");
-    }
-    let switch = SwitchCreate {
-        num_ifs: InterfaceCount::new(1).unwrap(),
-        options: BTreeSet::new(),
-        max_vlans: None,
-        max_fdbs: None,
-        max_fdb_entries: None,
-        fdb_aging_time: None,
-        max_fdb_mc_groups: None,
-        component_type: None,
-    };
-    let switch = switch.configuration().unwrap();
-    assert_eq!(switch.component_type(), ComponentType::CVlan);
-    assert!(starts(
-        &option("dpsw", "component-type"),
-        "c-vlan".to_owned()
-    ));
-    let short = option("dpsw", "num-ifs")["short"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let switch = short("dpsw", "num-ifs");
     assert!(
-        short.ends_with(&format!("1 to {}", InterfaceCount::HI)),
-        "{short}"
+        switch.ends_with(&format!("1 to {}", InterfaceCount::HI)),
+        "{switch}"
     );
-    let demux = DemuxCreate {
-        method: Method::Mac,
-        num_ifs: DownlinkCount::new(1).unwrap(),
-        default_if: None,
-        max_dmat_entries: None,
-        max_mc_groups: None,
-    };
-    let demux = demux.configuration().unwrap();
-    for (name, default) in [
-        ("default-if", demux.default_if),
-        ("max-dmat-entries", demux.max_dmat_entries.into()),
-        ("max-mc-groups", demux.max_mc_groups.into()),
-    ] {
-        assert!(
-            starts(&option("dpdmux", name), default.to_string()),
-            "{name}"
-        );
-    }
     for (name, high) in [
         ("num-ifs", DownlinkCount::HI),
         ("max-dmat-entries", MaxDmatEntries::HI),
         ("max-mc-groups", MaxMcGroups::HI),
     ] {
-        let short = option("dpdmux", name)["short"].as_str().unwrap().to_owned();
+        let short = short("dpdmux", name);
         assert!(short.ends_with(&format!("1 to {high}")), "{short}");
     }
 }

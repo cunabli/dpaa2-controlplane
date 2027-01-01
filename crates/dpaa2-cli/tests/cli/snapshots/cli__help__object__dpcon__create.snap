@@ -16,7 +16,7 @@ Options:
           The label the new concentrator carries
 
       --container <CONTAINER>
-          The container to hold it, written dprc.N; root if omitted
+          The container to hold it, written dprc.N; the root if omitted
 
       --root <ROOT>
           Act within this root container
@@ -37,8 +37,9 @@ Options:
       --num-priorities <NUM_PRIORITIES>
           The number of priority levels, 1 to 8
           
-          2 when omitted. The board does not report it back, so the answer
-          shows it as unknown.
+          The board does not report it back, so the answer shows it as unknown.
+          
+          [default: 2]
 
       --format <FORMAT>
           Choose the form of the output
@@ -75,12 +76,14 @@ Options:
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')

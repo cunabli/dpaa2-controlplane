@@ -11,8 +11,9 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpsw::{
-    ComponentType, DpswCfg, DpswCounterRead, DpswOpt, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups,
-    MaxFdbs, MaxVlans, NumIfs,
+    ComponentType, DEFAULT_COMPONENT_TYPE, DEFAULT_FDB_AGING_TIME, DEFAULT_MAX_FDB_ENTRIES,
+    DEFAULT_MAX_FDB_MC_GROUPS, DEFAULT_MAX_VLANS, DpswCfg, DpswCounterRead, DpswOpt, FdbAgingTime,
+    MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs,
 };
 use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpsw::{
@@ -23,7 +24,8 @@ use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
 use super::super::verbs::{
     self, Checked, Counter, Create, CrossChecked, InterfaceCounter, List, ListArguments,
-    ObjectList, ReadBack, Show, interface_verbs, lifecycle_verbs, object_arguments, ranged,
+    ObjectList, ReadBack, Show, interface_verbs, library_default, lifecycle_verbs,
+    object_arguments, ranged,
 };
 use crate::error::report::Failure;
 use crate::help;
@@ -140,8 +142,17 @@ pub(crate) enum ComponentTypeChoice {
     SVlan,
 }
 
+impl From<ComponentType> for ComponentTypeChoice {
+    fn from(component_type: ComponentType) -> Self {
+        match component_type {
+            ComponentType::CVlan => Self::CVlan,
+            ComponentType::SVlan => Self::SVlan,
+        }
+    }
+}
+
 // The arguments of `create`: the label of the switch, where it goes, its interface count, and
-// its create attributes, each taking the engine's value when omitted.
+// its create attributes, each defaulting to the library's.
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
@@ -161,18 +172,34 @@ pub(crate) struct CreateArguments {
         )
     )]
     options: Vec<String>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "max-vlans", MaxVlans::new, MaxVlans::HI))]
-    max_vlans: Option<MaxVlans>,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "max-vlans", MaxVlans::new, MaxVlans::HI),
+        default_value_t = library_default(MaxVlans::new, DEFAULT_MAX_VLANS)
+    )]
+    max_vlans: MaxVlans,
     #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdbs", MaxFdbs::new, MaxFdbs::HI))]
     max_fdbs: Option<MaxFdbs>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdb-entries", MaxFdbEntries::new, MaxFdbEntries::HI))]
-    max_fdb_entries: Option<MaxFdbEntries>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "fdb-aging-time", FdbAgingTime::new, FdbAgingTime::HI))]
-    fdb_aging_time: Option<FdbAgingTime>,
-    #[arg(long, value_parser = ranged(CREATE_PATH, "max-fdb-mc-groups", MaxFdbMcGroups::new, MaxFdbMcGroups::HI))]
-    max_fdb_mc_groups: Option<MaxFdbMcGroups>,
-    #[arg(long, value_enum)]
-    component_type: Option<ComponentTypeChoice>,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "max-fdb-entries", MaxFdbEntries::new, MaxFdbEntries::HI),
+        default_value_t = library_default(MaxFdbEntries::new, DEFAULT_MAX_FDB_ENTRIES)
+    )]
+    max_fdb_entries: MaxFdbEntries,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "fdb-aging-time", FdbAgingTime::new, FdbAgingTime::HI),
+        default_value_t = library_default(FdbAgingTime::new, DEFAULT_FDB_AGING_TIME)
+    )]
+    fdb_aging_time: FdbAgingTime,
+    #[arg(
+        long,
+        value_parser = ranged(CREATE_PATH, "max-fdb-mc-groups", MaxFdbMcGroups::new, MaxFdbMcGroups::HI),
+        default_value_t = library_default(MaxFdbMcGroups::new, DEFAULT_MAX_FDB_MC_GROUPS)
+    )]
+    max_fdb_mc_groups: MaxFdbMcGroups,
+    #[arg(long, value_enum, default_value_t = DEFAULT_COMPONENT_TYPE.into())]
+    component_type: ComponentTypeChoice,
 }
 
 impl CrossChecked for CreateArguments {
@@ -200,12 +227,12 @@ impl Create for Objects {
         let values = SwitchCreate {
             num_ifs: arguments.num_ifs,
             options: mask::<BTreeSet<DpswOpt>>(&arguments.options),
-            max_vlans: arguments.max_vlans,
+            max_vlans: Some(arguments.max_vlans),
             max_fdbs: arguments.max_fdbs,
-            max_fdb_entries: arguments.max_fdb_entries,
-            fdb_aging_time: arguments.fdb_aging_time,
-            max_fdb_mc_groups: arguments.max_fdb_mc_groups,
-            component_type: arguments.component_type.map(|choice| match choice {
+            max_fdb_entries: Some(arguments.max_fdb_entries),
+            fdb_aging_time: Some(arguments.fdb_aging_time),
+            max_fdb_mc_groups: Some(arguments.max_fdb_mc_groups),
+            component_type: Some(match arguments.component_type {
                 ComponentTypeChoice::CVlan => ComponentType::CVlan,
                 ComponentTypeChoice::SVlan => ComponentType::SVlan,
             }),

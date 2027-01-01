@@ -29,7 +29,7 @@
 - [x] 3.5.3 Edge families share one connect form: the engine library writes connect, which plugs each unplugged end first, and disconnect from one row per family that gives the peers it takes, its two acts and the read of its connection; the network interface is its first row; no behaviour changes
 - [ ] 3.6 A `dpni` created in a child container lands unplugged like one created in the root, and the family-by-verb matrix with each family's role and the verb that plugs is printed where a test holds it to the library's table
 - [ ] 3.7 One order for the label and the plug of a create: ADR-0010 is read again against what the board has shown since and states the order and its reason; every create that labels and plugs, the convergence engine's included, follows it on every route; the scripted plumbing pass carries its proof on the board
-- [ ] 3.8 Every option states its default one way: a default that is a fixed value is printed on the parser's default line, read from the library so it is stated once, and an absence that is not a value is said in one sentence of the help catalogue; a command-tree test holds every optional argument to one of the two
+- [x] 3.8 Every option states its default one way: a default that is a fixed value is printed on the parser's default line, read from the library so it is stated once, and an absence that is not a value is said in one sentence of the help catalogue; a command-tree test holds every optional argument to one of the two
 - [ ] 3.9 The root is the container the run names, everywhere: the object verbs and the reads that take `dprc.1` as the root take the container `--root` names, or the help of `--root` says what it is for, by the ruling on whether a root other than `dprc.1` is supported
 
 ## 4. Close-out

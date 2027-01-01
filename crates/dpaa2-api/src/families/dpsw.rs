@@ -90,6 +90,13 @@ macro_rules! ranged {
                 self.0
             }
         }
+
+        // The value as the operator types it, so a parser can print it as its default.
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(f)
+            }
+        }
     };
 }
 
@@ -132,6 +139,8 @@ pub const DEFAULT_FDB_AGING_TIME: u16 = 300;
 pub const DEFAULT_MAX_FDB_MC_GROUPS: u16 = 32;
 /// The family default of `max_fdb_entries` when a fabric declares no MAC table size.
 pub const DEFAULT_MAX_FDB_ENTRIES: u16 = 1024;
+/// The family create default of `component_type`.
+pub const DEFAULT_COMPONENT_TYPE: ComponentType = ComponentType::CVlan;
 
 // ---- the option vocabulary and the enumerated create fields (`dpsw.qnt` `type DpswOpt` /
 //      `ComponentType` / `FloodingCfg` / `BroadcastCfg`) ----

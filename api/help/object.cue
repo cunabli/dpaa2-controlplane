@@ -67,7 +67,7 @@ for name, article in _articles {
 			label: short: "The label the new \(one) carries"
 			// A dpdbg is created in the root container only.
 			if name != "dpdbg" {
-				container: short: "The container to hold it, written dprc.N; root if omitted"
+				container: short: "The container to hold it, written dprc.N; the root if omitted"
 			}
 		}
 	}
@@ -102,24 +102,15 @@ _priorities: {
 
 "object dpio create": options: {
 	"num-priorities": _priorities & {
-		long: """
-			8 when omitted. The board does not report it back, so the answer
-			shows it as unknown.
-			"""
+		long: "The board does not report it back, so the answer shows it as unknown."
 	}
 	"channel-mode": {
 		short: "The channel mode, local-channel or no-channel"
-		long: """
-			local-channel when omitted. The board does not report it back, so
-			the answer shows it as unknown.
-			"""
+		long:  "The board does not report it back, so the answer shows it as unknown."
 	}
 }
 "object dpcon create": options: "num-priorities": _priorities & {
-	long: """
-		2 when omitted. The board does not report it back, so the answer
-		shows it as unknown.
-		"""
+	long: "The board does not report it back, so the answer shows it as unknown."
 }
 "object dpmcp destroy": long: """
 	The firmware does not return a destroyed command portal to its pool
@@ -138,9 +129,9 @@ _priorities: {
 			invalid: range: "{value} is outside 1 to {high}"
 		}
 		options: {
-			short: "The options of the crypto interface, as a comma-separated list"
+			short: "The crypto interface's options, comma-separated; none if omitted"
 			long: """
-				Each option is written as the show report prints it. None when omitted.
+				Each option is written as the show report prints it.
 
 				  has_cg      0x20  Congestion groups are supported
 				  has_opr     0x40  Order restoration is supported
@@ -154,24 +145,12 @@ _priorities: {
 "object dprc create": {
 	short: "Create a container and show it as the board reports it"
 	options: {
-		container: short: "The parent container, written dprc.N; the root if omitted"
-		label: short:     "The label the new container carries"
-		spawn: {
-			short: "Whether the container may create containers of its own"
-			long:  "True when omitted."
-		}
-		alloc: {
-			short: "Whether the container may draw resources for its objects"
-			long:  "True when omitted."
-		}
-		"obj-create": {
-			short: "Whether objects may be created inside the container"
-			long:  "True when omitted."
-		}
-		"topology-changes": {
-			short: "Whether the container may connect and disconnect objects"
-			long:  "False when omitted."
-		}
+		container: short:          "The parent container, written dprc.N; the root if omitted"
+		label: short:              "The label the new container carries"
+		spawn: short:              "Whether the container may create containers of its own"
+		alloc: short:              "Whether the container may draw resources for its objects"
+		"obj-create": short:       "Whether objects may be created inside the container"
+		"topology-changes": short: "Whether the container may connect and disconnect objects"
 	}
 }
 "object dprc destroy": {
@@ -186,8 +165,8 @@ _priorities: {
 		"""
 	options: {
 		object: short:  "The object to assign, written family.N"
-		to: short:      "The container to move it into, written dprc.N"
-		plugged: short: "Whether the object is plugged where it ends up"
+		to: short:      "The container to move it to, written dprc.N; not moved if omitted"
+		plugged: short: "Whether the object ends up plugged; unchanged if omitted"
 	}
 }
 "object dprc unassign": {
@@ -203,9 +182,9 @@ _priorities: {
 	long:  "Give --label, --locked or both."
 	options: {
 		object: short: "The container to change, written dprc.N"
-		label: short:  "The label the container carries"
+		label: short:  "The label the container carries; unchanged if omitted"
 		locked: {
-			short: "Whether the container is locked"
+			short: "Whether the container is locked; unchanged if omitted"
 			long:  "The board does not report the lock back, so the answer shows it as unknown."
 		}
 	}
@@ -243,11 +222,11 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 		"""
 	options: {
 		label: short:     "The label the new interface carries"
-		container: short: "The container to hold it, written dprc.N; root if omitted"
+		container: short: "The container to hold it, written dprc.N; the root if omitted"
 		options: {
-			short: "The options of the interface, as a comma-separated list"
+			short: "The options of the interface, comma-separated; none if omitted"
 			long: """
-				Each option is written as the show report prints it. None when omitted.
+				Each option is written as the show report prints it.
 
 				  single_sender      0x100       One sender for all traffic classes
 				  custom_cg          0x200       --num-cgs sets the congestion groups
@@ -264,56 +243,44 @@ _outside: "{value} is outside 1 to {high}; 0 leaves it to the firmware"
 				"""
 		}
 		"num-queues": {
-			short: "The number of queues of each traffic class"
-			long:  "The firmware chooses when omitted."
-			invalid: range: _outside
+			short: "The queue count of each traffic class; one per CPU if omitted"
+			invalid: range: "{value} is outside 1 to {high}; 0 takes one queue per CPU"
 		}
 		"num-tcs": {
-			short: "The number of traffic classes"
-			long:  "The firmware chooses when omitted."
+			short: "The number of traffic classes; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"mac-filter-entries": {
-			short: "The number of entries of the MAC address filter"
-			long:  "The firmware chooses when omitted."
+			short: "The MAC filter entry count; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"vlan-filter-entries": {
-			short: "The number of entries of the VLAN filter"
-			long:  "The firmware chooses when omitted."
+			short: "The VLAN filter entry count; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"qos-entries": {
-			short: "The number of entries of the quality of service table"
-			long:  "The firmware chooses when omitted."
+			short: "The QoS table entry count; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"fs-entries": {
-			short: "The number of entries of the flow steering table"
-			long:  "The firmware chooses when omitted."
+			short: "The flow steering entry count; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"num-cgs": {
-			short: "The number of congestion groups"
-			long:  "The firmware chooses when omitted."
+			short: "The number of congestion groups; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"dist-key-size": {
-			short: "The size of the key that spreads traffic across queues"
-			long: """
-				The firmware chooses when omitted. The board does not report it
-				back, so the answer shows it as unknown.
-				"""
+			short: "The traffic spreading key size; the firmware chooses if omitted"
+			long:  "The board does not report it back, so the answer shows it as unknown."
 			invalid: range: _outside
 		}
 		"num-ceetm-ch": {
-			short: "The number of transmit scheduling channels"
-			long:  "The firmware chooses when omitted."
+			short: "The transmit scheduler channels; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 		"num-opr": {
-			short: "The number of order restoration points"
-			long:  "The firmware chooses when omitted."
+			short: "The order restoration points; the firmware chooses if omitted"
 			invalid: range: _outside
 		}
 	}
@@ -356,9 +323,9 @@ _plug: {
 		"""
 	options: {
 		object: short: "The network interface to change, written dpni.N"
-		label: short:  "The label the interface carries"
+		label: short:  "The label the interface carries; unchanged if omitted"
 		mac: {
-			short: "The primary MAC address, written 00:00:5e:00:53:07"
+			short: "The primary MAC, written 00:00:5e:00:53:07; unchanged if omitted"
 			invalid: mac: "{value} is not a MAC address; write six hex pairs, as 00:00:5e:00:53:07"
 		}
 	}
@@ -428,9 +395,9 @@ _from_one: "{value} is outside 1 to {high}"
 			invalid: range: _from_one
 		}
 		options: {
-			short: "The options of the switch, as a comma-separated list"
+			short: "The options of the switch, comma-separated; none if omitted"
 			long: """
-				Each option is written as the show report prints it. None when omitted.
+				Each option is written as the show report prints it.
 
 				  flooding_dis           0x1    Flooding is disabled
 				  multicast_dis          0x4    Multicast is disabled
@@ -442,33 +409,26 @@ _from_one: "{value} is outside 1 to {high}"
 		}
 		"max-vlans": {
 			short: "The number of VLANs the switch can hold, up to 65535"
-			long:  "16 when omitted."
 			invalid: range: _from_zero
 		}
 		"max-fdbs": {
-			short: "The number of forwarding tables, from --num-ifs up to 255"
-			long:  "The same as --num-ifs when omitted."
+			short: "The number of forwarding tables; the same as --num-ifs if omitted"
+			long:  "From --num-ifs up to 255."
 			invalid: range: _from_zero
 		}
 		"max-fdb-entries": {
 			short: "The number of forwarding entries, up to 65535"
-			long:  "1024 when omitted."
 			invalid: range: _from_zero
 		}
 		"fdb-aging-time": {
 			short: "The seconds a learned address is kept, up to 65535"
-			long:  "300 when omitted."
 			invalid: range: _from_zero
 		}
 		"max-fdb-mc-groups": {
 			short: "The number of multicast groups, up to 65535"
-			long:  "32 when omitted."
 			invalid: range: _from_zero
 		}
-		"component-type": {
-			short: "The VLAN component type, c-vlan or s-vlan"
-			long:  "c-vlan when omitted."
-		}
+		"component-type": short: "The VLAN component type, c-vlan or s-vlan"
 	}
 }
 "object dpsw connect": {
@@ -500,23 +460,16 @@ _from_one: "{value} is outside 1 to {high}"
 		}
 		"default-if": {
 			short: "The default interface of the demux, 0 to --num-ifs"
-			long:  "0 when omitted."
 			invalid: range: _from_zero
 		}
 		"max-dmat-entries": {
 			short: "The size of the address table, 1 to 65535"
-			long: """
-				64 when omitted. Where the board does not report it, the answer
-				shows unknown.
-				"""
+			long:  "Where the board does not report it, the answer shows unknown."
 			invalid: range: _from_one
 		}
 		"max-mc-groups": {
 			short: "The number of multicast groups, 1 to 65535"
-			long: """
-				32 when omitted. Where the board does not report it, the answer
-				shows unknown.
-				"""
+			long:  "Where the board does not report it, the answer shows unknown."
 			invalid: range: _from_one
 		}
 	}

@@ -433,6 +433,16 @@ pub(crate) fn ranged<T>(
     }
 }
 
+/// The library's default `number` in the range type `new` builds, for the parser to print as
+/// the option's default.
+///
+/// # Panics
+/// Never: a library default lies in its own range, and every help test builds the tree.
+pub(crate) fn library_default<T>(new: fn(u16) -> Result<T, Error>, number: impl Into<u32>) -> T {
+    let number = u16::try_from(number.into()).expect("a library default fits a create number");
+    new(number).expect("a library default lies in its own range")
+}
+
 /// The parser of an interface of the library family `F`, `family.N.I`, for the positional of
 /// the command at catalogue path `path`, which holds why one is refused; clap reports its
 /// refusal as a usage error.

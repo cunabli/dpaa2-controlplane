@@ -164,6 +164,13 @@ impl Priorities {
     }
 }
 
+// The count as the operator types it, so a parser can print it as its default.
+impl core::fmt::Display for Priorities {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 // ---- the seat record: immutable create-cfg + regime + observation flag ----
 
 /// The immutable dpio create-cfg — mode and priorities (`docs/baseline/dpio.md`

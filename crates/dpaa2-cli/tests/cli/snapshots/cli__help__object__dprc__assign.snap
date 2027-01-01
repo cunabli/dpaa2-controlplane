@@ -20,10 +20,10 @@ Options:
           [default: /etc/dpaa2/topology.toml]
 
       --to <CONTAINER>
-          The container to move it into, written dprc.N
+          The container to move it to, written dprc.N; not moved if omitted
 
       --plugged <PLUGGED>
-          Whether the object is plugged where it ends up
+          Whether the object ends up plugged; unchanged if omitted
           
           [possible values: true, false]
 
@@ -72,12 +72,14 @@ Options:
           Print only errors on stderr
 
       --explain <CODE>
-          Explain an error code, such as E0001, and exit
+          The error code to explain, such as E0001; none if omitted
           
           Give it without a command; it needs no board.
 
       --trace <FILE>
-          Write each exchange with the Management Complex to FILE
+          The file to write the trace into; no trace if omitted
+          
+          The trace holds each exchange with the Management Complex.
 
   -h, --help
           Print help (see a summary with '-h')
