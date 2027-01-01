@@ -64,8 +64,9 @@ Options:
           [possible values: auto, always, never]
 
       --plug <PLUG>
-          Whether to plug the new compression engine; true if omitted
+          Whether to plug the new compression engine
           
+          [default: true]
           [possible values: true, false]
 
   -v, --verbose...

@@ -10,8 +10,8 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_mc::pool::default_dpio_cfg;
-use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::pool::IoPortals;
+use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::pool::{PoolObject, priorities};
@@ -115,7 +115,7 @@ pub(crate) enum ChannelModeChoice {
 }
 
 // The arguments of `create`: the label of the I/O portal, where it goes, and its create
-// attributes, each taking the library's default when omitted.
+// attributes, each taking the library's default when omitted, and whether to plug it (ADR-0030).
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
@@ -126,15 +126,17 @@ pub(crate) struct CreateArguments {
     num_priorities: Option<Priorities>,
     #[arg(long, value_enum)]
     channel_mode: Option<ChannelModeChoice>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = IoPortals;
 
-    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<DpioCfg>, Failure> {
+    fn operands(arguments: &CreateArguments) -> Result<LeafCreateOperands<DpioCfg>, Failure> {
         let default = default_dpio_cfg();
-        Ok(CreateOperands {
+        Ok(LeafCreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
@@ -148,6 +150,7 @@ impl Create for Objects {
                     }),
                 priorities: arguments.num_priorities.unwrap_or(default.priorities),
             },
+            plug: arguments.plug,
         })
     }
 }

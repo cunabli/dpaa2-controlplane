@@ -133,8 +133,8 @@ pub(crate) struct ConnectArguments {
     object: Identity,
     #[arg(value_name = "OTHER", value_parser = identity::of(FAMILY))]
     other: Identity,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl ConnectArguments {
@@ -167,7 +167,7 @@ impl Connect for Objects {
         Ok(EdgeConnectOperands {
             interface,
             peer: peer.expect("the cross-check refuses one interface named twice"),
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }

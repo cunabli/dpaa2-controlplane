@@ -80,7 +80,7 @@ macro_rules! label_config {
 pub(super) use label_config;
 
 /// `lifecycle!(...)` writes each family's marker type and its create, destroy and label-only
-/// config, from rows of one of three kinds:
+/// config, from rows of one of four kinds:
 ///
 /// - `Family: Configuration => create |acting, container, operands| expr, destroy |mc, object|
 ///   expr;` names the family's own create and destroy acts.
@@ -88,23 +88,31 @@ pub(super) use label_config;
 ///   alone carries, with one endpoint: its create labels the object and leaves it unplugged.
 /// - `Family: leaf Kind(Configuration) => shape |configuration| expr;` is such a family with no
 ///   endpoint: its create labels and plugs the object unless the operands say not to.
+/// - `Family: leaf Kind(Configuration) => shape |configuration| expr, destroy |mc, object|
+///   expr;` is a family with no endpoint whose create rides the wire seam as a leaf row's does
+///   and whose destroy is the family's own act.
 ///
 /// A wire row's expression turns the configuration into the create shape; `Kind` names the
-/// `Family` whose role the row must match, or it does not compile. A wire row may end in
-/// `, unbind` to write the unbind of any driver.
+/// `Family` whose role the row must match, or it does not compile. An edge row, or a leaf row
+/// that names no destroy, may end in `, unbind` to write the unbind of any driver.
 macro_rules! lifecycle {
+    ($(
+        $(#[$attribute:meta])*
+        $family:ident: leaf $kind:ident($configuration:ty) =>
+            shape |$given:ident| $shape:expr, destroy |$mc:ident, $object:ident| $destroy:expr;
+    )*) => {$(
+        lifecycle!(@leaf $kind);
+        lifecycle!(@wire_create $(#[$attribute])* $family:
+            $crate::orchestration::mutation::LeafCreateOperands<$configuration> =>
+            |operands| ($given, $shape, operands.plug));
+        lifecycle!(@destroy $family => |$mc, $object| $destroy);
+    )*};
     ($(
         $(#[$attribute:meta])*
         $family:ident: leaf $kind:ident($configuration:ty) =>
             shape |$given:ident| $shape:expr $(, $extra:ident)?;
     )*) => {$(
-        const _: () = assert!(
-            matches!(
-                ::dpaa2_api::core::family::Family::$kind.endpoint_role(),
-                ::dpaa2_api::core::family::EndpointRole::Leaf
-            ),
-            "a leaf row names a family with no endpoint",
-        );
+        lifecycle!(@leaf $kind);
         lifecycle!(@wire $(#[$attribute])* $family:
             $crate::orchestration::mutation::LeafCreateOperands<$configuration> =>
             |operands| ($given, $shape, operands.plug) $(, $extra)?);
@@ -147,10 +155,28 @@ macro_rules! lifecycle {
         lifecycle!(@destroy $family => |$mc, $object| $destroy);
         $crate::orchestration::mutation::lifecycle::label_config!($family);
     )*};
+    (@leaf $kind:ident) => {
+        const _: () = assert!(
+            matches!(
+                ::dpaa2_api::core::family::Family::$kind.endpoint_role(),
+                ::dpaa2_api::core::family::EndpointRole::Leaf
+            ),
+            "a leaf row names a family with no endpoint",
+        );
+    };
     // The create through the wire seam, the wire destroy, the label-only config and, when the row
     // asks, the unbind.
     (@wire $(#[$attribute:meta])* $family:ident: $operands:ty =>
         |$given:ident| ($configuration:ident, $shape:expr, $plug:expr) $(, $extra:ident)?) => {
+        lifecycle!(@wire_create $(#[$attribute])* $family: $operands =>
+            |$given| ($configuration, $shape, $plug));
+        lifecycle!(@destroy $family => |mc, object|
+            $crate::orchestration::mutation::command::destroy_on_the_wire(mc, *object));
+        $(lifecycle!(@$extra $family);)?
+    };
+    // The create through the wire seam and the label-only config.
+    (@wire_create $(#[$attribute:meta])* $family:ident: $operands:ty =>
+        |$given:ident| ($configuration:ident, $shape:expr, $plug:expr)) => {
         lifecycle!(@create $(#[$attribute])* $family: $operands => |mc, $given| {
             let $configuration = &$given.configuration;
             $crate::orchestration::mutation::command::create_on_the_wire(
@@ -161,10 +187,7 @@ macro_rules! lifecycle {
                 $plug,
             )
         });
-        lifecycle!(@destroy $family => |mc, object|
-            $crate::orchestration::mutation::command::destroy_on_the_wire(mc, *object));
         $crate::orchestration::mutation::lifecycle::label_config!($family);
-        $(lifecycle!(@$extra $family);)?
     };
     (@unbind $family:ident) => {
         $crate::orchestration::mutation::command::object_unbind!($family);

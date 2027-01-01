@@ -34,6 +34,12 @@ Options:
           [default: auto]
           [possible values: auto, restool]
 
+      --plug <PLUG>
+          Whether to plug the new buffer pool
+          
+          [default: true]
+          [possible values: true, false]
+
       --format <FORMAT>
           Choose the form of the output
           

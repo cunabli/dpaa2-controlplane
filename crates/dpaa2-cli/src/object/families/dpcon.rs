@@ -10,8 +10,8 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::Priorities;
 use dpaa2_mc::pool::dpcon_default_priorities;
-use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::pool::Concentrators;
+use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::pool::{PoolObject, priorities};
@@ -101,7 +101,7 @@ impl ReadBack for Objects {
 const CREATE_PATH: &str = "object dpcon create";
 
 // The arguments of `create`: the label of the concentrator, where it goes, and its priority
-// count, the library's default when omitted.
+// count, the library's default when omitted, and whether to plug it (ADR-0030).
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
@@ -110,14 +110,16 @@ pub(crate) struct CreateArguments {
     container: Option<Identity>,
     #[arg(long, value_parser = ranged(CREATE_PATH, "num-priorities", priorities, u16::from(Priorities::MAX)))]
     num_priorities: Option<Priorities>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = Concentrators;
 
-    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<Priorities>, Failure> {
-        Ok(CreateOperands {
+    fn operands(arguments: &CreateArguments) -> Result<LeafCreateOperands<Priorities>, Failure> {
+        Ok(LeafCreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
@@ -125,6 +127,7 @@ impl Create for Objects {
             configuration: arguments
                 .num_priorities
                 .unwrap_or_else(dpcon_default_priorities),
+            plug: arguments.plug,
         })
     }
 }

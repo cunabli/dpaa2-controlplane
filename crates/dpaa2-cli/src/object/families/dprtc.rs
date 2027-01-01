@@ -89,8 +89,8 @@ pub(crate) struct CreateArguments {
     label: ConstructName,
     #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
     container: Option<Identity>,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
@@ -104,7 +104,7 @@ impl Create for Objects {
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
             configuration: (),
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }

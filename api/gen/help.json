@@ -419,6 +419,9 @@
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
             },
+            "plug": {
+                "short": "Whether to plug the new I/O portal"
+            },
             "num-priorities": {
                 "short": "The number of priority levels, 1 to 8",
                 "long": "8 when omitted. The board does not report it back, so the answer\nshows it as unknown.",
@@ -450,6 +453,9 @@
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
             },
+            "plug": {
+                "short": "Whether to plug the new concentrator"
+            },
             "num-priorities": {
                 "short": "The number of priority levels, 1 to 8",
                 "long": "2 when omitted. The board does not report it back, so the answer\nshows it as unknown.",
@@ -475,6 +481,9 @@
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new crypto interface"
             },
             "num-queues": {
                 "short": "The number of queues, 1 to 16, the same for sending and receiving",
@@ -668,7 +677,7 @@
                 "short": "The container to hold it, written dprc.N; root if omitted"
             },
             "plug": {
-                "short": "Whether to plug the new compression engine; true if omitted"
+                "short": "Whether to plug the new compression engine"
             },
             "engine": {
                 "short": "The engine, compression or decompression"
@@ -700,7 +709,7 @@
                 "short": "The container to hold it, written dprc.N; root if omitted"
             },
             "plug": {
-                "short": "Whether to plug the new DMA interface; true if omitted"
+                "short": "Whether to plug the new DMA interface"
             },
             "num-queues": {
                 "short": "The number of queues, 1 to 16",
@@ -738,7 +747,7 @@
                 "short": "The container to hold it, written dprc.N; root if omitted"
             },
             "plug": {
-                "short": "Whether to plug the new real-time clock; true if omitted"
+                "short": "Whether to plug the new real-time clock"
             }
         },
         "long": "The board holds one real-time clock; a second create is refused."
@@ -758,7 +767,7 @@
                 "short": "The label the new debug object carries"
             },
             "plug": {
-                "short": "Whether to plug the new debug object; true if omitted"
+                "short": "Whether to plug the new debug object"
             }
         },
         "long": "The board holds one debug object, in the root container; a second\ncreate is refused."
@@ -779,6 +788,9 @@
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new buffer pool"
             }
         }
     },
@@ -798,6 +810,9 @@
             },
             "container": {
                 "short": "The container to hold it, written dprc.N; root if omitted"
+            },
+            "plug": {
+                "short": "Whether to plug the new command portal"
             }
         }
     },
@@ -970,8 +985,7 @@
                 "short": "What to connect it to, written dpni.N or dpmac.N"
             },
             "plug": {
-                "short": "Whether to plug the interfaces before connecting them",
-                "long": "True when omitted."
+                "short": "Whether to plug the interfaces before connecting them"
             }
         },
         "short": "Connect a switch interface to a network interface or a port"
@@ -1007,8 +1021,7 @@
                 "short": "What to connect it to, written dpni.N or dpmac.N"
             },
             "plug": {
-                "short": "Whether to plug the interfaces before connecting them",
-                "long": "True when omitted."
+                "short": "Whether to plug the interfaces before connecting them"
             }
         },
         "short": "Connect a demux interface to a port or a network interface"
@@ -1272,8 +1285,7 @@
                 "short": "What to connect it to, written dpmac.N or dpni.N"
             },
             "plug": {
-                "short": "Whether to plug the interfaces before connecting them",
-                "long": "True when omitted."
+                "short": "Whether to plug the interfaces before connecting them"
             }
         }
     },
@@ -1334,8 +1346,7 @@
                 "short": "The other end, written dpci.N"
             },
             "plug": {
-                "short": "Whether to plug the interfaces before connecting them",
-                "long": "True when omitted."
+                "short": "Whether to plug the interfaces before connecting them"
             }
         }
     },

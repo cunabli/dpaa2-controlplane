@@ -219,13 +219,14 @@ fn create_words<'a>(more: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// Runs the create `words` on a fresh board `fresh` builds: the new crypto interface is read
-/// back as `container` holds it, labelled sec0, plugged, with two queues of priorities 2 and 4
-/// and the `options`.
+/// back as `container` holds it, labelled sec0, plugged as `plugged` says, with two queues of
+/// priorities 2 and 4 and the `options`.
 fn creates(
     fresh: fn() -> FakeBackend,
     words: &[&str],
     container: Option<DprcId>,
     options: &[&str],
+    plugged: bool,
     case: &str,
 ) {
     let holder = container.map_or_else(|| "dprc.1".to_owned(), |child| child.to_string());
@@ -242,7 +243,7 @@ fn creates(
             "id": id,
             "container": holder,
             "label": "sec0",
-            "plugged": true,
+            "plugged": plugged,
             "num_tx_queues": 2,
             "num_rx_queues": 2,
             "tx_priorities": [2, 4],
@@ -251,7 +252,7 @@ fn creates(
         })
     );
     let row = listed(&kept, container, &id).expect("the holder lists the crypto interface");
-    assert_eq!((row.label.as_str(), row.plugged), ("sec0", true));
+    assert_eq!((row.label.as_str(), row.plugged), ("sec0", plugged));
     if container.is_some() {
         assert_eq!(listed(&kept, None, &id), None);
     }
@@ -263,13 +264,33 @@ fn creates(
 
 #[test]
 fn a_root_create_answers_with_the_new_crypto_interface() {
-    creates(FakeBackend::new, &create_words(&[]), None, &[], "");
+    creates(FakeBackend::new, &create_words(&[]), None, &[], true, "");
+}
+
+#[test]
+fn a_create_told_not_to_plug_leaves_the_crypto_interface_unplugged() {
+    let words = create_words(&["--plug", "false"]);
+    creates(FakeBackend::new, &words, None, &[], false, "unplugged_");
+}
+
+#[test]
+fn a_create_told_to_plug_answers_as_the_default() {
+    let (code, stdout, stderr, _) = act(FakeBackend::new, "json", &create_words(&[]));
+    let told = act(FakeBackend::new, "json", &create_words(&["--plug", "true"]));
+    assert_eq!((told.0, told.1, told.2), (code, stdout, stderr));
 }
 
 #[test]
 fn a_create_in_a_child_is_held_there() {
     let words = create_words(&["--container", "dprc.2"]);
-    creates(with_child, &words, Some(DprcId::new(2)), &[], "child_");
+    creates(
+        with_child,
+        &words,
+        Some(DprcId::new(2)),
+        &[],
+        true,
+        "child_",
+    );
 }
 
 #[test]
@@ -280,6 +301,7 @@ fn a_create_giving_every_option_reads_each_back() {
         &words,
         None,
         &["has_cg", "has_opr"],
+        true,
         "every_option_",
     );
 }

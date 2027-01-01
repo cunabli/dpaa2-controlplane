@@ -25,7 +25,7 @@ use dpaa2_api::core::model::{
 };
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmux::{DpdmuxCfg, DpdmuxOpt, Method};
-use dpaa2_api::families::dpio::{DpioCfg, Priorities};
+use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_api::families::dpmac::DpmacObservation;
 use dpaa2_api::families::dpni::{DpniCfg, DpniOpt, LinkState};
 use dpaa2_api::families::dprc::{self, ContainerState, ObservedResident};
@@ -1117,6 +1117,24 @@ impl<C: Carrier> PortalMc<C> {
                     send(dprc, carrier, caps, CreateDpcon(priorities.get()))
                 })?;
                 Ok(Applied::Created(ObjectRef::new(Family::Dpcon, id)))
+            }
+            Primitive::Create {
+                family: Family::Dpio,
+                container,
+                shape: Some(CreateShape::Dpio(cfg)),
+                ..
+            } => {
+                let create = CreateDpio(DpioCreate {
+                    channel_mode: match cfg.mode {
+                        ChannelMode::LocalChannel => DpioChannelMode::LocalChannel,
+                        ChannelMode::NoChannel => DpioChannelMode::NoChannel,
+                    },
+                    num_priorities: cfg.priorities.get(),
+                });
+                let id = self.in_dprc(container.into_inner(), |dprc, carrier| {
+                    send(dprc, carrier, caps, create)
+                })?;
+                Ok(Applied::Created(ObjectRef::new(Family::Dpio, id)))
             }
             // The tier-C shapes follow the pool pattern: one create on the dprc token, no
             // post-create programming (tier-c-families design D8). The typed shapes zero-fill
@@ -3635,6 +3653,34 @@ mod tests {
         assert_eq!(
             CreateDpcon::decode_operands(&verbs[0]),
             Some(CreateDpcon(5))
+        );
+    }
+
+    // A dpio shape sends its channel mode and priority count whole, a non-default pair included
+    // (`docs/baseline/dpio.md` "Option inventory").
+    #[test]
+    fn a_dpio_shape_sends_its_channel_mode_and_priority_count() {
+        let backend = echo_portal(vec![]);
+        let a = backend.actuate(&Primitive::Create {
+            family: Family::Dpio,
+            container: DprcId::ROOT,
+            flags: None,
+            shape: Some(CreateShape::Dpio(DpioCfg {
+                mode: ChannelMode::NoChannel,
+                priorities: Priorities::new(3).expect("in range"),
+            })),
+        });
+        assert_eq!(
+            a.outcome.unwrap().unwrap(),
+            Applied::Created(ObjectRef::new(Family::Dpio, CREATED))
+        );
+        let verbs = backend.carrier().verbs();
+        assert_eq!(
+            CreateDpio::decode_operands(&verbs[0]),
+            Some(CreateDpio(DpioCreate {
+                channel_mode: DpioChannelMode::NoChannel,
+                num_priorities: 3,
+            }))
         );
     }
 

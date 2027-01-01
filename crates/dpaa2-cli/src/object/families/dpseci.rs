@@ -11,10 +11,10 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpseci::{DpseciCfg, OptionMask};
-use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpseci::{
     CryptoInterfaces, Priority, QueueCount,
 };
+use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -98,7 +98,7 @@ impl ReadBack for Objects {
 const CREATE_PATH: &str = "object dpseci create";
 
 // The arguments of `create`: the label of the crypto interface, where it goes, its queues with
-// one priority each, and its options.
+// one priority each, its options, and whether to plug it (ADR-0030).
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
@@ -128,6 +128,8 @@ pub(crate) struct CreateArguments {
         value_parser = PossibleValuesParser::new(OptionMask::words().iter().map(String::as_str))
     )]
     options: Vec<String>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl CrossChecked for CreateArguments {
@@ -149,7 +151,7 @@ impl Create for Objects {
 
     fn operands(
         arguments: &Checked<CreateArguments>,
-    ) -> Result<CreateOperands<DpseciCfg>, Failure> {
+    ) -> Result<LeafCreateOperands<DpseciCfg>, Failure> {
         let Checked(arguments) = arguments;
         let configuration = DpseciCfg::new(
             mask::<OptionMask>(&arguments.options),
@@ -161,12 +163,13 @@ impl Create for Objects {
                 .collect(),
         )
         .map_err(Error::from)?;
-        Ok(CreateOperands {
+        Ok(LeafCreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
             configuration,
+            plug: arguments.plug,
         })
     }
 }

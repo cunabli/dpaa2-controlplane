@@ -1352,6 +1352,16 @@ pub(crate) fn script_create_argv(
     argv
 }
 
+/// `restool --script dpio create --channel-mode=<m> --container=<c> --num-priorities=<n>`: the
+/// one argv of a dpio create, which the act and the wire shape both render.
+pub(crate) fn dpio_create_argv(cfg: DpioCfg, container: impl std::fmt::Display) -> Vec<String> {
+    let mut argv = owned(&["--script", "dpio", "create"]);
+    argv.push(format!("--channel-mode={}", channel_mode_arg(cfg.mode)));
+    argv.push(format!("--container={container}"));
+    argv.push(format!("--num-priorities={}", cfg.priorities.get()));
+    argv
+}
+
 /// `dprc set-label <object> --label=<label>`; restool finds the holding container itself.
 pub(crate) fn set_label_argv(object: impl std::fmt::Display, label: &ConstructName) -> Vec<String> {
     vec![
@@ -2328,15 +2338,9 @@ impl<R: Runner> McControl for RestoolMc<R> {
         cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let arg = format!("--container={}", self.container_name(container));
-        let mode = format!("--channel-mode={}", channel_mode_arg(cfg.mode));
-        let prio = format!("--num-priorities={}", cfg.priorities.get());
-        self.pool_create(
-            Family::Dpio,
-            &["--script", "dpio", "create", &mode, &arg, &prio],
-            label,
-            container,
-        )
+        let argv = dpio_create_argv(cfg, self.container_name(container));
+        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        self.pool_create(Family::Dpio, &arg_refs, label, container)
     }
 
     fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {

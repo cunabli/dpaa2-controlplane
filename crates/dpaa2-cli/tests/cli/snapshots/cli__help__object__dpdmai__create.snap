@@ -62,8 +62,9 @@ Options:
           [possible values: auto, always, never]
 
       --plug <PLUG>
-          Whether to plug the new DMA interface; true if omitted
+          Whether to plug the new DMA interface
           
+          [default: true]
           [possible values: true, false]
 
   -v, --verbose...

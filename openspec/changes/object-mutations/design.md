@@ -41,7 +41,10 @@ input documents), R17 (table from both seams), R27 (traits and one table).
 
 - Adding any act to the backends or their ports. The library gains the
   mutation over the acts the ports already carry, and the two reads its
-  checks need (D2).
+  checks need (D2). One create block is the exception: the wire seam's
+  create gains the `dpio` shape, the one created family whose channel
+  mode and priority count it could not carry, so that a `dpio` can be
+  created unplugged like every other family with no endpoint (D3).
 - Consent gates, confirmation, dry-run or rollback for plumbing verbs.
 - Coordination with the reconciler: the plumbing does not mark, protect or
   adopt what it creates.

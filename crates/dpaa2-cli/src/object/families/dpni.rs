@@ -228,8 +228,8 @@ pub(crate) struct ConnectArguments {
     object: Identity,
     #[arg(value_name = "PEER", value_parser = verbs::peer("object dpni connect"))]
     peer: Identity,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Connect for Objects {
@@ -242,7 +242,7 @@ impl Connect for Objects {
         Ok(EdgeConnectOperands {
             interface: DpniId::new(arguments.object.object.ordinal()),
             peer: verbs::peer_of(arguments.peer),
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }

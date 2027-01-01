@@ -8,8 +8,8 @@ use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::pool::CommandPortals;
+use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 
 use super::super::identity::{self, Identity};
 use super::super::pool::PoolObject;
@@ -90,26 +90,30 @@ impl ReadBack for Objects {
     }
 }
 
-// The arguments of `create`: the label of the command portal and where it goes.
+// The arguments of `create`: the label of the command portal, where it goes, and whether to
+// plug it (ADR-0030).
 #[derive(clap::Args, Debug)]
 pub(crate) struct CreateArguments {
     #[arg(long)]
     label: ConstructName,
     #[arg(long, value_name = "CONTAINER", value_parser = identity::of(Family::Dprc))]
     container: Option<Identity>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
     type Arguments = CreateArguments;
     type Library = CommandPortals;
 
-    fn operands(arguments: &CreateArguments) -> Result<CreateOperands<()>, Failure> {
-        Ok(CreateOperands {
+    fn operands(arguments: &CreateArguments) -> Result<LeafCreateOperands<()>, Failure> {
+        Ok(LeafCreateOperands {
             container: arguments
                 .container
                 .map(|container| DprcId::new(container.object.ordinal())),
             label: arguments.label.clone(),
             configuration: (),
+            plug: arguments.plug,
         })
     }
 }

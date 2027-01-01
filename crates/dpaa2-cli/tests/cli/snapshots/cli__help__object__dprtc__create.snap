@@ -37,8 +37,9 @@ Options:
           [possible values: auto, restool]
 
       --plug <PLUG>
-          Whether to plug the new real-time clock; true if omitted
+          Whether to plug the new real-time clock
           
+          [default: true]
           [possible values: true, false]
 
       --format <FORMAT>

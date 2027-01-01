@@ -68,6 +68,12 @@ Options:
             has_opr     0x40  Order restoration is supported
             opr_shared  0x80  Order records are shared
 
+      --plug <PLUG>
+          Whether to plug the new crypto interface
+          
+          [default: true]
+          [possible values: true, false]
+
   -v, --verbose...
           Print more diagnostics on stderr; repeat for more
           

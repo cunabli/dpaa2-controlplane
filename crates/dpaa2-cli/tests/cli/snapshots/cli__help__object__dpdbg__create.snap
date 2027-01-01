@@ -19,8 +19,9 @@ Options:
           The label the new debug object carries
 
       --plug <PLUG>
-          Whether to plug the new debug object; true if omitted
+          Whether to plug the new debug object
           
+          [default: true]
           [possible values: true, false]
 
       --root <ROOT>

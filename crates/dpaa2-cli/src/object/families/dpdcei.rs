@@ -110,8 +110,8 @@ pub(crate) struct CreateArguments {
     engine: EngineChoice,
     #[arg(long, value_parser = ranged(CREATE_PATH, "priority", |number| Priority::new(u8::try_from(number).unwrap_or(u8::MAX)), u16::from(Priority::MAX)))]
     priority: Priority,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
@@ -131,7 +131,7 @@ impl Create for Objects {
                 },
                 priority: arguments.priority,
             },
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }

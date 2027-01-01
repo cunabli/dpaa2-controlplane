@@ -18,7 +18,7 @@ use crate::families::dpci::{self, DpciPair};
 use crate::families::dpdcei::{self, DpdceiCfg};
 use crate::families::dpdmai::{self, DpdmaiCfg};
 use crate::families::dpdmux::DpdmuxCfg;
-use crate::families::dpio::Priorities;
+use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpni::DpniCfg;
 use crate::families::dprtc;
 use crate::families::dpseci::DpseciCfg;
@@ -69,6 +69,9 @@ pub enum CreateShape {
     /// A dpcon's create, its sole operand the priority count, carried whole by both backends
     /// (rulings R-3.6-1 and R-3.6-2 on bead dpaa2-controlplane-teb.12).
     Dpcon(Priorities),
+    /// A dpio's create, its operands the channel mode and the priority count, both carried
+    /// whole (`docs/baseline/dpio.md` "Option inventory").
+    Dpio(DpioCfg),
     /// A dpci's create, its sole operand the priority count; it carries no options word,
     /// which every flib discards (DPCI-I2; tier-c-families design D4).
     Dpci(crate::families::dpci::Priorities),
@@ -97,6 +100,7 @@ impl CreateShape {
             Self::Dpbp => Family::Dpbp,
             Self::Dpmcp => Family::Dpmcp,
             Self::Dpcon(_) => Family::Dpcon,
+            Self::Dpio(_) => Family::Dpio,
             Self::Dpci(_) => Family::Dpci,
             Self::Dpdcei(_) => Family::Dpdcei,
             Self::Dpdmai(_) => Family::Dpdmai,

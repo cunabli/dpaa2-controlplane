@@ -1,11 +1,12 @@
 //! The crypto interface family's object verbs: create, destroy and config of the `dpseci`
 //! (object-mutations design D1).
 //!
-//! A create and a destroy are left to the verdict; a config stamps the label, the only
-//! attribute that changes after create, and checks it on the listing row
-//! (object-mutations design D5).
+//! A dpseci has no endpoint, so its create rides the wire seam, labels the object and plugs it
+//! unless told not to (ADR-0030); its destroy is the family's own act. A create and a destroy
+//! are left to the verdict; a config stamps the label, the only attribute that changes after
+//! create, and checks it on the listing row (object-mutations design D5).
 
-use dpaa2_api::contract::{ActVerb, Acting};
+use dpaa2_api::contract::{ActVerb, Acting, CreateShape};
 use dpaa2_api::families::dpseci::{DpseciCfg, Refusal};
 
 use crate::orchestration::mutation::command::{child, held_for, ranged};
@@ -13,9 +14,8 @@ use crate::orchestration::mutation::lifecycle::lifecycle;
 
 lifecycle! {
     /// The crypto interface family, `dpseci`.
-    CryptoInterfaces: DpseciCfg =>
-        create |acting, container, operands|
-            acting.create_dpseci_in(container, &operands.configuration, &operands.label),
+    CryptoInterfaces: leaf Dpseci(DpseciCfg) =>
+        shape |configuration| CreateShape::Dpseci(configuration.clone()),
         destroy |mc, object| {
             let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
             Acting::new(mc).destroy_dpseci(child(Some(holder)), object)
@@ -35,64 +35,50 @@ ranged! {
 #[cfg(test)]
 mod tests {
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::contract::{ActObject, AttemptedAct};
+    use dpaa2_api::contract::{ActObject, McControl};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
-    use dpaa2_api::families::dprc;
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 
-    use dpaa2_api::contract::{ActError, McControl};
-    use dpaa2_api::core::model::{DprcId, ObjectRef};
-    use dpaa2_api::core::types::ConstructName;
-
     use super::*;
+    use crate::orchestration::mutation::lifecycle::tests::{
+        CHILD, WireRow, act_of, board, created, failed, label, operands, wire_row_tests,
+    };
     use crate::orchestration::mutation::{
-        Config, ContainerListing, Create, CreateOperands, Destroy, DestroyOperands, LabelOperands,
-        Listing, Reading, Settled, Verdict, create, destroy, holding,
+        Config, Destroy, DestroyOperands, LabelOperands, LeafCreateOperands, Listing, Reading,
+        Verdict, destroy, holding,
     };
 
-    const CHILD: DprcId = DprcId::new(2);
+    impl WireRow for CryptoInterfaces {
+        const FAMILY: Family = Family::Dpseci;
 
-    /// A fake board with one child container, `dprc.2`, made by the fake's own create.
-    fn board() -> FakeBackend {
-        let fake = FakeBackend::new();
-        let child = fake
-            .dprc_create(
-                DprcId::ROOT,
-                dprc::Options::DEFAULT,
-                &ConstructName::from("neta"),
-            )
-            .expect("the child is created");
-        assert_eq!(child, CHILD);
-        fake
+        fn operands(
+            container: Option<DprcId>,
+            label: ConstructName,
+            plug: bool,
+        ) -> LeafCreateOperands<DpseciCfg> {
+            LeafCreateOperands {
+                container,
+                label,
+                configuration: DpseciCfg::new(
+                    OptionMask::empty().with_flag(DpseciOpt::HasCg),
+                    2,
+                    vec![2, 4],
+                )
+                .expect("a valid create block"),
+                plug,
+            }
+        }
     }
 
-    /// Creates one crypto interface labelled `sec0` through the verb in `container`.
-    fn created(fake: &FakeBackend, container: Option<DprcId>) -> ObjectRef {
-        let operands = CreateOperands {
-            container,
-            label: ConstructName::from("sec0"),
-            configuration: DpseciCfg::new(
-                OptionMask::empty().with_flag(DpseciOpt::HasCg),
-                2,
-                vec![2, 4],
-            )
-            .expect("a valid create block"),
-        };
-        let listing =
-            ContainerListing::new(fake, CryptoInterfaces::container(&operands), Family::Dpseci);
-        let verdict = create::<CryptoInterfaces, _, _, _>(listing, fake, fake, &operands);
-        let Ok(Verdict::Done {
-            after: Reading::Held(listed),
-        }) = verdict
-        else {
-            panic!("expected done, got {verdict:?}");
-        };
-        let [object] = listed[..] else {
-            panic!("expected one listed object, got {listed:?}");
-        };
-        object
+    wire_row_tests!(CryptoInterfaces);
+
+    /// Creates one crypto interface through the verb in `container`.
+    fn interface(fake: &FakeBackend, container: Option<DprcId>) -> ObjectRef {
+        created::<CryptoInterfaces>(fake, &operands::<CryptoInterfaces>(container, true))
     }
 
     /// The row `container`, the root when `None`, lists for `object`.
@@ -105,25 +91,6 @@ mod tests {
             .expect("the listing")
             .into_iter()
             .find(|row| row.object == object)
-    }
-
-    fn configured(
-        fake: &FakeBackend,
-        object: ObjectRef,
-        label: ConstructName,
-    ) -> Result<Settled, ActError> {
-        CryptoInterfaces::config(fake, fake, &LabelOperands { object, label })
-    }
-
-    fn failed(result: Result<Settled, ActError>) -> ActError {
-        match result {
-            Ok(_) => panic!("expected a failure"),
-            Err(error) => error,
-        }
-    }
-
-    fn act_of(error: &ActError) -> &AttemptedAct {
-        error.act.as_ref().expect("a failed verb names its act")
     }
 
     fn refused<T: std::fmt::Debug>(number: Result<T, Error>) -> Refusal {
@@ -171,27 +138,30 @@ mod tests {
     }
 
     #[test]
-    fn a_create_in_the_root_lists_one_crypto_interface_there() {
-        let fake = FakeBackend::new();
-        let object = created(&fake, None);
-        assert_eq!(object.family(), Family::Dpseci);
-        let listed = row(&fake, None, object).expect("the root lists the interface");
-        assert_eq!(listed.label.as_str(), "sec0");
+    fn a_create_in_a_child_lists_the_crypto_interface_in_the_child_only() {
+        let fake = board();
+        let object = interface(&fake, Some(CHILD));
+        assert!(row(&fake, Some(CHILD), object).is_some());
+        assert_eq!(row(&fake, None, object), None);
     }
 
     #[test]
-    fn a_create_in_a_child_lists_the_crypto_interface_in_the_child_only() {
-        let fake = board();
-        let object = created(&fake, Some(CHILD));
-        assert!(row(&fake, Some(CHILD), object).is_some());
-        assert_eq!(row(&fake, None, object), None);
+    fn a_created_crypto_interface_reads_back_its_queues_and_priorities() {
+        let fake = FakeBackend::new();
+        let object = interface(&fake, None);
+        let detail = fake
+            .observe_dpseci(DprcId::ROOT, object)
+            .expect("the detail");
+        assert_eq!(detail.num_tx_queues, Some(2));
+        assert_eq!(detail.num_rx_queues, Some(2));
+        assert_eq!(detail.tx_priorities, vec![2, 4]);
     }
 
     #[test]
     fn a_destroy_unlists_the_crypto_interface() {
         let fake = board();
         for container in [None, Some(CHILD)] {
-            let object = created(&fake, container);
+            let object = interface(&fake, container);
             let verdict = destroy::<CryptoInterfaces, _, _, _>(
                 Listing::new(&fake, container, object),
                 &fake,
@@ -232,24 +202,24 @@ mod tests {
     }
 
     #[test]
-    fn a_config_sets_the_label_the_listing_row_shows() {
-        let fake = board();
-        let object = created(&fake, Some(CHILD));
-        configured(&fake, object, ConstructName::from("sec1")).expect("the config");
-        let listed = row(&fake, Some(CHILD), object).expect("the child lists the interface");
-        assert_eq!(listed.label.as_str(), "sec1");
-    }
-
-    #[test]
     fn a_wire_label_set_that_does_not_take_fails_the_config() {
-        let fake = FakeBackend::new().with_wire_label_set_that_does_not_take();
-        let object = created(&fake, None);
-        let error = failed(configured(&fake, object, ConstructName::from("sec1")));
+        let fake = FakeBackend::new();
+        let object = interface(&fake, None);
+        let fake = fake.with_wire_label_set_that_does_not_take();
+        let error = failed(CryptoInterfaces::config(
+            &fake,
+            &fake,
+            &LabelOperands {
+                object,
+                label: ConstructName::from("sec1"),
+            },
+        ));
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert_eq!(act_of(&error).object, ActObject::Existing(object));
         assert!(matches!(
             &error.cause,
-            Error::LabelNotTaken { asked, read, .. } if asked.as_str() == "sec1" && read.as_str() == "sec0"
+            Error::LabelNotTaken { asked, read, .. }
+                if asked.as_str() == "sec1" && read.as_str() == label::<CryptoInterfaces>().as_str()
         ));
     }
 }

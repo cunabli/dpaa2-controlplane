@@ -261,8 +261,14 @@ fn listed(kept: &Kept, container: Option<DprcId>, object: &str) -> Option<Observ
 }
 
 /// Runs a create of each pool family with `arguments` on a fresh board `fresh` builds: the new
-/// object is read back as `container` holds it, labelled pool0 and plugged.
-fn creates(fresh: fn() -> FakeBackend, arguments: &[&str], container: Option<DprcId>, case: &str) {
+/// object is read back as `container` holds it, labelled pool0, and plugged as `plugged` says.
+fn creates(
+    fresh: fn() -> FakeBackend,
+    arguments: &[&str],
+    container: Option<DprcId>,
+    plugged: bool,
+    case: &str,
+) {
     let holder = container.map_or_else(|| "dprc.1".to_owned(), |child| child.to_string());
     for family in POOLS {
         let name = family.as_str();
@@ -272,7 +278,7 @@ fn creates(fresh: fn() -> FakeBackend, arguments: &[&str], container: Option<Dpr
         assert_eq!(created["kind"], name, "{family}");
         assert_eq!(created["container"], holder.as_str(), "{family}");
         assert_eq!(created["label"], "pool0", "{family}");
-        assert_eq!(created["plugged"], true, "{family}");
+        assert_eq!(created["plugged"], plugged, "{family}");
         for key in unknown_keys(family) {
             assert_eq!(created[key], serde_json::Value::Null, "{family} {key}");
         }
@@ -280,7 +286,7 @@ fn creates(fresh: fn() -> FakeBackend, arguments: &[&str], container: Option<Dpr
         let row = listed(&kept, container, id).expect("the holder lists the object");
         assert_eq!(
             (row.label.as_str(), row.plugged),
-            ("pool0", true),
+            ("pool0", plugged),
             "{family}"
         );
         if container.is_some() {
@@ -295,13 +301,44 @@ fn creates(fresh: fn() -> FakeBackend, arguments: &[&str], container: Option<Dpr
 
 #[test]
 fn a_root_create_answers_with_the_new_object_labelled_and_plugged() {
-    creates(FakeBackend::new, &["create", "--label", "pool0"], None, "");
+    creates(
+        FakeBackend::new,
+        &["create", "--label", "pool0"],
+        None,
+        true,
+        "",
+    );
+}
+
+#[test]
+fn a_create_told_not_to_plug_leaves_the_object_unplugged() {
+    let arguments = ["create", "--label", "pool0", "--plug", "false"];
+    creates(FakeBackend::new, &arguments, None, false, "unplugged_");
+}
+
+#[test]
+fn a_create_told_to_plug_answers_as_the_default() {
+    for family in POOLS {
+        let default = act(
+            FakeBackend::new,
+            "json",
+            family,
+            &["create", "--label", "pool0"],
+        );
+        let words = ["create", "--label", "pool0", "--plug", "true"];
+        let told = act(FakeBackend::new, "json", family, &words);
+        assert_eq!(
+            (told.0, told.1, told.2),
+            (default.0, default.1, default.2),
+            "{family}"
+        );
+    }
 }
 
 #[test]
 fn a_create_in_a_child_is_held_there() {
     let arguments = ["create", "--label", "pool0", "--container", "dprc.2"];
-    creates(with_child, &arguments, Some(DprcId::new(2)), "child_");
+    creates(with_child, &arguments, Some(DprcId::new(2)), true, "child_");
 }
 
 #[test]

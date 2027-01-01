@@ -90,8 +90,8 @@ for name, article in {_articles, dpmac: "a"} {
 }
 
 // The families created plugged unless --plug false is given.
-for name in ["dpdcei", "dpdmai", "dprtc", "dpdbg"] {
-	"object \(name) create": options: plug: short: "Whether to plug the new \(_families[name].one); true if omitted"
+for name in ["dpbp", "dpio", "dpcon", "dpmcp", "dpseci", "dpdcei", "dpdmai", "dprtc", "dpdbg"] {
+	"object \(name) create": options: plug: short: "Whether to plug the new \(_families[name].one)"
 }
 
 // Why a priority count is refused.
@@ -328,7 +328,6 @@ _peer_interface: "{value} is an interface; connect it from its own family: objec
 // Whether a connect plugs first, for every connect.
 _plug: {
 	short: "Whether to plug the interfaces before connecting them"
-	long:  "True when omitted."
 }
 
 "object dpni connect": {

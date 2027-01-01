@@ -227,8 +227,12 @@ macro_rules! interface_verbs {
             interface: dpaa2_tools::orchestration::mutation::Interface<$library>,
             #[arg(value_name = "PEER", value_parser = $crate::object::verbs::peer($connect))]
             peer: $crate::object::identity::Identity,
-            #[arg(long)]
-            plug: Option<bool>,
+            #[arg(
+                long,
+                action = clap::ArgAction::Set,
+                default_value_t = dpaa2_tools::orchestration::mutation::plug_by_default(None)
+            )]
+            plug: bool,
         }
 
         impl $crate::object::verbs::CrossChecked for ConnectArguments {
@@ -265,7 +269,7 @@ macro_rules! interface_verbs {
                 Ok(dpaa2_tools::orchestration::mutation::ConnectOperands::new(
                     arguments.interface,
                     $crate::object::verbs::peer_of(arguments.peer),
-                    dpaa2_tools::orchestration::mutation::plug_by_default(arguments.plug),
+                    arguments.plug,
                 )?)
             }
         }

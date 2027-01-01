@@ -125,6 +125,7 @@ impl<R: Runner> RestoolMc<R> {
                 let prio = format!("--num-priorities={}", priorities.get());
                 crate::restool::script_create_argv(Family::Dpcon, &[&prio], &name)
             }
+            CreateShape::Dpio(cfg) => crate::restool::dpio_create_argv(*cfg, &name),
             // Every operand rides its own flag; dpci never emits `--options` (DPCI-I2).
             CreateShape::Dpci(priorities) => {
                 let prio = format!("--num-priorities={}", priorities.get());
@@ -772,13 +773,19 @@ mod tests {
         );
     }
 
-    /// The three pool shapes, dpcon at a non-default priority count.
-    fn pool_shapes() -> [CreateShape; 3] {
-        let priorities = dpaa2_api::families::dpio::Priorities::new(5).expect("in range");
+    /// The four pool shapes, dpcon and dpio at a non-default priority count, dpio without a
+    /// channel.
+    fn pool_shapes() -> [CreateShape; 4] {
+        use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
+        let priorities = Priorities::new(5).expect("in range");
         [
             CreateShape::Dpbp,
             CreateShape::Dpmcp,
             CreateShape::Dpcon(priorities),
+            CreateShape::Dpio(DpioCfg {
+                mode: ChannelMode::NoChannel,
+                priorities,
+            }),
         ]
     }
 
@@ -796,6 +803,14 @@ mod tests {
                 "create",
                 "--num-priorities=5",
                 "--container=dprc.2",
+            ],
+            vec![
+                "--script",
+                "dpio",
+                "create",
+                "--channel-mode=DPIO_NO_CHANNEL",
+                "--container=dprc.2",
+                "--num-priorities=5",
             ],
         ];
         for (shape, argv) in pool_shapes().into_iter().zip(rendered) {

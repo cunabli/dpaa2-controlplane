@@ -49,6 +49,12 @@ Options:
           [default: table]
           [possible values: table, json]
 
+      --plug <PLUG>
+          Whether to plug the new concentrator
+          
+          [default: true]
+          [possible values: true, false]
+
       --color <COLOR>
           Choose when to color the output
           

@@ -67,6 +67,12 @@ Options:
           [default: auto]
           [possible values: auto, always, never]
 
+      --plug <PLUG>
+          Whether to plug the new I/O portal
+          
+          [default: true]
+          [possible values: true, false]
+
   -v, --verbose...
           Print more diagnostics on stderr; repeat for more
           

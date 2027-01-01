@@ -1,121 +1,154 @@
 //! The pool families' object verbs: create, destroy and config of the buffer pool, the I/O
 //! portal, the concentrator and the command portal (object-mutations design D1).
 //!
-//! Each verb is one act. A create and a destroy are left to the verdict; a config stamps the
-//! label, the only attribute a pool object's config sets, and checks it on the object's
-//! listing row (object-mutations design D5).
+//! A pool object has no endpoint, so its create rides the wire seam, labels the object and
+//! plugs it unless told not to (ADR-0030); its destroy is the pool destroy act. A create and a
+//! destroy are left to the verdict; a config stamps the label, the only attribute a pool
+//! object's config sets, and checks it on the object's listing row
+//! (object-mutations design D5).
 
-use dpaa2_api::contract::Acting;
+use dpaa2_api::contract::{Acting, CreateShape};
 use dpaa2_api::families::dpio::{DpioCfg, Priorities};
 
 use crate::orchestration::mutation::lifecycle::lifecycle;
 
 lifecycle! {
     /// The buffer pool family, `dpbp`.
-    BufferPools: () =>
-        create |acting, container, operands| acting.dpbp_create(container, &operands.label),
+    BufferPools: leaf Dpbp(()) => shape |_configuration| CreateShape::Dpbp,
         destroy |mc, object| Acting::new(mc).pool_destroy(object);
     /// The I/O portal family, `dpio`.
-    IoPortals: DpioCfg =>
-        create |acting, container, operands|
-            acting.dpio_create(container, operands.configuration, &operands.label),
+    IoPortals: leaf Dpio(DpioCfg) => shape |configuration| CreateShape::Dpio(*configuration),
         destroy |mc, object| Acting::new(mc).pool_destroy(object);
     /// The concentrator family, `dpcon`.
-    Concentrators: Priorities =>
-        create |acting, container, operands|
-            acting.dpcon_create(container, operands.configuration, &operands.label),
+    Concentrators: leaf Dpcon(Priorities) => shape |priorities| CreateShape::Dpcon(*priorities),
         destroy |mc, object| Acting::new(mc).pool_destroy(object);
     /// The command portal family, `dpmcp`.
-    CommandPortals: () =>
-        create |acting, container, operands| acting.dpmcp_create(container, &operands.label),
+    CommandPortals: leaf Dpmcp(()) => shape |_configuration| CreateShape::Dpmcp,
         destroy |mc, object| Acting::new(mc).pool_destroy(object);
 }
 
 #[cfg(test)]
 mod tests {
     use dpaa2_api::contract::fake::FakeBackend;
-    use dpaa2_api::contract::{ActObject, AttemptedAct};
+    use dpaa2_api::contract::{ActError, ActObject, ActVerb, McControl};
     use dpaa2_api::core::error::Error;
     use dpaa2_api::core::family::Family;
-    use dpaa2_api::families::dprc;
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
+    use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
     use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
 
-    use dpaa2_api::contract::{ActError, ActVerb, McControl};
-    use dpaa2_api::core::model::{DprcId, ObjectRef};
-    use dpaa2_api::core::types::ConstructName;
-
     use super::*;
+    use crate::orchestration::mutation::lifecycle::tests::{
+        CHILD, WireRow, act_of, board, created, failed, wire_row_tests,
+    };
     use crate::orchestration::mutation::{
-        Config, ContainerListing, Create, CreateOperands, DestroyOperands, LabelOperands, Listing,
-        Reading, Settled, Verdict, create, destroy, holding,
+        Config, Create, LabelOperands, LeafCreateOperands, Settled,
     };
 
-    const CHILD: DprcId = DprcId::new(2);
+    impl WireRow for BufferPools {
+        const FAMILY: Family = Family::Dpbp;
 
-    /// A fake board with one child container, `dprc.2`, made by the fake's own create.
-    fn board() -> FakeBackend {
-        let fake = FakeBackend::new();
-        let child = fake
-            .dprc_create(
-                DprcId::ROOT,
-                dprc::Options::DEFAULT,
-                &ConstructName::from("neta"),
-            )
-            .expect("the child is created");
-        assert_eq!(child, CHILD);
-        fake
+        fn operands(
+            container: Option<DprcId>,
+            label: ConstructName,
+            plug: bool,
+        ) -> LeafCreateOperands<()> {
+            LeafCreateOperands {
+                container,
+                label,
+                configuration: (),
+                plug,
+            }
+        }
+    }
+
+    impl WireRow for IoPortals {
+        const FAMILY: Family = Family::Dpio;
+
+        fn operands(
+            container: Option<DprcId>,
+            label: ConstructName,
+            plug: bool,
+        ) -> LeafCreateOperands<DpioCfg> {
+            LeafCreateOperands {
+                container,
+                label,
+                configuration: default_dpio_cfg(),
+                plug,
+            }
+        }
+    }
+
+    impl WireRow for Concentrators {
+        const FAMILY: Family = Family::Dpcon;
+
+        fn operands(
+            container: Option<DprcId>,
+            label: ConstructName,
+            plug: bool,
+        ) -> LeafCreateOperands<Priorities> {
+            LeafCreateOperands {
+                container,
+                label,
+                configuration: dpcon_default_priorities(),
+                plug,
+            }
+        }
+    }
+
+    impl WireRow for CommandPortals {
+        const FAMILY: Family = Family::Dpmcp;
+
+        fn operands(
+            container: Option<DprcId>,
+            label: ConstructName,
+            plug: bool,
+        ) -> LeafCreateOperands<()> {
+            LeafCreateOperands {
+                container,
+                label,
+                configuration: (),
+                plug,
+            }
+        }
+    }
+
+    mod buffer_pools {
+        use super::*;
+
+        wire_row_tests!(BufferPools);
+    }
+
+    mod io_portals {
+        use super::*;
+
+        wire_row_tests!(IoPortals);
+    }
+
+    mod concentrators {
+        use super::*;
+
+        wire_row_tests!(Concentrators);
+    }
+
+    mod command_portals {
+        use super::*;
+
+        wire_row_tests!(CommandPortals);
     }
 
     fn label() -> ConstructName {
         ConstructName::from("pool0")
     }
 
-    /// Creates through family `F`'s verb, reading `container`'s listing of `family`, and gives
-    /// the one object it adds.
-    fn created<F: Create>(fake: &FakeBackend, operands: &F::Operands, family: Family) -> ObjectRef {
-        let listing = ContainerListing::new(fake, F::container(operands), family);
-        let verdict = create::<F, _, _, _>(listing, fake, fake, operands);
-        let Ok(Verdict::Done {
-            after: Reading::Held(listed),
-        }) = verdict
-        else {
-            panic!("expected done, got {verdict:?}");
-        };
-        let [object] = listed[..] else {
-            panic!("expected one listed object, got {listed:?}");
-        };
-        object
-    }
-
     /// One object of each pool family, created through its verb in `container`.
     fn each(fake: &FakeBackend, container: Option<DprcId>) -> [ObjectRef; 4] {
-        let plain = CreateOperands {
-            container,
-            label: label(),
-            configuration: (),
-        };
         [
-            created::<BufferPools>(fake, &plain, Family::Dpbp),
-            created::<IoPortals>(
-                fake,
-                &CreateOperands {
-                    container,
-                    label: label(),
-                    configuration: default_dpio_cfg(),
-                },
-                Family::Dpio,
-            ),
-            created::<Concentrators>(
-                fake,
-                &CreateOperands {
-                    container,
-                    label: label(),
-                    configuration: dpcon_default_priorities(),
-                },
-                Family::Dpcon,
-            ),
-            created::<CommandPortals>(fake, &plain, Family::Dpmcp),
+            created::<BufferPools>(fake, &BufferPools::operands(container, label(), true)),
+            created::<IoPortals>(fake, &IoPortals::operands(container, label(), true)),
+            created::<Concentrators>(fake, &Concentrators::operands(container, label(), true)),
+            created::<CommandPortals>(fake, &CommandPortals::operands(container, label(), true)),
         ]
     }
 
@@ -152,25 +185,6 @@ mod tests {
         }
     }
 
-    fn failed(result: Result<Settled, ActError>) -> ActError {
-        match result {
-            Ok(_) => panic!("expected a failure"),
-            Err(error) => error,
-        }
-    }
-
-    fn act_of(error: &ActError) -> &AttemptedAct {
-        error.act.as_ref().expect("a failed verb names its act")
-    }
-
-    #[test]
-    fn a_create_in_the_root_lists_the_object_labelled_and_plugged() {
-        let fake = FakeBackend::new();
-        for object in each(&fake, None) {
-            assert_listed(&fake, None, object);
-        }
-    }
-
     #[test]
     fn a_create_in_a_child_lists_the_object_held_there_only() {
         let fake = board();
@@ -183,11 +197,7 @@ mod tests {
     #[test]
     fn a_create_naming_the_root_container_is_the_root_create() {
         let fake = FakeBackend::new();
-        let operands = CreateOperands {
-            container: Some(DprcId::ROOT),
-            label: label(),
-            configuration: (),
-        };
+        let operands = BufferPools::operands(Some(DprcId::ROOT), label(), true);
         assert_eq!(BufferPools::container(&operands), None);
         for object in each(&fake, Some(DprcId::ROOT)) {
             assert_listed(&fake, None, object);
@@ -195,43 +205,10 @@ mod tests {
     }
 
     #[test]
-    fn a_destroy_unlists_the_object() {
-        let fake = FakeBackend::new();
-        for object in each(&fake, None) {
-            let listing = Listing::new(&fake, None, object);
-            let operands = DestroyOperands { object };
-            let verdict = match object.family() {
-                Family::Dpbp => destroy::<BufferPools, _, _, _>(listing, &fake, &fake, &operands),
-                Family::Dpio => destroy::<IoPortals, _, _, _>(listing, &fake, &fake, &operands),
-                Family::Dpcon => {
-                    destroy::<Concentrators, _, _, _>(listing, &fake, &fake, &operands)
-                }
-                _ => destroy::<CommandPortals, _, _, _>(listing, &fake, &fake, &operands),
-            };
-            assert!(matches!(
-                verdict,
-                Ok(Verdict::Done {
-                    after: Reading::Missing
-                })
-            ));
-            assert_eq!(holding(&fake, object).expect("the listings"), None);
-        }
-    }
-
-    #[test]
-    fn a_config_sets_the_label_and_the_listing_row_reads_it() {
-        let fake = board();
-        for object in each(&fake, Some(CHILD)) {
-            configured(&fake, object, ConstructName::from("pool1")).expect("the config");
-            let listed = row(&fake, Some(CHILD), object).expect("the child lists the object");
-            assert_eq!(listed.label.as_str(), "pool1");
-        }
-    }
-
-    #[test]
     fn a_wire_label_set_that_does_not_take_fails_the_config() {
-        let fake = FakeBackend::new().with_wire_label_set_that_does_not_take();
+        let fake = FakeBackend::new();
         let [object, ..] = each(&fake, None);
+        let fake = fake.with_wire_label_set_that_does_not_take();
         let error = failed(configured(&fake, object, ConstructName::from("pool1")));
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert_eq!(act_of(&error).object, ActObject::Existing(object));

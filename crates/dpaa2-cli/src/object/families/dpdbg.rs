@@ -101,8 +101,8 @@ impl DebugObject {
 pub(crate) struct CreateArguments {
     #[arg(long)]
     label: ConstructName,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl Create for Objects {
@@ -114,7 +114,7 @@ impl Create for Objects {
             container: None,
             label: arguments.label.clone(),
             configuration: (),
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }

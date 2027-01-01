@@ -1522,6 +1522,7 @@ impl McControl for FakeBackend {
     fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
         let mut st = self.state.borrow_mut();
         st.pool_objects.retain(|(_, o)| &o.object != object);
+        st.wire_shapes.remove(object);
         if let Some(free) = st.global_free.get_mut(&object.family()) {
             *free += 1;
         }
@@ -1550,6 +1551,7 @@ impl McControl for FakeBackend {
         st.audit.push(format!("destroy:{dpseci}"));
         st.pool_objects.retain(|(_, o)| &o.object != dpseci);
         st.dpseci_details.remove(dpseci);
+        st.wire_shapes.remove(dpseci);
         Ok(())
     }
 
@@ -1973,6 +1975,10 @@ impl FakeBackend {
                 let mut state = self.state.borrow_mut();
                 let object = ObjectRef::new(*family, state.next_pool);
                 state.next_pool += 1;
+                // A dpseci reads back its create block as `create_dpseci_in` records it.
+                if let Some(CreateShape::Dpseci(cfg)) = shape {
+                    state.dpseci_details.insert(object, dpseci_detail_of(cfg));
+                }
                 if let Some(shape) = shape {
                     state.wire_shapes.insert(object, shape.clone());
                 }

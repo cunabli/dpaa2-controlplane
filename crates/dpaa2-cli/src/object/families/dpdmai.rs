@@ -108,8 +108,8 @@ pub(crate) struct CreateArguments {
         value_parser = ranged(CREATE_PATH, "priorities", |number| Priority::new(u8::try_from(number).unwrap_or(u8::MAX)), u16::from(Priority::MAX))
     )]
     priorities: Vec<Priority>,
-    #[arg(long)]
-    plug: Option<bool>,
+    #[arg(long, action = clap::ArgAction::Set, default_value_t = plug_by_default(None))]
+    plug: bool,
 }
 
 impl CrossChecked for CreateArguments {
@@ -142,7 +142,7 @@ impl Create for Objects {
                 priorities,
                 num_queues: arguments.num_queues,
             },
-            plug: plug_by_default(arguments.plug),
+            plug: arguments.plug,
         })
     }
 }
