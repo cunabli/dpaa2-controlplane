@@ -309,6 +309,8 @@ destroy or label, and the help of `object dpaiop` says so.
   exercise through the engine; the first board sitting after this change
   runs a scripted plumbing pass, recorded as a follow-up item at
   close-out. No sitting gates the change (R23).
+  [SUPERSEDED — the pass sat in this change as suite V-OBJECT-1, before
+  the archive; see Recorded gaps.]
 - [A plumbing act leaves state only a reboot clears] → Accepted by R1 and
   stated in the help of `object`. The read-back shows the state honestly.
 - [Read-back after destroy races the bus rescan] → The report states the
@@ -364,3 +366,92 @@ Additive: no existing command changes. Rollback is reverting the change.
   attributes; its report is its container's listing row, the container,
   the label and whether it is plugged, so its verbs answer like every
   other family's and it has a `show`.
+
+## Recorded gaps
+
+What the object verbs cannot read, do not offer, or have not shown on a
+board. The board record is suite V-OBJECT-1 (its ledger row in
+`models/board/README.md` holds every answer); anything that suite proved
+is not listed.
+
+### No backend reads it
+
+| Family | Verb and option | What the operator sees |
+|--------|-----------------|------------------------|
+| `dprc` | `config --locked` | Accepted on the backend's word: no read shows a container's lock, so this is the one act answered without a check. |
+| `dpni` | `create --dist-key-size` | The report key reads unknown: the board never reports it. |
+| `dpni` | `show`, `connect` | An interface's own report cannot show an edge to a switch or demux interface, so `dpni connect` takes no interface endpoint; the switch or demux report shows the edge. |
+| `dpio` | `create --num-priorities`, `--channel-mode` | Both keys read unknown. |
+| `dpcon` | `create --num-priorities` | The key reads unknown. |
+| `dpdcei` | `create --priority` | The key reads unknown. |
+| `dpdmai` | `create --priorities` | The key reads unknown. |
+| `dpdmux` | `show` | `max_dmat_entries` and `max_mc_groups` read unknown on the pinned firmware. |
+| `dpsw` | `show` | An interface read over the portal shows taildrop and the maximum frame length as unknown, and no counters. |
+| `dpdbg` | `show` | No attribute is read; the report is the container's listing row. |
+
+### Not offered
+
+| Family | What is absent | Why |
+|--------|----------------|-----|
+| `dpaiop` | Every verb but `list` | The firmware refuses its create on this board and the portal does not carry it. |
+| `dpmac` | Every mutating verb but `config --label` | The board's ports are fixed; a port is otherwise the second endpoint of a `connect`. |
+| `dpsw` | `create` options for the memory size and the meters per interface | No backend sends them. |
+| `dpsw` | `create` options for the flooding and broadcast domains; the option word `ctrl_if_dis` | The library accepts one value for each. |
+| `dpdmux` | `create` options, custom key size, memory size, VLAN id count | Fixed by the backends. |
+| `dpseci` | Separate transmit and receive queue counts | One count sets both. |
+| `dpbp`, `dpcon`, `dpmcp`, `dpio` | `unbind` | No verb releases an object the kernel's allocator holds. On the board a `dpbp` created plugged in the root was taken by the allocator, and its destroy, its unplug and its destroy again were each refused: it stays until a reboot. A pool object meant to be destroyed is created with `--plug false`. |
+
+### Carried by the library, exposed by no verb
+
+- The management port's connect of a `dpni` to a `dpmac` in one call; the
+  verb plugs and connects as two acts.
+- The wire-primitive port's own forms of a container create, a MAC set,
+  assign, unassign, plug and lock: the verbs issue the management port's
+  form of each. Its rescan has no verb.
+- The kernel seam's unbind of an object from its current driver, for
+  every family but `dprc`, `dpsw`, `dpdmux` and `dprtc`.
+- The portal's probe acts.
+
+### Not proven on the board
+
+- A bound switch: no driver took a plugged `dpsw` whose interfaces were
+  both disconnected, so the driver name `object dpsw show` prints, the
+  refused destroy of a bound switch and its `unbind` rest on the fake
+  board. The refused destroy of a bound `dpdmux` was not asked.
+- `object dpni bind` in the root: the kernel did not take an interface
+  connected to an unwired port; a bind that succeeds is shown only
+  through the engine's suites.
+- A label on a `dpmac`.
+- A `dpmcp` created plugged: the suite creates its one `dpmcp` with
+  `--plug false`, since each destroy costs a command portal until reboot.
+- Every verb on `--backend restool`: the suite runs the default route.
+  This leaves unshown that restool's destroy of a `dpseci` addresses the
+  child container that holds it.
+- That a connect on an already plugged interface issues no assign: it is
+  the code's reading, and no test counts the acts.
+- Traffic through a switch and its teardown (suite V-DPSW-5): the run met
+  the kernel fault of `docs/upstream/findings.md` finding 52 before its
+  traffic steps. The fault follows a failed interface-driver probe of a
+  `dpni` in a kernel-bound child container; that probe is the question to
+  answer before the suite sits again.
+
+### Where the fake board differs from a board
+
+- It refuses a label or MAC set from the root on a child's `dpni`; the
+  board takes it.
+- It accepts a connect whose peer does not exist.
+- Its `dpcon` and `dpio` creates on the management port ignore the
+  priority count and the configuration.
+- It reads a `dpni` created without sizes as zero queues and zero traffic
+  classes, and no refusal hook reaches a `dpni` create or destroy.
+- It answers the reads of `dpci`, `dpdcei`, `dpdmai` and `dprtc` for
+  fixed ordinals only, and cannot show a `dpdbg` create in a child.
+- Its probe of a bound interface reads deferred unless a test sets it.
+
+### Two debts the next change deletes
+
+- A verb asks the backend for the root container in the middle of its
+  work, instead of holding it from the start of the run.
+- The adapters hold create sequences (create, label, plug) of their own,
+  in two orders, beside the one order the object verbs issue (ADR-0010).
+  The engine's creates therefore still plug before they label.
