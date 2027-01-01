@@ -104,6 +104,10 @@ impl SpawnCounter {
 }
 
 impl McControl for SpawnCounter {
+    fn root(&self) -> DprcId {
+        self.inner.root()
+    }
+
     fn observe_pool(
         &self,
         container: Option<DprcId>,

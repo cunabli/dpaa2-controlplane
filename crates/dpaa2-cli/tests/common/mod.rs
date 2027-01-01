@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::model::DprcId;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
@@ -115,13 +116,14 @@ impl BoardProvider for FakeBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
+        let board = || FakeBackend::new().with_root(root);
         visitor
-            .visit(FakeBackend::new(), FakeBackend::new())
+            .visit(board(), board())
             .map_err(SeatFailure::Command)
     }
 }
@@ -139,13 +141,14 @@ impl BoardProvider for BoardOf {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
+        let board = || (self.0)().with_root(root);
         visitor
-            .visit((self.0)(), (self.0)())
+            .visit(board(), board())
             .map_err(SeatFailure::Command)
     }
 }
@@ -162,7 +165,7 @@ impl BoardProvider for NoBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        _root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
@@ -183,7 +186,7 @@ impl BoardProvider for FailingBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        _root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,
@@ -204,7 +207,7 @@ impl BoardProvider for UnseatedBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         _visitor: V,

@@ -589,7 +589,7 @@ fn assert_firmware<C: Carrier>(
 }
 
 impl PortalMc<Asserted<ReopeningPortal>> {
-    /// Opens the portal backend over `/dev/<container>` (mc-portal-backend task 5.5), naming
+    /// Opens the portal backend over `/dev/dprc.N` of `root` (mc-portal-backend task 5.5), naming
     /// the failing step on any error. Shared by every CLI that seats the portal. The probe is
     /// the firmware assertion: one `GET_VERSION` per backend seat, before the first carried
     /// command (ADR-0004 §4, mc-portal-backend task 2.4); each command then holds the device
@@ -597,16 +597,10 @@ impl PortalMc<Asserted<ReopeningPortal>> {
     ///
     /// # Errors
     /// [`Error::PortalBusy`] when a collision outlasts the shared bound, [`Error::Io`] when
-    /// the device does not open, and otherwise [`Error::Backend`] naming the failing step: a
-    /// container name that is not `dprc.N`, the firmware assertion, or the held-capabilities
-    /// read.
-    pub fn open(container: &str) -> Result<Self, Error> {
-        let root = container
-            .rsplit_once('.')
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .ok_or_else(|| {
-                Error::Backend(format!("container `{container}` is not a dprc.N name"))
-            })?;
+    /// the device does not open, and otherwise [`Error::Backend`] naming the failing step: the
+    /// firmware assertion or the held-capabilities read.
+    pub fn open(root: DprcId) -> Result<Self, Error> {
+        let container = root.to_string();
         let device = format!("/dev/{container}");
         let carrier = assert_firmware(
             || ReopeningPortal {
@@ -621,7 +615,7 @@ impl PortalMc<Asserted<ReopeningPortal>> {
         let mut portal = Self::new(
             carrier,
             capabilities,
-            root,
+            root.into_inner(),
             FslMcSysfs::new(container),
             Provenance::ObservedLive,
         );
@@ -672,12 +666,6 @@ impl<C: Carrier> PortalMc<C> {
     pub fn with_exporter(self, exporter: SharedExporter) -> Self {
         self.carrier.borrow_mut().inner.log.attach(exporter);
         self
-    }
-
-    /// The root container the backend is seated in.
-    #[must_use]
-    pub fn root(&self) -> DprcId {
-        DprcId::new(self.root)
     }
 
     /// Borrows the carrier, for tests that inspect what was sent.
@@ -1861,6 +1849,10 @@ impl<C: Carrier> WireControl for PortalMc<C> {
 }
 
 impl<C: Carrier> McControl for PortalMc<C> {
+    fn root(&self) -> DprcId {
+        DprcId::new(self.root)
+    }
+
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let census = portal::observe(&mut *self.carrier.borrow_mut(), self.caps, self.root)
             .map_err(|e| self.refusal(e))?;
@@ -2525,7 +2517,7 @@ mod tests {
 
     use super::*;
     use crate::retry::{NoSleep, PORTAL_OPEN_ATTEMPTS, PORTAL_OPEN_BACKOFF};
-    use crate::{DEFAULT_CONTAINER, RestoolMc, RunOutcome, Runner};
+    use crate::{RestoolMc, RunOutcome, Runner};
 
     // An open collision (EINVAL on the board, EBUSY as drift) reads busy at once, for the
     // outer retry to own; any other open error returns verbatim (V-CONC-1,
@@ -2651,7 +2643,7 @@ mod tests {
     #[test]
     fn a_missing_portal_node_refuses_the_open_at_once() {
         let started = std::time::Instant::now();
-        let Err(why) = PortalMc::open("dprc.4294967295") else {
+        let Err(why) = PortalMc::open(DprcId::new(4_294_967_295)) else {
             panic!("a missing portal node opened");
         };
         assert!(
@@ -2733,6 +2725,21 @@ mod tests {
         let mut carrier = retrying([TransportRefusal::Busy, TransportRefusal::Busy]);
         assert!(open_close(&mut carrier).is_ok());
         assert_eq!(carrier.inner.carries, 3 + 1);
+    }
+
+    // object-mutations task 3.9.1: the portal answers the root it was built with.
+    #[test]
+    fn root_answers_the_container_the_portal_was_built_with() {
+        for root in [1, 5] {
+            let backend = PortalMc::new(
+                FakeMc::new(std::iter::empty()),
+                HELD,
+                root,
+                FslMcSysfs::new(DprcId::new(root).to_string()),
+                Provenance::ObservedFake,
+            );
+            assert_eq!(backend.root(), DprcId::new(root));
+        }
     }
 
     // A busy window that never clears surfaces restool's typed give-up.
@@ -2837,7 +2844,7 @@ mod tests {
     #[test]
     fn both_backends_exhaust_a_held_portal_identically() {
         let (portal, opens) = held_portal_leg();
-        let restool = RestoolMc::with_runner(HeldRestool(Cell::new(0)), DEFAULT_CONTAINER);
+        let restool = RestoolMc::with_runner(HeldRestool(Cell::new(0)), DprcId::new(1));
         let refused = restool.observe().expect_err("the portal never frees");
         let runs = restool.runner().0.get();
         assert_eq!(runs, opens, "the same total attempts");

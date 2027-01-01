@@ -13,7 +13,7 @@ use std::io;
 
 use dpaa2_api::contract::McControl;
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::{DpmacId, DpniId, MacAddr};
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, MacAddr};
 use dpaa2_api::families::dpmac::CounterReadout;
 use dpaa2_api::families::dpni::DpniOpt;
 use dpaa2_hal::families::dpmac::GetCounter;
@@ -149,7 +149,7 @@ fn restool(stdout: &str, stderr: &str, code: i32) -> RestoolMc<Restool> {
             stderr: stderr.to_owned(),
             code: Some(code),
         }),
-        DEFAULT_CONTAINER,
+        DprcId::new(1),
     )
 }
 

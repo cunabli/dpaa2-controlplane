@@ -105,6 +105,7 @@ mod tests {
     use clap::Parser;
 
     use dpaa2_api::core::error::Error;
+    use dpaa2_api::core::model::DprcId;
     use dpaa2_tools::link::Udev;
     use dpaa2_trace::SharedExporter;
 
@@ -176,7 +177,7 @@ mod tests {
 
         fn seat<V: BoardVisitor>(
             &self,
-            _root: &str,
+            _root: DprcId,
             _backend: BackendChoice,
             _exporter: Option<SharedExporter>,
             _visitor: V,
@@ -190,7 +191,7 @@ mod tests {
         let root = Root::try_parse_from(["test", "parent", "dummy", "--no"]).unwrap();
         let options = GlobalOptions {
             config: "unused".into(),
-            root: "dprc.1".into(),
+            root: DprcId::new(1),
             backend: BackendChoice::Auto,
             format: Format::Table,
             color: ColorChoice::Auto,
@@ -232,7 +233,7 @@ mod tests {
     fn conclude_writes_once_and_keeps_the_exit() {
         let options = || GlobalOptions {
             config: "unused".into(),
-            root: "dprc.1".into(),
+            root: DprcId::new(1),
             backend: BackendChoice::Auto,
             format: Format::Table,
             color: ColorChoice::Auto,

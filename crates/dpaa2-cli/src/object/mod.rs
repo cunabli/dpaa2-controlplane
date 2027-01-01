@@ -6,7 +6,7 @@
 
 mod dispatch;
 mod families;
-mod identity;
+pub(crate) mod identity;
 mod options;
 mod pool;
 mod read_back;

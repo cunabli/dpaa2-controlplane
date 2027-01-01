@@ -7,7 +7,7 @@ use dpaa2_cli::board::SystemBoard;
 use dpaa2_cli::error::exit::Exit;
 
 use crate::common::board::ONE_PORT;
-use crate::common::{intent_file, run_on};
+use crate::common::{NoBoard, intent_file, run_on};
 use crate::help::all_pages;
 
 /// The commands that never seat the board.
@@ -131,4 +131,21 @@ fn a_board_command_is_refused_when_the_device_does_not_open() {
         }
     }
     assert!(!std::path::Path::new(&links).exists());
+}
+
+// A root that is not a dprc.N name is a usage error before any board is asked for
+// (object-mutations task 3.9.1).
+#[test]
+fn a_root_that_is_not_a_container_is_a_usage_error() {
+    for root in ["null", "foo.3", "dpni.1"] {
+        let (code, stdout, stderr) =
+            run_on(&["dpaa2ctl", "--root", root, "mc", "version"], NoBoard);
+        assert_eq!(code, Exit::Usage, "{root}: {stdout}{stderr}");
+        assert!(
+            stderr.starts_with(&format!(
+                "error: invalid value '{root}' for '--root <ROOT>': "
+            )),
+            "{root}: {stderr}"
+        );
+    }
 }

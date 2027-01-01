@@ -268,6 +268,10 @@ impl<
     P: McControl + WireControl + WireRead + CaptureSource,
 > McControl for DispatchMc<R, P>
 {
+    fn root(&self) -> DprcId {
+        self.root
+    }
+
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.owner(Family::Dprc).observe()
     }
@@ -796,6 +800,9 @@ mod tests {
     }
 
     impl McControl for Tag {
+        fn root(&self) -> DprcId {
+            dpaa2_api::contract::fake::FakeBackend::DEFAULT_ROOT
+        }
         fn observe(&self) -> Result<ObservedTopology, Error> {
             self.hit()
         }
@@ -1104,6 +1111,15 @@ mod tests {
             Tag("portal", log, RefCell::default()),
         );
         DispatchMc::with_projection(restool, portal, DprcId::ROOT, projection, force_restool)
+    }
+
+    // object-mutations task 3.9.1: the dispatch answers the root it was built with.
+    #[test]
+    fn root_answers_the_container_the_dispatch_was_built_with() {
+        let tag = |name| Tag(name, Log::default(), RefCell::default());
+        let mc = DispatchMc::new(tag("restool"), tag("portal"), DprcId::new(5), false);
+        assert_eq!(mc.root(), DprcId::new(5));
+        assert_eq!(dispatch(&LEDGER_PROJECTION, false).root(), DprcId::new(1));
     }
 
     /// The calls logged since the last drain.

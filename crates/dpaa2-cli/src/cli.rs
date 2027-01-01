@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 use anstyle::{AnsiColor, Style};
-use clap::builder::Styles;
+use clap::builder::{Styles, TypedValueParser};
 use clap::{ArgAction, Args, Parser, ValueEnum};
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::DprcId;
 
 use crate::error::catalogue::{self, Entry};
 use crate::help;
@@ -54,8 +56,14 @@ pub(crate) struct GlobalOptions {
     #[arg(long, default_value = "/etc/dpaa2/topology.toml", global = true)]
     pub(crate) config: PathBuf,
 
-    #[arg(long, default_value = dpaa2_mc::DEFAULT_CONTAINER, global = true)]
-    pub(crate) root: String,
+    // Only a dprc.N name is a root, refused as `--container` is (object-mutations task 3.9.1).
+    #[arg(
+        long,
+        default_value = dpaa2_mc::DEFAULT_CONTAINER,
+        global = true,
+        value_parser = object::identity::of(Family::Dprc).map(|root| DprcId::new(root.object.ordinal()))
+    )]
+    pub(crate) root: DprcId,
 
     // mc-portal-backend design D6; nested-cli task 4.1.
     #[arg(long, value_enum, default_value_t = BackendChoice::Auto, global = true)]

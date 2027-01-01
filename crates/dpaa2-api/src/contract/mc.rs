@@ -238,6 +238,10 @@ impl std::fmt::Display for McFirmwareVersion {
 /// [`create_dpni`](Self::create_dpni) is a single create verb, with companions riding the
 /// pool passes the reconciler converges separately (backend split recorded in ADR-0018).
 pub trait McControl {
+    /// The container this run opened: the root every act and read is relative to
+    /// (object-mutations task 3.9.1).
+    fn root(&self) -> DprcId;
+
     /// Reads the current MC state (objects + connection edges) as authoritative.
     ///
     /// # Errors

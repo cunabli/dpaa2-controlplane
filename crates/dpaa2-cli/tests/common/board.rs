@@ -53,13 +53,15 @@ impl BoardProvider for Kept {
         self.1.clone()
     }
 
+    // The kept board is built before the run names its root, so the two must agree.
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
+        assert_eq!(root, self.0.root(), "the kept board has another root");
         visitor
             .visit(
                 Shared(Rc::clone(&self.0), self.1.renamed()),
@@ -74,6 +76,10 @@ impl BoardProvider for Kept {
 pub struct Shared(Rc<FakeBackend>, Renamed);
 
 impl McControl for Shared {
+    fn root(&self) -> DprcId {
+        self.0.root()
+    }
+
     fn observe_pool(
         &self,
         container: Option<DprcId>,
@@ -347,9 +353,10 @@ pub fn seed(
     count: u32,
     drawn: bool,
 ) -> FakeBackend {
+    let root = board.root();
     (first..first + count).fold(board, |board, ordinal| {
         board.with_pool_object(
-            DprcId::ROOT,
+            root,
             ObservedPoolObject {
                 object: ObjectRef::new(family, ordinal),
                 label: RawLabel::from(""),

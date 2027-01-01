@@ -137,6 +137,14 @@ fn no_interface(object: ObjectRef, interface: u32, count: u32) -> Error {
     ))
 }
 
+/// The refusal of an act naming `container`, which the board does not hold
+/// (object-mutations task 3.9.1).
+fn not_held(container: DprcId) -> Error {
+    Error::Backend(format!(
+        "fake: {container} is not a container this board holds"
+    ))
+}
+
 /// One switch interface facing `face`, with nothing else read.
 fn switch_interface(face: DpswIfFace) -> DpswIfDetail {
     DpswIfDetail {
@@ -207,8 +215,10 @@ struct FakeState {
     /// The hardware offer [`McControl::read_inventory`] returns; injected by tests
     /// (design D2; ADR-0002). Defaults empty — the board offers nothing until seeded.
     inventory: Inventory,
-    /// Next child-DPRC id handed out by [`McControl::dprc_create`]; `dprc.1` is the
-    /// root, so children start at `dprc.2`.
+    /// The container this board was opened at, answered by [`McControl::root`].
+    root: DprcId,
+    /// Next child-DPRC id handed out by [`McControl::dprc_create`]; children start past
+    /// the root.
     next_dprc: u32,
     /// Child containers this backend holds, keyed by handle — the state
     /// [`McControl::dprc_create`] populates and [`McControl::observe_containers`]
@@ -247,7 +257,7 @@ struct FakeState {
     created_cfgs: Vec<(DpniId, DpniCfg)>,
     /// The pool objects [`McControl::dpbp_create`] and friends have minted, observed by
     /// [`McControl::observe_pool`] — each paired with the container it was created in
-    /// (`None` ⇒ [`DprcId::ROOT`], the shim default), so a child population is observable
+    /// (`None` ⇒ the board's root, the shim default), so a child population is observable
     /// scoped to its own child (pool-objects task 3.3). Each created object is stamped and
     /// plugged (pool-objects task 3.1).
     pool_objects: Vec<(DprcId, ObservedPoolObject)>,
@@ -326,6 +336,9 @@ pub struct FakeBackend {
 }
 
 impl FakeBackend {
+    /// The root a backend built by [`new`](Self::new) is opened at, `dprc.1`.
+    pub const DEFAULT_ROOT: DprcId = DprcId::new(1);
+
     /// Creates an empty backend with no DPMACs and immediate netdev appearance.
     #[must_use]
     pub fn new() -> Self {
@@ -338,7 +351,8 @@ impl FakeBackend {
                 bind_latency: 0,
                 ready_at: HashMap::new(),
                 inventory: Inventory::default(),
-                next_dprc: 2,
+                root: Self::DEFAULT_ROOT,
+                next_dprc: Self::DEFAULT_ROOT.into_inner() + 1,
                 containers: BTreeMap::new(),
                 refuse_dprc_create: None,
                 refuse_observe: None,
@@ -372,13 +386,36 @@ impl FakeBackend {
         }
     }
 
-    /// Mints one plugged, stamped pool object of `family` in `container` (`None` ⇒
-    /// [`DprcId::ROOT`], the shim default) and records it so a later
-    /// [`McControl::observe_pool`] of that container reads it back (create → stamp → plug;
-    /// pool-objects task 3.1).
+    /// Opens the board at `root` instead of `dprc.1`: lists and creates without a
+    /// container name it, and child containers are numbered past it.
+    #[must_use]
+    pub fn with_root(self, root: DprcId) -> Self {
+        {
+            let mut st = self.state.borrow_mut();
+            st.root = root;
+            st.next_dprc = st.next_dprc.max(root.into_inner() + 1);
+        }
+        self
+    }
+
+    /// The container `container` names (`None` ⇒ the root), refused when the board does
+    /// not hold it (object-mutations task 3.9.1).
+    fn home(&self, container: Option<DprcId>) -> Result<DprcId, Error> {
+        let st = self.state.borrow();
+        let container = container.unwrap_or(st.root);
+        if container == st.root || st.containers.contains_key(&container) {
+            Ok(container)
+        } else {
+            Err(not_held(container))
+        }
+    }
+
+    /// Mints one plugged, stamped pool object of `family` in `container` and records it so
+    /// a later [`McControl::observe_pool`] of that container reads it back (create → stamp
+    /// → plug; pool-objects task 3.1).
     fn push_pool_object(
         &self,
-        container: Option<DprcId>,
+        container: DprcId,
         family: Family,
         label: &ConstructName,
     ) -> ObjectRef {
@@ -386,7 +423,7 @@ impl FakeBackend {
         let object = ObjectRef::new(family, st.next_pool);
         st.next_pool += 1;
         st.pool_objects.push((
-            container.unwrap_or(DprcId::ROOT),
+            container,
             ObservedPoolObject {
                 object,
                 label: RawLabel::from(label.as_str()),
@@ -984,6 +1021,10 @@ fn merge_pool_residents(
 }
 
 impl McControl for FakeBackend {
+    fn root(&self) -> DprcId {
+        self.state.borrow().root
+    }
+
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let mut st = self.state.borrow_mut();
         if let Some(error) = st.refuse_observe {
@@ -1101,8 +1142,9 @@ impl McControl for FakeBackend {
         // A root dpni is also a `dprc.1` pool row, so `observe_pool(None, Dpni)` reads it back —
         // the root link pass resolves link ends there (cross-dprc-links task 5.2). Unplugged on
         // create: the plug follows the connect (the populate-connect-bind order, cross-dprc-links design D4).
+        let root = st.root;
         st.pool_objects.push((
-            DprcId::ROOT,
+            root,
             ObservedPoolObject {
                 object: ObjectRef::new(Family::Dpni, id.into_inner()),
                 label: RawLabel::from(label.as_str()),
@@ -1123,7 +1165,7 @@ impl McControl for FakeBackend {
         _cfg: &DpniCfg,
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
-        let obj = self.push_pool_object(Some(container), Family::Dpni, label);
+        let obj = self.push_pool_object(self.home(Some(container))?, Family::Dpni, label);
         Ok(DpniId::new(obj.ordinal()))
     }
 
@@ -1149,7 +1191,8 @@ impl McControl for FakeBackend {
     // Records the ancestor-connect edge; a same-peer re-connect is the idempotent no-op, an end held
     // by a DIFFERENT peer refuses raw (pool-objects design D11; link-hardening design D2 — the MC is
     // the refusal authority). A dpni↔dpni wire is symmetric, so the reverse edge mirrors too (cross-dprc-links task 5.2).
-    fn dprc_connect(&self, _ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
+    fn dprc_connect(&self, ancestor: DprcId, dpni: DpniId, peer: ObjectRef) -> Result<(), Error> {
+        self.home(Some(ancestor))?;
         let mut st = self.state.borrow_mut();
         if st.undone.contains(&Undone::Connect) {
             return Ok(());
@@ -1252,7 +1295,8 @@ impl McControl for FakeBackend {
         Ok(())
     }
 
-    fn dprc_disconnect(&self, _ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
+    fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
+        self.home(Some(ancestor))?;
         let mut st = self.state.borrow_mut();
         st.audit.push(format!("disconnect:{dpni}"));
         if st.undone.contains(&Undone::Disconnect) {
@@ -1332,11 +1376,12 @@ impl McControl for FakeBackend {
         if let Some(error) = st.refuse_dprc_create.take() {
             return Err(error);
         }
+        // Children are created under the root only: nested containers are not modelled.
+        if parent != st.root {
+            return Err(not_held(parent));
+        }
         let id = DprcId::new(st.next_dprc);
         st.next_dprc += 1;
-        // The container-only scope creates consumers under the root (`dprc.1`,
-        // [`DprcId::ROOT`]); the fake models that single placement.
-        debug_assert_eq!(parent, DprcId::ROOT);
         // The parent lists the new child unplugged, as `dprc show` does (object-mutations design D2).
         st.pool_objects.push((
             parent,
@@ -1393,6 +1438,10 @@ impl McControl for FakeBackend {
         child: Option<DprcId>,
         plugged: Option<bool>,
     ) -> Result<(), Error> {
+        self.home(Some(container))?;
+        if let Some(child) = child {
+            self.home(Some(child))?;
+        }
         let mut st = self.state.borrow_mut();
         if st.undone.contains(&Undone::Assign) {
             return Ok(());
@@ -1415,7 +1464,14 @@ impl McControl for FakeBackend {
                 }
             }
             let in_use = st.in_use.contains(&object);
-            if let Some((_, obj)) = st.pool_objects.iter_mut().find(|(_, o)| o.object == object) {
+            if let Some((holder, obj)) =
+                st.pool_objects.iter_mut().find(|(_, o)| o.object == object)
+            {
+                if *holder != container {
+                    return Err(Error::Backend(format!(
+                        "fake: {container} does not hold {object}"
+                    )));
+                }
                 if !plugged && (obj.drawn || in_use) {
                     return Err(Error::McStatus { status: 0xa });
                 }
@@ -1435,6 +1491,8 @@ impl McControl for FakeBackend {
     }
 
     fn dprc_unassign(&self, parent: DprcId, child: DprcId, object: ObjectRef) -> Result<(), Error> {
+        self.home(Some(parent))?;
+        self.home(Some(child))?;
         let mut st = self.state.borrow_mut();
         if st.undone.contains(&Undone::Unassign) {
             return Ok(());
@@ -1484,6 +1542,7 @@ impl McControl for FakeBackend {
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         self.debit_global(Family::Dpbp)?;
         Ok(self.push_pool_object(container, Family::Dpbp, label))
     }
@@ -1493,6 +1552,7 @@ impl McControl for FakeBackend {
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         self.debit_global(Family::Dpmcp)?;
         Ok(self.push_pool_object(container, Family::Dpmcp, label))
     }
@@ -1503,6 +1563,7 @@ impl McControl for FakeBackend {
         _priorities: Priorities,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         self.debit_global(Family::Dpcon)?;
         Ok(self.push_pool_object(container, Family::Dpcon, label))
     }
@@ -1513,6 +1574,7 @@ impl McControl for FakeBackend {
         _cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         self.debit_global(Family::Dpio)?;
         Ok(self.push_pool_object(container, Family::Dpio, label))
     }
@@ -1537,7 +1599,7 @@ impl McControl for FakeBackend {
         cfg: &DpseciCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.push_pool_object(container, Family::Dpseci, label);
+        let object = self.push_pool_object(self.home(container)?, Family::Dpseci, label);
         self.state
             .borrow_mut()
             .dpseci_details
@@ -1576,12 +1638,13 @@ impl McControl for FakeBackend {
         cfg: &DpswCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         let mut st = self.state.borrow_mut();
         let object = ObjectRef::new(Family::Dpsw, st.next_pool);
         st.next_pool += 1;
         st.audit.push(format!("create_dpsw:{object}"));
         st.pool_objects.push((
-            container.unwrap_or(DprcId::ROOT),
+            container,
             ObservedPoolObject {
                 object,
                 label: RawLabel::from(label.as_str()),
@@ -1598,11 +1661,12 @@ impl McControl for FakeBackend {
     // → plug (dpsw-typestate task 6.4). An unscripted dpsw is tolerated (no detail to annotate).
     fn connect_switch_port(
         &self,
-        _ancestor: DprcId,
+        ancestor: DprcId,
         dpsw: ObjectRef,
         ifx: u32,
         peer: ObjectRef,
     ) -> Result<(), Error> {
+        self.home(Some(ancestor))?;
         let mut st = self.state.borrow_mut();
         st.audit
             .push(format!("connect_switch_port:{dpsw}.{ifx}->{peer}"));
@@ -1663,12 +1727,13 @@ impl McControl for FakeBackend {
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
+        let container = self.home(container)?;
         let mut st = self.state.borrow_mut();
         let object = ObjectRef::new(Family::Dpdmux, st.next_pool);
         st.next_pool += 1;
         st.audit.push(format!("create_dpdmux:{object}"));
         st.pool_objects.push((
-            container.unwrap_or(DprcId::ROOT),
+            container,
             ObservedPoolObject {
                 object,
                 label: RawLabel::from(label.as_str()),
@@ -1702,11 +1767,12 @@ impl McControl for FakeBackend {
     // arm's bookkeeping (dpdmux-typestate task 4.2). An unscripted dpdmux is tolerated.
     fn connect_demux_port(
         &self,
-        _ancestor: DprcId,
+        ancestor: DprcId,
         dpdmux: ObjectRef,
         ifx: u32,
         peer: ObjectRef,
     ) -> Result<(), Error> {
+        self.home(Some(ancestor))?;
         let mut st = self.state.borrow_mut();
         st.audit
             .push(format!("connect_demux_port:{dpdmux}.{ifx}->{peer}"));
@@ -1734,10 +1800,9 @@ impl McControl for FakeBackend {
         container: Option<DprcId>,
         family: Family,
     ) -> Result<Vec<ObservedPoolObject>, Error> {
-        let want = container.unwrap_or(DprcId::ROOT);
-        Ok(self
-            .state
-            .borrow()
+        let st = self.state.borrow();
+        let want = container.unwrap_or(st.root);
+        Ok(st
             .pool_objects
             .iter()
             .filter(|(c, o)| *c == want && o.object.family() == family)
@@ -1747,10 +1812,9 @@ impl McControl for FakeBackend {
 
     // In family order, as one pool read per family gives them (nested-cli task 4.1.1).
     fn observe_objects(&self, container: Option<DprcId>) -> Result<Vec<ObservedPoolObject>, Error> {
-        let want = container.unwrap_or(DprcId::ROOT);
-        let mut rows: Vec<ObservedPoolObject> = self
-            .state
-            .borrow()
+        let st = self.state.borrow();
+        let want = container.unwrap_or(st.root);
+        let mut rows: Vec<ObservedPoolObject> = st
             .pool_objects
             .iter()
             .filter(|(c, _)| *c == want)
@@ -1971,6 +2035,7 @@ impl FakeBackend {
                 if matches!(family, Family::Dprtc | Family::Dpdbg) && listed(*family) {
                     return Err(Error::McStatus { status: 0x8 });
                 }
+                self.home(Some(*container))?;
                 self.debit_global(*family)?;
                 let mut state = self.state.borrow_mut();
                 let object = ObjectRef::new(*family, state.next_pool);
@@ -2016,6 +2081,7 @@ impl FakeBackend {
                 .dprc_assign(*container, *object, None, Some(*plugged))
                 .map(|()| Applied::Done),
             Primitive::Connect { ancestor, a, b } => {
+                self.home(Some(*ancestor))?;
                 if [a, b]
                     .iter()
                     .all(|end| end.object().family() == Family::Dpci)
@@ -2052,6 +2118,7 @@ impl FakeBackend {
                 Ok(Applied::Done)
             }
             Primitive::Disconnect { ancestor, endpoint } => {
+                self.home(Some(*ancestor))?;
                 if endpoint.object().family() == Family::Dpci
                     && self.state.borrow().undone.contains(&Undone::Disconnect)
                 {
@@ -2386,7 +2453,7 @@ mod tests {
         let backend = FakeBackend::new();
         let label = ConstructName::from("tenant-port");
         let dpni = backend
-            .create_dpni_in(DprcId::new(2), &DpniCfg::defaults(), &label)
+            .create_dpni_in(child(&backend), &DpniCfg::defaults(), &label)
             .expect("create child dpni");
         let peer = ObjectRef::new(Family::Dpmac, 7);
 
@@ -2409,7 +2476,7 @@ mod tests {
             .with_connect_refusal_that_connects(|| Error::McStatus { status: 0x6 });
         let dpni = backend
             .create_dpni_in(
-                DprcId::new(2),
+                child(&backend),
                 &DpniCfg::defaults(),
                 &ConstructName::from("p"),
             )
@@ -2459,7 +2526,7 @@ mod tests {
         let backend = FakeBackend::new();
         let dpni = backend
             .create_dpni_in(
-                DprcId::new(2),
+                child(&backend),
                 &DpniCfg::defaults(),
                 &ConstructName::from("a"),
             )
@@ -2626,7 +2693,7 @@ mod tests {
     #[test]
     fn wire_create_lists_the_object_unlabelled_and_unplugged() {
         let backend = FakeBackend::new();
-        let container = DprcId::new(3);
+        let container = child(&backend);
         for family in [Family::Dpdbg, Family::Dpci] {
             let object = create(&backend, family, container);
             assert_eq!(object.family(), family);
@@ -2738,7 +2805,7 @@ mod tests {
     #[test]
     fn wire_set_plugged_and_set_label_show_in_the_listing() {
         let backend = FakeBackend::new();
-        let container = DprcId::new(2);
+        let container = child(&backend);
         let object = create(&backend, Family::Dpdbg, container);
         take(
             &backend,
@@ -2766,7 +2833,7 @@ mod tests {
     #[test]
     fn a_wire_label_set_that_does_not_take_keeps_the_label() {
         let backend = FakeBackend::new().with_wire_label_set_that_does_not_take();
-        let container = DprcId::new(2);
+        let container = child(&backend);
         let object = create(&backend, Family::Dpdbg, container);
         take(
             &backend,
@@ -2858,7 +2925,7 @@ mod tests {
     #[test]
     fn assign_to_a_child_moves_the_row_and_unassign_brings_it_back() {
         let backend = FakeBackend::new();
-        let child = DprcId::new(2);
+        let child = child(&backend);
         let object = create(&backend, Family::Dpbp, DprcId::ROOT);
         backend
             .dprc_assign(DprcId::ROOT, object, Some(child), None)
@@ -2875,7 +2942,7 @@ mod tests {
     #[test]
     fn assign_with_a_child_and_a_plug_moves_and_plugs_the_row() {
         let backend = FakeBackend::new();
-        let child = DprcId::new(2);
+        let child = child(&backend);
         let object = create(&backend, Family::Dpbp, DprcId::ROOT);
         backend
             .dprc_assign(DprcId::ROOT, object, Some(child), Some(true))
@@ -2886,7 +2953,7 @@ mod tests {
     #[test]
     fn wire_assign_moves_the_row() {
         let backend = FakeBackend::new();
-        let child = DprcId::new(2);
+        let child = child(&backend);
         let object = create(&backend, Family::Dpci, DprcId::ROOT);
         take(
             &backend,
@@ -3049,10 +3116,102 @@ mod tests {
         assert!(row(&backend, child, object).is_some());
     }
 
+    // object-mutations task 3.9.1: a board opened at dprc.5 lists, creates and numbers by it.
+    #[test]
+    fn a_board_on_another_root_lists_and_creates_by_it() {
+        let root = DprcId::new(5);
+        let backend = FakeBackend::new().with_root(root);
+        assert_eq!(backend.root(), root);
+        let object = backend
+            .dpbp_create(None, &ConstructName::from("p"))
+            .expect("dpbp");
+        assert!(row(&backend, root, object).is_some());
+        assert_eq!(
+            backend.observe_pool(None, Family::Dpbp).expect("pool"),
+            backend
+                .observe_pool(Some(root), Family::Dpbp)
+                .expect("pool")
+        );
+        let dpni = backend
+            .create_dpni(&ConstructName::from("i"), &DpniCfg::defaults())
+            .expect("dpni");
+        let listed = ObjectRef::new(Family::Dpni, dpni.into_inner());
+        assert!(row(&backend, root, listed).is_some());
+        let child = child_of(&backend);
+        assert_ne!(child, root);
+        assert!(backend.observe_container(child).expect("read").is_some());
+    }
+
+    // object-mutations task 3.9.1: a board refuses an act naming a container it does not hold.
+    #[test]
+    fn a_board_on_another_root_refuses_a_container_it_does_not_hold() {
+        let root = DprcId::new(5);
+        let backend = FakeBackend::new().with_root(root);
+        let dpni = backend
+            .create_dpni(&ConstructName::from("i"), &DpniCfg::defaults())
+            .expect("dpni");
+        let peer = ObjectRef::new(Family::Dpmac, 7);
+        assert!(matches!(
+            backend.dprc_connect(FakeBackend::DEFAULT_ROOT, dpni, peer),
+            Err(Error::Backend(_))
+        ));
+        backend.dprc_connect(root, dpni, peer).expect("connect");
+        let object = backend
+            .dpbp_create(None, &ConstructName::from("p"))
+            .expect("dpbp");
+        assert!(matches!(
+            backend.dprc_assign(root, object, Some(DprcId::new(9)), None),
+            Err(Error::Backend(_))
+        ));
+        assert!(matches!(
+            backend.dpbp_create(Some(FakeBackend::DEFAULT_ROOT), &ConstructName::from("p")),
+            Err(Error::Backend(_))
+        ));
+        assert!(matches!(
+            backend.dprc_create(
+                FakeBackend::DEFAULT_ROOT,
+                crate::families::dprc::Options::DEFAULT,
+                &ConstructName::from("a"),
+            ),
+            Err(Error::Backend(_))
+        ));
+        // A plug names the container that holds the object.
+        let child = child_of(&backend);
+        assert!(matches!(
+            backend.dprc_assign(child, object, None, Some(true)),
+            Err(Error::Backend(_))
+        ));
+        assert!(row(&backend, root, object).is_some());
+    }
+
+    // object-mutations task 3.9.1: the default board is opened at dprc.1, its first child dprc.2.
+    #[test]
+    fn the_default_board_is_opened_at_dprc_1() {
+        let backend = FakeBackend::new();
+        assert_eq!(backend.root(), FakeBackend::DEFAULT_ROOT);
+        assert_eq!(FakeBackend::DEFAULT_ROOT, DprcId::new(1));
+        let object = backend
+            .dpbp_create(None, &ConstructName::from("p"))
+            .expect("dpbp");
+        assert!(row(&backend, DprcId::new(1), object).is_some());
+        assert_eq!(child_of(&backend), DprcId::new(2));
+    }
+
+    /// A child container of `backend`'s root.
+    fn child_of(backend: &FakeBackend) -> DprcId {
+        backend
+            .dprc_create(
+                backend.root(),
+                crate::families::dprc::Options::DEFAULT,
+                &ConstructName::from("a"),
+            )
+            .expect("the child")
+    }
+
     fn child_interface(backend: &FakeBackend) -> DpniId {
         backend
             .create_dpni_in(
-                DprcId::new(2),
+                child(backend),
                 &DpniCfg::defaults(),
                 &ConstructName::from("p"),
             )

@@ -1487,7 +1487,10 @@ mod tests {
             learning: false,
             ..LIFECYCLE
         };
-        let wire = dpaa2_mc::RestoolMc::with_runner(RefusingRunner, dpaa2_mc::DEFAULT_CONTAINER);
+        let wire = dpaa2_mc::RestoolMc::with_runner(
+            RefusingRunner,
+            dpaa2_api::core::model::DprcId::new(1),
+        );
         let mut prompt = Scripted::new(vec![]);
         let mut board = FakeBoard {
             show: String::new(),

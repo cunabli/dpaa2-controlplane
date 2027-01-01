@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::model::DprcId;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
@@ -30,7 +31,7 @@ impl BoardProvider for ScriptedBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: &str,
+        _root: DprcId,
         _backend: BackendChoice,
         exporter: Option<SharedExporter>,
         visitor: V,

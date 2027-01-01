@@ -597,6 +597,9 @@ pub const ROOT_DPRC: ObjRef = ObjRef {
     num: 1,
 };
 
+/// [`ROOT_DPRC`] as the backends are opened at it.
+pub const ROOT_CONTAINER: DprcId = DprcId::new(ROOT_DPRC.num);
+
 /// Await reasons for the transitions the board takes by itself, shared by
 /// the online actuation and the batch renderer so both say the same thing.
 pub(crate) const AWAIT_NO_PREPLUG: &str =
@@ -1865,7 +1868,7 @@ mod tests {
             },
         });
 
-        let restool = dpaa2_mc::RestoolMc::with_runner(AllOk, dpaa2_mc::DEFAULT_CONTAINER);
+        let restool = dpaa2_mc::RestoolMc::with_runner(AllOk, DprcId::new(1));
         for action in &actions {
             let leg = actuation(action, &pre, &names, &CreateArgs::default())
                 .unwrap_or_else(|e| panic!("{action:?}: {e}"));

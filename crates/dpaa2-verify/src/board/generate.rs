@@ -3353,7 +3353,7 @@ mod tests {
                             };
                             let restool = dpaa2_mc::RestoolMc::with_runner(
                                 Recorder::default(),
-                                dpaa2_mc::DEFAULT_CONTAINER,
+                                dpaa2_api::core::model::DprcId::new(1),
                             );
                             let a = restool.actuate(&p);
                             assert!(matches!(a.outcome, Ok(Ok(_))), "{at}: {:?}", a.outcome);

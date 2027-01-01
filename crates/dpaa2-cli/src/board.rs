@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use clap::ValueEnum;
 use dpaa2_api::contract::{KernelControl, McControl, WireControl, WireRead};
 use dpaa2_api::core::error::Error;
+use dpaa2_api::core::model::DprcId;
 use dpaa2_mc::{
     Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel, probe_root_device,
 };
@@ -71,7 +72,7 @@ pub trait BoardProvider {
     /// Says the board could not be seated, or propagates the visitor's error.
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         backend: BackendChoice,
         exporter: Option<SharedExporter>,
         visitor: V,
@@ -194,14 +195,14 @@ impl BoardProvider for SystemBoard {
     /// when it cannot be.
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         backend: BackendChoice,
         exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
         let device = format!("/dev/{root}");
         probe_root_device(&device).map_err(|error| unseated(&device, error))?;
-        let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), root.to_owned());
+        let restool = RestoolMc::with_runner(dpaa2_mc::RestoolRunner::new(), root);
         let kernel = SysfsKernel::new(root);
         let forced = backend == BackendChoice::Restool;
         let portal_needed = !forced && LEDGER_PROJECTION.iter().any(|(_, b)| *b == Backend::Portal);
@@ -213,7 +214,6 @@ impl BoardProvider for SystemBoard {
         if let Some(exporter) = exporter {
             portal = portal.with_exporter(exporter);
         }
-        let root = portal.root();
         visitor
             .visit(DispatchMc::new(restool, portal, root, false), kernel)
             .map_err(SeatFailure::Command)

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::{Parser, Subcommand, ValueEnum};
 use dpaa2_api::contract::{Recording, WireControl};
 use dpaa2_trace::{CaptureSource, Provenance};
+use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 use dpaa2_verify::board::driver::Southbound;
 use dpaa2_verify::board::generate::{self, Hook, RecoveryGuarantee, SuiteKind, SuiteSpec};
 use dpaa2_verify::board::safety::{RunClass, TrafficClass};
@@ -671,12 +672,10 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 // Trace steps actuate through the wire port, routed by the
                 // forcing (mc-portal-backend design D16); read-back stays on
                 // `board`. The portal opens only when a family rides it.
-                let restool = dpaa2_mc::RestoolMc::new();
+                let restool = dpaa2_mc::RestoolMc::new(ROOT_CONTAINER);
                 if southbound.needs_portal() {
-                    let portal =
-                        dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER).map_err(|e| {
-                            format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER)
-                        })?;
+                    let portal = dpaa2_mc::PortalMc::open(ROOT_CONTAINER)
+                        .map_err(|e| format!("opening /dev/{ROOT_CONTAINER}: {e}"))?;
                     let wire = dpaa2_mc::DispatchMc::with_projection(
                         restool,
                         portal,
@@ -892,11 +891,11 @@ fn run_livediff(
         std::env::var_os("BPFTRACE").map_or_else(|| PathBuf::from("bpftrace"), PathBuf::from);
     let mut recorder = dpaa2_verify::board::capture::BpftraceRecorder::new(bpftrace, &results);
     // The census instrument is restool on both legs (mc-portal-backend design D8).
-    let instrument = dpaa2_mc::RestoolMc::new();
+    let instrument = dpaa2_mc::RestoolMc::new(ROOT_CONTAINER);
     let mut observe = || read_census(&instrument);
     // The observe differential reads through the portal directly (mc-portal-backend design D19).
-    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)
-        .map_err(|e| format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER))?;
+    let portal = dpaa2_mc::PortalMc::open(ROOT_CONTAINER)
+        .map_err(|e| format!("opening /dev/{ROOT_CONTAINER}: {e}"))?;
     let mut census = |run: livediff::Run| match run {
         livediff::Run::Baseline => read_census(&instrument),
         livediff::Run::Candidate => read_census(&portal),
@@ -988,12 +987,12 @@ fn run_livediff(
 fn leg_wire(
     forcing: Southbound,
 ) -> Result<Box<dyn dpaa2_verify::board::livediff::LegWire>, String> {
-    let restool = dpaa2_mc::RestoolMc::new();
+    let restool = dpaa2_mc::RestoolMc::new(ROOT_CONTAINER);
     if !forcing.needs_portal() {
         return Ok(Box::new(restool));
     }
-    let portal = dpaa2_mc::PortalMc::open(dpaa2_mc::DEFAULT_CONTAINER)
-        .map_err(|e| format!("opening /dev/{}: {e}", dpaa2_mc::DEFAULT_CONTAINER))?;
+    let portal = dpaa2_mc::PortalMc::open(ROOT_CONTAINER)
+        .map_err(|e| format!("opening /dev/{ROOT_CONTAINER}: {e}"))?;
     Ok(Box::new(dpaa2_mc::DispatchMc::with_projection(
         restool,
         portal,
@@ -2070,7 +2069,7 @@ mod tests {
                 Ok(String::new())
             }
         }
-        let mc = dpaa2_mc::RestoolMc::with_runner(Empty, "dprc.1");
+        let mc = dpaa2_mc::RestoolMc::with_runner(Empty, dpaa2_api::core::model::DprcId::new(1));
         let run = dpaa2_verify::board::livediff::Run::Baseline;
         let reads = |family| family_reads(family, run, &mc, &mc);
         let names: Vec<String> = reads(dpaa2_api::core::family::Family::Dprc)

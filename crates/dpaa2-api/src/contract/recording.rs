@@ -81,6 +81,10 @@ impl<B: CaptureSource> Recording<B> {
 }
 
 impl<B: McControl + CaptureSource> McControl for Recording<B> {
+    fn root(&self) -> DprcId {
+        self.backend.root()
+    }
+
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.backend.observe()
     }
@@ -568,8 +572,14 @@ mod tests {
     #[test]
     fn dpdmux_create_journals_the_observed_id() {
         let journal = handle();
-        let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal));
-        let home = Some(DprcId::new(2));
+        let board = FakeBackend::new();
+        let child = board.dprc_create(
+            board.root(),
+            crate::families::dprc::Options::DEFAULT,
+            &ConstructName::from("child"),
+        );
+        let home = Some(child.unwrap());
+        let backend = Recording::new(board, Rc::clone(&journal));
 
         let object = backend
             .create_dpdmux_in(home, &KERNEL_CFG, &ConstructName::from("uplink"))

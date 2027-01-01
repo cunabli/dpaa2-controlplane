@@ -28,6 +28,8 @@ run sh "$here/env-reads.sh"
 run sh "$here/process-refs.sh" snapshots
 run sh "$here/process-refs.sh" literals
 run sh "$here/test-process-refs.sh"
+run sh "$here/root-constants.sh"
+run sh "$here/test-root-constants.sh"
 run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings

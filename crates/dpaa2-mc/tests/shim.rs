@@ -134,7 +134,7 @@ fn parses_dpseci_info_counts_plugged_and_priorities() {
 fn read_dpseci_attributes_is_unobservable_without_portal_access() {
     // The GET_ATTR read opens /dev/dprc.N; no such node here ⇒ the typed unobservable
     // outcome, never an error (dpseci-typestate design D5). No board, no /dev access.
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1");
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1));
     let out = mc
         .read_dpseci_attributes(DprcId::new(60_000), 0)
         .expect("a missing portal node is unobservable, never an error");
@@ -147,7 +147,7 @@ fn read_dpseci_attributes_is_unobservable_without_portal_access() {
 fn a_restool_journaled_row_carries_no_captures() {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
     let mc = Recording::new(
-        RestoolMc::with_runner(RecordingRunner::new(), "dprc.1"),
+        RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)),
         Rc::clone(&journal),
     );
     let dpni = mc
@@ -240,7 +240,7 @@ impl Runner for RecordingRunner {
 
 #[test]
 fn create_renders_create_then_stamp_only() {
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1").with_cores(1);
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)).with_cores(1);
     // 0 = the unsized port-only projection, so the shim falls back to its host-derived
     // default (here `queues == cores == 1`), keeping this determinism assertion unchanged.
     let id = mc
@@ -259,8 +259,8 @@ fn create_renders_create_then_stamp_only() {
 
 #[test]
 fn create_propagates_dpni_create_failure_with_no_teardown() {
-    let mc =
-        RestoolMc::with_runner(FailingRunner::new(("--script", "dpni")), "dprc.1").with_cores(1);
+    let mc = RestoolMc::with_runner(FailingRunner::new(("--script", "dpni")), DprcId::new(1))
+        .with_cores(1);
     let err = mc
         .create_dpni(&ConstructName::from("wan0"), &unsized_cfg())
         .expect_err("dpni create fails");
@@ -277,7 +277,7 @@ fn create_propagates_dpni_create_failure_with_no_teardown() {
 #[test]
 fn create_honors_compiled_num_queues_over_host_derivation() {
     // cores=16 would derive 16 queues; the compiled num_queues=5 is honored, not re-derived.
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1").with_cores(16);
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)).with_cores(16);
     mc.create_dpni(&ConstructName::from("wan0"), &sized_cfg(5))
         .expect("create");
     let calls = mc.runner_calls();
@@ -299,7 +299,7 @@ fn create_honors_compiled_num_queues_over_host_derivation() {
 fn create_pmd_profile_emits_the_computed_mask_and_every_nonzero_size() {
     // The full PMD profile: the runner sees exactly one raw options mask (0x800003d0),
     // every nonzero sizing flag, and no option-name token (dpni-typestate task 4.1).
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1").with_cores(16);
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)).with_cores(16);
     mc.create_dpni(&ConstructName::from("wan0"), &Profile::Pmd.cfg())
         .expect("create");
     let calls = mc.runner_calls();
@@ -355,7 +355,7 @@ fn create_pmd_profile_emits_the_computed_mask_and_every_nonzero_size() {
 #[test]
 fn create_defaults_emits_only_num_queues() {
     // A bare create block: only `--num-queues` (host fallback) rides (DPNI-I7).
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1").with_cores(1);
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)).with_cores(1);
     mc.create_dpni(&ConstructName::from("wan0"), &unsized_cfg())
         .expect("create");
     let dpni_create = mc
@@ -374,7 +374,7 @@ fn create_defaults_emits_only_num_queues() {
 
 #[test]
 fn set_mac_uses_dpni_update() {
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1");
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1));
     mc.set_mac(DpniId::new(7), MacAddr::new([2, 0, 0, 0, 0, 7]))
         .expect("set mac");
     let calls = mc.runner_calls();
@@ -386,7 +386,7 @@ fn set_mac_uses_dpni_update() {
 
 #[test]
 fn connect_plugs_then_issues_edge_then_sync() {
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1");
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1));
     mc.connect(DpniId::new(7), DpmacId::new(3))
         .expect("connect");
     let calls = mc.runner_calls();
@@ -409,7 +409,7 @@ fn connect_plugs_then_issues_edge_then_sync() {
 
 #[test]
 fn destroy_issues_destroy_then_sync() {
-    let mc = RestoolMc::with_runner(RecordingRunner::new(), "dprc.1");
+    let mc = RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1));
     mc.destroy(DpniId::new(7)).expect("destroy");
     let calls = mc.runner_calls();
     assert_eq!(calls[0], vec!["dpni", "destroy", "dpni.7"]);
@@ -534,7 +534,7 @@ impl Runner for OneShot {
 }
 
 fn observe(stdout: &str, id: u32) -> Result<dpaa2_api::families::dpmac::DpmacObservation, Error> {
-    RestoolMc::with_runner(OneShot::ok(stdout), "dprc.1").observe_dpmac(DpmacId::new(id))
+    RestoolMc::with_runner(OneShot::ok(stdout), DprcId::new(1)).observe_dpmac(DpmacId::new(id))
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn restool_backend() -> contract::Backend<RestoolMc<ContractRunner>> {
                 contract::State::DpmacFixed => ContractRunner::OneShot(OneShot::ok(DPMAC_FIXED)),
                 contract::State::DpmacReadDies => ContractRunner::OneShot(OneShot::dead()),
             };
-            RestoolMc::with_runner(runner, "dprc.1").with_cores(1)
+            RestoolMc::with_runner(runner, DprcId::new(1)).with_cores(1)
         },
         labels_stamped: |mc| {
             mc.runner()
@@ -711,7 +711,7 @@ mod restool_contract {
 #[test]
 fn observe_dpmac_issues_exactly_one_info_spawn() {
     // The whitelist fence: one `dpmac info` and no other dpmac verb (dpmac-typestate design Non-Goals).
-    let mc = RestoolMc::with_runner(OneShot::ok(DPMAC_PHY), "dprc.1");
+    let mc = RestoolMc::with_runner(OneShot::ok(DPMAC_PHY), DprcId::new(1));
     mc.observe_dpmac(DpmacId::new(7)).expect("observe");
     assert_eq!(mc.runner().calls(), vec![vec!["dpmac", "info", "dpmac.7"]]);
 }

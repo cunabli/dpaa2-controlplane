@@ -5,6 +5,8 @@ use std::path::PathBuf;
 #[cfg(feature = "board-witness")]
 use std::time::Duration;
 
+use dpaa2_api::core::model::DprcId;
+
 use crate::board::BoardProvider;
 use crate::cli::{BackendChoice, GlobalOptions};
 use crate::report::Format;
@@ -14,7 +16,9 @@ use crate::report::color::{self, TerminalFacts};
 pub struct Context<'a, P> {
     /// Path to the desired-topology file.
     pub config: PathBuf,
-    /// The root container to operate on.
+    /// The root container to operate on, as the backends are opened at it.
+    pub root_container: DprcId,
+    /// The root container's `dprc.N` name, as reports print it.
     pub root: String,
     /// Which backend carries each family.
     pub backend: BackendChoice,
@@ -65,7 +69,8 @@ impl<'a, P: BoardProvider> Context<'a, P> {
         } = options;
         Self {
             config,
-            root,
+            root_container: root,
+            root: root.to_string(),
             backend,
             format,
             color: color::colored(color, format, terminal.stdout_is_terminal, terminal),

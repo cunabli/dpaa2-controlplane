@@ -164,7 +164,7 @@ fn walk(rel: &str, southbound: Southbound) -> Run {
             next: Cell::new(FIRST),
             calls: Rc::clone(&restool_calls),
         },
-        dpaa2_mc::DEFAULT_CONTAINER,
+        dpaa2_api::core::model::DprcId::new(1),
     );
     let portal = PortalMc::new(
         EchoCarrier {

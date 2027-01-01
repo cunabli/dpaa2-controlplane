@@ -174,7 +174,7 @@ impl BoardProvider for CountingBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,

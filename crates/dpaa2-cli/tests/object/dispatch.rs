@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::MacAddr;
+use dpaa2_api::core::model::{DprcId, MacAddr};
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
@@ -67,7 +67,7 @@ impl BoardProvider for KeepingBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,
@@ -178,7 +178,7 @@ impl BoardProvider for PortBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        root: &str,
+        root: DprcId,
         _backend: BackendChoice,
         _exporter: Option<SharedExporter>,
         visitor: V,

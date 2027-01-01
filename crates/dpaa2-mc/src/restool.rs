@@ -1482,6 +1482,9 @@ pub(crate) fn created_ref(family: Family, out: &str) -> Result<ObjectRef, Error>
 /// recorded output and no board.
 pub struct RestoolMc<R: Runner> {
     runner: R,
+    /// The container the shim was opened at (object-mutations task 3.9.1).
+    root: DprcId,
+    /// The root's `dprc.N` name, as restool is given it.
     container: String,
     /// Number of CPU cores; caps the host-derived queue fallback and reports the
     /// inventory cpu count (matches `ls-addni`).
@@ -1496,26 +1499,21 @@ pub(crate) fn default_cores() -> usize {
 }
 
 impl RestoolMc<RestoolRunner> {
-    /// Builds a shim driving the real `restool` against `dprc.1`.
+    /// Builds a shim driving the real `restool` against `root`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::with_runner(RestoolRunner::new(), DEFAULT_CONTAINER)
-    }
-}
-
-impl Default for RestoolMc<RestoolRunner> {
-    fn default() -> Self {
-        Self::new()
+    pub fn new(root: DprcId) -> Self {
+        Self::with_runner(RestoolRunner::new(), root)
     }
 }
 
 impl<R: Runner> RestoolMc<R> {
     /// Builds a shim over an explicit runner and root container.
-    pub fn with_runner(runner: R, container: impl Into<String>) -> Self {
+    pub fn with_runner(runner: R, root: DprcId) -> Self {
         let cores = default_cores();
         Self {
             runner,
-            container: container.into(),
+            root,
+            container: root.to_string(),
             cores,
             queues: cores,
         }
@@ -1812,18 +1810,14 @@ impl<R: Runner> RestoolMc<R> {
         read_dpseci_over_portal(format!("/dev/dprc.{}", portal.into_inner()), dpseci_id)
     }
 
-    /// The portal the privileged dpseci read must ride: the shim's own root container,
-    /// resolved from [`self.container`](Self). An id-addressed `DPSECI_OPEN` is
+    /// The portal the privileged dpseci read must ride: the shim's own root container.
+    /// An id-addressed `DPSECI_OPEN` is
     /// container-agnostic, and only the root node (`/dev/dprc.1` by default) is guaranteed
     /// present on the host — a VFIO-bound child's node is not — so the read is routed here
     /// rather than over the object's own container (dpseci-typestate design D5; witnessed
-    /// V-DPSECI-3 rev 1 sitting). Falls back to [`DprcId::ROOT`] if the root name is not a
-    /// `dprc.N` token (the `with_runner` default is `dprc.1`).
+    /// V-DPSECI-3 rev 1 sitting).
     fn root_portal(&self) -> DprcId {
-        self.container
-            .rsplit_once('.')
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .map_or(DprcId::ROOT, DprcId::new)
+        self.root
     }
 
     /// `restool dpseci info dpseci.N` through the one `run_verb` funnel, parsed into the
@@ -1916,6 +1910,10 @@ impl<R: Runner> CaptureSource for RestoolMc<R> {
 }
 
 impl<R: Runner> McControl for RestoolMc<R> {
+    fn root(&self) -> DprcId {
+        self.root
+    }
+
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let show = self.run_verb(&["dprc", "show", &self.container])?;
         let (dpni_ids, dpmac_ids) = parse::parse_dprc_show(&show);
@@ -2684,16 +2682,25 @@ mod tests {
 
     /// `restool --mc-version` prints one line; it reads back as the three numbers, and a
     /// line of another shape is a parse failure (nested-cli task 4.1).
+    // object-mutations task 3.9.1: the shim answers the root it was built with.
+    #[test]
+    fn root_answers_the_container_the_shim_was_built_with() {
+        for root in [DprcId::new(1), DprcId::new(5)] {
+            let mc = RestoolMc::with_runner(ScriptedRunner::canned(&[]), root);
+            assert_eq!(mc.root(), root);
+        }
+    }
+
     #[test]
     fn firmware_version_reads_the_mc_version_line() {
         let runner = ScriptedRunner::canned(&[("--mc-version", "MC firmware version: 10.39.0\n")]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         assert_eq!(mc.firmware_version().unwrap().to_string(), "10.39.0");
         assert_eq!(mc.runner().calls(), [["--mc-version"]]);
 
         for line in ["MC firmware version: 10.39\n", "restool v2.4\n"] {
             let runner = ScriptedRunner::canned(&[("--mc-version", line)]);
-            let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+            let mc = RestoolMc::with_runner(runner, DprcId::new(1));
             assert!(
                 matches!(mc.firmware_version(), Err(Error::Parse(_))),
                 "{line}"
@@ -2717,7 +2724,7 @@ mod tests {
         // unplugged, V-POOL-1 rev 2). Default options ⇒ no `--options` (DPRC-I4).
         let runner =
             ScriptedRunner::new(vec![("dprc create dprc.1 --label=scratch", ok("dprc.3\n"))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let id = mc
             .dprc_create(
@@ -2736,7 +2743,7 @@ mod tests {
     fn dprc_disconnect_renders_singular_endpoint_flag_at_the_passed_ancestor() {
         let runner =
             ScriptedRunner::new(vec![("dprc disconnect dprc.2 --endpoint=dpni.1", ok(""))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         mc.dprc_disconnect(DprcId::new(2), DpniId::new(1))
             .expect("disconnect");
@@ -2758,7 +2765,7 @@ mod tests {
             "dpni info dpni.5",
             ok("endpoint: dpmac.3, link is up\nlink status: 0 - down\n"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         assert_eq!(
             mc.dpni_get_link_state(DpniId::new(5)).expect("link state"),
@@ -2777,7 +2784,7 @@ mod tests {
             ),
             ("dprc sync", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         mc.dprc_connect(
             DprcId::new(2),
@@ -2811,7 +2818,7 @@ mod tests {
             ),
             ("dprc sync", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         mc.connect_switch_port(
             DprcId::ROOT,
@@ -2856,7 +2863,7 @@ mod tests {
             ),
             ("dprc sync", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let dpdmux = ObjectRef::new(Family::Dpdmux, 3);
 
         mc.connect_demux_port(DprcId::ROOT, dpdmux, 0, ObjectRef::new(Family::Dpmac, 4))
@@ -2898,7 +2905,7 @@ mod tests {
             ("dpni info dpni.5", ok("endpoint: dpmac.3, link is up\n")),
             ("dpni info dpni.6", ok("endpoint: No object associated\n")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         assert_eq!(
             mc.dprc_get_connection(DpniId::new(5)).expect("read"),
@@ -2922,7 +2929,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         let runner = ScriptedRunner::new(vec![(cmd.as_str(), ok("dprc.4\n"))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let id = mc
             .dprc_create(DprcId::new(1), options, &ConstructName::from("scratch"))
@@ -2951,7 +2958,7 @@ mod tests {
             ("dprc info dprc.2", &info),
             ("dprc show dprc.2", &child),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let seen = mc.observe_containers().expect("observe containers");
         assert_eq!(seen.len(), 1);
@@ -2978,7 +2985,7 @@ mod tests {
             ("dprc info dprc.2", &info),
             ("dprc show dprc.2", &child),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let c = mc.observe_containers().expect("observe")[&DprcId::new(2)].clone();
         assert!(c.options.topology_changes);
@@ -3004,7 +3011,7 @@ mod tests {
             ("dprc info dprc.2", &info),
             ("dprc show dprc.2", &child),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let c = mc.observe_containers().expect("observe")[&DprcId::new(2)].clone();
         assert_eq!(c.state.name(), "Populated");
@@ -3035,7 +3042,7 @@ mod tests {
             ("dprc info dprc.2", &info),
             ("dprc show dprc.2", &child),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let c = mc.observe_containers().expect("observe")[&DprcId::new(2)].clone();
         assert_eq!(c.residents.len(), 2, "dpbp.0 and dpmcp.0 both count");
@@ -3056,7 +3063,7 @@ mod tests {
             ("dprc show dprc.1", &root),
             ("dprc info dprc.2", "container id: 2\nicid: 27\n"),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         match mc.observe_containers().expect_err("refused info") {
             Error::Parse(msg) => assert!(msg.contains("dprc.2"), "{msg}"),
             other => panic!("expected Parse, got {other:?}"),
@@ -3081,7 +3088,7 @@ mod tests {
             ("dprc info dprc.2", &info),
             ("dprc show dprc.2", &child),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         let c = mc
             .observe_container(DprcId::new(2))
@@ -3100,7 +3107,7 @@ mod tests {
         // Honest absence (dpni-typestate task 4.2): an id with no child row is `Ok(None)`, no per-child spawn.
         let root = dprc_show(&["dprc.2          router          unplugged"]);
         let runner = ScriptedRunner::canned(&[("dprc show dprc.1", &root)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
 
         assert!(
             mc.observe_container(DprcId::new(9))
@@ -3118,7 +3125,7 @@ mod tests {
             ("dprc show dprc.1", &root),
             ("dprc info dprc.2", "container id: 2\nicid: 27\n"),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         match mc
             .observe_container(DprcId::new(2))
             .expect_err("refused info")
@@ -3131,7 +3138,7 @@ mod tests {
     #[test]
     fn dprc_destroy_issues_destroy() {
         let runner = ScriptedRunner::new(vec![("dprc destroy dprc.2", ok(""))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_destroy(DprcId::new(2)).expect("destroy");
         assert_eq!(mc.runner().calls()[0], vec!["dprc", "destroy", "dprc.2"]);
     }
@@ -3142,7 +3149,7 @@ mod tests {
             "dprc assign dprc.1 --object=dpbp.0 --child=dprc.2 --plugged=1",
             ok(""),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_assign(
             DprcId::new(1),
             ObjectRef::new(Family::Dpbp, 0),
@@ -3169,7 +3176,7 @@ mod tests {
             "dprc unassign dprc.1 --child=dprc.2 --object=dpbp.0",
             ok(""),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_unassign(
             DprcId::new(1),
             DprcId::new(2),
@@ -3191,7 +3198,7 @@ mod tests {
     #[test]
     fn dprc_set_label_rewrites_the_container_label() {
         let runner = ScriptedRunner::new(vec![("dprc set-label dprc.2 --label=scratch", ok(""))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_set_label(DprcId::new(2), &ConstructName::from("scratch"))
             .expect("set-label");
         assert_eq!(
@@ -3203,7 +3210,7 @@ mod tests {
     #[test]
     fn dprc_set_locked_locks_the_hierarchy() {
         let runner = ScriptedRunner::new(vec![("dprc set-locked dprc.2 --locked=1", ok(""))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_set_locked(DprcId::new(2), true)
             .expect("set-locked");
         assert_eq!(
@@ -3220,7 +3227,7 @@ mod tests {
             "dprc assign dprc.1 --object=dpbp.0 --child=dprc.2",
             refused("MC error: No privilege (status 0x4)"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc
             .dprc_assign(
                 DprcId::new(1),
@@ -3243,7 +3250,7 @@ mod tests {
             "dprc assign dprc.1 --object=dpbp.0 --child=dprc.2",
             refused(guard),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc
             .dprc_assign(
                 DprcId::new(1),
@@ -3268,7 +3275,7 @@ mod tests {
                 "dprc destroy dprc.2",
                 refused("MC error: Device is busy (status 0xa)"),
             )]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
         assert!(matches!(
             mc_ebusy.dprc_destroy(DprcId::new(2)).expect_err("ebusy"),
@@ -3280,7 +3287,7 @@ mod tests {
                 "dprc destroy dprc.2",
                 refused("error: container still holds plugged objects; unplug them first"),
             )]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
         assert!(matches!(
             client_guard
@@ -3301,7 +3308,7 @@ mod tests {
         };
         let mc = RestoolMc::with_runner(
             ScriptedRunner::new(vec![("dprc destroy dprc.2", killed)]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
         assert!(matches!(
             mc.dprc_destroy(DprcId::new(2)).expect_err("signal death"),
@@ -3314,7 +3321,7 @@ mod tests {
         // A concurrent restool held /dev/dprc.1 for one open, then released it: the shim
         // re-runs the identical verb and the second open succeeds (V-CONC-1; bead f59).
         let runner = SequencedRunner::new(vec![portal_einval(), ok("")]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.dprc_destroy(DprcId::new(2)).expect("retry recovers");
         assert_eq!(mc.runner().calls().len(), 2, "one retry, one success");
     }
@@ -3325,7 +3332,7 @@ mod tests {
         // the distinct portal-busy error — honest, never a fabricated MC verdict (bead f59).
         let runner =
             SequencedRunner::new((0..PORTAL_OPEN_ATTEMPTS).map(|_| portal_einval()).collect());
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc.dprc_destroy(DprcId::new(2)).expect_err("busy");
         assert!(
             matches!(err, Error::PortalBusy { attempts, .. } if attempts == PORTAL_OPEN_ATTEMPTS),
@@ -3349,7 +3356,7 @@ mod tests {
         let guard =
             "error: cannot be moved because it is currently in plugged state; unplug it first";
         let runner = ScriptedRunner::new(vec![("dprc destroy dprc.2", refused(guard))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc.dprc_destroy(DprcId::new(2)).expect_err("guard");
         match err {
             Error::RestoolGuard { detail } => assert!(detail.contains("plugged state")),
@@ -3366,7 +3373,7 @@ mod tests {
             "dprc destroy dprc.2",
             refused("MC error: No resources (status 0x8)"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc.dprc_destroy(DprcId::new(2)).expect_err("status");
         assert!(
             matches!(err, Error::McStatus { status: 0x8 }),
@@ -3429,7 +3436,7 @@ mod tests {
             ("dpmac info dpmac.17", &info17),
             ("dprc show mc.global --resources", RESOURCES),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER).with_cores(16);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1)).with_cores(16);
 
         let inv = mc.read_inventory().expect("inventory");
 
@@ -3497,7 +3504,7 @@ mod tests {
             ("dpmac info dpmac.7", &info7),
             ("dprc show mc.global --resources", RESOURCES),
         ]);
-        let inv = RestoolMc::with_runner(runner, DEFAULT_CONTAINER)
+        let inv = RestoolMc::with_runner(runner, DprcId::new(1))
             .read_inventory()
             .expect("inventory");
 
@@ -3524,7 +3531,7 @@ mod tests {
             ("dpmac info dpmac.7", &info7),
             ("dprc show mc.global --resources", RESOURCES),
         ]);
-        let inv = RestoolMc::with_runner(runner, DEFAULT_CONTAINER)
+        let inv = RestoolMc::with_runner(runner, DprcId::new(1))
             .read_inventory()
             .expect("inventory");
 
@@ -3549,7 +3556,7 @@ mod tests {
             ("dpmac info dpmac.17", &info17),
             ("dprc show mc.global --resources", RESOURCES),
         ]);
-        let inv = RestoolMc::with_runner(runner, DEFAULT_CONTAINER)
+        let inv = RestoolMc::with_runner(runner, DprcId::new(1))
             .read_inventory()
             .expect("inventory");
 
@@ -3572,7 +3579,7 @@ mod tests {
             ("dpmac info dpmac.7", &info7),
             ("dprc show mc.global --resources", RESOURCES),
         ]);
-        let inv = RestoolMc::with_runner(runner, DEFAULT_CONTAINER)
+        let inv = RestoolMc::with_runner(runner, DprcId::new(1))
             .read_inventory()
             .expect("inventory");
 
@@ -3707,7 +3714,7 @@ mod tests {
             ("dprc show dprc.1", &root),
             ("dpni info dpni.7", &dpni_info_full_attr()),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let topo = mc.observe().expect("observe");
         let dpni = &topo.dpnis[0];
         let obs = dpni.cfg_observation.as_ref().expect("cfg observation");
@@ -3726,7 +3733,7 @@ mod tests {
         );
         let runner =
             ScriptedRunner::canned(&[("dprc show dprc.1", &root), ("dpni info dpni.7", &info)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let topo = mc.observe().expect("observe");
         let dpni = &topo.dpnis[0];
         assert!(dpni.cfg_observation.is_none(), "no attr block ⇒ None");
@@ -3751,7 +3758,7 @@ mod tests {
             ("dprc show dprc.1", ok(&root)),
             ("dpni info dpni.7", ok(&info)),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.set_mac(DpniId::new(7), mac).expect("set mac");
         let topo = mc.observe().expect("observe");
         assert_eq!(
@@ -3772,7 +3779,7 @@ mod tests {
             ("dprc assign dprc.1 --object=dpbp.0 --plugged=1", ok("")),
             ("dprc set-label dpbp.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .dpbp_create(None, &ConstructName::from("vpp"))
             .expect("create dpbp");
@@ -3798,7 +3805,7 @@ mod tests {
             ("dprc assign dprc.5 --object=dpbp.0 --plugged=1", ok("")),
             ("dprc set-label dpbp.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .dpbp_create(Some(DprcId::new(5)), &ConstructName::from("vpp"))
             .expect("create dpbp in child");
@@ -3832,7 +3839,7 @@ mod tests {
             ("dprc set-label dpni.9 --label=vpp", ok("")),
             ("dprc assign dprc.5 --object=dpni.9 --plugged=1", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let id = mc
             .create_dpni_in(DprcId::new(5), &cfg, &ConstructName::from("vpp"))
             .expect("bare child dpni");
@@ -3864,7 +3871,7 @@ mod tests {
             ("dprc assign dprc.1 --object=dpmcp.0 --plugged=1", ok("")),
             ("dprc set-label dpmcp.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .dpmcp_create(None, &ConstructName::from("vpp"))
             .expect("create dpmcp");
@@ -3886,7 +3893,7 @@ mod tests {
             ("dprc assign dprc.1 --object=dpcon.0 --plugged=1", ok("")),
             ("dprc set-label dpcon.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .dpcon_create(
                 None,
@@ -3920,7 +3927,7 @@ mod tests {
             ("dprc assign dprc.1 --object=dpio.0 --plugged=1", ok("")),
             ("dprc set-label dpio.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let cfg = DpioCfg {
             mode: ChannelMode::LocalChannel,
             priorities: Priorities::new(8).expect("8 is in 1..=8"),
@@ -3954,7 +3961,7 @@ mod tests {
             ("dprc assign dprc.1 --object=dpio.0 --plugged=1", ok("")),
             ("dprc set-label dpio.0 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let cfg = DpioCfg {
             mode: ChannelMode::NoChannel,
             priorities: Priorities::new(8).expect("8 is in 1..=8"),
@@ -3969,7 +3976,7 @@ mod tests {
         // `<family> destroy <obj>` then a bus sync — the dpni destroy precedent.
         let runner =
             ScriptedRunner::new(vec![("dpbp destroy dpbp.3", ok("")), ("dprc sync", ok(""))]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.pool_destroy(&ObjectRef::new(Family::Dpbp, 3))
             .expect("destroy");
         let calls = mc.runner().calls();
@@ -3988,7 +3995,7 @@ mod tests {
             "dpmac.7                         plugged",
         ]);
         let runner = ScriptedRunner::canned(&[("dprc show dprc.1", &show)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let rows = mc.observe_pool(None, Family::Dpbp).expect("observe pool");
         assert_eq!(
             rows,
@@ -4020,7 +4027,7 @@ mod tests {
             "dpmac.7                         plugged",
         ]);
         let runner = ScriptedRunner::canned(&[("dprc show dprc.1", &show)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let mut rows = mc.observe_objects(None).expect("observe objects");
         assert_eq!(mc.runner().calls(), vec![vec!["dprc", "show", "dprc.1"]]);
         let listed: Vec<ObjectRef> = rows.iter().map(|row| row.object).collect();
@@ -4050,7 +4057,7 @@ mod tests {
             "dpbp destroy dpbp.3",
             refused("MC error: Device is busy (status 0xa)"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         assert!(matches!(
             mc.pool_destroy(&ObjectRef::new(Family::Dpbp, 3))
                 .expect_err("busy"),
@@ -4064,7 +4071,7 @@ mod tests {
             "dpbp destroy dpbp.3",
             refused("error: cannot destroy dpbp.3 because it is currently in plugged state"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         match mc
             .pool_destroy(&ObjectRef::new(Family::Dpbp, 3))
             .expect_err("guard")
@@ -4083,7 +4090,7 @@ mod tests {
         };
         let mc = RestoolMc::with_runner(
             ScriptedRunner::new(vec![("dpbp destroy dpbp.3", killed)]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
         assert!(matches!(
             mc.pool_destroy(&ObjectRef::new(Family::Dpbp, 3))
@@ -4220,7 +4227,7 @@ mod tests {
         let body = "dpseci id: 4\nplugged state: plugged\nnumber of transmit queues: 3\n\
                     number of receive queues: 3\ntx priorities: 2,2,2\n";
         let runner = ScriptedRunner::canned(&[("dpseci info dpseci.4", body)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let info = mc
             .observe_dpseci_info(&ObjectRef::new(Family::Dpseci, 4))
             .expect("info parse");
@@ -4237,7 +4244,7 @@ mod tests {
         let body = "dpseci id: 4\nnumber of transmit queues: 3\nnumber of receive queues: 3\n\
                     tx priorities: 2,2,2\n";
         let runner = ScriptedRunner::canned(&[("dpseci info dpseci.4", body)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let detail = mc
             .observe_dpseci(DprcId::new(64999), ObjectRef::new(Family::Dpseci, 4))
             .expect("detail; absent portal is unobservable, not an error");
@@ -4257,7 +4264,7 @@ mod tests {
         let body = "dpseci id: 4\nnumber of transmit queues: 3\nnumber of receive queues: 3\n\
                     tx priorities: 2,2,2\n";
         let runner = ScriptedRunner::canned(&[("dpseci info dpseci.4", body)]);
-        let mc = RestoolMc::with_runner(runner, "dprc.64998");
+        let mc = RestoolMc::with_runner(runner, DprcId::new(64998));
         let detail = mc
             .observe_dpseci(DprcId::new(2), ObjectRef::new(Family::Dpseci, 4))
             .expect("absent portal is unobservable, not an error");
@@ -4285,7 +4292,7 @@ mod tests {
             ("dprc assign dprc.5 --object=dpseci.4 --plugged=1", ok("")),
             ("dprc set-label dpseci.4 --label=vpp", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .create_dpseci_in(
                 Some(DprcId::new(5)),
@@ -4332,7 +4339,7 @@ mod tests {
             ("dprc sync", ok("")),
             ("dprc show dprc.5", ok(&empty)),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         mc.destroy_dpseci(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpseci, 4))
             .expect("destroy verified by presence");
     }
@@ -4346,7 +4353,7 @@ mod tests {
             ("dprc sync", ok("")),
             ("dprc show dprc.5", ok(&still)),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc
             .destroy_dpseci(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpseci, 4))
             .expect_err("object survived the destroy");
@@ -4361,7 +4368,7 @@ mod tests {
             "dpseci destroy dpseci.4",
             refused("MC error: Device is busy (status 0xa)"),
         )]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         assert!(matches!(
             mc.destroy_dpseci(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpseci, 4))
                 .expect_err("busy"),
@@ -4448,7 +4455,7 @@ mod tests {
             ),
             ("dprc set-label dpsw.7 --label=switch0", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .create_dpsw_in(
                 Some(DprcId::new(5)),
@@ -4479,7 +4486,7 @@ mod tests {
             ("dprc sync", ok("")),
             ("dprc show dprc.5", ok(&still)),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc
             .destroy_dpsw(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpsw, 7))
             .expect_err("object survived the destroy");
@@ -4493,7 +4500,7 @@ mod tests {
         let body = "dpsw version: 8.13\ndpsw id: 7\nplugged state: plugged\n\
                     number of interfaces: 2\n";
         let runner = ScriptedRunner::canned(&[("dpsw info dpsw.7", body)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let info = mc
             .observe_dpsw_info(&ObjectRef::new(Family::Dpsw, 7))
             .expect("info parse");
@@ -4556,7 +4563,7 @@ mod tests {
             ),
             ("dprc set-label dpdmux.3 --label=mux0", ok("")),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let obj = mc
             .create_dpdmux_in(
                 Some(DprcId::new(5)),
@@ -4587,7 +4594,7 @@ mod tests {
             ("dprc sync", ok("")),
             ("dprc show dprc.5", ok(&still)),
         ]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let err = mc
             .destroy_dpdmux(Some(DprcId::new(5)), &ObjectRef::new(Family::Dpdmux, 3))
             .expect_err("object survived the destroy");
@@ -4601,7 +4608,7 @@ mod tests {
         let body = "dpdmux version: 6.11\ndpdmux id: 3\nplugged state: plugged\n\
                     number of interfaces (excluding the uplink interface): 1\n";
         let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.3", body)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let info = mc
             .observe_dpdmux_info(&ObjectRef::new(Family::Dpdmux, 3))
             .expect("info parse");
@@ -4772,7 +4779,7 @@ mod tests {
         // loud stub is gone); re-observation is the convergence oracle.
         let cap = v_dpsw_4_capture();
         let runner = ScriptedRunner::canned(&[("dpsw info dpsw.3", &cap)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let detail = mc
             .observe_dpsw(DprcId::new(1), ObjectRef::new(Family::Dpsw, 3))
             .expect("typed assembly");
@@ -4981,7 +4988,7 @@ mod tests {
     #[test]
     fn observe_dpdmux_assembles_the_typed_detail() {
         let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.0", V_DPDMUX_1_PROBE)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let detail = mc
             .observe_dpdmux(DprcId::new(1), ObjectRef::new(Family::Dpdmux, 0))
             .expect("typed assembly");
@@ -4995,7 +5002,7 @@ mod tests {
     fn the_dpdmux_probes_recompose_the_typed_detail() {
         use dpaa2_api::contract::{Probe, Readback, WireRead};
         let runner = ScriptedRunner::canned(&[("dpdmux info dpdmux.0", V_DPDMUX_1_PROBE)]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let dpdmux = ObjectRef::new(Family::Dpdmux, 0);
         let whole = mc.observe_dpdmux(DprcId::new(1), dpdmux).expect("whole");
         let interfaces = whole.num_ifs.expect("num_ifs") + 1;
@@ -5046,7 +5053,7 @@ mod tests {
         use dpaa2_api::contract::{PortFace, Probe, Readback, WireRead};
         let capture = v_dpsw_4_capture();
         let runner = ScriptedRunner::canned(&[("dpsw info dpsw.0", capture.as_str())]);
-        let mc = RestoolMc::with_runner(runner, DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(runner, DprcId::new(1));
         let facts = Probe::DprcFacts {
             object: ObjectRef::new(Family::Dpsw, 0),
             interfaces: 2,

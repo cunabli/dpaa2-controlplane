@@ -332,7 +332,7 @@ mod tests {
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpio::ChannelMode;
 
-    use crate::restool::{DEFAULT_CONTAINER, RestoolMc};
+    use crate::restool::RestoolMc;
     use crate::runner::{RunOutcome, Runner};
 
     use super::*;
@@ -427,7 +427,7 @@ mod tests {
             "dpcon.6         vpp             plugged",
         ]);
         pairs.push(("dprc show dprc.1".to_owned(), ok(&show)));
-        let mc = RestoolMc::with_runner(ScriptedRunner::new(pairs), DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(ScriptedRunner::new(pairs), DprcId::new(1));
 
         let out = dispatch_pool_deltas(
             &mc,
@@ -486,7 +486,7 @@ mod tests {
                 ("dpbp destroy dpbp.5".to_owned(), ok("")),
                 ("dprc sync".to_owned(), ok("")),
             ]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
 
         let out = dispatch_pool_deltas(
@@ -544,7 +544,7 @@ mod tests {
                 ("dpbp destroy dpbp.1".to_owned(), ok("")),
                 ("dprc sync".to_owned(), ok("")),
             ]),
-            DEFAULT_CONTAINER,
+            DprcId::new(1),
         );
 
         let out = dispatch_pool_deltas(
@@ -720,7 +720,7 @@ mod tests {
             "dpio.1",
             "dpio.1\n",
         ));
-        let mc = RestoolMc::with_runner(ScriptedRunner::new(pairs), DEFAULT_CONTAINER);
+        let mc = RestoolMc::with_runner(ScriptedRunner::new(pairs), DprcId::new(1));
 
         let cfg = DpioCfg {
             mode: ChannelMode::LocalChannel,

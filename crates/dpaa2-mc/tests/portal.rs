@@ -44,9 +44,7 @@ use dpaa2_hal::{
     Dprc, Dprtc, Dpseci, Dpsw, Family, Frame, FslMcSysfs, ResponseFrame, TransportRefusal, Verb,
 };
 use dpaa2_mc::portal_judgment::HeldCapabilities;
-use dpaa2_mc::{
-    Backend, DEFAULT_CONTAINER, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, Runner,
-};
+use dpaa2_mc::{Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, Runner};
 
 use contract::State;
 
@@ -1180,7 +1178,7 @@ fn a_flipped_dpseci_create_plugs_then_labels_on_restool() {
     let runs = Runs::default();
     let calls = Rc::clone(&runs.0);
     let mc = DispatchMc::with_projection(
-        RestoolMc::with_runner(runs, DEFAULT_CONTAINER),
+        RestoolMc::with_runner(runs, DprcId::new(1)),
         portal(FakeMc::new(State::Populated)),
         DprcId::ROOT,
         &flipped,
@@ -1214,7 +1212,7 @@ fn a_flipped_dpseci_create_plugs_then_labels_on_restool() {
 // (portal-carried-surface design D4).
 #[test]
 fn a_flipped_dpdmux_observe_assembles_what_restool_assembles() {
-    let restool = || RestoolMc::with_runner(Runs::default(), DEFAULT_CONTAINER);
+    let restool = || RestoolMc::with_runner(Runs::default(), DprcId::new(1));
     let dpdmux = dpaa2_api::core::model::ObjectRef::new(dpaa2_api::core::family::Family::Dpdmux, 2);
     let whole = restool()
         .observe_dpdmux(DprcId::ROOT, dpdmux)
@@ -1258,7 +1256,7 @@ fn recorded(mc: FakeMc) -> (Recording<MidCampaign>, JournalHandle, Wire) {
         dpaa2_trace::Provenance::ObservedFake,
     )
     .with_queues(0);
-    let restool = RestoolMc::with_runner(Runs::default(), DEFAULT_CONTAINER);
+    let restool = RestoolMc::with_runner(Runs::default(), DprcId::new(1));
     let flipped = [(dpaa2_api::core::family::Family::Dpni, Backend::Portal)];
     let backend = DispatchMc::with_projection(restool, portal, DprcId::ROOT, &flipped, false);
     (Recording::new(backend, Rc::clone(&journal)), journal, wire)

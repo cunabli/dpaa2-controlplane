@@ -426,7 +426,7 @@ mod tests {
     }
 
     fn mc(runner: Echo) -> RestoolMc<Echo> {
-        RestoolMc::with_runner(runner, crate::DEFAULT_CONTAINER)
+        RestoolMc::with_runner(runner, DprcId::new(1))
     }
 
     fn dpni(n: u32) -> ObjectRef {

@@ -38,9 +38,9 @@ impl SysfsKernel {
     /// Observes the given root container (typically `dprc.1`) at the default sysfs
     /// paths.
     #[must_use]
-    pub fn new(container: impl Into<String>) -> Self {
+    pub fn new(root: DprcId) -> Self {
         Self {
-            bus: FslMcSysfs::new(container),
+            bus: FslMcSysfs::new(root.to_string()),
         }
     }
 

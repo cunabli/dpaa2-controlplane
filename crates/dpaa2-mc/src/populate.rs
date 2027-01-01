@@ -569,6 +569,25 @@ mod tests {
         BTreeMap::new()
     }
 
+    /// A fresh board holding each of `children`, created under its root as a run creates them.
+    fn holding(children: &[DprcId]) -> FakeBackend {
+        let mc = FakeBackend::new();
+        while let Some(&missing) = children
+            .iter()
+            .find(|child| mc.observe_container(**child).unwrap().is_none())
+        {
+            let created = mc
+                .dprc_create(
+                    mc.root(),
+                    dpaa2_api::families::dprc::Options::DEFAULT,
+                    &ConstructName::from("child"),
+                )
+                .expect("the child");
+            assert!(created <= missing, "{missing} cannot be created");
+        }
+        mc
+    }
+
     fn count(mc: &FakeBackend, child: DprcId, family: Family) -> usize {
         mc.observe_pool(Some(child), family).unwrap().len()
     }
@@ -637,7 +656,7 @@ mod tests {
         // counts with two connected dpnis; a second pass creates and connects nothing.
         let compiled = compiled_router();
         let child = DprcId::new(2);
-        let mc = FakeBackend::new();
+        let mc = holding(&[child]);
 
         let (_cplan, first) = populate(&mc, child, &compiled);
         assert!(first.converged(2), "{first:?}");
@@ -692,7 +711,7 @@ mod tests {
             plugged: false,
             drawn: false,
         };
-        let mc = FakeBackend::new().with_pool_object(child, foreign.clone());
+        let mc = holding(&[child]).with_pool_object(child, foreign.clone());
 
         let (_cplan, pop) = populate(&mc, child, &compiled);
         assert!(pop.converged(2), "{pop:?}");
@@ -708,7 +727,7 @@ mod tests {
         let compiled = compiled_router();
         let child = DprcId::new(2);
         let label = ConstructName::from("router");
-        let mc = FakeBackend::new();
+        let mc = holding(&[child]);
 
         let (_cplan, first) = populate(&mc, child, &compiled);
         assert_eq!(first.seats, (10, 10), "the derived seat count 2·T");
@@ -823,7 +842,7 @@ mod tests {
         let held: Vec<ObjectRef> = (0..=req)
             .map(|ord| ObjectRef::new(Family::Dpbp, u32::try_from(ord).unwrap()))
             .collect();
-        let mut mc = FakeBackend::new();
+        let mut mc = holding(&[child]);
         for &object in &held {
             mc = mc.with_in_use_pool_object(
                 child,
@@ -881,7 +900,7 @@ mod tests {
         let req = derived_requirement(&compiled.plan, &container, PoolFamily::Dpbp);
 
         let held = ObjectRef::new(Family::Dpbp, 50);
-        let mut mc = FakeBackend::new().with_in_use_pool_object(
+        let mut mc = holding(&[child]).with_in_use_pool_object(
             child,
             ObservedPoolObject {
                 object: held,
@@ -1030,7 +1049,7 @@ mod tests {
         ]);
         let declared = link_declared();
 
-        let mc = FakeBackend::new();
+        let mc = holding(&[child_a, child_b]);
         let b_id = mc
             .create_dpni_in(
                 child_b,
@@ -1136,7 +1155,7 @@ mod tests {
             ConstructName::from("br"),
             dpaa2_api::families::dpni::DpniCfg::defaults(),
         );
-        let mc = FakeBackend::new();
+        let mc = holding(&[child_b]);
         let low = mc.create_dpni(&label, &cfg).expect("root row");
         let high = mc.create_dpni(&label, &cfg).expect("root row");
         let b_row = mc.create_dpni_in(child_b, &cfg, &label).expect("b's row");
@@ -1202,7 +1221,7 @@ mod tests {
         ]);
         let declared = link_declared();
 
-        let mc = FakeBackend::new();
+        let mc = holding(&[child_a, child_b]);
         let container = Container::Child("neta".into());
         let label = ConstructName::from("neta");
         let cplan = plan_child_population(
@@ -1319,7 +1338,7 @@ mod tests {
         // dpseci-typestate design D9 / censusAbsentCreatesTest + censusTwoSignaturesTest: one create per signature, then idempotent.
         let compiled = compiled_crypto(&[4, 8]);
         let child = DprcId::new(2);
-        let mc = FakeBackend::new();
+        let mc = holding(&[child]);
 
         let (cplan, pop) = sec_populate(&mc, child, &compiled);
         assert!(
@@ -1346,7 +1365,7 @@ mod tests {
         let compiled = compiled_crypto(&[8]);
         let child = DprcId::new(2);
         let seeded = ObjectRef::new(Family::Dpseci, 50);
-        let mc = FakeBackend::new().with_dpseci_object(
+        let mc = holding(&[child]).with_dpseci_object(
             child,
             seeded,
             &ConstructName::from("sec"),
@@ -1384,7 +1403,7 @@ mod tests {
         let child = DprcId::new(2);
         let four = ObjectRef::new(Family::Dpseci, 40);
         let eight = ObjectRef::new(Family::Dpseci, 80);
-        let mc = FakeBackend::new()
+        let mc = holding(&[child])
             .with_dpseci_object(
                 child,
                 four,
@@ -1426,12 +1445,8 @@ mod tests {
                 reason: "no /dev/dprc portal this run".to_owned(),
             },
         };
-        let mc = FakeBackend::new().with_dpseci_object(
-            child,
-            seeded,
-            &ConstructName::from("sec"),
-            blind,
-        );
+        let mc =
+            holding(&[child]).with_dpseci_object(child, seeded, &ConstructName::from("sec"), blind);
 
         let (cplan, pop) = sec_populate(&mc, child, &compiled);
         assert!(
@@ -1458,7 +1473,7 @@ mod tests {
     fn dpseci_reordering_crypto_blocks_is_position_independent() {
         // dpseci-typestate design D9 / censusPositionIndependentTest: a crypto-block reorder is zero-delta (multiset).
         let child = DprcId::new(2);
-        let mc = FakeBackend::new();
+        let mc = holding(&[child]);
         sec_populate(&mc, child, &compiled_crypto(&[4, 8]));
         assert_eq!(dpseci_rows(&mc, child).len(), 2);
 
@@ -1490,7 +1505,7 @@ mod tests {
         let compiled = compiled_crypto(&[8]);
         let child = DprcId::new(2);
         let foreign = ObjectRef::new(Family::Dpseci, 77);
-        let mc = FakeBackend::new().with_dpseci_object(
+        let mc = holding(&[child]).with_dpseci_object(
             child,
             foreign,
             &ConstructName::from("vendor"),
