@@ -1,7 +1,8 @@
 # ADR-0003: Board interaction protocol and port safety envelope
 
 - **Status:** Accepted — scoping session 2026-08-22; §8 amended
-  2026-08-22 by `verify-foundation` (change #2); §4 scope amended 2026-10-03
+  2026-08-22 by `verify-foundation` (change #2); §4 scope amended 2026-10-03;
+  §6 amended 2027-01-01 by `object-mutations` (root work bounded)
 - **Date:** 2026-08-22
 - **Supersedes / relates to:** OpenSpec change `restool-baseline` (design
   D4–D5); ADR-0002 (the MBT modes that run under this protocol)
@@ -68,16 +69,28 @@ Each validation scenario is classified as exactly one of
 (inventory: `docs/baseline/traffic-inventory.md`). The harness rejects a
 trace whose declared class does not match the ports it touches.
 
-### 6. Scratch containers, purely additive, unconditional teardown
+### 6. Scratch containers first, root work bounded, unconditional teardown
 
-All MBT work runs inside scratch child DPRCs created for the run: nothing
-outside the scratch container is mutated, and teardown is unconditional —
-it runs whether the suite passed, failed, or aborted. A hook may connect,
+Suite work runs inside scratch child DPRCs created for the run wherever
+the behaviour under test can be shown there. Teardown is unconditional: it
+runs whether the suite passed, failed, or aborted. A hook may connect,
 disconnect, plug, and read while the created objects still stand; it never
-destroys or creates an object in the root container. The teardown alone
-destroys, once per run and with its destroys spaced, because a hook's own
+destroys or creates an object in the root container, because a hook's own
 destroys re-open the bus-rescan window the spacing exists to close
 (ADR-0008 §7).
+
+A suite creates and destroys in the root container only what is true of
+the root alone: the default container of a command, a family only the root
+holds, a driver the kernel binds only there. A create or a destroy in the
+root can take the driver off a bystander (ADR-0008 §4, §6), so root work
+is bound by four rules:
+
+- it names no total-deny object (§4);
+- it runs last in its boot, with its destroys spaced;
+- the residents check before and after judges it: a resident whose driver
+  changed fails the suite, except one the suite itself unbinds or destroys
+  as a stated step, which is recorded and not judged;
+- its boot ends with a reboot before any other mutating suite runs.
 
 ### 7. Recovery guarantee is an assumption until verified
 
