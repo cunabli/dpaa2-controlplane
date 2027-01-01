@@ -177,6 +177,34 @@ fn every_verb_comes_from_the_closed_vocabulary() {
     }
 }
 
+/// Words other tools use for the closed vocabulary's acts.
+const SYNONYMS: [&str; 6] = ["ls", "rm", "delete", "info", "get", "set"];
+
+#[test]
+fn no_family_takes_a_synonym_of_a_verb() {
+    for (family, _) in dpaa2_cli::object_families() {
+        for synonym in SYNONYMS {
+            // The board panics if asked for, so a usage error reads nothing from it.
+            let (code, stdout, stderr) =
+                run_on(&["dpaa2ctl", "object", family.as_str(), synonym], NoBoard);
+            assert_eq!(code, Exit::Usage, "{family} {synonym}");
+            assert_eq!(stdout, "", "{family} {synonym}");
+            assert!(
+                stderr.contains(&format!("unrecognized subcommand '{synonym}'")),
+                "{family} {synonym}: {stderr}"
+            );
+        }
+    }
+    let (code, stdout, stderr) =
+        run_on(&["dpaa2ctl", "object", "dpni", "delete", "dpni.3"], NoBoard);
+    assert_eq!(code, Exit::Usage, "dpni delete");
+    assert_eq!(stdout, "", "dpni delete");
+    assert!(
+        stderr.contains("unrecognized subcommand 'delete'"),
+        "dpni delete: {stderr}"
+    );
+}
+
 #[test]
 fn the_tree_is_the_table() {
     let mut root = dpaa2_cli::command();
