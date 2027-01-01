@@ -627,6 +627,13 @@
         "detail": "the priority level count of {object} is {priorities} and of {peer} is {peer_priorities}; the two ends of a connection must match",
         "explanation": "The board accepts a connection between two communication interfaces\nwith different numbers of priority levels. Each end then reports its\nown number as the other's, so nothing shows how many levels the\nconnection carries.\n\nThe tool reads both ends before it connects them, and refuses when\nthey differ.\n\nNothing is sent to the board, and both interfaces are unchanged.\nCreate both ends with the same --num-priorities."
     },
+    "E0430": {
+        "code": "E0430",
+        "name": "driver-takes-no-new-object",
+        "summary": "The kernel's driver for this family takes no object created after boot.",
+        "detail": "the kernel's driver holds {served} and takes no other {family} until reboot; leave the object unplugged, or use a container the kernel does not serve",
+        "explanation": "The kernel's driver for some families serves only the objects present\nwhen the board boots. Each processor takes one I/O portal at boot, and\nthe first crypto interface registers its algorithms for the whole boot.\n\nAn object of such a family that is plugged later, in a container the\nkernel serves, is probed by that driver and refused. It stays without\na driver until the board reboots.\n\nThe tool reads whether a driver already holds an object of the family,\nand refuses a create or an assign that would plug another one where\nthe kernel serves. Create the object with --plug false, or in a child\ncontainer meant for another consumer. Nothing is sent to the board,\nand the existing object is unchanged."
+    },
     "steps": {
         "pool-grow": "growing the root container's object pools",
         "ports": "setting up the ports",

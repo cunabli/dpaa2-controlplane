@@ -11,7 +11,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::Priorities;
 use dpaa2_api::families::dprc::{ContainerState, Options};
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
@@ -495,4 +495,32 @@ fn a_label_the_board_does_not_apply_is_refused_with_what_it_reads() {
     let (code, stdout, stderr, _) = act(label_not_set, "table", Family::Dpbp, &arguments);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     snapshot!("object__dpbp__config__label_not_set_table", stderr);
+}
+
+/// The shown board, with the kernel's driver holding dpio.5 in the root.
+fn driver_holds_one() -> FakeBackend {
+    board().with_bound_object(
+        ObjectRef::new(Family::Dpio, 5),
+        RawDriver::from("fsl_mc_dpio"),
+    )
+}
+
+// The driver takes no I/O portal after boot, so a plug where it serves is refused.
+#[test]
+fn an_io_portal_plugged_where_a_driver_holds_one_is_refused() {
+    let arguments = ["create", "--label", "pool0"];
+    let (code, stdout, stderr, kept) = act(driver_holds_one, "json", Family::Dpio, &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = json(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0430");
+    assert_eq!(refused["errors"][0]["act"]["action"], "create");
+    assert_eq!(
+        kept.0.observe_objects(None).unwrap(),
+        driver_holds_one().observe_objects(None).unwrap()
+    );
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("object__dpio__create__driver_holds_one_json", stdout);
+    let (code, stdout, stderr, _) = act(driver_holds_one, "table", Family::Dpio, &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("object__dpio__create__driver_holds_one_table", stderr);
 }

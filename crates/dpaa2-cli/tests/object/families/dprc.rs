@@ -6,12 +6,13 @@
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::fake::FakeBackend;
-use dpaa2_api::contract::{KernelControl, McControl};
+use dpaa2_api::contract::{DpseciDetail, DpseciPortalReadout, KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef, ObservedDpni};
 use dpaa2_api::families::dprc::{ContainerState, Options};
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::families::dpseci::OptionMask;
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
@@ -649,4 +650,47 @@ fn on_another_root_a_create_lists_the_new_container_in_that_root() {
             .iter()
             .any(|row| row.object == ObjectRef::new(Family::Dprc, 6))
     );
+}
+
+/// The acting board, with the kernel's driver holding dpseci.0 in the root beside the
+/// unplugged dpseci.1, read with one queue.
+fn driver_holds_one() -> FakeBackend {
+    let detail = DpseciDetail {
+        num_tx_queues: Some(1),
+        num_rx_queues: Some(1),
+        tx_priorities: vec![1],
+        portal: DpseciPortalReadout::Observed {
+            options: OptionMask::empty(),
+            api_major: 5,
+            api_minor: 3,
+        },
+    };
+    acting()
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpseci, 0, "", true))
+        .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpseci, 1, "", false))
+        .with_bound_object(
+            ObjectRef::new(Family::Dpseci, 0),
+            RawDriver::from("dpaa2_caam"),
+        )
+        .with_dpseci_detail(ObjectRef::new(Family::Dpseci, 1), detail)
+}
+
+// The driver takes no crypto interface after boot, so a plug where it serves is refused.
+#[test]
+fn an_assign_plugging_a_crypto_interface_where_a_driver_holds_one_is_refused() {
+    let arguments = ["assign", "dpseci.1", "--plugged", "true"];
+    let (code, stdout, stderr, board) = act(driver_holds_one, "json", &arguments);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = document(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0430");
+    assert_eq!(refused["errors"][0]["act"]["action"], "assign");
+    assert_eq!(
+        board.0.observe_objects(None).unwrap(),
+        driver_holds_one().observe_objects(None).unwrap()
+    );
+    assert_eq!(board.0.audit(), Vec::<String>::new());
+    snapshot!("assign__driver_holds_one_json", stdout);
+    let (code, stdout, stderr, _) = act(driver_holds_one, "table", &arguments);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("assign__driver_holds_one_table", stderr);
 }

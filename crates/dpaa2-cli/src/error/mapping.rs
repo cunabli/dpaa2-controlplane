@@ -244,6 +244,7 @@ error_codes! {
         DriverNotTaken { .. } => E0425,
         DriverOverrideNotTaken { .. } => E0426,
         SingleObjectExists { .. } => E0428,
+        DriverTakesNoNewObject { .. } => E0430,
         PriorityCountsDiffer { .. } => E0429,
     }
     open Refusal as REFUSAL_ROWS {

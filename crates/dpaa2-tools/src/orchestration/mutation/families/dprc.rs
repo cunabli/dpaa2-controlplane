@@ -17,7 +17,8 @@ use dpaa2_api::families::pool_lifecycle::{RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::BindingRegime;
 
 use crate::orchestration::mutation::command::{
-    Created, Destroyed, Labelled, Released, held_for, nothing_asked, placement, released,
+    Created, Destroyed, Labelled, Released, held_for, nothing_asked, placement, plug_admitted,
+    released,
 };
 use crate::orchestration::mutation::{
     Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
@@ -152,11 +153,16 @@ impl Assign for Containers {
     // refuses it itself (object-mutations design D1).
     fn assign<M: McControl + WireRead + WireControl, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         operands: &AssignOperands,
     ) -> Result<Settled, ActError> {
         let object = operands.object;
         let (holder, _) = held_for(ActVerb::Assign, mc, object)?;
+        if operands.plugged == Some(true) {
+            let container = Some(operands.to.unwrap_or(holder));
+            plug_admitted(mc, kernel, object.family(), container, Some(object))
+                .map_err(|cause| ActError::preparing(ActVerb::Assign, object, cause))?;
+        }
         Acting::new(mc).dprc_assign(holder, object, operands.to, operands.plugged)?;
         Accepted::<Placed>::new(ActVerb::Assign, object)
             .check(placement(mc, object, operands.to, operands.plugged))
@@ -357,7 +363,7 @@ mod tests {
     use dpaa2_api::plan::dprc::ObservedContainer;
 
     use super::*;
-    use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on};
+    use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on, seeded};
     use crate::orchestration::mutation::{
         ContainerListing, Listing, Reader, Reading, Verdict, assign, bind, config, create, destroy,
         holding, unassign, unbind,
@@ -618,6 +624,41 @@ mod tests {
         assert_eq!(after, Reading::Held((FakeBackend::DEFAULT_ROOT, true)));
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
         assert_eq!(act_of(&error).container, Some(FakeBackend::DEFAULT_ROOT));
+    }
+
+    // object-mutations task 3.10: the crypto driver claims its names for the boot, so only the
+    // object it holds plugs.
+    #[test]
+    fn a_plug_beside_a_driver_held_crypto_interface_is_refused_but_not_the_held_one() {
+        let served = ObjectRef::new(Family::Dpseci, 0);
+        let object = ObjectRef::new(Family::Dpseci, 1);
+        let unplugged = ObservedPoolObject {
+            object,
+            label: RawLabel::from(""),
+            plugged: false,
+            drawn: false,
+        };
+        let fake = seeded(board(), FakeBackend::DEFAULT_ROOT, served, true)
+            .with_pool_object(FakeBackend::DEFAULT_ROOT, unplugged);
+        let listed = fake.observe_objects(None).expect("listing");
+        let plug = |object| AssignOperands {
+            object,
+            to: None,
+            plugged: Some(true),
+        };
+        let error = failed(
+            Containers::assign(&fake, &fake, &plug(object)),
+            "the driver takes no new crypto interface",
+        );
+        assert_eq!(act_of(&error).verb, ActVerb::Assign);
+        assert_eq!(act_of(&error).object, ActObject::Existing(object));
+        assert!(
+            matches!(error.cause, Error::DriverTakesNoNewObject { served: held } if held == served)
+        );
+        assert_eq!(fake.observe_objects(None).expect("listing"), listed);
+        assert_eq!(fake.audit(), Vec::<String>::new());
+        let root = FakeBackend::DEFAULT_ROOT;
+        assert_eq!(assigned(&fake, &plug(served)), Reading::Held((root, true)));
     }
 
     #[test]

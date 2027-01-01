@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/pools.rs
+expression: stderr
+---
+error[E0430]: driver-takes-no-new-object: the kernel's driver holds dpio.5 and takes no other dpio until reboot; leave the object unplugged, or use a container the kernel does not serve
+  act: create dpio/pool0 in dprc.1

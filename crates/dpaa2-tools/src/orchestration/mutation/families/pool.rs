@@ -40,7 +40,8 @@ mod tests {
 
     use super::*;
     use crate::orchestration::mutation::lifecycle::tests::{
-        CHILD, RUN_ROOT, WireRow, act_of, board, board_on, created, failed, wire_row_tests,
+        CHILD, RUN_ROOT, WireRow, a_plug_the_driver_cannot_take_is_refused, act_of, board,
+        board_on, created, failed, seeded, wire_row_tests,
     };
     use crate::orchestration::mutation::{
         Config, Create, LabelOperands, LeafCreateOperands, Settled,
@@ -256,5 +257,15 @@ mod tests {
         configured(&fake, object, ConstructName::from("pool1")).expect("the config");
         let listed = row(&fake, Some(RUN_ROOT), object).expect("the root lists the object");
         assert_eq!(listed.label.as_str(), "pool1");
+    }
+
+    // object-mutations task 3.10: every per-CPU portal seat is taken at boot.
+    #[test]
+    fn a_portal_plug_beside_a_driver_held_portal_is_refused_and_an_unplugged_create_is_done() {
+        let served = ObjectRef::new(Family::Dpio, 0);
+        let fake = seeded(FakeBackend::new(), FakeBackend::DEFAULT_ROOT, served, true);
+        a_plug_the_driver_cannot_take_is_refused::<IoPortals>(&fake, None, served);
+        IoPortals::create(&fake, &fake, &IoPortals::operands(None, label(), false))
+            .expect("the create");
     }
 }

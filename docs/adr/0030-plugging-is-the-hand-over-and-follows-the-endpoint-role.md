@@ -45,7 +45,12 @@ every new family adds a case.
 
 2. **A leaf is complete at create.** Nothing is done to it before its
    consumer takes it, and it is of no use unplugged, so its create plugs
-   it. The opt-out states the exception: `--plug false`.
+   it. The opt-out states the exception: `--plug false`. One plug is never
+   issued: where the kernel serves the container, and its driver for the
+   family takes no object created after boot and already holds one, the
+   plug could only be probed and refused (ADR-0008), so the verb that
+   would issue it is refused before any act. The two ways forward are the
+   opt-out and a container the kernel does not serve.
 
 3. **An edge is plugged by its connect.** The consumer's probe wants the
    connection in place, so the create leaves the object unplugged and the

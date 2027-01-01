@@ -176,7 +176,15 @@ port reads for any object.
   one endpoint is created unplugged and plugged by its connect; a family
   with interfaces is created unplugged and plugged last. Where the
   backend's create does not label or plug, the verb adds the label and the
-  plug as acts of their own, in that order, each checked (D2).
+  plug as acts of their own, in that order, each checked (D2). A plug the
+  kernel's driver can only refuse is not issued: where the kernel serves
+  the container and its driver for the family takes no object created
+  after boot and already holds one, a create that plugs is refused before
+  any act, and so is the assign that plugs an object where it stands. The
+  families are read from two facts the model states for each, a kernel
+  driver and no bind after boot: the I/O portal, whose seats are taken,
+  and the crypto interface, whose algorithm names are claimed (ADR-0008).
+  A family with such a driver that holds no object is never refused.
 - `destroy <object>`.
 - `connect <endpoint> <endpoint>`: both positional. The verb lives under
   the family of the first endpoint and answers with that object's report

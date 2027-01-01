@@ -17,14 +17,17 @@ lifecycle! {
 
 #[cfg(test)]
 mod tests {
+    use dpaa2_api::contract::fake::FakeBackend;
     use dpaa2_api::core::family::Family;
-    use dpaa2_api::core::model::DprcId;
+    use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpdmai::{NumQueues, Priority};
 
     use super::*;
-    use crate::orchestration::mutation::LeafCreateOperands;
-    use crate::orchestration::mutation::lifecycle::tests::{WireRow, wire_row_tests};
+    use crate::orchestration::mutation::lifecycle::tests::{
+        WireRow, operands, seeded, wire_row_tests,
+    };
+    use crate::orchestration::mutation::{Create, LeafCreateOperands};
 
     impl WireRow for DmaInterfaces {
         const FAMILY: Family = Family::Dpdmai;
@@ -47,4 +50,18 @@ mod tests {
     }
 
     wire_row_tests!(DmaInterfaces);
+
+    // object-mutations task 3.10: the rule reads the driver, and no driver holds this one.
+    #[test]
+    fn a_plug_beside_a_dma_interface_no_driver_holds_is_done() {
+        let unbound = ObjectRef::new(Family::Dpdmai, 0);
+        let fake = seeded(
+            FakeBackend::new(),
+            FakeBackend::DEFAULT_ROOT,
+            unbound,
+            false,
+        );
+        DmaInterfaces::create(&fake, &fake, &operands::<DmaInterfaces>(None, true))
+            .expect("the create");
+    }
 }

@@ -675,6 +675,15 @@ mod tests {
                 Some("the board holds one dprtc and dprtc.0 exists"),
             ),
             (
+                Error::DriverTakesNoNewObject {
+                    served: ObjectRef::new(Family::Dpseci, 1),
+                },
+                Some(
+                    "the kernel's driver holds dpseci.1 and takes no other dpseci until reboot; \
+                     leave the object unplugged, or use a container the kernel does not serve",
+                ),
+            ),
+            (
                 Error::PriorityCountsDiffer {
                     object: ObjectRef::new(Family::Dpci, 0),
                     priorities: 1,

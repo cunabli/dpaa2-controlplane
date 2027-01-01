@@ -285,6 +285,16 @@ pub enum Error {
         /// The peer's priority count.
         peer_priorities: u8,
     },
+
+    /// A plug of an object of a family whose kernel driver serves only the objects present at
+    /// boot, while that driver already holds one.
+    #[error(
+        "the kernel's driver already holds {served} and takes no other object of its family until reboot"
+    )]
+    DriverTakesNoNewObject {
+        /// The object of the family the driver already holds.
+        served: ObjectRef,
+    },
 }
 
 /// The family names, separated by ", ".
@@ -296,7 +306,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 32] = [
+pub const ERROR_VARIANTS: [&str; 33] = [
     "Backend",
     "Parse",
     "Config",
@@ -329,6 +339,7 @@ pub const ERROR_VARIANTS: [&str; 32] = [
     "DriverOverrideNotTaken",
     "SingleObjectExists",
     "PriorityCountsDiffer",
+    "DriverTakesNoNewObject",
 ];
 
 impl Error {
@@ -370,6 +381,7 @@ impl Error {
             Self::DriverOverrideNotTaken { .. } => "DriverOverrideNotTaken",
             Self::SingleObjectExists { .. } => "SingleObjectExists",
             Self::PriorityCountsDiffer { .. } => "PriorityCountsDiffer",
+            Self::DriverTakesNoNewObject { .. } => "DriverTakesNoNewObject",
         }
     }
 }

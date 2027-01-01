@@ -71,6 +71,8 @@ Options:
       --plug <PLUG>
           Whether to plug the new crypto interface
           
+          Refused where the kernel serves the container and its driver already holds a crypto interface.
+          
           [default: true]
           [possible values: true, false]
 

@@ -72,7 +72,7 @@ impl Create for NetworkInterfaces {
     // (ADR-0030). A child's is created over the wire seam, then labelled.
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
         mc: &M,
-        _kernel: &K,
+        kernel: &K,
         operands: &CreateOperands<DpniCfg>,
     ) -> Result<(ObjectRef, Settled), ActError> {
         let placement = child(mc, operands.container);
@@ -82,7 +82,7 @@ impl Create for NetworkInterfaces {
         };
         if placement.is_some() {
             let shape = CreateShape::Dpni(configuration);
-            return create_on_the_wire(mc, placement, &operands.label, shape, false);
+            return create_on_the_wire(mc, kernel, placement, &operands.label, shape, false);
         }
         let created =
             interface_object(Acting::new(mc).create_dpni(&operands.label, &configuration)?);

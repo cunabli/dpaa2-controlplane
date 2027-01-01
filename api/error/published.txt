@@ -92,6 +92,7 @@ E0426 driver-override-not-set
 E0427 connection-cannot-be-broken
 E0428 only-one-per-board
 E0429 priority-counts-differ
+E0430 driver-takes-no-new-object
 E0500 mid-run-overcommit
 E0501 run-rolled-back
 E0502 run-aborted

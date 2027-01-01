@@ -11,7 +11,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{ContainerState, Options};
 use dpaa2_api::families::dpseci::{DpseciCfg, DpseciOpt, OptionMask, RawEscape};
-use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_cli::error::exit::Exit;
@@ -489,4 +489,52 @@ fn a_label_the_board_does_not_apply_is_refused_with_what_it_reads() {
     let (code, stdout, stderr, _) = act(label_not_set, "table", &arguments);
     assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
     snapshot!("config__label_not_set_table", stderr);
+}
+
+/// The shown board, with the kernel's driver holding dpseci.1 in the root.
+fn driver_holds_one() -> FakeBackend {
+    board().with_bound_object(
+        ObjectRef::new(Family::Dpseci, 1),
+        RawDriver::from("dpaa2_caam"),
+    )
+}
+
+// The driver takes no crypto interface after boot, so a plug where it serves is refused.
+#[test]
+fn a_second_crypto_interface_plugged_where_a_driver_holds_one_is_refused() {
+    let words = create_words(&[]);
+    let (code, stdout, stderr, kept) = act(driver_holds_one, "json", &words);
+    assert_eq!((code, stderr.as_str()), (Exit::Refused, ""));
+    let refused = json(&stdout);
+    assert_eq!(refused["errors"][0]["code"], "E0430");
+    assert_eq!(refused["errors"][0]["act"]["action"], "create");
+    assert_eq!(
+        kept.0.observe_objects(None).unwrap(),
+        driver_holds_one().observe_objects(None).unwrap()
+    );
+    assert_eq!(kept.0.audit(), Vec::<String>::new());
+    snapshot!("create__driver_holds_one_json", stdout);
+    let (code, stdout, stderr, _) = act(driver_holds_one, "table", &words);
+    assert_eq!((code, stdout.as_str()), (Exit::Refused, ""));
+    snapshot!("create__driver_holds_one_table", stderr);
+}
+
+#[test]
+fn a_crypto_interface_left_unplugged_is_created_where_a_driver_holds_one() {
+    let words = create_words(&["--plug", "false"]);
+    let (code, stdout, stderr, kept) = act(driver_holds_one, "json", &words);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let id = json(&stdout)["id"].as_str().unwrap().to_owned();
+    let row = listed(&kept, None, &id).expect("the root lists the crypto interface");
+    assert!(!row.plugged);
+}
+
+#[test]
+fn a_crypto_interface_is_created_plugged_in_a_child_no_driver_holds() {
+    let words = create_words(&["--container", "dprc.2"]);
+    let (code, stdout, stderr, kept) = act(driver_holds_one, "json", &words);
+    assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
+    let id = json(&stdout)["id"].as_str().unwrap().to_owned();
+    let row = listed(&kept, Some(DprcId::new(2)), &id).expect("the child lists it");
+    assert!(row.plugged);
 }

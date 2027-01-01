@@ -229,6 +229,38 @@ fn every_family_takes_the_role_its_model_endpoint_ports_give() {
     assert!(findings.is_empty(), "{}", findings.join("\n"));
 }
 
+/// Each family's kernel-driver facts in the library are the model's `hasKernelDriver` and
+/// `hotBindAvailable` (object-mutations task 3.10).
+#[test]
+fn every_family_states_the_kernel_driver_facts_its_model_states() {
+    use dpaa2_api::core::family::ALL_FAMILIES;
+    let root = repo_root();
+    let mut findings = Vec::new();
+    for family in ALL_FAMILIES {
+        let rel = format!("models/families/{family}.qnt");
+        let text = read(&root, &rel);
+        let facts = [
+            ("hasKernelDriver:", family.has_kernel_driver()),
+            ("hotBindAvailable:", family.hot_bind_available()),
+        ];
+        for (field, library) in facts {
+            let values: Vec<bool> = text
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix(field))
+                .filter_map(|value| value.split(',').next()?.trim().parse().ok())
+                .collect();
+            match values[..] {
+                [model] if model == library => {}
+                [model] => findings.push(format!(
+                    "{family}: the library says {library}, the model's {field} says {model}"
+                )),
+                _ => findings.push(format!("{rel}: {} {field} fields, not one", values.len())),
+            }
+        }
+    }
+    assert!(findings.is_empty(), "{}", findings.join("\n"));
+}
+
 /// Every committed bank entry since the archive-stamp floor names its durable
 /// raw record (portal-evidence-hardening design D7; bead dpaa2-controlplane-ova.4).
 #[test]

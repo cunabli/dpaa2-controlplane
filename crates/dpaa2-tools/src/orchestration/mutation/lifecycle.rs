@@ -140,7 +140,8 @@ macro_rules! lifecycle {
             destroy |$mc:ident, $object:ident| $destroy:expr;
     )*) => {$(
         lifecycle!(@create $(#[$attribute])* $family:
-            $crate::orchestration::mutation::CreateOperands<$configuration> => |mc, operands| {
+            $crate::orchestration::mutation::CreateOperands<$configuration> =>
+            |mc, _kernel, operands| {
                 let $acting = ::dpaa2_api::contract::Acting::new(mc);
                 let $container =
                     $crate::orchestration::mutation::command::child(mc, operands.container);
@@ -177,10 +178,11 @@ macro_rules! lifecycle {
     // The create through the wire seam and the label-only config.
     (@wire_create $(#[$attribute:meta])* $family:ident: $operands:ty =>
         |$given:ident| ($configuration:ident, $shape:expr, $plug:expr)) => {
-        lifecycle!(@create $(#[$attribute])* $family: $operands => |mc, $given| {
+        lifecycle!(@create $(#[$attribute])* $family: $operands => |mc, kernel, $given| {
             let $configuration = &$given.configuration;
             $crate::orchestration::mutation::command::create_on_the_wire(
                 mc,
+                kernel,
                 $given.container,
                 &$given.label,
                 $shape,
@@ -193,7 +195,7 @@ macro_rules! lifecycle {
         $crate::orchestration::mutation::command::object_unbind!($family);
     };
     (@create $(#[$attribute:meta])* $family:ident: $operands:ty =>
-        |$mc:ident, $given:ident| $create:expr) => {
+        |$mc:ident, $kernel:ident, $given:ident| $create:expr) => {
         $(#[$attribute])*
         pub struct $family;
 
@@ -211,7 +213,7 @@ macro_rules! lifecycle {
                 K: ::dpaa2_api::contract::KernelControl,
             >(
                 $mc: &M,
-                _kernel: &K,
+                $kernel: &K,
                 $given: &Self::Operands,
             ) -> Result<
                 (::dpaa2_api::core::model::ObjectRef, $crate::orchestration::mutation::Settled),
@@ -265,7 +267,7 @@ pub(crate) mod tests {
     use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dprc;
-    use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+    use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
 
     use crate::orchestration::mutation::{
         Config, ContainerListing, Create, Destroy, DestroyOperands, LabelOperands, Listing,
@@ -398,6 +400,50 @@ pub(crate) mod tests {
         let (holder, listed) = row(&fake, object);
         assert_eq!(holder, Some(CHILD));
         assert_eq!(listed.plugged, leaf::<F>());
+    }
+
+    /// `fake` with `object` listed plugged in `container`, held by a kernel driver when `bound`.
+    pub(crate) fn seeded(
+        fake: FakeBackend,
+        container: DprcId,
+        object: ObjectRef,
+        bound: bool,
+    ) -> FakeBackend {
+        let row = ObservedPoolObject {
+            object,
+            label: RawLabel::from(""),
+            plugged: true,
+            drawn: false,
+        };
+        let fake = fake.with_pool_object(container, row);
+        if bound {
+            return fake.with_bound_object(object, RawDriver::from("held"));
+        }
+        fake
+    }
+
+    /// A plugging create of `F` in `container` is refused before any act while the kernel's
+    /// driver holds `served` (object-mutations task 3.10).
+    pub(crate) fn a_plug_the_driver_cannot_take_is_refused<F: WireRow>(
+        fake: &FakeBackend,
+        container: Option<DprcId>,
+        served: ObjectRef,
+    ) {
+        let listed = fake.observe_objects(container).expect("listing");
+        let error = failed(F::create(fake, fake, &operands::<F>(container, true)));
+        assert_eq!(act_of(&error).verb, ActVerb::Create);
+        assert_eq!(
+            act_of(&error).object,
+            ActObject::New {
+                family: F::FAMILY,
+                label: label::<F>(),
+            }
+        );
+        assert!(
+            matches!(error.cause, Error::DriverTakesNoNewObject { served: held } if held == served)
+        );
+        assert_eq!(fake.observe_objects(container).expect("listing"), listed);
+        assert_eq!(fake.audit(), Vec::<String>::new());
     }
 
     /// A refused wire create names the create of the new object and lists nothing.

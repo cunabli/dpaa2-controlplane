@@ -25,6 +25,8 @@ Options:
       --plugged <PLUGGED>
           Whether the object ends up plugged; unchanged if omitted
           
+          An I/O portal or a crypto interface is not plugged where the kernel serves the container and its driver already holds one.
+          
           [possible values: true, false]
 
       --root <ROOT>

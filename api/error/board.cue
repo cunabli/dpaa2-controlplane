@@ -516,3 +516,24 @@ E0429: {
 		Create both ends with the same --num-priorities.
 		"""
 }
+
+E0430: {
+	name:    "driver-takes-no-new-object"
+	summary: "The kernel's driver for this family takes no object created after boot."
+	detail:  "the kernel's driver holds {served} and takes no other {family} until reboot; leave the object unplugged, or use a container the kernel does not serve"
+	explanation: """
+		The kernel's driver for some families serves only the objects present
+		when the board boots. Each processor takes one I/O portal at boot, and
+		the first crypto interface registers its algorithms for the whole boot.
+
+		An object of such a family that is plugged later, in a container the
+		kernel serves, is probed by that driver and refused. It stays without
+		a driver until the board reboots.
+
+		The tool reads whether a driver already holds an object of the family,
+		and refuses a create or an assign that would plug another one where
+		the kernel serves. Create the object with --plug false, or in a child
+		container meant for another consumer. Nothing is sent to the board,
+		and the existing object is unchanged.
+		"""
+}

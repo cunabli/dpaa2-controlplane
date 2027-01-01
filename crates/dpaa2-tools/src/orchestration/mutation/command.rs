@@ -13,6 +13,7 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dprc::{FSL_MC_DPRC_DRIVER, VFIO_FSL_MC_DRIVER};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 
 use super::check::{Accepted, Finding, Settled, Shown};
@@ -128,21 +129,29 @@ pub fn holding<M: McControl + ?Sized>(
     mc: &M,
     object: ObjectRef,
 ) -> Result<Option<(Option<DprcId>, ObservedPoolObject)>, Error> {
-    holding_one(mc, |row| row.object == object)
+    holding_one(mc, |row| Ok(row.object == object))
 }
 
 /// The container that holds the first row `wanted` takes, `None` for the root, and that row:
-/// the root's listing first, then each child's.
+/// the root's listing first, then each child's. A failed read in `wanted` ends the walk with
+/// its error.
 fn holding_one<M: McControl + ?Sized>(
     mc: &M,
-    wanted: impl Fn(&ObservedPoolObject) -> bool,
+    wanted: impl Fn(&ObservedPoolObject) -> Result<bool, Error>,
 ) -> Result<Option<(Option<DprcId>, ObservedPoolObject)>, Error> {
-    let find = |rows: Vec<ObservedPoolObject>| rows.into_iter().find(|row| wanted(row));
-    if let Some(row) = find(mc.observe_objects(None)?) {
+    let find = |rows: Vec<ObservedPoolObject>| -> Result<Option<ObservedPoolObject>, Error> {
+        for row in rows {
+            if wanted(&row)? {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
+    };
+    if let Some(row) = find(mc.observe_objects(None)?)? {
         return Ok(Some((None, row)));
     }
     for child in mc.observe_containers()?.into_keys() {
-        if let Some(row) = find(mc.observe_objects(Some(child))?) {
+        if let Some(row) = find(mc.observe_objects(Some(child))?)? {
             return Ok(Some((Some(child), row)));
         }
     }
@@ -153,6 +162,44 @@ fn holding_one<M: McControl + ?Sized>(
 pub(super) fn child<M: McControl + ?Sized>(mc: &M, container: Option<DprcId>) -> Option<DprcId> {
     let root = mc.root();
     container.filter(|container| *container != root)
+}
+
+/// Whether a plug of an object of `family` in `container`, the root when `None`, can be taken:
+/// refused when the family's kernel driver serves only the objects present at boot, the
+/// kernel serves the container, and a kernel driver already holds an object of the family, in
+/// any container, other than `plugged`, the object plugged when it exists already
+/// (object-mutations task 3.10).
+///
+/// # Errors
+/// [`Error::DriverTakesNoNewObject`] naming the held object, or the failed read's own error.
+pub(super) fn plug_admitted<M: McControl + ?Sized, K: KernelControl + ?Sized>(
+    mc: &M,
+    kernel: &K,
+    family: Family,
+    container: Option<DprcId>,
+    plugged: Option<ObjectRef>,
+) -> Result<(), Error> {
+    if !family.has_kernel_driver() || family.hot_bind_available() {
+        return Ok(());
+    }
+    // The kernel serves the run's root, the one container it gives a device file (ADR-0006).
+    if let Some(container) = child(mc, container) {
+        let driver = kernel.bound_driver(container)?;
+        if driver.as_ref().map(RawDriver::as_str) != Some(FSL_MC_DPRC_DRIVER) {
+            return Ok(());
+        }
+    }
+    let held = holding_one(mc, |row| {
+        if row.object.family() != family || Some(row.object) == plugged {
+            return Ok(false);
+        }
+        let driver = kernel.driver_of(&row.object)?;
+        Ok(driver.is_some_and(|driver| driver.as_str() != VFIO_FSL_MC_DRIVER))
+    })?;
+    match held {
+        Some((_, row)) => Err(Error::DriverTakesNoNewObject { served: row.object }),
+        None => Ok(()),
+    }
 }
 
 /// The container that holds `object`, the root included, and the board's row of it, read for
@@ -303,9 +350,11 @@ pub(super) fn plug<M: McControl + ?Sized>(
 /// The act that failed, beside its cause: the create of the new object, the config of its label
 /// or the assign of its plug. The acts before it are not undone. A family that lives in the root
 /// container only is refused a child container, and a family the board holds one of is refused
-/// while that one exists, before any act.
-pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
+/// while that one exists, before any act. So is a plug the family's kernel driver can only
+/// refuse, as [`plug_admitted`] reads it.
+pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized, K: KernelControl + ?Sized>(
     mc: &M,
+    kernel: &K,
     container: Option<DprcId>,
     label: &ConstructName,
     shape: CreateShape,
@@ -321,10 +370,14 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized>(
     }
     if family.singleton() {
         let refused = |cause| ActError::creating(family, label, placement, cause);
-        let listed = holding_one(mc, |row| row.object.family() == family).map_err(refused)?;
+        let listed = holding_one(mc, |row| Ok(row.object.family() == family)).map_err(refused)?;
         if let Some((_, row)) = listed {
             return Err(refused(Error::SingleObjectExists { object: row.object }));
         }
+    }
+    if asked {
+        plug_admitted(mc, kernel, family, container, None)
+            .map_err(|cause| ActError::creating(family, label, placement, cause))?;
     }
     let step = Primitive::Create {
         family,

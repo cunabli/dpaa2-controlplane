@@ -11,7 +11,10 @@ when its family has no endpoint, unless `--plug false` is given, and
 unplugged when its family has an endpoint or interfaces. The plug SHALL be
 an act of its own, issued after the create and the label and checked on
 the board. A create of a family the board holds one object of SHALL be
-refused before any act while that object exists. `object dpdbg show` SHALL
+refused before any act while that object exists. A create that plugs
+SHALL be refused before any act when the kernel's driver for the family
+takes no object created after boot, the kernel serves the container, and
+that driver already holds an object of the family. `object dpdbg show` SHALL
 report a debug object's container, label and plugged state as its
 container lists them.
 
@@ -48,6 +51,17 @@ container lists them.
   `dprtc.0` exists
 - **THEN** the tool refuses with an error that names `dprtc.0`, exits 3,
   and sends nothing to the board
+
+#### Scenario: A crypto interface the kernel would refuse is not plugged
+- **WHEN** the operator runs `object dpseci create --num-queues 1 --label
+  sec1` in the root while the kernel's driver holds `dpseci.0`
+- **THEN** the tool refuses with an error that names `dpseci.0`, exits 3,
+  and sends nothing to the board
+
+#### Scenario: The same create unplugged, or in a child, is carried out
+- **WHEN** the operator repeats that create with `--plug false`, or with
+  `--container` naming a child container the kernel does not serve
+- **THEN** the object is created and the report shows it
 
 #### Scenario: A family with an endpoint is created unplugged
 - **WHEN** the operator runs `object dpci create --num-priorities 2
@@ -151,7 +165,11 @@ value `--plugged` gives, or both, as one act of the library; at least one
 of the two options SHALL be given. `dpaa2ctl object dprc unassign <object>
 --from <dprc>` SHALL return the object to the parent. A container SHALL
 always be named by its option; neither verb SHALL take a second positional
-identity.
+identity. An assign that plugs SHALL be refused before any act under the
+rule that refuses a create that plugs: the kernel's driver for the family
+takes no object created after boot, the kernel serves the container the
+object ends in, and that driver already holds another object of the
+family.
 
 #### Scenario: The destination is named
 - **WHEN** the operator runs `object dprc assign dpni.3 --to dprc.2`
@@ -165,6 +183,13 @@ identity.
 - **WHEN** the operator runs `object dprc assign dpni.3 --plugged true`
 - **THEN** the report of `dpni.3` shows it plugged, in the container that
   held it
+
+#### Scenario: A plug the kernel would refuse is not issued
+- **WHEN** the operator runs `object dprc assign dpseci.1 --plugged true`
+  for a `dpseci.1` held unplugged by the root while the kernel's driver
+  holds `dpseci.0`
+- **THEN** the tool refuses with an error that names `dpseci.0`, exits 3,
+  and sends nothing to the board
 
 #### Scenario: An assign that names nothing to do is a usage error
 - **WHEN** the operator runs `object dprc assign dpni.3` with neither

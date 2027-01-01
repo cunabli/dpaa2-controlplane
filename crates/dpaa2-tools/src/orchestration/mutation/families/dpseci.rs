@@ -40,16 +40,18 @@ mod tests {
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::families::dprc::{FSL_MC_DPRC_DRIVER, VFIO_FSL_MC_DRIVER};
     use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
-    use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+    use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 
     use super::*;
     use crate::orchestration::mutation::lifecycle::tests::{
-        CHILD, WireRow, act_of, board, created, failed, label, operands, wire_row_tests,
+        CHILD, RUN_ROOT, WireRow, a_plug_the_driver_cannot_take_is_refused, act_of, board,
+        board_on, created, failed, label, operands, seeded, wire_row_tests,
     };
     use crate::orchestration::mutation::{
-        Config, Destroy, DestroyOperands, LabelOperands, LeafCreateOperands, Listing, Reading,
-        Verdict, destroy, holding,
+        Config, Create, Destroy, DestroyOperands, LabelOperands, LeafCreateOperands, Listing,
+        Reading, Verdict, destroy, holding,
     };
 
     impl WireRow for CryptoInterfaces {
@@ -221,5 +223,65 @@ mod tests {
             Error::LabelNotTaken { asked, read, .. }
                 if asked.as_str() == "sec1" && read.as_str() == label::<CryptoInterfaces>().as_str()
         ));
+    }
+
+    // object-mutations task 3.10: the crypto driver claims its names for the boot.
+    const SERVED: ObjectRef = ObjectRef::new(Family::Dpseci, 0);
+
+    /// A board with one child whose root lists `SERVED`, held by a driver when `bound`.
+    fn served(bound: bool) -> FakeBackend {
+        seeded(board(), FakeBackend::DEFAULT_ROOT, SERVED, bound)
+    }
+
+    #[test]
+    fn a_plug_in_the_root_beside_a_driver_held_crypto_interface_is_refused() {
+        a_plug_the_driver_cannot_take_is_refused::<CryptoInterfaces>(&served(true), None, SERVED);
+    }
+
+    #[test]
+    fn a_create_not_asked_to_plug_beside_a_driver_held_crypto_interface_is_done() {
+        let fake = served(true);
+        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, false))
+            .expect("the create");
+    }
+
+    #[test]
+    fn a_plug_in_a_child_no_driver_holds_is_done() {
+        let fake = served(true);
+        created::<CryptoInterfaces>(&fake, &operands::<CryptoInterfaces>(Some(CHILD), true));
+    }
+
+    #[test]
+    fn a_plug_in_a_child_the_kernel_serves_is_refused() {
+        let fake = served(true).with_bound_dprc(CHILD, RawDriver::from(FSL_MC_DPRC_DRIVER));
+        a_plug_the_driver_cannot_take_is_refused::<CryptoInterfaces>(&fake, Some(CHILD), SERVED);
+    }
+
+    #[test]
+    fn a_plug_beside_a_crypto_interface_no_driver_holds_is_done() {
+        let fake = served(false);
+        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, true))
+            .expect("the create");
+    }
+
+    #[test]
+    fn a_plug_on_another_root_beside_a_driver_held_crypto_interface_is_refused() {
+        let (fake, _) = board_on(RUN_ROOT);
+        let fake = seeded(fake, RUN_ROOT, SERVED, true);
+        a_plug_the_driver_cannot_take_is_refused::<CryptoInterfaces>(&fake, None, SERVED);
+    }
+
+    #[test]
+    fn a_plug_in_the_root_beside_a_driver_held_crypto_interface_in_a_served_child_is_refused() {
+        let fake = seeded(board(), CHILD, SERVED, true)
+            .with_bound_dprc(CHILD, RawDriver::from(FSL_MC_DPRC_DRIVER));
+        a_plug_the_driver_cannot_take_is_refused::<CryptoInterfaces>(&fake, None, SERVED);
+    }
+
+    #[test]
+    fn a_plug_beside_a_crypto_interface_handed_to_vfio_is_done() {
+        let fake = served(false).with_bound_object(SERVED, RawDriver::from(VFIO_FSL_MC_DRIVER));
+        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, true))
+            .expect("the create");
     }
 }

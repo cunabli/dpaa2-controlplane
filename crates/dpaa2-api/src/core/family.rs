@@ -143,6 +143,34 @@ impl Family {
     pub const fn singleton(self) -> bool {
         matches!(self, Self::Dprtc | Self::Dpdbg)
     }
+
+    /// Whether a kernel driver serves the family's objects: the twin of `hasKernelDriver` in
+    /// `models/families/*.qnt` (`models/core/types.qnt` `FamilyParams`).
+    #[must_use]
+    pub const fn has_kernel_driver(self) -> bool {
+        matches!(
+            self,
+            Self::Dprc
+                | Self::Dpni
+                | Self::Dpmac
+                | Self::Dpsw
+                | Self::Dpdmux
+                | Self::Dprtc
+                | Self::Dpio
+                | Self::Dpseci
+                | Self::Dpdmai
+        )
+    }
+
+    /// Whether the family's kernel driver takes an object plugged after boot: the twin of
+    /// `hotBindAvailable` in `models/families/*.qnt` (`models/core/types.qnt` `FamilyParams`).
+    #[must_use]
+    pub const fn hot_bind_available(self) -> bool {
+        matches!(
+            self,
+            Self::Dprc | Self::Dpni | Self::Dpmac | Self::Dpsw | Self::Dpdmux | Self::Dprtc
+        )
+    }
 }
 
 /// What a family's objects are to a connection, read from its endpoint surface
@@ -238,5 +266,14 @@ mod tests {
     fn only_the_clock_and_the_debug_object_are_single() {
         let single: Vec<Family> = ALL_FAMILIES.into_iter().filter(|f| f.singleton()).collect();
         assert_eq!(single, [Family::Dprtc, Family::Dpdbg]);
+    }
+
+    #[test]
+    fn only_the_portal_the_crypto_and_the_dma_drivers_take_no_new_object() {
+        let boot_only: Vec<Family> = ALL_FAMILIES
+            .into_iter()
+            .filter(|f| f.has_kernel_driver() && !f.hot_bind_available())
+            .collect();
+        assert_eq!(boot_only, [Family::Dpio, Family::Dpseci, Family::Dpdmai]);
     }
 }

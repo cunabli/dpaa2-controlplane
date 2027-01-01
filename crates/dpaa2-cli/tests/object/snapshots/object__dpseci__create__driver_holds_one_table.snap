@@ -1,0 +1,6 @@
+---
+source: crates/dpaa2-cli/tests/object/families/dpseci.rs
+expression: stderr
+---
+error[E0430]: driver-takes-no-new-object: the kernel's driver holds dpseci.1 and takes no other dpseci until reboot; leave the object unplugged, or use a container the kernel does not serve
+  act: create dpseci/sec0 in dprc.1

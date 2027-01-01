@@ -35,6 +35,7 @@
 - [x] 3.9.2 The object verbs and the reads of the frontend act in the run's root; `--container` naming the root is the root; each verb class runs once on a fake whose root is not `dprc.1`
 - [x] 3.9.3 `intent apply` follows the run's root throughout: the engine, the connect planning, the recording and the adapter take it, with journals on `dprc.1` unchanged
 - [x] 3.9.4 The root constants leave the public library and the detector enforces; ADR-0006 states the rule and the unknown this board cannot show; the help of `--root` is read again
+- [x] 3.10 A plug the kernel's driver can only refuse is refused before any act: where the kernel serves a container and already serves an object of a family whose driver takes none created after boot (`dpseci`, `dpio`), a create that plugs and the assign that plugs an object where it stands are refused with their own error code, and the sentence names the two ways forward, an unplugged object or a container the kernel does not serve; the rule is two family facts that twin the model's, read by one check that each verb that plugs calls; the convergence engine is not touched
 
 ## 4. Close-out
 

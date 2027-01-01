@@ -421,7 +421,8 @@
                 "short": "The container to hold it, written dprc.N; the root if omitted"
             },
             "plug": {
-                "short": "Whether to plug the new I/O portal"
+                "short": "Whether to plug the new I/O portal",
+                "long": "Refused where the kernel serves the container and its driver already holds an I/O portal."
             },
             "num-priorities": {
                 "short": "The number of priority levels, 1 to 8",
@@ -484,7 +485,8 @@
                 "short": "The container to hold it, written dprc.N; the root if omitted"
             },
             "plug": {
-                "short": "Whether to plug the new crypto interface"
+                "short": "Whether to plug the new crypto interface",
+                "long": "Refused where the kernel serves the container and its driver already holds a crypto interface."
             },
             "num-queues": {
                 "short": "The number of queues, 1 to 16, the same for sending and receiving",
@@ -1114,7 +1116,8 @@
                 "short": "The container to move it to, written dprc.N; not moved if omitted"
             },
             "plugged": {
-                "short": "Whether the object ends up plugged; unchanged if omitted"
+                "short": "Whether the object ends up plugged; unchanged if omitted",
+                "long": "An I/O portal or a crypto interface is not plugged where the kernel serves the container and its driver already holds one."
             }
         }
     },

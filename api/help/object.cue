@@ -101,6 +101,7 @@ _priorities: {
 }
 
 "object dpio create": options: {
+	plug: long: "Refused where the kernel serves the container and its driver already holds an I/O portal."
 	"num-priorities": _priorities & {
 		long: "The board does not report it back, so the answer shows it as unknown."
 	}
@@ -120,6 +121,7 @@ _priorities: {
 "object dpseci create": {
 	invalid: count: "--num-queues says {queues} and --tx-priorities lists {given}; give one priority per queue"
 	options: {
+		plug: long: "Refused where the kernel serves the container and its driver already holds a crypto interface."
 		"num-queues": {
 			short: "The number of queues, 1 to 16, the same for sending and receiving"
 			invalid: range: "{value} is outside 1 to {high}"
@@ -164,9 +166,12 @@ _priorities: {
 		the answer is its own report as the board holds it afterwards.
 		"""
 	options: {
-		object: short:  "The object to assign, written family.N"
-		to: short:      "The container to move it to, written dprc.N; not moved if omitted"
-		plugged: short: "Whether the object ends up plugged; unchanged if omitted"
+		object: short: "The object to assign, written family.N"
+		to: short:     "The container to move it to, written dprc.N; not moved if omitted"
+		plugged: {
+			short: "Whether the object ends up plugged; unchanged if omitted"
+			long:  "An I/O portal or a crypto interface is not plugged where the kernel serves the container and its driver already holds one."
+		}
 	}
 }
 "object dprc unassign": {
