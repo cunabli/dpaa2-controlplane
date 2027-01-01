@@ -1,0 +1,14 @@
+timestamp: 2027-01-01T19:31:16Z
+invocation: scripts/archive-board-evidence.sh object-mutations-s2 V-CLI-S2-1-rev1 V-OBJECT-1-rev1 stage-admission-vrollback1-rev13 V-ROLLBACK-1-rev13 stage-admission-vrollback1-rev14 V-ROLLBACK-1-rev14 stage-admission-vdpsw5-rev9 V-DPSW-5-rev9
+dirs:
+  V-CLI-S2-1-rev1 13 files
+  V-OBJECT-1-rev1 388 files
+  stage-admission-vrollback1-rev13 11 files
+  V-ROLLBACK-1-rev13 28 files
+  stage-admission-vrollback1-rev14 11 files
+  V-ROLLBACK-1-rev14 28 files
+  stage-admission-vdpsw5-rev9 5 files
+  V-DPSW-5-rev9 36 files
+tarball: /home/caguado/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz
+size: 265316 bytes
+sha256: d3a993d14e618cfa64e86041a26b0b8aec6709691719908c20b05e50b85034f2

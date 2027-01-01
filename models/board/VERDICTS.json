@@ -1033,6 +1033,17 @@
       "hook": null,
       "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
       "refusals": []
+    },
+    "V-DPSW-5-rev9": {
+      "pass": false,
+      "date": "2027-01-01",
+      "kind": "batch",
+      "revision": 9,
+      "steps": "6/6",
+      "source_hash": "fnv1a64:1313c0a51702706e",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz",
+      "refusals": []
     }
   },
   "V-FIT-1": {
@@ -1577,6 +1588,19 @@
       "refusals": []
     }
   },
+  "V-OBJECT-1": {
+    "V-OBJECT-1-rev1": {
+      "pass": true,
+      "date": "2027-01-01",
+      "kind": "batch",
+      "revision": 1,
+      "steps": "200/200",
+      "source_hash": "fnv1a64:a84de5eeb076b0fe",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz",
+      "refusals": []
+    }
+  },
   "V-POOL-1": {
     "V-POOL-1-rev1": {
       "pass": true,
@@ -1781,6 +1805,28 @@
       "source_hash": "fnv1a64:68720f69a49ab5f7",
       "hook": null,
       "archive": "~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz",
+      "refusals": []
+    },
+    "V-ROLLBACK-1-rev13": {
+      "pass": true,
+      "date": "2027-01-01",
+      "kind": "batch",
+      "revision": 13,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:0ff29be4637e37d1",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz",
+      "refusals": []
+    },
+    "V-ROLLBACK-1-rev14": {
+      "pass": true,
+      "date": "2027-01-01",
+      "kind": "batch",
+      "revision": 14,
+      "steps": "8/8",
+      "source_hash": "fnv1a64:e55def049080a66f",
+      "hook": null,
+      "archive": "~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz",
       "refusals": []
     }
   },

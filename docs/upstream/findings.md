@@ -481,7 +481,20 @@ cites the suite and the design record that carry the numbers.
     of the dpni name to `/sys/bus/fsl-mc/drivers_probe` never returned;
     the board needed a forced power cycle. Evidence:
     `~/dpaa2-board-evidence/nested-cli-s1-2026-12-19.tar.gz`
-    (`V-DPSW-5-rev8/dmesg-prevboot.txt`). — candidate
+    (`V-DPSW-5-rev8/dmesg-prevboot.txt`). Recurrence (2027-01-01, suite
+    V-DPSW-5 rev 9): this time the Oops came before any dpsw was
+    created, 11 s into the run, while a runtime-created dpni (dpni.1)
+    was probed in a child dprc (dprc.2) that `fsl_mc_dprc` had just
+    bound: the `fsl_dpaa2_eth` probe logged `qbman: CDAN cQID 48
+    failed: code = 0xff` and then `qbman: wqchan config failed, no
+    response` twice, and 0.05 s later the `deferred_probe_work_func`
+    worker faulted at `__device_links_no_driver+0x68` (the same pc as
+    rev 8's Oops) on the poisoned address `dead00000000012a`. No
+    timer warning and no ping-pong pair preceded it, and no later
+    device probe ran; a later `restool dprc sync` never returned and
+    the board needed a forced power cycle. Evidence:
+    `~/dpaa2-board-evidence/object-mutations-s2-2027-01-01.tar.gz`
+    (`V-DPSW-5-rev9/dmesg-hang.txt`). — candidate
 
 ## From the cross-dprc-links sitting (task 7.3, 2026-10-05)
 
