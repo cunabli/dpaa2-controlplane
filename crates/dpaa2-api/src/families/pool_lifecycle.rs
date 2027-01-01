@@ -1298,7 +1298,7 @@ mod tests {
     /// V-ROLLBACK-1 rev4b shape, bead dpaa2-controlplane-b4c): population meets or exceeds the
     /// live free count while the intent needs more and free units remain — the draw is planned
     /// (up to the free count), never silently dropped. The old conflation (population < n) read
-    /// grow off and planned create 0, vanishing the draw from dry-run/admission.
+    /// grow off and planned create 0, vanishing the draw from plan/admission.
     #[test]
     fn an_aged_board_still_plans_the_draw() {
         // population 59, free 5 (drawn 54), managed 59; intent needs 65 ⇒ deficit 6.

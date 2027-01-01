@@ -31,7 +31,7 @@ pub enum Method {
 }
 
 impl Method {
-    /// The restool spelling, for dry-run text.
+    /// The restool spelling, for plan text.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {

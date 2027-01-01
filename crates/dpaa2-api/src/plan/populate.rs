@@ -1,5 +1,5 @@
 //! Child-container population plan value types — the pure, renderable read one child dprc's
-//! convergence and its `dry-run`/`status` surfaces share (pool-objects design D11; ADR-0018
+//! convergence and its `intent plan`/`intent status` surfaces share (pool-objects design D11; ADR-0018
 //! filing pattern).
 //!
 //! [`ChildPlan`] folds each planned [`PlannedChildDpni`], the trio census/disposition, and the
@@ -118,7 +118,7 @@ impl ChildDpseci {
 /// The read-only population plan for one child dprc (pool-objects design D11): pure and
 /// renderable, computed from the compiled plan and the child's read-back census. Every
 /// count comes from the plan and every observation from a read — no mutation. The
-/// `dispatch_child_population` half actuates it; the dry-run and status surfaces render it.
+/// `dispatch_child_population` half actuates it; the plan and status surfaces render it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChildPlan {
     /// The child's re-observation handle.

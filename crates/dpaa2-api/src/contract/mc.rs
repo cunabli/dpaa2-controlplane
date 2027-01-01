@@ -467,7 +467,7 @@ pub trait McControl {
     /// assert a destroyed id is gone without a bus rescan.
     ///
     /// Per-candidate re-observation replaces the full root rescan (1+2N spawns ×4 per
-    /// ensure) with a read scoped to that container only (dpni-typestate design D5; DPRC-I6
+    /// apply) with a read scoped to that container only (dpni-typestate design D5; DPRC-I6
     /// re-observation law). The OI-3 dpmcp-budget measurement (bead am0.2, board evidence
     /// V-DPRC-13-rev1) found NO leak — the dpmcp census held flat at 203 across all five
     /// censuses — so this seam is recorded as a spawn-count/latency fix, not a leak fix.

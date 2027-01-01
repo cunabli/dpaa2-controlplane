@@ -2214,7 +2214,7 @@ impl<R: Runner> McControl for RestoolMc<R> {
     /// dpaa2-controlplane-dbf.19; `docs/upstream/phylink-dpni-churn-crash.md`). The sever
     /// reaches the kernel's bus view through the next mutation's sync (a connect, unplug,
     /// or destroy always follows a disconnect in an engine pass), or at latest the next
-    /// level-triggered ensure; the engine's own read-back is MC-direct via restool, never
+    /// level-triggered apply; the engine's own read-back is MC-direct via restool, never
     /// the kernel bus.
     fn dprc_disconnect(&self, ancestor: DprcId, dpni: DpniId) -> Result<(), Error> {
         // Renders the passed ancestor, not self.container (ancestor-explicit).

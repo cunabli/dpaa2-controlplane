@@ -102,7 +102,7 @@ pub trait KernelControl {
     /// failure. The override is therefore mandatory, not optional: it bypasses the plugged check
     /// (the path `vfio-fsl-mc` already uses on never-plugged child dprcs). Both writes race the
     /// asynchronous post-`restool dprc sync` bus scan, so an unscanned device (`ENOENT`/`ENODEV`) is
-    /// deferral — the next ensure pass re-kicks — not failure (V-DPSW-5 rev 7, bead
+    /// deferral — the next apply pass re-kicks — not failure (V-DPSW-5 rev 7, bead
     /// dpaa2-controlplane-dbf.19, finding 54; ADR-0013 §283-293).
     ///
     /// # Errors

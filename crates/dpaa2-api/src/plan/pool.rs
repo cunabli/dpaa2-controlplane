@@ -1,5 +1,5 @@
 //! Root-scope pool drift value types — the read the pool convergence phase and the
-//! `dry-run`/`status` surfaces share (pool-objects task 3.4; filed under `plan/` per ADR-0018).
+//! `intent plan`/`intent status` surfaces share (pool-objects task 3.4; filed under `plan/` per ADR-0018).
 //!
 //! Pure plan data: [`PoolDrift`] folds each trio family's [`PoolFamilyDrift`] plus the dpio
 //! seat counts, and [`PoolPass`] names which half of the grow-first/shrink-last walk a
@@ -18,7 +18,7 @@ use crate::plan::Class;
 /// AFTER consumer teardown — it dispatches only destroys and prunes, and surfaces a genuine
 /// below-draw refusal (a consumer the teardown could not release). Grow-first so a consumer
 /// has capacity to draw; shrink-last so the teardown walk (consumers before pools) is the
-/// executed order and an empty-intent ensure reaches prune instead of dying at a probe refusal.
+/// executed order and an empty-intent apply reaches prune instead of dying at a probe refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PoolPass {
     /// Grow capacity: creates and dpio seat grows only; below-draw deferred.
@@ -29,7 +29,7 @@ pub enum PoolPass {
 
 /// One root pool family's drift — its observed census, derived requirement, and the
 /// count-level disposition [`drift_disposition`](crate::families::pool_lifecycle::drift_disposition)
-/// would take (pool-objects task 3.4). The read seam `dry-run`/`status` render, carried as data
+/// would take (pool-objects task 3.4). The read seam `intent plan`/`intent status` render, carried as data
 /// (the frontend owns its text; restool-baseline design D11).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolFamilyDrift {
@@ -47,8 +47,8 @@ impl PoolFamilyDrift {
     /// The grow-only residue disposition this root family reports (ADR-0020, design D10
     /// amendment): the observed count is the labeled-plugged one, and above the requirement it
     /// renders reboot-required, else converged — root capacity cannot be reclaimed at runtime, so
-    /// a surplus is reported and the reboot named, never a live destroy. The `dry-run`/`status`/
-    /// `ensure` surfaces render it (the trio twin of the dpio [`SeatDisposition`] residue).
+    /// a surplus is reported and the reboot named, never a live destroy. The `intent plan`/`intent status`/
+    /// and `intent apply` surfaces render it (the trio twin of the dpio [`SeatDisposition`] residue).
     ///
     /// Observed is the labeled-plugged count, not `managed` (ADR-0020 decision 2): at an empty
     /// intent the grown objects still wear a consumer label but declare no consumer, so `managed`
@@ -62,7 +62,7 @@ impl PoolFamilyDrift {
 }
 
 /// The root-scope pool drift across the trio plus the dpio seats — the read the pool
-/// convergence phase and the `dry-run`/`status` surfaces share (pool-objects task 3.4).
+/// convergence phase and the `intent plan`/`intent status` surfaces share (pool-objects task 3.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolDrift {
     /// Per-trio-family drift, in traversal order (dpmcp→dpbp→dpcon; pool-objects design D8).

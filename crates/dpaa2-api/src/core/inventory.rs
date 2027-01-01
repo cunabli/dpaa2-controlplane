@@ -5,7 +5,7 @@
 //! offers — each dpmac with the attributes `dpmac info` reports and an
 //! [`Availability`] from the ADR-0003 safety matrix, the DPL-owned objects a plan
 //! must never claim (ADR-0001 §4), and one three-valued [`Ceiling`] per derived
-//! family (ADR-0011). `ensure` reads it from the board; tests and the model read it
+//! family (ADR-0011). `intent apply` reads it from the board; tests and the model read it
 //! from change #2's reference snapshot. It carries no `serde` (design D10; restool-baseline).
 
 use std::collections::{BTreeMap, BTreeSet};

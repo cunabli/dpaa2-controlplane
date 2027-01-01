@@ -565,8 +565,8 @@ impl From<&WirePlan> for LinkDryRunAction {
 }
 
 /// Plans one dpni↔dpni edge from its two resolved-or-pending ends and BOTH ends' observed
-/// connections (cross-dprc-links design D2/D7; DPRC-I5). Pure and sans-io: the dry-run surface
-/// (cross-dprc-links task 5.5) reuses it so `ensure` executes exactly what dry-run renders. A pending end plans
+/// connections (cross-dprc-links design D2/D7; DPRC-I5). Pure and sans-io: the plan surface
+/// (cross-dprc-links task 5.5) reuses it so `intent apply` executes exactly what the plan renders. A pending end plans
 /// [`WirePlan::Nothing`] (level-triggered — a later pass resolves it); an end already wired to the
 /// planned peer plans nothing (idempotence); an end wired to a DIFFERENT peer — on EITHER side — is
 /// [`WirePlan::HeldByOtherPeer`] (refused, never a silent rewire). A foreign-held `b` with a free

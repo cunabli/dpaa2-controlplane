@@ -819,7 +819,7 @@ impl PruneBucket {
 }
 
 /// One field of the ownership fingerprint (reconciler spec): the typed vocabulary a
-/// dry-run render names as matched or unmatched, so the operator sees WHY a container
+/// plan render names as matched or unmatched, so the operator sees WHY a container
 /// landed in its bucket rather than a bare verdict.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum FingerprintField {
@@ -833,7 +833,7 @@ pub enum FingerprintField {
 }
 
 /// A container's prune classification: its [`PruneBucket`] plus the matched and unmatched
-/// fingerprint fields the dry-run render surfaces (reconciler spec: every candidate
+/// fingerprint fields the plan render surfaces (reconciler spec: every candidate
 /// "rendered with its matched and unmatched fingerprint fields").
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PruneClassification {

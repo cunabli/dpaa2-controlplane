@@ -8,7 +8,7 @@ use crate::families::dpni::DpniCfg;
 ///
 /// The three classes are ordered low to high, so the derived [`Ord`] lets a plan's
 /// headline be the maximum over its parts ([`Plan::headline`](crate::plan::Plan::headline), the matcher's
-/// [`crate::plan::matcher::MatchPlan::headline`]). Dry-run reports the headline; converge gates on an explicit
+/// [`crate::plan::matcher::MatchPlan::headline`]). The plan reports the headline; converge gates on an explicit
 /// allow of that class, and [`Class::Disruptive`] is never implied — the default allow
 /// is [`Class::Hitless`] only. Both the port-edge reconciler ([`Transition::class`])
 /// and the identity matcher share this one classing so a mixed plan has a single

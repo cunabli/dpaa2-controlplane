@@ -528,7 +528,7 @@ impl CompiledPlan {
     /// D10; restool-baseline): every planned object except the dpni end of a dpni↔dpmac port-edge
     /// (the port reconciler actuates it) and the two dpni ends of a dpni↔dpni link — the
     /// child-population and the root-reconcile link pass actuate them (cross-dprc-links design D2).
-    /// These families carry no port-facet `Transition`; the ensure engine passes actuate them,
+    /// These families carry no port-facet `Transition`; the convergence engine passes actuate them,
     /// reported here so an operator sees every derived object the plan carries, and they never
     /// drift or error. A port-and-link plan carries nothing but those dpnis, so its summary is empty.
     #[must_use]
@@ -555,8 +555,8 @@ impl CompiledPlan {
 
     /// The compiled transmit-queue count of the dpni terminating the port anchored
     /// at `dpmac`, or `None` when the plan has no such port-edge. This is the one
-    /// sizing authority `reconcile` carries into `Transition::Create` so `ensure`
-    /// executes exactly what dry-run rendered (synthesis L2/B3).
+    /// sizing authority `reconcile` carries into `Transition::Create` so `intent apply`
+    /// executes exactly what the plan rendered (synthesis L2/B3).
     #[must_use]
     pub fn port_dpni_num_queues(&self, dpmac: DpmacId) -> Option<u32> {
         let key = self.edges.iter().find_map(|e| {

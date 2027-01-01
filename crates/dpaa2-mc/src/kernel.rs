@@ -169,7 +169,7 @@ impl KernelControl for SysfsKernel {
     /// required, not optional — the rev-3 "matching driver, so no override" belief is refuted.
     /// Both writes race the asynchronous bus scan that follows `restool dprc sync`, so a freshly
     /// created child reads `ENOENT` (device node absent) or `ENODEV` before it registers; either is
-    /// deferral — return without binding, the next ensure pass re-observes and re-kicks — not
+    /// deferral — return without binding, the next apply pass re-observes and re-kicks — not
     /// failure. The registered name carries the underscore in sysfs (`dprc::FSL_MC_DPRC_DRIVER`;
     /// V-DPRTC-3 lore).
     fn dprc_kernel_bind(&self, dprc: DprcId) -> Result<(), Error> {
@@ -285,7 +285,7 @@ fn set_vfio_override(
 }
 
 /// Maps a `fsl_mc_dprc` bind write's outcome: `ENODEV` (os error 19) is the lost race against the
-/// post-`sync` bus scan — deferral, the next ensure pass re-kicks — so it reads as success; every
+/// post-`sync` bus scan — deferral, the next apply pass re-kicks — so it reads as success; every
 /// other error propagates (V-DPSW-5 rev 4, bead dpaa2-controlplane-dbf.19).
 fn tolerate_unscanned_dprc(result: std::io::Result<()>) -> Result<(), Error> {
     match result {

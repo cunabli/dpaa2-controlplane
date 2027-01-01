@@ -590,7 +590,7 @@ pub fn prune_root_dpnis<M: McControl, K: KernelControl>(
 ///
 /// The disconnect read-first follows the [`McControl::dprc_get_connection`] contract law: a child
 /// dpni left UNCONNECTED (its edge severed earlier by the interposition pass) makes the MC refuse
-/// `DPRC_DISCONNECT` with `NO_RESOURCE` (0x8) — a fatal errno that aborted the whole ensure run
+/// `DPRC_DISCONNECT` with `NO_RESOURCE` (0x8) — a fatal errno that aborted the whole apply run
 /// before the dpsw [`prune_family`] pass and leaked the dpsw (bead dbf.19; board sitting V-DPSW-5 rev 1). So
 /// the connection is read first and the disconnect issues only for an edge that still stands.
 ///
@@ -744,7 +744,7 @@ fn switch_edges(plan: &CompiledPlan, dpsw: &ObjectKey) -> Vec<(u32, AttachPoint)
 }
 
 /// A planner row that cannot be judged yet: it waits on a construct an earlier pass creates
-/// (bead dpaa2-controlplane-eim). A dry-run renders it; a converge pass turns it into
+/// (bead dpaa2-controlplane-eim). A plan renders it; a converge pass turns it into
 /// [`Pending::interlock`], since creation precedes these passes within one run (bead
 /// dpaa2-controlplane-6pd), so a pending row there is a creator bug, never a wait.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1123,7 +1123,7 @@ pub enum DemuxVerdict {
     },
     /// Present but unobservable — judges nothing this run, never read as absent.
     Unobservable,
-    /// Its container or a consumer dpni is not resolvable yet; a dry-run previews the wait and
+    /// Its container or a consumer dpni is not resolvable yet; a plan previews the wait and
     /// a converge pass refuses it loud (bead dpaa2-controlplane-eim).
     Pending(Pending),
 }
@@ -1175,7 +1175,7 @@ fn fabric_dpnis(plan: &CompiledPlan) -> Vec<&PlannedObject> {
 }
 
 /// Plans every planned demux read-only — the one verdict authority [`converge_demuxes`] judges
-/// and a dry-run reuses. Each demux sits in its steering tenant's container; presence is the
+/// and a plan reuses. Each demux sits in its steering tenant's container; presence is the
 /// pool row bearing its construct label, the face is [`observed_face_of`](dpaa2_api::plan::dpdmux::observed_face_of),
 /// and [`plan_shared_uplink`] carries the whole verdict — this shell restates no recipe order.
 ///
@@ -2358,7 +2358,7 @@ fn link_observe_scope(root: DprcId, id: DprcId) -> Option<DprcId> {
 /// A per-pass dpni pool-row cache for the link pass (link-hardening task 5.1, S27): each
 /// container's `observe_pool(scope, Dpni)` rows are read ONCE per pass, so the N link edges resolve
 /// (and the root ends plug) against one read per container instead of one per edge — the same
-/// per-ensure rescan prune the [`McControl::observe_container`] doc records. A create invalidates
+/// per-apply rescan prune the [`McControl::observe_container`] doc records. A create invalidates
 /// the mutated container's entry, so a later edge re-reads it; the cache lives in the shell, never
 /// as interior mutability behind the trait (the per-MC-command seam #10 drops into, cross-dprc-links design D6).
 struct LinkPoolCache<'m, M: McControl> {
@@ -2811,7 +2811,7 @@ pub fn converge_links<M: McControl>(
     Ok(LinkOutcome::Converged)
 }
 
-/// The read-only plan for one dpni↔dpni link edge, the dry-run twin of a [`converge_links`]
+/// The read-only plan for one dpni↔dpni link edge, the `intent plan` twin of a [`converge_links`]
 /// dispatch step (cross-dprc-links task 5.5): the two plan ends, the issuing ancestor, the
 /// link-edge provenance key, and the action the same resolution + [`plan_wire`] authority judges.
 #[derive(Clone, Debug)]
@@ -4723,7 +4723,7 @@ mod tests {
             intent
         }
 
-        /// Runs every ensure pass in `main.rs` order, asserting each converges or prunes nothing.
+        /// Runs every apply pass in pipeline order, asserting each converges or prunes nothing.
         pub(super) fn all_ensure_passes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
             let cfg = disruptive();
             let (admission, _drift, _switches) = plan_admission(&c.plan, mc).unwrap();
@@ -5558,7 +5558,7 @@ mod tests {
             }
         }
 
-        /// Runs the ensure phases in `main.rs` order up to the demux pass, asserting each converges.
+        /// Runs the apply phases in pipeline order up to the demux pass, asserting each converges.
         fn r1_phases_to_demuxes(intent: &Intent, c: &Compiled, mc: &FakeBackend) {
             let (admission, _drift, _switches) = plan_admission(&c.plan, mc).unwrap();
             assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
@@ -5909,7 +5909,7 @@ mod tests {
     /// The standing conformance matrix (bead dpaa2-controlplane-v8n): every derivable intent
     /// shape, `derive.rs` dpni origins (port, link side, attach, wire owner, wire member,
     /// downlink) crossed with tenant placements (root kernel, root restricted-to-kernel, own
-    /// child, holder's child), compiles and runs every `main.rs` ensure pass in order on an
+    /// child, holder's child), compiles and runs every apply pass in pipeline order on an
     /// unseeded fake staged with pool headroom only, converges refusal-free with each planned
     /// dpni on the board, and re-runs as a fixpoint (house rule 6). A refusal shape refuses
     /// typed, identically on both runs, with no verb dispatched. The perturbed-board runners
@@ -6337,7 +6337,7 @@ mod tests {
             }
         }
 
-        /// The board `main.rs` would compile against, with the kernel completed the same way.
+        /// The board the pipeline would compile against, with the kernel completed the same way.
         fn compiled(mut intent: Intent) -> (Intent, Compiled) {
             crate::complete_kernel(&mut intent, 16);
             let c = compile(&intent, &ref_inventory(16)).expect("the shape compiles");
@@ -6530,7 +6530,7 @@ mod tests {
             );
         }
 
-        /// The first refusal the ensure passes return, in `main.rs` order.
+        /// The first refusal the apply passes return, in pipeline order.
         fn first_refusal(intent: &Intent, c: &Compiled, mc: &FakeBackend) -> String {
             let cfg = ConvergeConfig {
                 allow: Class::Disruptive,

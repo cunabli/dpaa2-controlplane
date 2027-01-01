@@ -240,7 +240,7 @@ pub struct MatchPlan {
 impl MatchPlan {
     /// The plan's headline disruption class (ADR-0015 decision 12; `observed.qnt`
     /// `planClass`): the maximum over its parts, the class converge gates on and
-    /// dry-run reports. Every create and every remove is [`Class::Disruptive`]; each
+    /// plan reports. Every create and every remove is [`Class::Disruptive`]; each
     /// matched pair contributes its [`pair_class`], which needs the board object as it
     /// stood before the converge (`pre_board`) to read the prior label. Shares
     /// [`Class`] with [`crate::plan::Plan::headline`] so `--allow` gates the merged headline.
