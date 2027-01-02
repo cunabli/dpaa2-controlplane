@@ -14,6 +14,7 @@ use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabe
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::orchestration::mutation::families::dpci::{CommunicationInterfaces, PairEnd};
 use dpaa2_tools::orchestration::mutation::{Connect, Create, CreateOperands, EdgeConnectOperands};
+use dpaa2_tools::orchestration::run::Run;
 
 use crate::common::board::Kept;
 use crate::common::run_on;
@@ -83,7 +84,18 @@ fn act(
     family: Family,
     arguments: &[&str],
 ) -> (Exit, String, String, Kept) {
-    let board = Kept::new(fresh());
+    act_on(fresh, FakeBackend::DEFAULT_ROOT, format, family, arguments)
+}
+
+/// [`act`] on a board opened at `root`.
+fn act_on(
+    fresh: fn() -> FakeBackend,
+    root: DprcId,
+    format: &str,
+    family: Family,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::on(fresh(), root);
     let mut command = vec!["dpaa2ctl", "--format", format, "object", family.as_str()];
     command.extend_from_slice(arguments);
     let (code, stdout, stderr) = run_on(&command, board.clone());
@@ -543,7 +555,11 @@ fn ends(priorities: u8, peer_priorities: u8) -> FakeBackend {
             label: ConstructName::from(label),
             configuration: Priorities::new(count).unwrap(),
         };
-        CommunicationInterfaces::create(&board, &board, &operands).unwrap();
+        CommunicationInterfaces::create(
+            &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        )
+        .unwrap();
     }
     board
 }
@@ -563,7 +579,11 @@ fn wired() -> FakeBackend {
     let board = pair();
     let operands = EdgeConnectOperands::new(PairEnd::new(0), PairEnd::new(1), true)
         .expect("a pair the family takes");
-    CommunicationInterfaces::connect(&board, &board, &operands).unwrap();
+    CommunicationInterfaces::connect(
+        &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
+        &operands,
+    )
+    .unwrap();
     board
 }
 
@@ -704,7 +724,7 @@ fn another_root() -> FakeBackend {
 
 #[test]
 fn on_another_root_a_create_then_a_connect_act_in_that_root() {
-    let kept = Kept::new(another_root());
+    let kept = Kept::on(another_root(), DprcId::new(5));
     let run = |words: &[&str]| {
         let mut command = vec!["dpaa2ctl", "--root", "dprc.5", "--format", "json"];
         command.extend_from_slice(&["object", "dpci"]);
@@ -727,7 +747,8 @@ fn on_another_root_a_create_then_a_connect_act_in_that_root() {
 #[test]
 fn on_another_root_a_debug_object_create_lands_in_that_root() {
     let words = ["--root", "dprc.5", "create", "--label", "debug0"];
-    let (code, stdout, stderr, kept) = act(another_root, "json", Family::Dpdbg, &words);
+    let (code, stdout, stderr, kept) =
+        act_on(another_root, DprcId::new(5), "json", Family::Dpdbg, &words);
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     let created = json(&stdout);
     assert_eq!(created["container"], "dprc.5");

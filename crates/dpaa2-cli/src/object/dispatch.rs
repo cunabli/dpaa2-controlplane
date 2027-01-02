@@ -16,6 +16,7 @@ pub(crate) mod list {
 
     use dpaa2_api::contract::{KernelControl, McControl};
     use dpaa2_api::core::error::Error;
+    use dpaa2_tools::orchestration::run::Run;
     use dpaa2_trace::CaptureSource;
 
     use super::super::verbs::List;
@@ -48,10 +49,9 @@ pub(crate) mod list {
     impl<F: List> BoardVisitor for Reading<'_, F> {
         fn visit<M: McControl + CaptureSource, K: KernelControl>(
             self,
-            mc: M,
-            _kernel: K,
+            run: Run<M, K>,
         ) -> Result<ExitCode, Error> {
-            *self.answer = Some(F::list(&mc, self.arguments));
+            *self.answer = Some(F::list(run.mc(), self.arguments));
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -64,6 +64,7 @@ pub(crate) mod show {
 
     use dpaa2_api::contract::{KernelControl, McControl, WireRead};
     use dpaa2_api::core::error::Error;
+    use dpaa2_tools::orchestration::run::Run;
     use dpaa2_trace::CaptureSource;
 
     use super::super::verbs::Show;
@@ -100,16 +101,9 @@ pub(crate) mod show {
     impl<F: Show> BoardVisitor for Reading<'_, F> {
         fn visit<M: McControl + WireRead + CaptureSource, K: KernelControl>(
             self,
-            mc: M,
-            kernel: K,
+            run: Run<M, K>,
         ) -> Result<ExitCode, Error> {
-            *self.answer = Some(F::show(
-                &mc,
-                &kernel,
-                self.arguments,
-                self.root,
-                self.config,
-            ));
+            *self.answer = Some(F::show(&run, self.arguments, self.root, self.config));
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -179,10 +173,9 @@ macro_rules! mutating_verbs {
                 fn act<R: Reader, M: McControl + WireRead + WireControl, K: KernelControl>(
                     self,
                     reader: R,
-                    mc: &M,
-                    kernel: &K,
+                    run: &dpaa2_tools::orchestration::run::Run<M, K>,
                 ) -> Result<Verdict<R::Value, R::Error>, R::Error> {
-                    mutation::$verb::<F::Library, _, _, _>(reader, mc, kernel, self.0)
+                    mutation::$verb::<F::Library, _, _, _>(reader, run, self.0)
                 }
             }
         }

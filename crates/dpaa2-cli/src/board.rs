@@ -11,6 +11,7 @@ use dpaa2_mc::{
     Backend, DispatchMc, LEDGER_PROJECTION, PortalMc, RestoolMc, SysfsKernel, probe_root_device,
 };
 use dpaa2_tools::link::{SystemUdev, Udev};
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::{CaptureSource, SharedExporter};
 
 use crate::cli::BackendChoice;
@@ -42,16 +43,15 @@ impl From<SeatFailure> for Failure {
 }
 
 /// A command that runs once the backends are seated. The seated types differ per provider,
-/// so the provider calls back with them rather than returning them.
+/// so the provider calls back with the run opened on them rather than returning it.
 pub trait BoardVisitor {
-    /// Runs on the seated backends.
+    /// Runs on the run opened on the seated backends.
     ///
     /// # Errors
     /// Propagates a backend read or dispatch error.
     fn visit<M: McControl + WireRead + WireControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error>;
 }
 
@@ -65,8 +65,8 @@ pub trait BoardProvider {
     /// unless it names it (nested-cli task 4.2).
     fn udev(&self) -> Self::Udev;
 
-    /// Seats the backends and hands them to `visitor`; an `exporter` given is attached where
-    /// the backends record their exchanges.
+    /// Seats the backends, opens the run on them and `root`, and hands it to `visitor`; an
+    /// `exporter` given is attached where the backends record their exchanges.
     ///
     /// # Errors
     /// Says the board could not be seated, or propagates the visitor's error.
@@ -207,7 +207,9 @@ impl BoardProvider for SystemBoard {
         let forced = backend == BackendChoice::Restool;
         let portal_needed = !forced && LEDGER_PROJECTION.iter().any(|(_, b)| *b == Backend::Portal);
         if !portal_needed {
-            return visitor.visit(restool, kernel).map_err(SeatFailure::Command);
+            return visitor
+                .visit(Run::new(restool, kernel, root))
+                .map_err(SeatFailure::Command);
         }
         let mut portal = PortalMc::open(root).map_err(|error| unseated(&device, error))?;
         // Only the portal carries frames; restool alone leaves the exporter empty.
@@ -215,7 +217,11 @@ impl BoardProvider for SystemBoard {
             portal = portal.with_exporter(exporter);
         }
         visitor
-            .visit(DispatchMc::new(restool, portal, root, false), kernel)
+            .visit(Run::new(
+                DispatchMc::new(restool, portal, root, false),
+                kernel,
+                root,
+            ))
             .map_err(SeatFailure::Command)
     }
 }

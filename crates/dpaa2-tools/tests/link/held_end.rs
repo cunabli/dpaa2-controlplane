@@ -11,6 +11,7 @@ use dpaa2_api::intent::{Dataplane, Intent, Isolation, Link, Tenant, TenantRef, k
 use dpaa2_api::plan::Class;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, ConvergeConfig};
+use dpaa2_tools::orchestration::run::Run;
 
 const LINK: &str = "l0";
 
@@ -78,7 +79,12 @@ fn converge_links_refuses_a_foreign_held_b_end() {
         ObjectRef::new(dpaa2_api::core::family::Family::Dpni, foreign.into_inner()),
     )
     .unwrap();
-    let outcome = engine::converge_links(&compiled.plan, &mc, disruptive()).unwrap();
+    let outcome = engine::converge_links(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+        disruptive(),
+    )
+    .unwrap();
     assert!(
         matches!(outcome, engine::LinkOutcome::RewireRefused { .. }),
         "a foreign-held b end refuses: {outcome:?}"

@@ -231,7 +231,7 @@ struct FakeState {
     /// The hardware offer [`McControl::read_inventory`] returns; injected by tests
     /// (design D2; ADR-0002). Defaults empty — the board offers nothing until seeded.
     inventory: Inventory,
-    /// The container this board was opened at, answered by [`McControl::root`].
+    /// The container this board was opened at.
     root: DprcId,
     /// Next child-DPRC id handed out by [`McControl::dprc_create`]; children start past
     /// the root.
@@ -1089,10 +1089,6 @@ fn merge_pool_residents(
 }
 
 impl McControl for FakeBackend {
-    fn root(&self) -> DprcId {
-        self.state.borrow().root
-    }
-
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let mut st = self.state.borrow_mut();
         if let Some(error) = st.refuse_observe {
@@ -3144,7 +3140,6 @@ mod tests {
     fn a_board_on_another_root_lists_and_creates_by_it() {
         let root = DprcId::new(5);
         let backend = FakeBackend::new().with_root(root);
-        assert_eq!(backend.root(), root);
         let object = backend
             .dpbp_create(None, &ConstructName::from("p"))
             .expect("dpbp");
@@ -3160,7 +3155,7 @@ mod tests {
             .expect("dpni");
         let listed = ObjectRef::new(Family::Dpni, dpni.into_inner());
         assert!(row(&backend, root, listed).is_some());
-        let child = child_of(&backend);
+        let child = child_of(&backend, root);
         assert_ne!(child, root);
         assert!(backend.observe_container(child).expect("read").is_some());
     }
@@ -3199,7 +3194,7 @@ mod tests {
             Err(Error::Backend(_))
         ));
         // A plug names the container that holds the object.
-        let child = child_of(&backend);
+        let child = child_of(&backend, root);
         assert!(matches!(
             backend.dprc_assign(child, object, None, Some(true)),
             Err(Error::Backend(_))
@@ -3211,20 +3206,22 @@ mod tests {
     #[test]
     fn the_default_board_is_opened_at_dprc_1() {
         let backend = FakeBackend::new();
-        assert_eq!(backend.root(), FakeBackend::DEFAULT_ROOT);
         assert_eq!(FakeBackend::DEFAULT_ROOT, DprcId::new(1));
         let object = backend
             .dpbp_create(None, &ConstructName::from("p"))
             .expect("dpbp");
         assert!(row(&backend, DprcId::new(1), object).is_some());
-        assert_eq!(child_of(&backend), DprcId::new(2));
+        assert_eq!(
+            child_of(&backend, FakeBackend::DEFAULT_ROOT),
+            DprcId::new(2)
+        );
     }
 
-    /// A child container of `backend`'s root.
-    fn child_of(backend: &FakeBackend) -> DprcId {
+    /// A child container of `backend`'s root, `root`.
+    fn child_of(backend: &FakeBackend, root: DprcId) -> DprcId {
         backend
             .dprc_create(
-                backend.root(),
+                root,
                 crate::families::dprc::Options::DEFAULT,
                 &ConstructName::from("a"),
             )

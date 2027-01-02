@@ -15,6 +15,7 @@ use dpaa2_tools::orchestration::mutation::families::dpseci::{
     CryptoInterfaces, Priority, QueueCount,
 };
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -69,13 +70,12 @@ impl Show for Objects {
     type Report = CryptoInterface;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<CryptoInterface, Failure> {
-        CryptoInterface::read(mc, arguments.object, root)
+        CryptoInterface::read(run, arguments.object, root)
     }
 }
 
@@ -84,13 +84,12 @@ impl ReadBack for Objects {
     type Report = CryptoInterface;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<CryptoInterface>, Failure> {
-        CryptoInterface::read(mc, object, root).map(Some)
+        CryptoInterface::read(run, object, root).map(Some)
     }
 }
 
@@ -177,13 +176,18 @@ impl Create for Objects {
 lifecycle_verbs!(CryptoInterfaces);
 
 impl CryptoInterface {
-    /// The crypto interface `id`, read from `mc` under the root container `root`.
+    /// The crypto interface `id`, read on the run `run` under the root container `root`.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses an object no container holds.
-    pub(crate) fn read<M: McControl>(mc: &M, id: Identity, root: &str) -> Result<Self, Failure> {
+    pub(crate) fn read<M: McControl, K>(
+        run: &Run<M, K>,
+        id: Identity,
+        root: &str,
+    ) -> Result<Self, Failure> {
+        let mc = run.mc();
         let (holder, row) = verbs::held(mc, id, root)?;
-        let detail = mc.observe_dpseci(holder.unwrap_or_else(|| mc.root()), id.object)?;
+        let detail = mc.observe_dpseci(holder.unwrap_or(run.root()), id.object)?;
         let (options, api_version) = match detail.portal {
             DpseciPortalReadout::Observed {
                 options,

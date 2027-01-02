@@ -5,7 +5,7 @@
 //! A demux has its uplink, interface 0, which takes a dpmac only, and `num_ifs` downlinks, which
 //! take a dpni only; a downlink has no disconnect (ADR-0009).
 
-use dpaa2_api::contract::{ActVerb, Acting, McControl};
+use dpaa2_api::contract::{ActVerb, Acting};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpdmux::{DpdmuxCfg, InterfaceOverflow, KERNEL_CFG, Method};
@@ -18,11 +18,11 @@ use crate::orchestration::mutation::lifecycle::lifecycle;
 lifecycle! {
     /// The demux family, `dpdmux`.
     Demuxes: DpdmuxCfg =>
-        create |acting, container, operands|
-            acting.create_dpdmux_in(container, &operands.configuration, &operands.label),
-        destroy |mc, object| {
-            let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpdmux(child(mc, Some(holder)), object)
+        create |run, container, operands|
+            run.create_dpdmux_in(container, &operands.configuration, &operands.label),
+        destroy |run, object| {
+            let (holder, _) = held_for(ActVerb::Destroy, run, *object)?;
+            Acting::new(run.mc()).destroy_dpdmux(child(run, Some(holder)), object)
         };
 }
 
@@ -38,8 +38,8 @@ interfaces! {
             }),
         ),
         admit |index, peer| demux_edge(index, peer).map_err(Error::DemuxIllegalEdge),
-        connect |acting, interface, peer|
-            acting.connect_demux_port(acting.root(), interface.object(), interface.index, peer);
+        connect |acting, ancestor, interface, peer|
+            acting.connect_demux_port(ancestor, interface.object(), interface.index, peer);
 }
 
 ranged! {
@@ -123,12 +123,14 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::RawDriver;
 
     use super::*;
+
     use crate::orchestration::mutation::command::{interface_object, peer_object};
     use crate::orchestration::mutation::{
         Config, Connect, ConnectOperands, ContainerListing, Create, CreateOperands, Destroy,
         DestroyOperands, Disconnect, DisconnectOperands, Interface, LabelOperands, Listing, Peer,
         Reading, Settled, Unbind, UnbindOperands, Verdict, create, destroy, holding,
     };
+    use crate::orchestration::run::Run;
 
     fn failed(result: Result<Settled, ActError>, expected: &str) -> ActError {
         match result {
@@ -159,7 +161,11 @@ mod tests {
             configuration: values.configuration().expect("a valid block"),
         };
         let listing = ContainerListing::new(fake, Demuxes::container(&operands), Family::Dpdmux);
-        let verdict = create::<Demuxes, _, _, _>(listing, fake, fake, &operands);
+        let verdict = create::<Demuxes, _, _, _>(
+            listing,
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        );
         let Ok(Verdict::Done {
             after: Reading::Held(listed),
         }) = verdict
@@ -249,8 +255,7 @@ mod tests {
         let object = created(&fake, &given(1));
         let verdict = destroy::<Demuxes, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { object },
         );
         assert!(matches!(
@@ -268,7 +273,10 @@ mod tests {
         let object = created(&fake, &given(1));
         let fake = fake.with_bound_object(object, driver());
         let error = failed(
-            Demuxes::destroy(&fake, &fake, &DestroyOperands { object }),
+            Demuxes::destroy(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &DestroyOperands { object },
+            ),
             "bound",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Destroy);
@@ -279,7 +287,10 @@ mod tests {
 
     fn labelled(fake: &FakeBackend, object: ObjectRef) -> Result<Settled, ActError> {
         let label = ConstructName::from("mux1");
-        Demuxes::config(fake, fake, &LabelOperands { object, label })
+        Demuxes::config(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &LabelOperands { object, label },
+        )
     }
 
     #[test]
@@ -326,7 +337,7 @@ mod tests {
         plug: bool,
     ) -> Result<Settled, ActError> {
         let operands = ConnectOperands::new(interface, peer, plug).expect("a legal pair");
-        Demuxes::connect(fake, fake, &operands)
+        Demuxes::connect(&Run::new(fake, fake, FakeBackend::DEFAULT_ROOT), &operands)
     }
 
     const PORT: DpmacId = DpmacId::new(7);
@@ -423,7 +434,10 @@ mod tests {
         fake: &FakeBackend,
         interface: Interface<Demuxes>,
     ) -> Result<Settled, ActError> {
-        Demuxes::disconnect(fake, fake, &DisconnectOperands { interface })
+        Demuxes::disconnect(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &DisconnectOperands { interface },
+        )
     }
 
     #[test]
@@ -469,7 +483,10 @@ mod tests {
     }
 
     fn unbound(fake: &FakeBackend, object: ObjectRef) -> Result<Settled, ActError> {
-        Demuxes::unbind(fake, fake, &UnbindOperands { object })
+        Demuxes::unbind(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &UnbindOperands { object },
+        )
     }
 
     #[test]

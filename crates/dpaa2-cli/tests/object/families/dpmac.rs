@@ -21,6 +21,7 @@ use dpaa2_api::plan::{Class, Transition};
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::StatusReport;
 use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::run::Run;
 
 use crate::common::board::Kept;
 use crate::common::{BoardOf, NoBoard, intent_file, run_on};
@@ -70,7 +71,12 @@ fn converged() -> FakeBackend {
         allow: Class::Disruptive,
     };
     assert_eq!(
-        engine::ensure(&desired(), &backend, &backend, config).unwrap(),
+        engine::ensure(
+            &desired(),
+            &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+            config
+        )
+        .unwrap(),
         Outcome::Converged
     );
     backend
@@ -150,12 +156,11 @@ fn driverless() -> FakeBackend {
 
 /// A root holding dpmac.9 on the uplink of dpdmux.0, whose evb interface reads carrier up.
 fn demux_fed() -> FakeBackend {
-    demux_fed_on(FakeBackend::new())
+    demux_fed_on(FakeBackend::new(), FakeBackend::DEFAULT_ROOT)
 }
 
-/// `board`'s root holding dpmac.9 on the uplink of dpdmux.0, as [`demux_fed`] has it.
-fn demux_fed_on(board: FakeBackend) -> FakeBackend {
-    let root = board.root();
+/// `board`'s root `root` holding dpmac.9 on the uplink of dpdmux.0, as [`demux_fed`] has it.
+fn demux_fed_on(board: FakeBackend, root: DprcId) -> FakeBackend {
     let mux = ObjectRef::new(Family::Dpdmux, 0);
     let uplink = DpdmuxIfDetail {
         face: DpswIfFace::Connected(ObjectRef::new(Family::Dpmac, 9)),
@@ -497,7 +502,7 @@ fn on_another_root_show_reads_the_demux_uplink_from_that_root() {
         "dpaa2ctl", "--root", "dprc.5", "--format", "json", "--config", NO_FILE, "object", "dpmac",
         "show", "dpmac.9",
     ];
-    let board = || demux_fed_on(FakeBackend::new().with_root(DprcId::new(5)));
+    let board = || demux_fed_on(FakeBackend::new().with_root(DprcId::new(5)), DprcId::new(5));
     let (code, stdout, stderr) = run_on(&command, BoardOf(board));
     assert_eq!((code, stderr.as_str()), (Exit::Done, ""));
     let document = json(&stdout);

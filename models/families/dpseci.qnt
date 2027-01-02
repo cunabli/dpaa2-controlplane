@@ -504,7 +504,7 @@ module dpseci_lifecycle {
         | SigUnobservable => acc
       })
 
-  // The whole-census-poisoning law, the Rust twin crates/dpaa2-mc/src/populate.rs judge_dpseci: any
+  // The whole-census-poisoning law, the Rust twin crates/dpaa2-tools/src/orchestration/population.rs judge_dpseci: any
   // unobservable member makes the whole face judge nothing — absence of evidence is never drift, and a
   // spurious destroy+create is permanent loss (V-LIFE-DPSECI-1; ADR-0018). Only an all-observed census
   // yields a delta.

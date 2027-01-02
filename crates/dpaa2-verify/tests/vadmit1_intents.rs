@@ -31,6 +31,7 @@ use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::admission::AdmissionRefusal;
 use dpaa2_api::testkit::ref_inventory;
+use dpaa2_tools::orchestration::run::Run;
 
 const CPUS: u32 = 16;
 
@@ -68,8 +69,11 @@ fn intent_over_is_refused_naming_the_dpcon_budget() {
 
     // Fresh board: all companions pending, so the dpcon draw exceeds observed free headroom (ADR-0023 design D5/D8).
     let mc = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
 
     let refusals = admission
         .verdict

@@ -14,6 +14,7 @@ use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::status::StatusReport;
 use dpaa2_trace::CaptureSource;
 
@@ -96,10 +97,9 @@ struct Judging<'a> {
 impl BoardVisitor for Judging<'_> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
-        *self.judged = Some(judge(&mc, &kernel, &self));
+        *self.judged = Some(judge(run.mc(), run.kernel(), &self));
         Ok(ExitCode::SUCCESS)
     }
 }

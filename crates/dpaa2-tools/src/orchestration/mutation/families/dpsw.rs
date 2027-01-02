@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use dpaa2_api::contract::{ActVerb, Acting, McControl};
+use dpaa2_api::contract::{ActVerb, Acting};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::families::dpsw::{
@@ -27,11 +27,11 @@ use crate::orchestration::mutation::lifecycle::lifecycle;
 lifecycle! {
     /// The switch family, `dpsw`.
     Switches: DpswCfg =>
-        create |acting, container, operands|
-            acting.create_dpsw_in(container, &operands.configuration, &operands.label),
-        destroy |mc, object| {
-            let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpsw(child(mc, Some(holder)), object)
+        create |run, container, operands|
+            run.create_dpsw_in(container, &operands.configuration, &operands.label),
+        destroy |run, object| {
+            let (holder, _) = held_for(ActVerb::Destroy, run, *object)?;
+            Acting::new(run.mc()).destroy_dpsw(child(run, Some(holder)), object)
         };
 }
 
@@ -115,8 +115,8 @@ interfaces! {
             })
         }),
         admit |_index, _peer| Ok(()),
-        connect |acting, interface, peer|
-            acting.connect_switch_port(acting.root(), interface.object(), interface.index, peer);
+        connect |acting, ancestor, interface, peer|
+            acting.connect_switch_port(ancestor, interface.object(), interface.index, peer);
 }
 
 #[cfg(test)]
@@ -125,12 +125,13 @@ mod tests {
     use dpaa2_api::contract::{
         ActError, ActObject, AttemptedAct, DpswDetail, DpswIfFace, KernelControl, McControl,
     };
-    use dpaa2_api::core::model::{DpmacId, DpniId, ObjectRef};
+    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpni::DpniCfg;
     use dpaa2_api::families::pool_lifecycle::RawDriver;
 
     use super::*;
+
     use crate::orchestration::mutation::command::{interface_object, peer_object};
     use crate::orchestration::mutation::lifecycle::tests::RUN_ROOT;
     use crate::orchestration::mutation::{
@@ -138,6 +139,7 @@ mod tests {
         DestroyOperands, Disconnect, DisconnectOperands, Interface, LabelOperands, Listing, Peer,
         Reading, Settled, Unbind, UnbindOperands, Verdict, create, destroy, holding,
     };
+    use crate::orchestration::run::Run;
 
     fn failed(result: Result<Settled, ActError>, expected: &str) -> ActError {
         match result {
@@ -165,13 +167,18 @@ mod tests {
 
     /// Creates one switch labelled `sw0` in the root through the verb.
     fn created(fake: &FakeBackend, values: &SwitchCreate) -> ObjectRef {
+        created_on(fake, FakeBackend::DEFAULT_ROOT, values)
+    }
+
+    /// [`created`] on a board opened at `root`.
+    fn created_on(fake: &FakeBackend, root: DprcId, values: &SwitchCreate) -> ObjectRef {
         let operands = CreateOperands {
             container: None,
             label: ConstructName::from("sw0"),
             configuration: values.configuration().expect("a bindable block"),
         };
         let listing = ContainerListing::new(fake, Switches::container(&operands), Family::Dpsw);
-        let verdict = create::<Switches, _, _, _>(listing, fake, fake, &operands);
+        let verdict = create::<Switches, _, _, _>(listing, &Run::new(fake, fake, root), &operands);
         let Ok(Verdict::Done {
             after: Reading::Held(listed),
         }) = verdict
@@ -289,8 +296,7 @@ mod tests {
         let object = created(&fake, &given(2));
         let verdict = destroy::<Switches, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { object },
         );
         assert!(matches!(
@@ -312,7 +318,10 @@ mod tests {
         let object = created(&fake, &given(2));
         let fake = fake.with_bound_object(object, driver());
         let error = failed(
-            Switches::destroy(&fake, &fake, &DestroyOperands { object }),
+            Switches::destroy(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &DestroyOperands { object },
+            ),
             "bound",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Destroy);
@@ -323,7 +332,10 @@ mod tests {
 
     fn labelled(fake: &FakeBackend, object: ObjectRef) -> Result<Settled, ActError> {
         let label = ConstructName::from("sw1");
-        Switches::config(fake, fake, &LabelOperands { object, label })
+        Switches::config(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &LabelOperands { object, label },
+        )
     }
 
     #[test]
@@ -374,9 +386,20 @@ mod tests {
         peer: Peer,
         plug: bool,
     ) -> Result<Settled, ActError> {
+        connected_on(fake, FakeBackend::DEFAULT_ROOT, interface, peer, plug)
+    }
+
+    /// [`connected`] on a board opened at `root`.
+    fn connected_on(
+        fake: &FakeBackend,
+        root: DprcId,
+        interface: Interface<Switches>,
+        peer: Peer,
+        plug: bool,
+    ) -> Result<Settled, ActError> {
         let operands =
             ConnectOperands::new(interface, peer, plug).expect("a switch admits every peer");
-        Switches::connect(fake, fake, &operands)
+        Switches::connect(&Run::new(fake, fake, root), &operands)
     }
 
     #[test]
@@ -461,7 +484,19 @@ mod tests {
         fake: &FakeBackend,
         interface: Interface<Switches>,
     ) -> Result<Settled, ActError> {
-        Switches::disconnect(fake, fake, &DisconnectOperands { interface })
+        disconnected_on(fake, FakeBackend::DEFAULT_ROOT, interface)
+    }
+
+    /// [`disconnected`] on a board opened at `root`.
+    fn disconnected_on(
+        fake: &FakeBackend,
+        root: DprcId,
+        interface: Interface<Switches>,
+    ) -> Result<Settled, ActError> {
+        Switches::disconnect(
+            &Run::new(fake, fake, root),
+            &DisconnectOperands { interface },
+        )
     }
 
     #[test]
@@ -497,7 +532,10 @@ mod tests {
     }
 
     fn unbound(fake: &FakeBackend, object: ObjectRef) -> Result<Settled, ActError> {
-        Switches::unbind(fake, fake, &UnbindOperands { object })
+        Switches::unbind(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &UnbindOperands { object },
+        )
     }
 
     #[test]
@@ -523,9 +561,9 @@ mod tests {
     #[test]
     fn a_connect_and_a_disconnect_on_another_root_are_issued_there() {
         let fake = FakeBackend::new().with_root(RUN_ROOT);
-        let interface = at(created(&fake, &given(2)), 1);
+        let interface = at(created_on(&fake, RUN_ROOT, &given(2)), 1);
         let peer = network_interface(&fake);
-        connected(&fake, interface, Peer::Interface(peer), true).expect("the connect");
+        connected_on(&fake, RUN_ROOT, interface, Peer::Interface(peer), true).expect("the connect");
         let listed = fake.observe_objects(Some(RUN_ROOT)).expect("the listing");
         assert!(listed.iter().any(|row| row.object == interface.object()));
         assert!(
@@ -535,7 +573,7 @@ mod tests {
         );
         let expected = DpswIfFace::Connected(interface_object(peer));
         assert_eq!(face(&fake, interface), expected);
-        disconnected(&fake, interface).expect("the disconnect");
+        disconnected_on(&fake, RUN_ROOT, interface).expect("the disconnect");
         assert_eq!(face(&fake, interface), DpswIfFace::Disconnected);
     }
 }

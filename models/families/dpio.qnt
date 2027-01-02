@@ -134,7 +134,7 @@ module dpio_lifecycle {
   // Scope-generic: every seat here lives in poolContainer, itself a CHILD of dprc0
   // (initialState), and this reads only the regime-typed census, never a container scope —
   // so the child seat-surplus state is the same one seatResidueReportedTest reaches, and the
-  // Rust child arm (ChildPlan::dpio_disposition, crates/dpaa2-mc populate.rs) binds this
+  // Rust child arm (ChildPlan::dpio_disposition, crates/dpaa2-tools/src/orchestration/population.rs) binds this
   // function's twin as the root arm does. No separate child arm exists to add or freeze.
   pure def seatDisposition(seats: ObjId -> DpioSeat, r: SeatRegime, required: int): SeatDisposition =
     val observed = dpioSeatCount(seats, r)

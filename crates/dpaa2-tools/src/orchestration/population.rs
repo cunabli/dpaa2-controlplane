@@ -54,6 +54,7 @@ use dpaa2_api::plan::matcher::{
 use dpaa2_api::plan::populate::{ChildDpseci, ChildPlan, DpseciCensus, PlannedChildDpni};
 
 use crate::orchestration::pool::dispatch_pool_deltas;
+use crate::orchestration::run::Run;
 
 /// The trio traversal a child population converges in: dpmcp→dpbp→dpcon, dependency
 /// bottom first (everything draws a dpmcp; pool-objects design D8). dpio is not here — it
@@ -377,24 +378,24 @@ pub fn plan_child_population<M: McControl, K: KernelControl>(
 /// requirement below a family's drawn count surfaces as the typed [`ShrinkBelowDraw`] folded to
 /// [`Error::Config`], while a probe-DISCOVERED one is carried on [`ChildPopulation::refusal`],
 /// not returned as an error.
-pub fn dispatch_child_population<M: McControl>(
-    mc: &M,
+pub fn dispatch_child_population<M: McControl, K>(
+    run: &Run<M, K>,
     cplan: &ChildPlan,
     declared: &BTreeSet<ConstructName>,
 ) -> Result<ChildPopulation, ActError> {
-    let mc = &Acting::new(mc);
+    let mc = &Acting::new(run.mc());
     let child = cplan.child;
     let label = &cplan.label;
 
     for d in &cplan.dpnis {
         let id = match d.observed {
             Some(id) => id,
-            None => mc.create_dpni_in(child, &d.cfg, &d.label)?,
+            None => run.create_dpni_in(child, &d.cfg, &d.label)?,
         };
         if let Some(peer) = d.peer
             && d.needs_connect()
         {
-            mc.dprc_connect(mc.root(), id, peer)?;
+            mc.dprc_connect(run.root(), id, peer)?;
         }
     }
 
@@ -410,7 +411,7 @@ pub fn dispatch_child_population<M: McControl>(
                 .filter(|cfg| &sig_of(cfg) == sig)
                 .take(count)
             {
-                mc.create_dpseci_in(Some(child), cfg, label)?;
+                run.create_dpseci_in(Some(child), cfg, label)?;
             }
         }
         for (sig, count) in &census.delta.destroys {
@@ -427,7 +428,7 @@ pub fn dispatch_child_population<M: McControl>(
         let (requirement, _census, disposition) = cplan.families[&family];
         let deltas = disposition.map_err(Error::from)?;
         let dispatch = dispatch_pool_deltas(
-            mc,
+            run,
             Some(child),
             family,
             deltas,
@@ -451,7 +452,7 @@ pub fn dispatch_child_population<M: McControl>(
             i64::try_from(mc.observe_pool(Some(child), Family::Dpio)?.len()).unwrap_or(i64::MAX);
         // The `(required - observed).max(0)` deficit is the count-level `admit_seat` gate (ADR-0012); a typed pre-gate needs regime-typed observed seats the census cannot read.
         for _ in 0..(required - observed).max(0) {
-            mc.dpio_create(Some(child), default_dpio_cfg(), label)?;
+            run.dpio_create(Some(child), default_dpio_cfg(), label)?;
         }
     }
     let observed_after =
@@ -579,7 +580,7 @@ mod tests {
         {
             let created = mc
                 .dprc_create(
-                    mc.root(),
+                    FakeBackend::DEFAULT_ROOT,
                     dpaa2_api::families::dprc::Options::DEFAULT,
                     &ConstructName::from("child"),
                 )
@@ -612,7 +613,12 @@ mod tests {
             &no_children(),
         )
         .expect("plan");
-        let pop = dispatch_child_population(mc, &cplan, &declared()).expect("dispatch");
+        let pop = dispatch_child_population(
+            &Run::new(mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared(),
+        )
+        .expect("dispatch");
         (cplan, pop)
     }
 
@@ -770,7 +776,12 @@ mod tests {
         );
         assert_eq!(cplan.headline(), Class::Hitless, "surplus-only is hitless");
 
-        let pop = dispatch_child_population(&mc, &cplan, &declared()).expect("dispatch");
+        let pop = dispatch_child_population(
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared(),
+        )
+        .expect("dispatch");
         assert_eq!(
             count(&mc, child, Family::Dpio),
             13,
@@ -867,8 +878,12 @@ mod tests {
             &no_children(),
         )
         .expect("plan");
-        let pop =
-            dispatch_child_population(&mc, &cplan, &declared()).expect("dispatch, not an error");
+        let pop = dispatch_child_population(
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared(),
+        )
+        .expect("dispatch, not an error");
         assert_eq!(
             pop.refusal,
             Some(ShrinkBelowDraw {
@@ -936,7 +951,12 @@ mod tests {
             &no_children(),
         )
         .expect("plan");
-        let pop = dispatch_child_population(&mc, &cplan, &declared()).expect("dispatch");
+        let pop = dispatch_child_population(
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared(),
+        )
+        .expect("dispatch");
         assert!(
             pop.refusal.is_none(),
             "the quota is reachable through the free victims: {pop:?}"
@@ -1118,7 +1138,12 @@ mod tests {
         assert_eq!(link_dpni.peer, Some(peer), "resolved to netb's dpni");
         assert!(link_dpni.needs_connect(), "absent and peered: connect due");
 
-        dispatch_child_population(&mc, &cplan, &declared).expect("dispatch");
+        dispatch_child_population(
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared,
+        )
+        .expect("dispatch");
         let a_link = mc
             .observe_pool(Some(child_a), Family::Dpni)
             .unwrap()
@@ -1281,7 +1306,12 @@ mod tests {
         assert_eq!(link_dpni.peer, None, "peer not created yet: unresolvable");
         assert!(!link_dpni.needs_connect(), "no peer, no connect");
 
-        dispatch_child_population(&mc, &cplan, &declared).expect("dispatch, not an error");
+        dispatch_child_population(
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &declared,
+        )
+        .expect("dispatch, not an error");
         let a_link = mc
             .observe_pool(Some(child_a), Family::Dpni)
             .unwrap()
@@ -1345,7 +1375,12 @@ mod tests {
             &no_children(),
         )
         .expect("plan");
-        let pop = dispatch_child_population(mc, &cplan, &sec_declared()).expect("dispatch");
+        let pop = dispatch_child_population(
+            &Run::new(mc, (), FakeBackend::DEFAULT_ROOT),
+            &cplan,
+            &sec_declared(),
+        )
+        .expect("dispatch");
         (cplan, pop)
     }
 

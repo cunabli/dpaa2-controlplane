@@ -27,7 +27,8 @@ const FW: &str = "10.39.0";
 /// to dpmac.3, bind.
 fn converge_run() -> RunJournal {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
-    let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal));
+    let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal))
+        .with_root(FakeBackend::DEFAULT_ROOT);
     let lbl = ConstructName::from("port");
     let dpni = backend.create_dpni(&lbl, &DpniCfg::defaults()).unwrap();
     backend.dpbp_create(None, &lbl).unwrap();

@@ -7,6 +7,7 @@ use std::time::Duration;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use crate::board::{BoardProvider, BoardVisitor};
@@ -49,11 +50,10 @@ struct Wait<'a> {
 impl BoardVisitor for Wait<'_> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        _kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
         let ready = engine::wait_ready(
-            &mc,
+            run.mc(),
             Duration::from_secs(self.timeout),
             Duration::from_millis(500),
         )?;

@@ -19,7 +19,8 @@ use dpaa2_verify::intent::lift::lift;
 #[test]
 fn a_converge_run_becomes_a_model_trace() {
     let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
-    let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal));
+    let backend = Recording::new(FakeBackend::new(), Rc::clone(&journal))
+        .with_root(FakeBackend::DEFAULT_ROOT);
     let lbl = ConstructName::from("port");
     let dpni = backend.create_dpni(&lbl, &DpniCfg::defaults()).unwrap();
     backend.dpbp_create(None, &lbl).unwrap();

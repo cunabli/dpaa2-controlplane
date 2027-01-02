@@ -1,6 +1,7 @@
 //! `systemd service apply`: the convergence `intent apply` runs, then the host step
 //! (nested-cli task 4.2).
 
+use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::error::Error;
 use dpaa2_cli::error::exit::Exit;
 
@@ -16,7 +17,11 @@ fn named_as_declared() -> String {
 /// Runs `systemd service apply` in `format` on a board converged to `lan0`, whose interface the
 /// kernel names `eth1`, with no link file yet and a udev whose triggers land.
 fn repaired(format: &str, test: &str) -> (Exit, String, Kept, Links) {
-    let board = Kept(Kept::new(fresh()).0, RecordingUdev::renaming());
+    let board = Kept(
+        Kept::new(fresh()).0,
+        RecordingUdev::renaming(),
+        FakeBackend::DEFAULT_ROOT,
+    );
     converge(&board, ONE_PORT);
     let links = Links::new(test);
     let (code, stdout, stderr) = service(&board, format, "apply", ONE_PORT, &links, &[]);
@@ -129,7 +134,11 @@ fn a_refused_convergence_performs_no_host_step() {
 
 #[test]
 fn a_udev_that_cannot_reload_fails_with_the_host_code() {
-    let board = Kept(Kept::new(fresh()).0, RecordingUdev::refusing());
+    let board = Kept(
+        Kept::new(fresh()).0,
+        RecordingUdev::refusing(),
+        FakeBackend::DEFAULT_ROOT,
+    );
     let links = Links::new("apply-no-reload");
     let options = ["--allow", "disruptive"];
     let (code, stdout, _) = service(&board, "json", "apply", ONE_PORT, &links, &options);
@@ -146,7 +155,11 @@ fn a_udev_that_cannot_reload_fails_with_the_host_code() {
 
 #[test]
 fn a_udev_trigger_that_fails_fails_with_the_host_code() {
-    let board = Kept(Kept::new(fresh()).0, RecordingUdev::failing());
+    let board = Kept(
+        Kept::new(fresh()).0,
+        RecordingUdev::failing(),
+        FakeBackend::DEFAULT_ROOT,
+    );
     converge(&board, ONE_PORT);
     let links = Links::new("apply-trigger-failed");
     let (code, stdout, stderr) = service(&board, "table", "apply", ONE_PORT, &links, &[]);

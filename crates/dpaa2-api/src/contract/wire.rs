@@ -288,6 +288,12 @@ pub trait WireControl {
     fn actuate(&self, step: &Primitive) -> Actuated;
 }
 
+impl<B: WireControl + ?Sized> WireControl for &B {
+    fn actuate(&self, step: &Primitive) -> Actuated {
+        B::actuate(*self, step)
+    }
+}
+
 /// One wire read: the single family's MC-side read a dispatch-composed observe takes, the
 /// read twin of [`Primitive`] (portal-carried-surface design D4). The dispatch routes each
 /// probe by [`Probe::family`], so a composed observe never reads a family's facts on a
@@ -421,6 +427,12 @@ pub trait WireRead {
     /// # Errors
     /// The backend's typed refusal, or [`Error::NotCarried`] for a probe it cannot carry.
     fn read(&self, probe: &Probe) -> Result<Readback, Error>;
+}
+
+impl<B: WireRead + ?Sized> WireRead for &B {
+    fn read(&self, probe: &Probe) -> Result<Readback, Error> {
+        B::read(*self, probe)
+    }
 }
 
 #[cfg(test)]

@@ -92,20 +92,20 @@ edges! {
         },
         admit |mc, object, peer| admits(mc, object, *peer),
         connection |mc, object| connection(mc, object),
-        connect |mc, object, peer| {
+        connect |run, object, peer| {
             let step = Primitive::Connect {
-                ancestor: mc.root(),
+                ancestor: run.root(),
                 a: Endpoint::new(object.object(), None),
                 b: Endpoint::new(peer, None),
             };
-            act_on_the_wire(mc, ActVerb::Connect, object.object(), Some(peer), &step)
+            act_on_the_wire(run.mc(), ActVerb::Connect, object.object(), Some(peer), &step)
         },
-        disconnect |mc, object| {
+        disconnect |run, object| {
             let step = Primitive::Disconnect {
-                ancestor: mc.root(),
+                ancestor: run.root(),
                 endpoint: Endpoint::new(object.object(), None),
             };
-            act_on_the_wire(mc, ActVerb::Disconnect, object.object(), None, &step)
+            act_on_the_wire(run.mc(), ActVerb::Disconnect, object.object(), None, &step)
         };
 }
 
@@ -118,6 +118,7 @@ mod tests {
     use dpaa2_api::core::types::ConstructName;
 
     use super::*;
+
     use crate::orchestration::mutation::command::plug;
     use crate::orchestration::mutation::lifecycle::tests::{
         RUN_ROOT, WireRow, act_of, failed, row, wire_row_tests,
@@ -126,6 +127,7 @@ mod tests {
         Connect, Create, CreateOperands, Disconnect, EdgeConnectOperands, EdgeDisconnectOperands,
         Listing, Verdict, disconnect,
     };
+    use crate::orchestration::run::Run;
 
     impl WireRow for CommunicationInterfaces {
         const FAMILY: Family = Family::Dpci;
@@ -147,13 +149,18 @@ mod tests {
 
     /// A root dpci of `priorities`, made by the family's create.
     fn end(fake: &FakeBackend, priorities: u8) -> PairEnd {
+        end_on(fake, FakeBackend::DEFAULT_ROOT, priorities)
+    }
+
+    /// [`end`] on a board opened at `root`.
+    fn end_on(fake: &FakeBackend, root: DprcId, priorities: u8) -> PairEnd {
         let operands = CreateOperands {
             container: None,
             label: ConstructName::from("ipc"),
             configuration: Priorities::new(priorities).expect("in range"),
         };
-        let (object, _) =
-            CommunicationInterfaces::create(fake, fake, &operands).expect("the create");
+        let (object, _) = CommunicationInterfaces::create(&Run::new(fake, fake, root), &operands)
+            .expect("the create");
         PairEnd::new(object.ordinal())
     }
 
@@ -183,8 +190,11 @@ mod tests {
         let fake = FakeBackend::new();
         let (first, second) = pair(&fake, 2, 2);
         assert!(!plugged(&fake, first) && !plugged(&fake, second));
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, true))
-            .expect("the connect");
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(first, second, true),
+        )
+        .expect("the connect");
         assert!(plugged(&fake, first) && plugged(&fake, second));
         assert_eq!(peer_of(&fake, first), Some(second.object()));
         assert_eq!(peer_of(&fake, second), Some(first.object()));
@@ -194,8 +204,11 @@ mod tests {
     fn a_connect_without_the_plug_leaves_both_ends_unplugged() {
         let fake = FakeBackend::new();
         let (first, second) = pair(&fake, 1, 1);
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, false))
-            .expect("the connect");
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(first, second, false),
+        )
+        .expect("the connect");
         assert!(!plugged(&fake, first) && !plugged(&fake, second));
         assert_eq!(peer_of(&fake, first), Some(second.object()));
     }
@@ -206,11 +219,15 @@ mod tests {
     fn a_connect_of_plugged_ends_sends_no_assign() {
         let fake = FakeBackend::new();
         let (first, second) = pair(&fake, 2, 2);
-        plug(&fake, first.object(), true).expect("the first plug");
-        plug(&fake, second.object(), true).expect("the second plug");
+        let run = Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT);
+        plug(&run, first.object(), true).expect("the first plug");
+        plug(&run, second.object(), true).expect("the second plug");
         let fake = fake.with_assign_that_does_not_take();
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, true))
-            .expect("the connect");
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(first, second, true),
+        )
+        .expect("the connect");
         assert_eq!(peer_of(&fake, first), Some(second.object()));
     }
 
@@ -219,8 +236,7 @@ mod tests {
         let fake = FakeBackend::new();
         let (first, second) = pair(&fake, 1, 2);
         let error = failed(CommunicationInterfaces::connect(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(first, second, true),
         ));
         assert_eq!(act_of(&error).verb, ActVerb::Connect);
@@ -244,8 +260,7 @@ mod tests {
         let first = end(&fake, 2);
         let absent = PairEnd::new(9);
         failed(CommunicationInterfaces::connect(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(first, absent, true),
         ));
         assert!(!plugged(&fake, first));
@@ -256,12 +271,14 @@ mod tests {
     fn a_disconnect_leaves_both_ends_unconnected() {
         let fake = FakeBackend::new();
         let (first, second) = pair(&fake, 2, 2);
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, true))
-            .expect("the connect");
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(first, second, true),
+        )
+        .expect("the connect");
         let verdict = disconnect::<CommunicationInterfaces, _, _, _>(
             Listing::new(&fake, None, first.object()),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &EdgeDisconnectOperands { interface: first },
         );
         assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
@@ -274,8 +291,7 @@ mod tests {
         let fake = FakeBackend::new().with_connect_that_does_not_take();
         let (first, second) = pair(&fake, 2, 2);
         let error = failed(CommunicationInterfaces::connect(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(first, second, false),
         ));
         assert_eq!(act_of(&error).verb, ActVerb::Connect);
@@ -310,11 +326,13 @@ mod tests {
     fn a_disconnect_that_does_not_take_fails_naming_the_disconnect() {
         let fake = FakeBackend::new().with_disconnect_that_does_not_take();
         let (first, second) = pair(&fake, 2, 2);
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, false))
-            .expect("the connect");
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(first, second, false),
+        )
+        .expect("the connect");
         let error = failed(CommunicationInterfaces::disconnect(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &EdgeDisconnectOperands { interface: first },
         ));
         assert_eq!(act_of(&error).verb, ActVerb::Disconnect);
@@ -340,9 +358,12 @@ mod tests {
     #[test]
     fn a_connect_and_a_disconnect_on_another_root_are_issued_there() {
         let fake = FakeBackend::new().with_root(RUN_ROOT);
-        let (first, second) = pair(&fake, 2, 2);
-        CommunicationInterfaces::connect(&fake, &fake, &operands(first, second, true))
-            .expect("the connect");
+        let (first, second) = (end_on(&fake, RUN_ROOT, 2), end_on(&fake, RUN_ROOT, 2));
+        CommunicationInterfaces::connect(
+            &Run::new(&fake, &fake, RUN_ROOT),
+            &operands(first, second, true),
+        )
+        .expect("the connect");
         let listed = fake.observe_objects(Some(RUN_ROOT)).expect("the listing");
         for end in [first, second] {
             assert!(
@@ -353,8 +374,7 @@ mod tests {
         }
         assert_eq!(peer_of(&fake, first), Some(second.object()));
         CommunicationInterfaces::disconnect(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, RUN_ROOT),
             &EdgeDisconnectOperands { interface: first },
         )
         .expect("the disconnect");

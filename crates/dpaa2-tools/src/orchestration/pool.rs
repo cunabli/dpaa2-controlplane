@@ -47,6 +47,8 @@ use dpaa2_api::families::pool_lifecycle::{
     dpcon_default_priorities,
 };
 
+use crate::orchestration::run::Run;
+
 /// The outcome of dispatching one (container, pool-family) delta: the concrete objects
 /// created, destroyed, and pruned, plus the post-dispatch census read straight back from
 /// the board (pool-objects task 3.1). `after` is the observation — the exit status of any
@@ -106,8 +108,8 @@ pub struct PoolDispatch {
 /// unplug's `McStatus` `0xa`, which is discovered as the drawn signal. Objects already created
 /// this pass are left in place for the next converge pass to build on.
 #[allow(clippy::too_many_arguments)] // the requirement joins the count→id inputs, all read-only
-pub fn dispatch_pool_deltas<M: McControl>(
-    mc: &M,
+pub fn dispatch_pool_deltas<M: McControl, K>(
+    run: &Run<M, K>,
     container: Option<DprcId>,
     family: PoolFamily,
     deltas: PoolDeltas,
@@ -116,12 +118,12 @@ pub fn dispatch_pool_deltas<M: McControl>(
     declared: &BTreeSet<ConstructName>,
     scope: CustodyScope,
 ) -> Result<PoolDispatch, ActError> {
-    let mc = &Acting::new(mc);
+    let mc = &Acting::new(run.mc());
     // grow: each count is one create of the family's verb (companions wear the consumer's
     // name, ADR-0015). Fail-fast, no rollback (module docs).
     let mut created = Vec::new();
     for _ in 0..deltas.create {
-        created.push(create_one(mc, container, family, label)?);
+        created.push(create_one(run, container, family, label)?);
     }
 
     // destroy + prune: resolve the counts to concrete reclaim victims from one fresh observation, each reclaimed through the unplug probe (pool-objects design D10).
@@ -141,7 +143,7 @@ pub fn dispatch_pool_deltas<M: McControl>(
                 if destroyed.len() == quota {
                     break;
                 }
-                match reclaim(mc, container, victim) {
+                match reclaim(run, container, victim) {
                     Ok(()) => destroyed.push(victim.object),
                     Err(ActError {
                         cause: Error::McStatus { status: 0xa },
@@ -169,7 +171,7 @@ pub fn dispatch_pool_deltas<M: McControl>(
             deltas.prune,
             scope,
         ) {
-            reclaim(mc, container, victim)?;
+            reclaim(run, container, victim)?;
             pruned.push(victim.object);
         }
     }
@@ -201,30 +203,32 @@ pub fn dispatch_pool_deltas<M: McControl>(
 /// Returns the first [`Error`] the dpmcp or dpio create raises. A failed dpio create after
 /// a successful dpmcp create leaves the dpmcp in place (the same forward-healing stance as
 /// [`dispatch_pool_deltas`]).
-pub fn create_dpio_seat<M: McControl>(
-    mc: &M,
+pub fn create_dpio_seat<M: McControl, K>(
+    run: &Run<M, K>,
     container: Option<DprcId>,
     cfg: DpioCfg,
     label: &ConstructName,
 ) -> Result<ObjectRef, Error> {
-    let _dpmcp = mc.dpmcp_create(container, label)?;
-    mc.dpio_create(container, cfg, label)
+    let _dpmcp = run
+        .dpmcp_create(container, label)
+        .map_err(|error| error.cause)?;
+    run.dpio_create(container, cfg, label)
+        .map_err(|error| error.cause)
 }
 
 /// One create of the pooled `family`'s verb, stamped `label` (dpcon takes the baseline
 /// default priorities; pool-objects design D2). dpio is absent by construct — it is not a
 /// [`PoolFamily`] variant (DPIO-I1); its create is [`create_dpio_seat`].
-fn create_one<M: McControl>(
-    mc: &M,
+fn create_one<M: McControl, K>(
+    run: &Run<M, K>,
     container: Option<DprcId>,
     family: PoolFamily,
     label: &ConstructName,
 ) -> Result<ObjectRef, ActError> {
-    let mc = &Acting::new(mc);
     match family {
-        PoolFamily::Dpbp => mc.dpbp_create(container, label),
-        PoolFamily::Dpmcp => mc.dpmcp_create(container, label),
-        PoolFamily::Dpcon => mc.dpcon_create(container, dpcon_default_priorities(), label),
+        PoolFamily::Dpbp => run.dpbp_create(container, label),
+        PoolFamily::Dpmcp => run.dpmcp_create(container, label),
+        PoolFamily::Dpcon => run.dpcon_create(container, dpcon_default_priorities(), label),
     }
 }
 
@@ -273,15 +277,15 @@ fn select_reclaimable<'a>(
 /// The busy-on-unplug contract follows current MC behavior as observed through the restool
 /// shim on the board (V-POOL-6; `docs/baseline/dprc.md`). A replacement transport (the
 /// MC-portal ioctl) must re-verify it, not inherit it.
-fn reclaim<M: McControl>(
-    mc: &M,
+fn reclaim<M: McControl, K>(
+    run: &Run<M, K>,
     container: Option<DprcId>,
     victim: &ObservedPoolObject,
 ) -> Result<(), ActError> {
-    let mc = &Acting::new(mc);
+    let mc = &Acting::new(run.mc());
     if victim.plugged {
         mc.dprc_assign(
-            container.unwrap_or_else(|| mc.root()),
+            container.unwrap_or(run.root()),
             victim.object,
             None,
             Some(false),
@@ -401,7 +405,7 @@ mod tests {
         let mc = RestoolMc::with_runner(ScriptedRunner::new(pairs), DprcId::new(1));
 
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), DprcId::new(1)),
             None,
             PoolFamily::Dpcon,
             PoolDeltas {
@@ -461,7 +465,7 @@ mod tests {
         );
 
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), DprcId::new(1)),
             None,
             PoolFamily::Dpbp,
             PoolDeltas {
@@ -519,7 +523,7 @@ mod tests {
         );
 
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), DprcId::new(1)),
             None,
             PoolFamily::Dpbp,
             PoolDeltas {
@@ -569,7 +573,7 @@ mod tests {
             );
 
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
             None,
             PoolFamily::Dpbp,
             PoolDeltas {
@@ -621,7 +625,7 @@ mod tests {
         // succeeds-on-free: a plugged, undrawn managed victim reclaims cleanly.
         let mc = FakeBackend::new().with_pool_object(FakeBackend::DEFAULT_ROOT, row(free));
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
             None,
             PoolFamily::Dpbp,
             PoolDeltas {
@@ -645,7 +649,7 @@ mod tests {
         // refused-on-drawn: the sole managed row reads free but is held, no free alternative — the pass returns the typed refusal, not an error.
         let mc = FakeBackend::new().with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, row(drawn));
         let out = dispatch_pool_deltas(
-            &mc,
+            &Run::new(&mc, (), FakeBackend::DEFAULT_ROOT),
             None,
             PoolFamily::Dpbp,
             PoolDeltas {
@@ -700,8 +704,13 @@ mod tests {
             mode: ChannelMode::LocalChannel,
             priorities: Priorities::new(8).expect("8 is in 1..=8"),
         };
-        let dpio =
-            create_dpio_seat(&mc, None, cfg, &ConstructName::from("vpp")).expect("seat created");
+        let dpio = create_dpio_seat(
+            &Run::new(&mc, (), DprcId::new(1)),
+            None,
+            cfg,
+            &ConstructName::from("vpp"),
+        )
+        .expect("seat created");
         assert_eq!(dpio, ObjectRef::new(Family::Dpio, 1));
 
         // The dpmcp create precedes the dpio create in the issued command order.

@@ -1849,10 +1849,6 @@ impl<C: Carrier> WireControl for PortalMc<C> {
 }
 
 impl<C: Carrier> McControl for PortalMc<C> {
-    fn root(&self) -> DprcId {
-        DprcId::new(self.root)
-    }
-
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let census = portal::observe(&mut *self.carrier.borrow_mut(), self.caps, self.root)
             .map_err(|e| self.refusal(e))?;
@@ -2323,7 +2319,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     // destroyed id is generic (bead dpaa2-controlplane-teb.11.1, V-FLIP-DPSW-1 rev 1).
     fn destroy_dpseci(&self, _container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
         self.wire_destroy(*dpseci)?;
-        match self.observe_dpseci(self.root(), *dpseci) {
+        match self.observe_dpseci(DprcId::new(self.root), *dpseci) {
             Err(Error::PortalAmbiguous {
                 errno: ENAVAIL,
                 status,
@@ -2403,7 +2399,7 @@ impl<C: Carrier> McControl for PortalMc<C> {
     // NO_RESOURCE (`models/board/V-FLIP-DPSW-1/corpus/capture-deadopen-portal.mc`, rev 1).
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
         self.wire_destroy(*dpsw)?;
-        match self.observe_dpsw(container.unwrap_or_else(|| self.root()), *dpsw) {
+        match self.observe_dpsw(container.unwrap_or(DprcId::new(self.root)), *dpsw) {
             Err(Error::PortalAmbiguous {
                 errno: ENAVAIL,
                 status,
@@ -2726,21 +2722,6 @@ mod tests {
         let mut carrier = retrying([TransportRefusal::Busy, TransportRefusal::Busy]);
         assert!(open_close(&mut carrier).is_ok());
         assert_eq!(carrier.inner.carries, 3 + 1);
-    }
-
-    // object-mutations task 3.9.1: the portal answers the root it was built with.
-    #[test]
-    fn root_answers_the_container_the_portal_was_built_with() {
-        for root in [1, 5] {
-            let backend = PortalMc::new(
-                FakeMc::new(std::iter::empty()),
-                HELD,
-                root,
-                FslMcSysfs::new(DprcId::new(root).to_string()),
-                Provenance::ObservedFake,
-            );
-            assert_eq!(backend.root(), DprcId::new(root));
-        }
     }
 
     // A busy window that never clears surfaces restool's typed give-up.

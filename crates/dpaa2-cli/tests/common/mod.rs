@@ -22,6 +22,7 @@ use dpaa2_cli::error::exit::Exit;
 use dpaa2_cli::error::refusal::BoardNotAccessible;
 use dpaa2_cli::report::color::TerminalFacts;
 use dpaa2_tools::link::Udev;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::SharedExporter;
 
 /// The interface names a udev changed, from the kernel's name to the new one.
@@ -123,7 +124,7 @@ impl BoardProvider for FakeBoard {
     ) -> Result<ExitCode, SeatFailure> {
         let board = || FakeBackend::new().with_root(root);
         visitor
-            .visit(board(), board())
+            .visit(Run::new(board(), board(), root))
             .map_err(SeatFailure::Command)
     }
 }
@@ -148,7 +149,7 @@ impl BoardProvider for BoardOf {
     ) -> Result<ExitCode, SeatFailure> {
         let board = || (self.0)().with_root(root);
         visitor
-            .visit(board(), board())
+            .visit(Run::new(board(), board(), root))
             .map_err(SeatFailure::Command)
     }
 }

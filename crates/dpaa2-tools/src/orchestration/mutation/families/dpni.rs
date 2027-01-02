@@ -24,6 +24,7 @@ use crate::orchestration::mutation::edge::edges;
 use crate::orchestration::mutation::{
     Accepted, Bind, Config, Create, CreateOperands, Destroy, Finding, Peer, Settled, Shown, Unbind,
 };
+use crate::orchestration::run::Run;
 
 /// The network interface family, `dpni`.
 pub struct NetworkInterfaces;
@@ -71,21 +72,19 @@ impl Create for NetworkInterfaces {
     // An interface lands labelled and unplugged in the root or in a child; its connect plugs it
     // (ADR-0030). A child's is created over the wire seam, then labelled.
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &CreateOperands<DpniCfg>,
     ) -> Result<(ObjectRef, Settled), ActError> {
-        let placement = child(mc, operands.container);
+        let placement = child(run, operands.container);
         let configuration = DpniCfg {
             root_container: placement.is_none(),
             ..operands.configuration.clone()
         };
         if placement.is_some() {
             let shape = CreateShape::Dpni(configuration);
-            return create_on_the_wire(mc, kernel, placement, &operands.label, shape, false);
+            return create_on_the_wire(run, placement, &operands.label, shape, false);
         }
-        let created =
-            interface_object(Acting::new(mc).create_dpni(&operands.label, &configuration)?);
+        let created = interface_object(run.create_dpni(&operands.label, &configuration)?);
         let settled = Accepted::<Created>::new(ActVerb::Create, created).left_to_the_verdict();
         Ok((created, settled))
     }
@@ -99,11 +98,10 @@ impl Destroy for NetworkInterfaces {
     }
 
     fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &DestroyOperands,
     ) -> Result<Settled, ActError> {
-        Acting::new(mc).destroy(operands.interface)?;
+        Acting::new(run.mc()).destroy(operands.interface)?;
         let object = interface_object(operands.interface);
         Ok(Accepted::<Destroyed>::new(ActVerb::Destroy, object).left_to_the_verdict())
     }
@@ -122,8 +120,8 @@ edges! {
         pairs |_interface, _peer| Ok(()),
         admit |_mc, _interface, _peer| Ok(()),
         connection |mc, interface| mc.dprc_get_connection(interface),
-        connect |mc, interface, peer| Acting::new(mc).dprc_connect(mc.root(), interface, peer),
-        disconnect |mc, interface| Acting::new(mc).dprc_disconnect(mc.root(), interface);
+        connect |run, interface, peer| Acting::new(run.mc()).dprc_connect(run.root(), interface, peer),
+        disconnect |run, interface| Acting::new(run.mc()).dprc_disconnect(run.root(), interface);
 }
 
 /// Whether `interface` reads the MAC `mac`; a child's interface reports no MAC, so an unreadable
@@ -160,20 +158,19 @@ impl Config for NetworkInterfaces {
 
     // The label first, then the MAC; each is read back before the next act.
     fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &ConfigOperands,
     ) -> Result<Settled, ActError> {
         let interface = operands.interface;
         let object = interface_object(interface);
-        let acting = Acting::new(mc);
+        let acting = Acting::new(run.mc());
         let labelled = operands
             .label
             .as_ref()
             .map(|label| {
                 acting.set_label(interface, label)?;
                 Accepted::<Labelled>::new(ActVerb::Config, object)
-                    .check(listed_label(mc, object, label))
+                    .check(listed_label(run, object, label))
                     .map(Shown::settled)
             })
             .transpose()?;
@@ -182,7 +179,7 @@ impl Config for NetworkInterfaces {
             .map(|mac| {
                 acting.set_mac(interface, mac)?;
                 Accepted::<Addressed>::new(ActVerb::Config, object)
-                    .check(mac_reads(mc, interface, mac))
+                    .check(mac_reads(run.mc(), interface, mac))
                     .map(Shown::settled)
             })
             .transpose()?;
@@ -199,24 +196,30 @@ impl Bind for NetworkInterfaces {
 
     // The bind write's own outcome is not the judge: the probe read-back is.
     fn bind<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &BindOperands,
     ) -> Result<Settled, ActError> {
         let interface = operands.interface;
         let object = interface_object(interface);
-        let (holder, _) = held_for(ActVerb::Bind, mc, object)?;
+        let (holder, _) = held_for(ActVerb::Bind, run, object)?;
         // The probe reads the root as `None`.
-        let holder = child(mc, Some(holder));
-        Acting::new(kernel).bind(interface)?;
-        let finding = observe_bind_probe(mc, kernel, holder, interface).map(|probe| match probe {
-            BindProbe::Live { .. } | BindProbe::BoundNoNetdev => Finding::Shows,
-            BindProbe::Deferred { missing } => Finding::Differs(Error::InterfaceBindDeferred {
-                dpni: interface,
-                missing,
-            }),
-            BindProbe::Pending => Finding::Differs(Error::InterfaceNotBound { dpni: interface }),
-        });
+        let holder = child(run, Some(holder));
+        Acting::new(run.kernel()).bind(interface)?;
+        let finding =
+            observe_bind_probe(run.mc(), run.kernel(), holder, interface).map(
+                |probe| match probe {
+                    BindProbe::Live { .. } | BindProbe::BoundNoNetdev => Finding::Shows,
+                    BindProbe::Deferred { missing } => {
+                        Finding::Differs(Error::InterfaceBindDeferred {
+                            dpni: interface,
+                            missing,
+                        })
+                    }
+                    BindProbe::Pending => {
+                        Finding::Differs(Error::InterfaceNotBound { dpni: interface })
+                    }
+                },
+            );
         Accepted::<Bound>::new(ActVerb::Bind, object)
             .check(finding)
             .map(Shown::settled)
@@ -231,10 +234,10 @@ impl Unbind for NetworkInterfaces {
     }
 
     fn unbind<M: McControl + WireRead + WireControl, K: KernelControl>(
-        _mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &UnbindOperands,
     ) -> Result<Settled, ActError> {
+        let kernel = run.kernel();
         let interface = operands.interface;
         let object = interface_object(interface);
         Acting::new(kernel).unbind(interface)?;
@@ -256,6 +259,7 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 
     use super::*;
+
     use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on};
     use crate::orchestration::mutation::{
         Connect, ContainerListing, Disconnect, EdgeConnectOperands, EdgeDisconnectOperands,
@@ -296,9 +300,19 @@ mod tests {
 
     /// Creates through the verb, reading `container`'s listing, and gives the one object it adds.
     fn created(fake: &FakeBackend, operands: &CreateOperands<DpniCfg>) -> ObjectRef {
+        created_on(fake, FakeBackend::DEFAULT_ROOT, operands)
+    }
+
+    /// [`created`] on a board opened at `root`.
+    fn created_on(
+        fake: &FakeBackend,
+        root: DprcId,
+        operands: &CreateOperands<DpniCfg>,
+    ) -> ObjectRef {
         let listing =
             ContainerListing::new(fake, NetworkInterfaces::container(operands), Family::Dpni);
-        let verdict = create::<NetworkInterfaces, _, _, _>(listing, fake, fake, operands);
+        let verdict =
+            create::<NetworkInterfaces, _, _, _>(listing, &Run::new(fake, fake, root), operands);
         let Ok(Verdict::Done {
             after: Reading::Held(listed),
         }) = verdict
@@ -399,8 +413,7 @@ mod tests {
         let interface = DpniId::new(object.ordinal());
         let verdict = destroy::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { interface },
         );
         assert!(matches!(
@@ -418,8 +431,7 @@ mod tests {
         let absent = DpniId::new(9);
         let verdict = destroy::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, None, interface_object(absent)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { interface: absent },
         );
         assert!(matches!(verdict, Ok(Verdict::Absent)));
@@ -443,7 +455,12 @@ mod tests {
 
     /// A root interface made through the create verb.
     fn interface(fake: &FakeBackend) -> DpniId {
-        DpniId::new(created(fake, &operands(None, DpniCfg::defaults())).ordinal())
+        interface_on(fake, FakeBackend::DEFAULT_ROOT)
+    }
+
+    /// [`interface`] on a board opened at `root`.
+    fn interface_on(fake: &FakeBackend, root: DprcId) -> DpniId {
+        DpniId::new(created_on(fake, root, &operands(None, DpniCfg::defaults())).ordinal())
     }
 
     /// Connects `interface` to `peer` through the verb, reading the interface's listing.
@@ -452,10 +469,19 @@ mod tests {
         interface: DpniId,
         peer: Peer,
     ) -> Result<Verdict<(), Error>, Error> {
+        connected_on(fake, FakeBackend::DEFAULT_ROOT, interface, peer)
+    }
+
+    /// [`connected`] on a board opened at `root`.
+    fn connected_on(
+        fake: &FakeBackend,
+        root: DprcId,
+        interface: DpniId,
+        peer: Peer,
+    ) -> Result<Verdict<(), Error>, Error> {
         connect::<NetworkInterfaces, _, _, _>(
             Listing::new(fake, None, interface_object(interface)),
-            fake,
-            fake,
+            &Run::new(fake, fake, root),
             &EdgeConnectOperands::new(interface, peer, true).expect("a pair the family takes"),
         )
     }
@@ -491,7 +517,11 @@ mod tests {
         assert!(!plugged(&fake, interface));
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
             .expect("a pair the family takes");
-        NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
+        NetworkInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        )
+        .expect("the connect");
         let listed = row(&fake, Some(CHILD), object).expect("the child lists the interface");
         assert!(listed.plugged);
         assert_eq!(connection(&fake, interface), Some(port()));
@@ -507,7 +537,11 @@ mod tests {
         assert!(plugged(&fake, interface));
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
             .expect("a pair the family takes");
-        NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
+        NetworkInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        )
+        .expect("the connect");
         assert!(plugged(&fake, interface));
         assert_eq!(connection(&fake, interface), Some(port()));
     }
@@ -531,8 +565,7 @@ mod tests {
         let before = fake.audit().len();
         let verdict = connect::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, Some(CHILD), interface_object(interface)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
                 .expect("a pair the family takes"),
         );
@@ -560,7 +593,11 @@ mod tests {
         let interface = interface(&fake);
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), false)
             .expect("a pair the family takes");
-        NetworkInterfaces::connect(&fake, &fake, &operands).expect("the connect");
+        NetworkInterfaces::connect(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        )
+        .expect("the connect");
         assert!(!plugged(&fake, interface));
         assert_eq!(connection(&fake, interface), Some(port()));
     }
@@ -573,7 +610,10 @@ mod tests {
         let operands = EdgeConnectOperands::new(interface, Peer::Interface(absent), true)
             .expect("a pair the family takes");
         let error = failed(
-            NetworkInterfaces::connect(&fake, &fake, &operands),
+            NetworkInterfaces::connect(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "a refusal",
         );
         let act = error.act.as_ref().expect("a failed verb names its act");
@@ -619,7 +659,10 @@ mod tests {
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
             .expect("a pair the family takes");
         let error = failed(
-            NetworkInterfaces::connect(&fake, &fake, &operands),
+            NetworkInterfaces::connect(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "a refusal",
         );
         let act = error.act.as_ref().expect("a failed verb names its act");
@@ -637,8 +680,7 @@ mod tests {
         connected(&fake, first, Peer::Interface(second)).expect("the connect");
         let verdict = disconnect::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, None, interface_object(first)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &EdgeDisconnectOperands { interface: first },
         );
         assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
@@ -691,7 +733,11 @@ mod tests {
     fn a_config_sets_the_label_then_the_mac_and_both_read_back() {
         let fake = FakeBackend::new();
         let interface = interface(&fake);
-        NetworkInterfaces::config(&fake, &fake, &configuration(interface)).expect("the config");
+        NetworkInterfaces::config(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &configuration(interface),
+        )
+        .expect("the config");
         assert_eq!(label_of(&fake, interface), "eth1");
         assert_eq!(mac_of(&fake, interface), Some(MAC));
     }
@@ -702,7 +748,10 @@ mod tests {
         let fake = FakeBackend::new().with_label_set_that_does_not_take();
         let interface = interface(&fake);
         let error = failed(
-            NetworkInterfaces::config(&fake, &fake, &configuration(interface)),
+            NetworkInterfaces::config(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &configuration(interface),
+            ),
             "the label did not take",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
@@ -727,7 +776,10 @@ mod tests {
         fake.connect(interface, PORT)
             .expect("the port lends its MAC");
         let error = failed(
-            NetworkInterfaces::config(&fake, &fake, &configuration(interface)),
+            NetworkInterfaces::config(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &configuration(interface),
+            ),
             "the MAC did not take",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
@@ -744,8 +796,7 @@ mod tests {
         let absent = DpniId::new(9);
         let verdict = config::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, None, interface_object(absent)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &configuration(absent),
         );
         assert!(matches!(verdict, Ok(Verdict::Absent)));
@@ -778,7 +829,12 @@ mod tests {
 
     /// A root interface connected to a PHY port, so its driver binds, on `fake`.
     fn live(fake: &FakeBackend) -> DpniId {
-        let interface = interface(fake);
+        live_on(fake, FakeBackend::DEFAULT_ROOT)
+    }
+
+    /// [`live`] on a board opened at `root`.
+    fn live_on(fake: &FakeBackend, root: DprcId) -> DpniId {
+        let interface = interface_on(fake, root);
         fake.connect(interface, PORT).expect("the connect");
         interface
     }
@@ -793,17 +849,32 @@ mod tests {
         seed(&fake, &COMPANIONS);
         let interface = live(&fake);
         assert!(fake.dpni_driver(interface).expect("driver").is_some());
-        NetworkInterfaces::unbind(&fake, &fake, &UnbindOperands { interface }).expect("unbind");
+        NetworkInterfaces::unbind(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &UnbindOperands { interface },
+        )
+        .expect("unbind");
         assert_eq!(fake.dpni_driver(interface).expect("driver"), None);
-        NetworkInterfaces::bind(&fake, &fake, &BindOperands { interface }).expect("bind");
+        NetworkInterfaces::bind(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &BindOperands { interface },
+        )
+        .expect("bind");
         assert!(fake.dpni_driver(interface).expect("driver").is_some());
     }
 
     fn unbound_then_bound(fake: &FakeBackend) -> ActError {
         let interface = live(fake);
-        NetworkInterfaces::unbind(fake, fake, &UnbindOperands { interface }).expect("unbind");
+        NetworkInterfaces::unbind(
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &UnbindOperands { interface },
+        )
+        .expect("unbind");
         failed(
-            NetworkInterfaces::bind(fake, fake, &BindOperands { interface }),
+            NetworkInterfaces::bind(
+                &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+                &BindOperands { interface },
+            ),
             "not bound",
         )
     }
@@ -834,7 +905,10 @@ mod tests {
         let fake = phy_board().with_unbind_that_leaves_the_driver();
         let interface = live(&fake);
         let error = failed(
-            NetworkInterfaces::unbind(&fake, &fake, &UnbindOperands { interface }),
+            NetworkInterfaces::unbind(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &UnbindOperands { interface },
+            ),
             "still bound",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Unbind);
@@ -854,7 +928,10 @@ mod tests {
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), true)
             .expect("a pair the family takes");
         let error = failed(
-            NetworkInterfaces::connect(&fake, &fake, &operands),
+            NetworkInterfaces::connect(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "not plugged",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
@@ -872,7 +949,10 @@ mod tests {
         let operands = EdgeConnectOperands::new(interface, Peer::Port(PORT), false)
             .expect("a pair the family takes");
         let error = failed(
-            NetworkInterfaces::connect(&fake, &fake, &operands),
+            NetworkInterfaces::connect(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "not connected",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Connect);
@@ -888,7 +968,10 @@ mod tests {
         let interface = interface(&fake);
         connected(&fake, interface, Peer::Port(PORT)).expect("the connect");
         let error = failed(
-            NetworkInterfaces::disconnect(&fake, &fake, &EdgeDisconnectOperands { interface }),
+            NetworkInterfaces::disconnect(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &EdgeDisconnectOperands { interface },
+            ),
             "still connected",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Disconnect);
@@ -908,7 +991,10 @@ mod tests {
             mac: None,
         };
         let error = failed(
-            NetworkInterfaces::config(&fake, &fake, &operands),
+            NetworkInterfaces::config(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "nothing asked",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
@@ -919,12 +1005,12 @@ mod tests {
     fn a_create_on_another_root_takes_the_root_create_or_lands_in_its_child() {
         for container in [None, Some(RUN_ROOT)] {
             let fake = FakeBackend::new().with_root(RUN_ROOT);
-            let object = created(&fake, &operands(container, DpniCfg::defaults()));
+            let object = created_on(&fake, RUN_ROOT, &operands(container, DpniCfg::defaults()));
             assert_root_create(&fake, object, &DpniCfg::defaults());
             assert!(row(&fake, Some(RUN_ROOT), object).is_some());
         }
         let (fake, child) = board_on(RUN_ROOT);
-        let object = created(&fake, &operands(Some(child), DpniCfg::defaults()));
+        let object = created_on(&fake, RUN_ROOT, &operands(Some(child), DpniCfg::defaults()));
         assert!(row(&fake, Some(child), object).is_some());
         assert_eq!(row(&fake, Some(RUN_ROOT), object), None);
         assert_eq!(fake.created_cfgs(), Vec::new());
@@ -933,10 +1019,11 @@ mod tests {
     #[test]
     fn a_connect_and_a_disconnect_on_another_root_plug_each_end_where_it_is_held() {
         let (fake, child) = board_on(RUN_ROOT);
-        let first = interface(&fake);
-        let second =
-            DpniId::new(created(&fake, &operands(Some(child), DpniCfg::defaults())).ordinal());
-        let verdict = connected(&fake, first, Peer::Interface(second));
+        let first = interface_on(&fake, RUN_ROOT);
+        let second = DpniId::new(
+            created_on(&fake, RUN_ROOT, &operands(Some(child), DpniCfg::defaults())).ordinal(),
+        );
+        let verdict = connected_on(&fake, RUN_ROOT, first, Peer::Interface(second));
         assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
         let held = |container, interface| row(&fake, Some(container), interface_object(interface));
         assert!(held(RUN_ROOT, first).is_some_and(|row| row.plugged));
@@ -944,8 +1031,7 @@ mod tests {
         assert_eq!(connection(&fake, first), Some(interface_object(second)));
         let verdict = disconnect::<NetworkInterfaces, _, _, _>(
             Listing::new(&fake, None, interface_object(first)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, RUN_ROOT),
             &EdgeDisconnectOperands { interface: first },
         );
         assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{verdict:?}");
@@ -957,11 +1043,19 @@ mod tests {
     fn an_unbind_and_a_bind_on_another_root_read_the_root_interface() {
         let fake = phy_board().with_root(RUN_ROOT);
         seed(&fake, &COMPANIONS);
-        let interface = live(&fake);
+        let interface = live_on(&fake, RUN_ROOT);
         assert!(row(&fake, Some(RUN_ROOT), interface_object(interface)).is_some());
-        NetworkInterfaces::unbind(&fake, &fake, &UnbindOperands { interface }).expect("unbind");
+        NetworkInterfaces::unbind(
+            &Run::new(&fake, &fake, RUN_ROOT),
+            &UnbindOperands { interface },
+        )
+        .expect("unbind");
         assert_eq!(fake.dpni_driver(interface).expect("driver"), None);
-        NetworkInterfaces::bind(&fake, &fake, &BindOperands { interface }).expect("bind");
+        NetworkInterfaces::bind(
+            &Run::new(&fake, &fake, RUN_ROOT),
+            &BindOperands { interface },
+        )
+        .expect("bind");
         assert!(fake.dpni_driver(interface).expect("driver").is_some());
     }
 }

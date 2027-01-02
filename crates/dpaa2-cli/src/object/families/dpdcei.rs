@@ -11,6 +11,7 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdcei::{DpdceiCfg, Engine, Priority};
 use dpaa2_tools::orchestration::mutation::families::dpdcei::CompressionEngines;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -58,12 +59,12 @@ impl Show for Objects {
     type Report = CompressionEngine;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<CompressionEngine, Failure> {
+        let mc = run.mc();
         CompressionEngine::read(mc, arguments.object, root)
     }
 }
@@ -73,12 +74,12 @@ impl ReadBack for Objects {
     type Report = CompressionEngine;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<CompressionEngine>, Failure> {
+        let mc = run.mc();
         CompressionEngine::read(mc, object, root).map(Some)
     }
 }

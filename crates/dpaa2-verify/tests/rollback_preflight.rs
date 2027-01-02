@@ -34,6 +34,7 @@ use dpaa2_api::plan::capacity::{GlobalBudget, PoolHeadroom};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::Admission;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::{Gate, GateRefusal};
 use dpaa2_verify::board::adapter::ROOT_CONTAINER;
 
@@ -106,9 +107,11 @@ fn dpbp_draw(admission: &Admission) -> i64 {
 fn the_recorded_snapshot_refuses_the_pool_tight_intent_naming_dpbp() {
     let compiled = compile_operand("intent-overcommit.toml");
     let snapshot = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (admission, _drift, _switches) =
-        dpaa2_tools::engine::plan_admission(&compiled.plan, &snapshot)
-            .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&snapshot, &snapshot, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
 
     let refusals = admission
         .verdict
@@ -140,8 +143,11 @@ fn the_operator_staged_board_admits_the_intent() {
     let compiled = compile_operand("intent-overcommit.toml");
 
     let snapshot = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (snap_admission, _d, _s) = dpaa2_tools::engine::plan_admission(&compiled.plan, &snapshot)
-        .expect("admission judges the operand");
+    let (snap_admission, _d, _s) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&snapshot, &snapshot, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     let draw = snap_admission.draw.pool.clone();
 
     // Stage F = draw + 1 free DPL-born objects per reclaimable drawn family (dpio is a
@@ -165,9 +171,11 @@ fn the_operator_staged_board_admits_the_intent() {
         }
     }
 
-    let (admission, _drift, _switches) =
-        dpaa2_tools::engine::plan_admission(&compiled.plan, &staged)
-            .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&staged, &staged, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     assert!(
         admission.verdict.is_ok(),
         "the operator-staged board admits every drawn budget: {:?}",
@@ -192,8 +200,11 @@ fn a_counted_dpcon_ceiling_joins_the_global_row_in_the_face() {
         .ceilings
         .insert(Family::Dpcon, Ceiling::Counted(1));
     let mc = FakeBackend::new().with_inventory(inventory);
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
 
     assert!(
         admission.face.globals.contains(&GlobalBudget {
@@ -228,8 +239,11 @@ fn the_global_bp_draw_sums_the_root_grow_and_the_child_population() {
     let mut inventory = ref_inventory(CPUS);
     inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(4));
     let mc = FakeBackend::new().with_inventory(inventory.clone());
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     assert_eq!(
         admission.draw.pool.get(&Family::Dpbp),
         Some(&2),
@@ -244,8 +258,11 @@ fn the_global_bp_draw_sums_the_root_grow_and_the_child_population() {
     // One unit short of the summed draw refuses on the global row (it admitted at draw 2 before).
     inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(3));
     let mc = FakeBackend::new().with_inventory(inventory);
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     assert!(
         admission
             .verdict
@@ -301,8 +318,11 @@ fn an_aged_board_sums_the_child_remainder_against_the_live_global_free() {
             drawn: false,
         },
     );
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, &mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     assert_eq!(admission.draw.global.get(&Family::Dpbp), Some(&3));
     assert!(
         admission
@@ -356,8 +376,11 @@ fn the_compiled_plan_stages_the_kernel_companions_in_root_and_the_tenant_in_a_ch
 /// decision 1), so the re-run refuses at admission on the bp row instead of dispatching.
 fn rev9_drained(mc: &FakeBackend) -> Vec<AdmissionRefusal> {
     let compiled = compile_operand("intent-overcommit.toml");
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(&compiled.plan, mc)
-        .expect("admission judges the operand");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(mc, mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges the operand");
     admission.verdict.expect_err("the drained bp row refuses")
 }
 
@@ -471,8 +494,11 @@ fn the_rev10_step1_board_admits_with_drain_room_on_both_ledgers() {
         dpaa2_tools::compile_on_board(&mc, operand()),
         "step 1 compiles on the staged board",
     );
-    let (admission, _drift, _switches) =
-        dpaa2_tools::engine::plan_admission(&compiled.plan, &mc).expect("admission judges");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
     let draw = admission.draw.pool.get(&Family::Dpbp).copied();
     let census_headroom = admission
@@ -506,7 +532,9 @@ fn the_rev10_step4_rerun_refuses_at_admission_on_the_global_row() {
         include_str!("../../../models/board/V-ROLLBACK-1/record/step-3-show-dprc1.txt"),
         include_str!("../../../models/board/V-ROLLBACK-1/record/pool-post.txt"),
     );
-    let Gate::Refused(refusal) = dpaa2_tools::ensure_gate(&mc, operand()).expect("the board reads")
+    let Gate::Refused(refusal) =
+        dpaa2_tools::ensure_gate(&Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT), operand())
+            .expect("the board reads")
     else {
         panic!("step 4 refuses before any verb");
     };
@@ -573,8 +601,11 @@ fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
         dpaa2_tools::compile_on_board(&mc, operand()),
         "the converged intent compiles",
     );
-    let (admission, _drift, _switches) =
-        dpaa2_tools::engine::plan_admission(&recompiled.plan, &mc).expect("admission judges");
+    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+        &recompiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+    )
+    .expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
     assert_eq!(admission.draw, GrossDraw::default(), "nothing left to draw");
 }

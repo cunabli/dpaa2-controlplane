@@ -12,6 +12,7 @@ use dpaa2_api::families::dpio::Priorities;
 use dpaa2_api::families::pool_lifecycle::dpcon_default_priorities;
 use dpaa2_tools::orchestration::mutation::families::pool::Concentrators;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::pool::{PoolObject, priorities};
@@ -72,12 +73,12 @@ impl Show for Objects {
     type Report = Concentrator;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         config: &Path,
     ) -> Result<Concentrator, Failure> {
+        let mc = run.mc();
         Concentrator::read(mc, arguments.object, root, config)
     }
 }
@@ -87,12 +88,12 @@ impl ReadBack for Objects {
     type Report = Concentrator;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         config: &Path,
     ) -> Result<Option<Concentrator>, Failure> {
+        let mc = run.mc();
         Concentrator::read(mc, object, root, config).map(Some)
     }
 }

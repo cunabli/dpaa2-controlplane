@@ -11,6 +11,7 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::{CaptureLog, Provenance, SharedExporter};
 
 use crate::common::{NoBoard, RecordingUdev, run_on};
@@ -31,7 +32,7 @@ impl BoardProvider for ScriptedBoard {
 
     fn seat<V: BoardVisitor>(
         &self,
-        _root: DprcId,
+        root: DprcId,
         _backend: BackendChoice,
         exporter: Option<SharedExporter>,
         visitor: V,
@@ -48,7 +49,7 @@ impl BoardProvider for ScriptedBoard {
         }
         log.append([0x80; 64], [0x03; 64], "dprc", "close");
         visitor
-            .visit(FakeBackend::new(), FakeBackend::new())
+            .visit(Run::new(FakeBackend::new(), FakeBackend::new(), root))
             .map_err(SeatFailure::Command)
     }
 }

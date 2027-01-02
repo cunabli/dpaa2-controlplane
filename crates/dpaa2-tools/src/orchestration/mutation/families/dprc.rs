@@ -23,6 +23,7 @@ use crate::orchestration::mutation::command::{
 use crate::orchestration::mutation::{
     Accepted, Assign, Bind, Config, Create, Destroy, Finding, Settled, Shown, Unassign, Unbind,
 };
+use crate::orchestration::run::Run;
 
 /// The container family, `dprc`.
 pub struct Containers;
@@ -110,12 +111,11 @@ impl Create for Containers {
     }
 
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &CreateOperands,
     ) -> Result<(ObjectRef, Settled), ActError> {
-        let created = container_object(Acting::new(mc).dprc_create(
-            operands.parent.unwrap_or_else(|| mc.root()),
+        let created = container_object(Acting::new(run.mc()).dprc_create(
+            operands.parent.unwrap_or(run.root()),
             operands.options,
             &operands.label,
         )?);
@@ -132,11 +132,10 @@ impl Destroy for Containers {
     }
 
     fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &DestroyOperands,
     ) -> Result<Settled, ActError> {
-        Acting::new(mc).dprc_destroy(operands.container)?;
+        Acting::new(run.mc()).dprc_destroy(operands.container)?;
         let object = container_object(operands.container);
         Ok(Accepted::<Destroyed>::new(ActVerb::Destroy, object).left_to_the_verdict())
     }
@@ -152,20 +151,19 @@ impl Assign for Containers {
     // One call carries both operands as given; a backend that cannot carry them at once
     // refuses it itself (object-mutations design D1).
     fn assign<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &AssignOperands,
     ) -> Result<Settled, ActError> {
         let object = operands.object;
-        let (holder, _) = held_for(ActVerb::Assign, mc, object)?;
+        let (holder, _) = held_for(ActVerb::Assign, run, object)?;
         if operands.plugged == Some(true) {
             let container = Some(operands.to.unwrap_or(holder));
-            plug_admitted(mc, kernel, object.family(), container, Some(object))
+            plug_admitted(run, object.family(), container, Some(object))
                 .map_err(|cause| ActError::preparing(ActVerb::Assign, object, cause))?;
         }
-        Acting::new(mc).dprc_assign(holder, object, operands.to, operands.plugged)?;
+        Acting::new(run.mc()).dprc_assign(holder, object, operands.to, operands.plugged)?;
         Accepted::<Placed>::new(ActVerb::Assign, object)
-            .check(placement(mc, object, operands.to, operands.plugged))
+            .check(placement(run, object, operands.to, operands.plugged))
             .map(Shown::settled)
     }
 }
@@ -178,15 +176,14 @@ impl Unassign for Containers {
     }
 
     fn unassign<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &UnassignOperands,
     ) -> Result<Settled, ActError> {
         let object = operands.object;
-        let root = mc.root();
-        Acting::new(mc).dprc_unassign(root, operands.from, object)?;
+        let root = run.root();
+        Acting::new(run.mc()).dprc_unassign(root, operands.from, object)?;
         Accepted::<Returned>::new(ActVerb::Unassign, object)
-            .check(placement(mc, object, Some(root), None))
+            .check(placement(run, object, Some(root), None))
             .map(Shown::settled)
     }
 }
@@ -199,20 +196,19 @@ impl Config for Containers {
     }
 
     fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         operands: &ConfigOperands,
     ) -> Result<Settled, ActError> {
         let container = operands.container;
         let object = container_object(container);
-        let acting = Acting::new(mc);
+        let acting = Acting::new(run.mc());
         let labelled = operands
             .label
             .as_ref()
             .map(|label| {
                 acting.dprc_set_label(container, label)?;
                 Accepted::<Labelled>::new(ActVerb::Config, object)
-                    .check(container_label(mc, container, label))
+                    .check(container_label(run.mc(), container, label))
                     .map(Shown::settled)
             })
             .transpose()?;
@@ -301,10 +297,10 @@ impl Bind for Containers {
     // The VFIO bind is the one verb of two calls: the override, then the bind
     // (object-mutations design D4).
     fn bind<M: McControl + WireRead + WireControl, K: KernelControl>(
-        _mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &BindOperands,
     ) -> Result<Settled, ActError> {
+        let kernel = run.kernel();
         let container = operands.container;
         let object = container_object(container);
         let acting = Acting::new(kernel);
@@ -335,10 +331,10 @@ impl Unbind for Containers {
     // The VFIO driver is left through its own unbind, which also clears the override; any
     // other driver, or none, through the generic release.
     fn unbind<M: McControl + WireRead + WireControl, K: KernelControl>(
-        _mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &UnbindOperands,
     ) -> Result<Settled, ActError> {
+        let kernel = run.kernel();
         let object = container_object(operands.container);
         let driver = kernel
             .bound_driver(operands.container)
@@ -363,6 +359,7 @@ mod tests {
     use dpaa2_api::plan::dprc::ObservedContainer;
 
     use super::*;
+
     use crate::orchestration::mutation::lifecycle::tests::{RUN_ROOT, board_on, seeded};
     use crate::orchestration::mutation::{
         ContainerListing, Listing, Reader, Reading, Verdict, assign, bind, config, create, destroy,
@@ -498,8 +495,7 @@ mod tests {
         };
         let verdict = create::<Containers, _, _, _>(
             ContainerListing::new(&fake, None, Family::Dprc),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands,
         );
         let Ok(Verdict::Done {
@@ -521,8 +517,7 @@ mod tests {
         };
         let verdict = create::<Containers, _, _, _>(
             ContainerListing::new(&fake, None, Family::Dprc),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands,
         );
         let Ok(Verdict::RefusedUnchanged { error, after }) = verdict else {
@@ -537,8 +532,7 @@ mod tests {
         let fake = board();
         let verdict = destroy::<Containers, _, _, _>(
             Listing::new(&fake, None, container_object(CHILD)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { container: CHILD },
         );
         assert!(matches!(
@@ -556,8 +550,7 @@ mod tests {
         let absent = DprcId::new(9);
         let verdict = destroy::<Containers, _, _, _>(
             Listing::new(&fake, None, container_object(absent)),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { container: absent },
         );
         assert!(matches!(verdict, Ok(Verdict::Absent)));
@@ -569,7 +562,11 @@ mod tests {
             mc: fake,
             object: operands.object,
         };
-        match assign::<Containers, _, _, _>(reader, fake, fake, operands) {
+        match assign::<Containers, _, _, _>(
+            reader,
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            operands,
+        ) {
             Ok(Verdict::Done { after }) => after,
             other => panic!("expected done, got {other:?}"),
         }
@@ -617,7 +614,11 @@ mod tests {
             mc: &fake,
             object: operands.object,
         };
-        let verdict = assign::<Containers, _, _, _>(reader, &fake, &fake, &operands);
+        let verdict = assign::<Containers, _, _, _>(
+            reader,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        );
         let Ok(Verdict::RefusedUnchanged { error, after }) = verdict else {
             panic!("expected a refused, unchanged verdict, got {verdict:?}");
         };
@@ -647,7 +648,10 @@ mod tests {
             plugged: Some(true),
         };
         let error = failed(
-            Containers::assign(&fake, &fake, &plug(object)),
+            Containers::assign(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &plug(object),
+            ),
             "the driver takes no new crypto interface",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
@@ -667,8 +671,7 @@ mod tests {
         let object = ObjectRef::new(Family::Dpbp, 4);
         let error = failed(
             Containers::assign(
-                &fake,
-                &fake,
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
                 &AssignOperands {
                     object,
                     to: Some(CHILD),
@@ -692,7 +695,11 @@ mod tests {
             mc: &fake,
             object: operands.object,
         };
-        let verdict = unassign::<Containers, _, _, _>(reader, &fake, &fake, &operands);
+        let verdict = unassign::<Containers, _, _, _>(
+            reader,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        );
         assert!(matches!(
             verdict,
             Ok(Verdict::Done {
@@ -712,7 +719,11 @@ mod tests {
             mc: &fake,
             container: CHILD,
         };
-        let verdict = config::<Containers, _, _, _>(reader, &fake, &fake, &operands);
+        let verdict = config::<Containers, _, _, _>(
+            reader,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        );
         let Ok(Verdict::Done {
             after: Reading::Held(after),
         }) = verdict
@@ -755,7 +766,12 @@ mod tests {
             container: CHILD,
             driver,
         };
-        bind::<Containers, _, _, _>(reader, fake, fake, &operands).expect("the read before")
+        bind::<Containers, _, _, _>(
+            reader,
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &operands,
+        )
+        .expect("the read before")
     }
 
     #[test]
@@ -823,8 +839,12 @@ mod tests {
             board: fake,
             container: CHILD,
         };
-        unbind::<Containers, _, _, _>(reader, fake, fake, &UnbindOperands { container: CHILD })
-            .expect("the read before")
+        unbind::<Containers, _, _, _>(
+            reader,
+            &Run::new(fake, fake, FakeBackend::DEFAULT_ROOT),
+            &UnbindOperands { container: CHILD },
+        )
+        .expect("the read before")
     }
 
     #[test]
@@ -872,7 +892,13 @@ mod tests {
             to: Some(CHILD),
             plugged: Some(true),
         };
-        let error = failed(Containers::assign(&fake, &fake, &operands), "not placed");
+        let error = failed(
+            Containers::assign(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
+            "not placed",
+        );
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
         assert!(matches!(
             error.cause,
@@ -894,7 +920,10 @@ mod tests {
             from: CHILD,
         };
         let error = failed(
-            Containers::unassign(&fake, &fake, &operands),
+            Containers::unassign(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
             "not returned",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Unassign);
@@ -915,7 +944,13 @@ mod tests {
             label: Some(ConstructName::from("netb")),
             locked: None,
         };
-        let error = failed(Containers::config(&fake, &fake, &operands), "not labelled");
+        let error = failed(
+            Containers::config(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
+            "not labelled",
+        );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert!(matches!(
             &error.cause,
@@ -931,7 +966,13 @@ mod tests {
             label: None,
             locked: None,
         };
-        let error = failed(Containers::config(&fake, &fake, &operands), "nothing asked");
+        let error = failed(
+            Containers::config(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands,
+            ),
+            "nothing asked",
+        );
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert!(matches!(error.cause, Error::Config(_)));
         assert_eq!(
@@ -945,7 +986,10 @@ mod tests {
             container: CHILD,
             driver,
         };
-        failed(Containers::bind(fake, fake, &operands), "not bound")
+        failed(
+            Containers::bind(&Run::new(fake, fake, FakeBackend::DEFAULT_ROOT), &operands),
+            "not bound",
+        )
     }
 
     #[test]
@@ -981,7 +1025,10 @@ mod tests {
         let fake = board().with_container_unbind_that_leaves_the_driver();
         fake.dprc_kernel_bind(CHILD).expect("bind");
         let error = failed(
-            Containers::unbind(&fake, &fake, &UnbindOperands { container: CHILD }),
+            Containers::unbind(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &UnbindOperands { container: CHILD },
+            ),
             "still bound",
         );
         assert_eq!(act_of(&error).verb, ActVerb::Unbind);
@@ -1005,7 +1052,8 @@ mod tests {
             label: ConstructName::from("neta"),
             options: dprc::Options::DEFAULT,
         };
-        let (created, _) = Containers::create(&fake, &fake, &operands).expect("the create");
+        let (created, _) =
+            Containers::create(&Run::new(&fake, &fake, RUN_ROOT), &operands).expect("the create");
         assert!(lists(&fake, RUN_ROOT, created));
         assert!(
             fake.observe_containers()
@@ -1024,13 +1072,13 @@ mod tests {
             to: Some(child),
             plugged: None,
         };
-        Containers::assign(&fake, &fake, &moved).expect("the assign");
+        Containers::assign(&Run::new(&fake, &fake, RUN_ROOT), &moved).expect("the assign");
         assert!(lists(&fake, child, object) && !lists(&fake, RUN_ROOT, object));
         let returned = UnassignOperands {
             object,
             from: child,
         };
-        Containers::unassign(&fake, &fake, &returned).expect("the unassign");
+        Containers::unassign(&Run::new(&fake, &fake, RUN_ROOT), &returned).expect("the unassign");
         assert!(lists(&fake, RUN_ROOT, object) && !lists(&fake, child, object));
     }
 }

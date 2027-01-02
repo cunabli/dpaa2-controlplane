@@ -257,13 +257,11 @@ pub struct WireEnd {
     pub container: DprcId,
 }
 
-/// Resolves the common ancestor a dpni↔dpni connect is issued at, from the two ends'
-/// containers (cross-dprc-links design D2; ADR-0022). Returns `root`, the run's root: it is a
-/// common ancestor of every container the run can see, so the resolution is
-/// container-agnostic. The signature takes both containers so a later change can resolve a
-/// nearer common ancestor without reshaping call sites.
+/// Resolves the common ancestor a dpni↔dpni connect is issued at (cross-dprc-links design D2;
+/// ADR-0022). Returns `root`, the run's root: it is a common ancestor of every container the
+/// run can see, so the resolution is container-agnostic.
 #[must_use]
-pub fn connect_ancestor(root: DprcId, _left: DprcId, _right: DprcId) -> DprcId {
+pub fn connect_ancestor(root: DprcId) -> DprcId {
     root
 }
 
@@ -370,7 +368,7 @@ impl WireTransition {
         Self::ConnectWire {
             a,
             b,
-            ancestor: connect_ancestor(root, a.container, b.container),
+            ancestor: connect_ancestor(root),
         }
     }
 
@@ -1277,35 +1275,14 @@ mod tests {
 
     #[test]
     fn connect_ancestor_is_the_root_for_any_pair() {
-        assert_eq!(
-            connect_ancestor(
-                DprcId::new(1),
-                FakeBackend::DEFAULT_ROOT,
-                FakeBackend::DEFAULT_ROOT
-            ),
-            FakeBackend::DEFAULT_ROOT
-        );
-        assert_eq!(
-            connect_ancestor(DprcId::new(1), DprcId::new(2), DprcId::new(3)),
-            FakeBackend::DEFAULT_ROOT
-        );
-        assert_eq!(
-            connect_ancestor(DprcId::new(1), FakeBackend::DEFAULT_ROOT, DprcId::new(9)),
-            FakeBackend::DEFAULT_ROOT
-        );
+        assert_eq!(connect_ancestor(DprcId::new(1)), FakeBackend::DEFAULT_ROOT);
     }
 
     // A run opened at another root connects there (object-mutations task 3.9.3).
     #[test]
     fn connect_ancestor_is_the_run_root_on_another_root() {
         let root = DprcId::new(5);
-        for (left, right) in [
-            (root, root),
-            (root, DprcId::new(6)),
-            (DprcId::new(6), DprcId::new(7)),
-        ] {
-            assert_eq!(connect_ancestor(root, left, right), root);
-        }
+        assert_eq!(connect_ancestor(root), root);
         assert!(matches!(
             plan_wire(
                 root,

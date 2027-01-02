@@ -146,3 +146,16 @@ The prototype used 179,810 agent tokens for two sequences and the move
 map. The estimate for stages 1 to 7 is 2 to 4 million agent tokens over
 seven implementation agents plus the final review. It is scaled from that
 one measurement and is not a bound; the stop rule is the bound.
+
+## Ruled during the attempt (2027-01-02)
+
+- D13, default of the main loop: the fake board's part of the dpbp canary
+  moved from stage 1 to stage 3, which settles the fake's fault switches.
+- Stage 6, ruled by the user (option c): the ten sequence methods stay on
+  `McControl` as thin methods that issue their row on the backend's own
+  route, and the run is their only caller. Moving them to the run could
+  not hold with the order tests passing unmodified, with today's order
+  per route, or with the connect's session and rescan. The stage table
+  and the `McControl` ruling above are read with this change.
+- Ruled by the user: the two model comments that cite the moved
+  population file by its old path are reworded, comment only.

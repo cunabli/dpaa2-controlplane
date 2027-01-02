@@ -18,6 +18,7 @@ use dpaa2_api::plan::Class;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::Gate;
 use dpaa2_tools::engine::{self, ContainerOutcome, ConvergeConfig, PruneOutcome};
+use dpaa2_tools::orchestration::run::Run;
 
 /// The suite under preflight.
 const SUITE: &str = include_str!("../../../models/board/V-HAL-1/V-HAL-1.sh");
@@ -32,7 +33,9 @@ const CPUS: u32 = 16;
 
 fn compile_on(mc: &FakeBackend, toml: &str) -> Compiled {
     let intent = dpaa2_config::parse_str(toml).expect("the operand parses");
-    match dpaa2_tools::ensure_gate(mc, intent).expect("the fake reads") {
+    match dpaa2_tools::ensure_gate(&Run::new(mc, mc, FakeBackend::DEFAULT_ROOT), intent)
+        .expect("the fake reads")
+    {
         Gate::Admitted(_intent, compiled) => compiled,
         Gate::Refused(refusal) => panic!("compile and admission pass: {refusal:?}"),
     }
@@ -79,7 +82,9 @@ fn admission_admits_the_unstaged_reference_board() {
         .insert(Family::Dpcon, Ceiling::Counted(96));
     let mc = FakeBackend::new().with_inventory(inventory);
     let c = compile_on(&mc, INTENT);
-    let (admission, _, _) = engine::plan_admission(&c.plan, &mc).expect("admission judges");
+    let (admission, _, _) =
+        engine::plan_admission(&c.plan, &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT))
+            .expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
     assert!(
         admission.draw.pool.values().all(|d| *d == 0),
@@ -99,17 +104,34 @@ fn the_cycle_needs_allow_disruptive_and_prunes_the_child() {
     let containers = engine::plan_containers(&c.plan, &mc).expect("plan containers");
     assert_eq!(containers[0].plan.headline(), Class::Disruptive);
     assert!(matches!(
-        engine::converge_containers(&c.plan, &mc, ConvergeConfig::default()),
+        engine::converge_containers(
+            &c.plan,
+            &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+            ConvergeConfig::default()
+        ),
         Ok(ContainerOutcome::DisruptionRefused { .. })
     ));
 
-    engine::converge_containers(&c.plan, &mc, disruptive(false)).expect("converge containers");
-    engine::converge_population(&c.plan, &mc, &mc, disruptive(false)).expect("populate");
+    engine::converge_containers(
+        &c.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+        disruptive(false),
+    )
+    .expect("converge containers");
+    engine::converge_population(
+        &c.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+        disruptive(false),
+    )
+    .expect("populate");
 
     let empty = compile_on(&mc, "[intent]\nschema = 1\n");
-    let PruneOutcome::Pruned { .. } =
-        engine::prune_containers(&empty.plan, &mc, &mc, disruptive(true)).expect("prune")
-    else {
+    let PruneOutcome::Pruned { .. } = engine::prune_containers(
+        &empty.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+        disruptive(true),
+    )
+    .expect("prune") else {
         panic!("the empty intent prunes the hal child");
     };
 }

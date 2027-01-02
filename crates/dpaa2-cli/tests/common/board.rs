@@ -31,18 +31,24 @@ use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::{Capture, CaptureSource, SharedExporter};
 
 use super::{RecordingUdev, Renamed};
 
 /// The board a test keeps: each seat hands out the same fake on both sides, beside a udev that
-/// keeps what it is asked.
+/// keeps what it is asked, and the root the fake was opened at.
 #[derive(Clone)]
-pub struct Kept(pub Rc<FakeBackend>, pub RecordingUdev);
+pub struct Kept(pub Rc<FakeBackend>, pub RecordingUdev, pub DprcId);
 
 impl Kept {
     pub fn new(board: FakeBackend) -> Self {
-        Self(Rc::new(board), RecordingUdev::default())
+        Self::on(board, FakeBackend::DEFAULT_ROOT)
+    }
+
+    /// The board `board`, opened at `root`.
+    pub fn on(board: FakeBackend, root: DprcId) -> Self {
+        Self(Rc::new(board), RecordingUdev::default(), root)
     }
 }
 
@@ -61,12 +67,13 @@ impl BoardProvider for Kept {
         _exporter: Option<SharedExporter>,
         visitor: V,
     ) -> Result<ExitCode, SeatFailure> {
-        assert_eq!(root, self.0.root(), "the kept board has another root");
+        assert_eq!(root, self.2, "the kept board has another root");
         visitor
-            .visit(
+            .visit(Run::new(
                 Shared(Rc::clone(&self.0), self.1.renamed()),
                 Shared(Rc::clone(&self.0), self.1.renamed()),
-            )
+                root,
+            ))
             .map_err(SeatFailure::Command)
     }
 }
@@ -76,10 +83,6 @@ impl BoardProvider for Kept {
 pub struct Shared(Rc<FakeBackend>, Renamed);
 
 impl McControl for Shared {
-    fn root(&self) -> DprcId {
-        self.0.root()
-    }
-
     fn observe_pool(
         &self,
         container: Option<DprcId>,
@@ -353,7 +356,25 @@ pub fn seed(
     count: u32,
     drawn: bool,
 ) -> FakeBackend {
-    let root = board.root();
+    seed_on(
+        board,
+        FakeBackend::DEFAULT_ROOT,
+        family,
+        first,
+        count,
+        drawn,
+    )
+}
+
+/// [`seed`] on a board opened at `root`.
+pub fn seed_on(
+    board: FakeBackend,
+    root: DprcId,
+    family: Family,
+    first: u32,
+    count: u32,
+    drawn: bool,
+) -> FakeBackend {
     (first..first + count).fold(board, |board, ordinal| {
         board.with_pool_object(
             root,

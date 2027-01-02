@@ -10,6 +10,7 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_tools::orchestration::mutation::families::pool::CommandPortals;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::pool::PoolObject;
@@ -65,12 +66,12 @@ impl Show for Objects {
     type Report = CommandPortal;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         config: &Path,
     ) -> Result<CommandPortal, Failure> {
+        let mc = run.mc();
         CommandPortal::read(mc, arguments.object, root, config)
     }
 }
@@ -80,12 +81,12 @@ impl ReadBack for Objects {
     type Report = CommandPortal;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         config: &Path,
     ) -> Result<Option<CommandPortal>, Failure> {
+        let mc = run.mc();
         CommandPortal::read(mc, object, root, config).map(Some)
     }
 }

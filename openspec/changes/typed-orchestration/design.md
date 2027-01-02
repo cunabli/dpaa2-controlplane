@@ -85,9 +85,12 @@ mutation's checks.
 
 **D6. `McControl` names what a backend provides.** It keeps the 13 reads
 and the 14 single changes, unchanged, so the wire stays byte-identical.
-The 10 sequences keep their method names and signatures and become
-methods of the run, each issuing one verb. Callers change their
-receiver, not their call.
+It also keeps the 10 sequences, each a thin method that issues its row
+on the backend's own route. They cannot move to the run: the order of a
+dpio create differs by route, restool follows a connect with a rescan,
+the portal sends a plug and its connect in one session, and the tests
+that pin command order call these methods on a backend. The run is
+their only caller.
 
 **D7. The act type covers kernel writes.** It is an enum over the MC
 single command (`Primitive`) and the kernel write, so the container's

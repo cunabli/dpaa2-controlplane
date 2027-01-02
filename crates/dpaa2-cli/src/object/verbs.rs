@@ -15,6 +15,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, DpniId, DprcId};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
 use dpaa2_tools::orchestration::mutation;
+use dpaa2_tools::orchestration::run::Run;
 
 use super::identity::{self, Identity};
 use crate::error::mapping::{Coded, OBJECT_NOT_FOUND};
@@ -45,14 +46,13 @@ pub(crate) trait Show {
     /// What the verb reports.
     type Report: Report;
 
-    /// Reads the object on the seated board `mc` and its host `kernel`, whose root container is
-    /// `root`; `config` is the configuration file the global `--config` names.
+    /// Reads the object on the run `run`, whose root container is named `root`; `config` is the
+    /// configuration file the global `--config` names.
     ///
     /// # Errors
     /// Says why the object could not be read, or that the board does not hold it.
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &Self::Arguments,
         root: &str,
         config: &Path,
@@ -68,15 +68,13 @@ pub(crate) trait ReadBack {
     /// The report of the object as it stands.
     type Report: Report + Debug + PartialEq + 'static;
 
-    /// Reads `object` on the seated board `mc` and its host `kernel`, whose root container is
-    /// `root`; `config` is the configuration file the global `--config` names. `None` when the
-    /// family has no read.
+    /// Reads `object` on the run `run`, whose root container is named `root`; `config` is the
+    /// configuration file the global `--config` names. `None` when the family has no read.
     ///
     /// # Errors
     /// Says why the object could not be read, or that the board does not hold it.
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        _mc: &M,
-        _kernel: &K,
+        _run: &Run<M, K>,
         _object: Identity,
         _root: &str,
         _config: &Path,

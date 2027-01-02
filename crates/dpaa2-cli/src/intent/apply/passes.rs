@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_tools::engine::ConvergeConfig;
-pub(crate) use dpaa2_tools::orchestration::pipeline::{Converged, Run, Step};
+pub(crate) use dpaa2_tools::orchestration::pipeline::{Converged, Pass, RunOutcome};
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use super::super::Convergence;
@@ -29,7 +30,7 @@ pub(crate) trait Catalogued {
     fn words(self) -> &'static str;
 }
 
-impl Catalogued for Step {
+impl Catalogued for Pass {
     fn key(self) -> &'static str {
         match self {
             Self::PoolGrow => "pool-grow",
@@ -75,13 +76,12 @@ impl AfterConverged for () {
 /// Loads the intent and runs the library's passes on the board under the selected options, then
 /// `after` on a converged run; a load or gate read failure is a refusal before any command.
 pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
-    mc: M,
-    kernel: K,
+    run: Run<M, K>,
     file: &Path,
     options: &Convergence,
     #[cfg(feature = "board-witness")] hold: Option<Duration>,
     after: &mut impl AfterConverged,
-) -> Result<Run, Failure> {
+) -> Result<RunOutcome, Failure> {
     let intent = load(file)?;
     let config = ConvergeConfig {
         deadline: Duration::from_secs(options.deadline),
@@ -93,15 +93,14 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
     // (R23; ADR-0024).
     #[cfg(feature = "board-witness")]
     let before = |step| {
-        if let (Step::Population, Some(hold)) = (step, hold) {
+        if let (Pass::Population, Some(hold)) = (step, hold) {
             crate::witness::pause(hold);
         }
     };
     #[cfg(not(feature = "board-witness"))]
     let before = |_| {};
     let run = dpaa2_tools::orchestration::pipeline::converge(
-        mc,
-        kernel,
+        run,
         intent,
         config,
         options.execution.on_failure.into(),
@@ -115,15 +114,15 @@ pub(crate) fn converge<M: McControl + CaptureSource, K: KernelControl>(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Catalogued, Step};
+    use super::{Catalogued, Pass};
     use crate::error::catalogue;
 
     #[test]
     fn every_step_has_catalogue_words_and_every_catalogue_step_is_a_step() {
-        for step in Step::ALL {
+        for step in Pass::ALL {
             assert!(!step.words().is_empty(), "{step:?}");
         }
-        let keys: BTreeSet<&str> = Step::ALL.iter().map(|step| step.key()).collect();
+        let keys: BTreeSet<&str> = Pass::ALL.iter().map(|step| step.key()).collect();
         assert_eq!(keys, catalogue::steps().collect());
     }
 }

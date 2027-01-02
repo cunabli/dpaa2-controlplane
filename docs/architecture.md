@@ -34,7 +34,7 @@ flowchart TD
         FILE["Intent file reader"]
     end
     subgraph tools["dpaa2-tools: the flows"]
-        RUN["Run<br/>the root and the backends, fixed;<br/>the only issuer of a verb"]
+        RUN["Run<br/>the root and the backends, fixed;<br/>the only caller of a verb"]
         PIPE["Pipeline<br/>ordered passes: observe, plan, issue, observe"]
         MUT["Mutation<br/>read, verb, check, read, judge"]
     end

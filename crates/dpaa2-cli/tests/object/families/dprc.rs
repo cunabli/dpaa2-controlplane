@@ -217,7 +217,17 @@ fn act(
     format: &str,
     arguments: &[&str],
 ) -> (Exit, String, String, Kept) {
-    let board = Kept::new(fresh());
+    act_on(fresh, FakeBackend::DEFAULT_ROOT, format, arguments)
+}
+
+/// [`act`] on a board opened at `root`.
+fn act_on(
+    fresh: fn() -> FakeBackend,
+    root: DprcId,
+    format: &str,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::on(fresh(), root);
     let mut command = vec!["dpaa2ctl", "--format", format, "object", "dprc"];
     command.extend_from_slice(arguments);
     let (code, stdout, stderr) = run_on(&command, board.clone());
@@ -636,8 +646,9 @@ fn a_bind_that_does_not_bind_is_reported_with_the_override_it_wrote() {
 fn on_another_root_a_create_lists_the_new_container_in_that_root() {
     let root = DprcId::new(5);
     let arguments = ["--root", "dprc.5", "create", "--label", "netb"];
-    let (code, stdout, stderr, kept) = act(
+    let (code, stdout, stderr, kept) = act_on(
         || FakeBackend::new().with_root(DprcId::new(5)),
+        root,
         "json",
         &arguments,
     );

@@ -65,14 +65,15 @@ live in the mutation or the pass that wants it.
 - **WHEN** a create would plug its object before labelling it
 - **THEN** no row of the verb table expresses it
 
-### Requirement: The run is the only issuer of a verb
+### Requirement: The run is the only caller of a verb
 One run value SHALL be built where the frontend assembles the backends,
 from the backends and the root container, with private fields and one
-constructor. Only the run SHALL send a verb's acts to a backend and
-write the journal. No layer SHALL ask a backend for the root, and no
+constructor. Only the run SHALL ask a backend for a verb and write the
+journal. The backend SHALL carry the verb's row on its own route, so a
+route keeps its session and its trailing rescan. No layer SHALL ask a backend for the root, and no
 function SHALL take a bare root container beside a run. A detector in
 the quality floor SHALL fail on a create, label, plug or connect issued
-by a pass or a mutation that is not a verb issued through the run.
+by a pass or a mutation that is not a verb asked for through the run.
 
 #### Scenario: A board whose root is not dprc.1
 - **WHEN** a run is opened on a fake board whose root is dprc.5 and a

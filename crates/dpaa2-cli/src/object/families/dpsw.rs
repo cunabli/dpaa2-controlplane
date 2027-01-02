@@ -19,6 +19,7 @@ use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpsw::{
     InterfaceCount, SwitchCreate, Switches,
 };
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -102,13 +103,12 @@ impl Show for Objects {
     type Report = Switch;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Switch, Failure> {
-        Switch::read(mc, kernel, arguments.object, root)
+        Switch::read(run, arguments.object, root)
     }
 }
 
@@ -117,13 +117,12 @@ impl ReadBack for Objects {
     type Report = Switch;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<Switch>, Failure> {
-        Switch::read(mc, kernel, object, root).map(Some)
+        Switch::read(run, object, root).map(Some)
     }
 }
 
@@ -251,18 +250,18 @@ lifecycle_verbs!(Switches);
 interface_verbs!(Switches: "object dpsw connect", "object dpsw disconnect");
 
 impl Switch {
-    /// The switch `id`, read from `mc` and its host `kernel` under the root container `root`.
+    /// The switch `id`, read on the run `run` under the root container `root`.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses an object no container holds.
     pub(crate) fn read<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         id: Identity,
         root: &str,
     ) -> Result<Self, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         let (holder, row) = verbs::held(mc, id, root)?;
-        let detail = mc.observe_dpsw(holder.unwrap_or_else(|| mc.root()), id.object)?;
+        let detail = mc.observe_dpsw(holder.unwrap_or(run.root()), id.object)?;
         let interfaces: Vec<SwitchInterface> = detail
             .ifaces
             .into_iter()

@@ -19,10 +19,11 @@ use dpaa2_api::families::pool_lifecycle::PoolDisposition;
 use dpaa2_api::plan::rollback_exec::FailureDisposition;
 use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
 use dpaa2_tools::orchestration::pipeline::Stopped;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 pub(crate) use self::passes::{AfterConverged, Converged};
-use self::passes::{Catalogued, Run, Step};
+use self::passes::{Catalogued, Pass, RunOutcome};
 use super::{
     Convergence, PortFace, UnknownCeiling, Warnings, compile_warning, refused, unknown_ceilings,
 };
@@ -110,19 +111,19 @@ pub(crate) fn converge_with<P: BoardProvider>(
     let run = ran.expect("a seated board runs the passes")?;
     let root = context.root.as_str();
     match run {
-        Run::Converged(converged) => Ok(applied(
+        RunOutcome::Converged(converged) => Ok(applied(
             &converged,
             options,
             root,
             word(&context.backend),
             context.backend == BackendChoice::Restool,
         )),
-        Run::Stopped { by, standing } if standing.is_empty() => Err(stopped(&by)),
-        Run::Stopped { by, standing } => Err(stopped(&by).acted(Unwind::standing(&standing, root))),
-        Run::Late { outcome, standing } => {
+        RunOutcome::Stopped { by, standing } if standing.is_empty() => Err(stopped(&by)),
+        RunOutcome::Stopped { by, standing } => Err(stopped(&by).acted(Unwind::standing(&standing, root))),
+        RunOutcome::Late { outcome, standing } => {
             Err(refusals::late(&outcome).acted(Unwind::standing(&standing, root)))
         }
-        Run::Failed {
+        RunOutcome::Failed {
             step,
             error,
             disposition,
@@ -137,18 +138,16 @@ struct Applying<'a, A> {
     #[cfg(feature = "board-witness")]
     hold: Option<std::time::Duration>,
     after: &'a mut A,
-    ran: &'a mut Option<Result<Run, Failure>>,
+    ran: &'a mut Option<Result<RunOutcome, Failure>>,
 }
 
 impl<A: AfterConverged> BoardVisitor for Applying<'_, A> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
         *self.ran = Some(passes::converge(
-            mc,
-            kernel,
+            run,
             self.file,
             self.options,
             #[cfg(feature = "board-witness")]
@@ -184,7 +183,7 @@ fn stopped(by: &Stopped) -> Failure {
 
 /// The failure while acting: an overcommit by its own code, any other failure by the policy
 /// that ran; in the error's own words, after the step it happened in.
-fn failed(step: Step, error: &ActError, disposition: &FailureDisposition, root: &str) -> Failure {
+fn failed(step: Pass, error: &ActError, disposition: &FailureDisposition, root: &str) -> Failure {
     let overcommit = code_while_acting(&error.cause);
     let code = if overcommit == error.cause.code() {
         disposition.code()

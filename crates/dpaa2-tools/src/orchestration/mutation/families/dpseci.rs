@@ -16,9 +16,9 @@ lifecycle! {
     /// The crypto interface family, `dpseci`.
     CryptoInterfaces: leaf Dpseci(DpseciCfg) =>
         shape |configuration| CreateShape::Dpseci(configuration.clone()),
-        destroy |mc, object| {
-            let (holder, _) = held_for(ActVerb::Destroy, mc, *object)?;
-            Acting::new(mc).destroy_dpseci(child(mc, Some(holder)), object)
+        destroy |run, object| {
+            let (holder, _) = held_for(ActVerb::Destroy, run, *object)?;
+            Acting::new(run.mc()).destroy_dpseci(child(run, Some(holder)), object)
         };
 }
 
@@ -45,14 +45,17 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 
     use super::*;
+
     use crate::orchestration::mutation::lifecycle::tests::{
-        CHILD, RUN_ROOT, WireRow, a_plug_the_driver_cannot_take_is_refused, act_of, board,
-        board_on, created, failed, label, operands, seeded, wire_row_tests,
+        CHILD, RUN_ROOT, WireRow, a_plug_the_driver_cannot_take_is_refused,
+        a_plug_the_driver_cannot_take_is_refused_on, act_of, board, board_on, created, failed,
+        label, operands, seeded, wire_row_tests,
     };
     use crate::orchestration::mutation::{
         Config, Create, Destroy, DestroyOperands, LabelOperands, LeafCreateOperands, Listing,
         Reading, Verdict, destroy, holding,
     };
+    use crate::orchestration::run::Run;
 
     impl WireRow for CryptoInterfaces {
         const FAMILY: Family = Family::Dpseci;
@@ -166,8 +169,7 @@ mod tests {
             let object = interface(&fake, container);
             let verdict = destroy::<CryptoInterfaces, _, _, _>(
                 Listing::new(&fake, container, object),
-                &fake,
-                &fake,
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
                 &DestroyOperands { object },
             );
             assert!(matches!(
@@ -186,8 +188,7 @@ mod tests {
         let fake = board();
         let absent = ObjectRef::new(Family::Dpseci, 9);
         let error = failed(CryptoInterfaces::destroy(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { object: absent },
         ));
         assert_eq!(act_of(&error).verb, ActVerb::Destroy);
@@ -209,8 +210,7 @@ mod tests {
         let object = interface(&fake, None);
         let fake = fake.with_wire_label_set_that_does_not_take();
         let error = failed(CryptoInterfaces::config(
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &LabelOperands {
                 object,
                 label: ConstructName::from("sec1"),
@@ -241,8 +241,11 @@ mod tests {
     #[test]
     fn a_create_not_asked_to_plug_beside_a_driver_held_crypto_interface_is_done() {
         let fake = served(true);
-        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, false))
-            .expect("the create");
+        CryptoInterfaces::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<CryptoInterfaces>(None, false),
+        )
+        .expect("the create");
     }
 
     #[test]
@@ -260,15 +263,20 @@ mod tests {
     #[test]
     fn a_plug_beside_a_crypto_interface_no_driver_holds_is_done() {
         let fake = served(false);
-        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, true))
-            .expect("the create");
+        CryptoInterfaces::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<CryptoInterfaces>(None, true),
+        )
+        .expect("the create");
     }
 
     #[test]
     fn a_plug_on_another_root_beside_a_driver_held_crypto_interface_is_refused() {
         let (fake, _) = board_on(RUN_ROOT);
         let fake = seeded(fake, RUN_ROOT, SERVED, true);
-        a_plug_the_driver_cannot_take_is_refused::<CryptoInterfaces>(&fake, None, SERVED);
+        a_plug_the_driver_cannot_take_is_refused_on::<CryptoInterfaces>(
+            &fake, RUN_ROOT, None, SERVED,
+        );
     }
 
     #[test]
@@ -281,7 +289,10 @@ mod tests {
     #[test]
     fn a_plug_beside_a_crypto_interface_handed_to_vfio_is_done() {
         let fake = served(false).with_bound_object(SERVED, RawDriver::from(VFIO_FSL_MC_DRIVER));
-        CryptoInterfaces::create(&fake, &fake, &operands::<CryptoInterfaces>(None, true))
-            .expect("the create");
+        CryptoInterfaces::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<CryptoInterfaces>(None, true),
+        )
+        .expect("the create");
     }
 }

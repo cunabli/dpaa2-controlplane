@@ -13,6 +13,7 @@ use dpaa2_tools::orchestration::mutation::families::dprc::{
     AssignOperands, BindOperands, ConfigOperands, Containers, CreateOperands, DestroyOperands,
     UnassignOperands, UnbindOperands,
 };
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -71,12 +72,12 @@ impl Show for Objects {
     type Report = Container;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Container, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         Container::read(mc, kernel, arguments.object, root)
     }
 }
@@ -86,12 +87,12 @@ impl ReadBack for Objects {
     type Report = Container;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<Container>, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         Container::read(mc, kernel, object, root).map(Some)
     }
 }
@@ -349,6 +350,7 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
     use dpaa2_api::intent::compiled::Container;
     use dpaa2_api::plan::dprc::ObservedContainer;
+    use dpaa2_tools::orchestration::run::Run;
 
     use super::super::super::identity::Identity;
     use super::super::super::verbs::ReadBack;
@@ -389,8 +391,7 @@ mod tests {
             let read = || {
                 let object = Identity::of(ObjectRef::new(FAMILY, ordinal));
                 Objects::read_back(
-                    &board,
-                    &kernel,
+                    &Run::new(&board, &kernel, FakeBackend::DEFAULT_ROOT),
                     object,
                     "dprc.1",
                     Path::new("/no/such/file"),

@@ -8,6 +8,7 @@ use dpaa2_api::core::model::{DesiredPort, DesiredTopology, DpmacId, DpniId, Link
 use dpaa2_api::families::dpmac::{CarrierReading, CarrierSource, CounterRead, CounterReadout};
 use dpaa2_api::plan::Class;
 use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::{StatusReport, status};
 
 const MAC_7: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x07]);
@@ -31,7 +32,12 @@ fn converged_kernel_port() -> (FakeBackend, DesiredTopology) {
         .with_carrier(CarrierSource::PeerDpni(DpniId::new(1)), true);
     let desired = DesiredTopology::from_ports([DesiredPort::new(DpmacId::new(7), "lan0")]);
     assert_eq!(
-        engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap(),
+        engine::ensure(
+            &desired,
+            &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+            fast_cfg()
+        )
+        .unwrap(),
         Outcome::Converged
     );
     (backend, desired)

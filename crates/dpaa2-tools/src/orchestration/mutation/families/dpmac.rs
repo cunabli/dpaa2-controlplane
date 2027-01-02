@@ -21,7 +21,9 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 
     use super::*;
+
     use crate::orchestration::mutation::{Config, LabelOperands, holding};
+    use crate::orchestration::run::Run;
 
     const PORT: ObjectRef = ObjectRef::new(Family::Dpmac, 7);
 
@@ -48,7 +50,11 @@ mod tests {
     #[test]
     fn a_config_relabels_the_port() {
         let fake = board();
-        MacPorts::config(&fake, &fake, &labelled(PORT)).expect("the config");
+        MacPorts::config(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &labelled(PORT),
+        )
+        .expect("the config");
         let (_, row) = holding(&fake, PORT).expect("the listings").expect("listed");
         assert_eq!(row.label.as_str(), "uplink");
     }
@@ -57,7 +63,10 @@ mod tests {
     fn a_config_of_a_port_no_container_holds_sends_nothing() {
         let fake = board();
         let absent = ObjectRef::new(Family::Dpmac, 9);
-        let Err(error) = MacPorts::config(&fake, &fake, &labelled(absent)) else {
+        let Err(error) = MacPorts::config(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &labelled(absent),
+        ) else {
             panic!("expected a failure");
         };
         let act = error.act.as_ref().expect("a failed verb names its act");

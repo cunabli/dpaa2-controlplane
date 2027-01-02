@@ -13,6 +13,7 @@ use dpaa2_api::families::dpci::{DpciPeer, Priorities};
 use dpaa2_api::families::dpni::LinkState;
 use dpaa2_tools::orchestration::mutation::families::dpci::{CommunicationInterfaces, PairEnd};
 use dpaa2_tools::orchestration::mutation::{CreateOperands, EdgeConnectOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -64,12 +65,12 @@ impl Show for Objects {
     type Report = CommunicationInterface;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<CommunicationInterface, Failure> {
+        let mc = run.mc();
         CommunicationInterface::read(mc, arguments.object, root)
     }
 }
@@ -79,12 +80,12 @@ impl ReadBack for Objects {
     type Report = CommunicationInterface;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<CommunicationInterface>, Failure> {
+        let mc = run.mc();
         CommunicationInterface::read(mc, object, root).map(Some)
     }
 }

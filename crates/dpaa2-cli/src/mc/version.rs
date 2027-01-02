@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use dpaa2_api::contract::{KernelControl, McControl, McFirmwareVersion};
 use dpaa2_api::core::error::Error;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use crate::board::{BoardProvider, BoardVisitor};
@@ -43,10 +44,9 @@ struct Reading<'a> {
 impl BoardVisitor for Reading<'_> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        _kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
-        *self.firmware = Some(mc.firmware_version()?);
+        *self.firmware = Some(run.mc().firmware_version()?);
         Ok(ExitCode::SUCCESS)
     }
 }

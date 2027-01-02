@@ -14,6 +14,7 @@ use dpaa2_api::intent::kernel_tenant;
 use dpaa2_api::plan::Class;
 use dpaa2_tools::StatusReport;
 use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::run::Run;
 
 const MAC_7: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x07]);
 const MAC_3: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x03]);
@@ -63,7 +64,12 @@ fn fast_cfg() -> ConvergeConfig {
 fn converges_waiting_for_async_netdev() {
     // netdev appears two observe ticks after connect.
     let (backend, desired) = one_port_backend(2);
-    let outcome = engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap();
+    let outcome = engine::ensure(
+        &desired,
+        &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+        fast_cfg(),
+    )
+    .unwrap();
     assert_eq!(outcome, Outcome::Converged);
     assert_eq!(
         backend.netdev_for_dpmac(DpmacId::new(7)).as_deref(),
@@ -75,7 +81,12 @@ fn converges_waiting_for_async_netdev() {
 fn second_run_is_a_noop() {
     let (backend, desired) = one_port_backend(0);
     assert_eq!(
-        engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap(),
+        engine::ensure(
+            &desired,
+            &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+            fast_cfg()
+        )
+        .unwrap(),
         Outcome::Converged
     );
     // Re-run against the now-converged system: no transitions, still converged.
@@ -100,7 +111,12 @@ fn deadline_exceeded_reports_unconverged_ports() {
     };
     // First pass creates+connects; because deadline is zero it reports on the next
     // evaluation that it did not converge.
-    let outcome = engine::ensure(&desired, &backend, &backend, cfg).unwrap();
+    let outcome = engine::ensure(
+        &desired,
+        &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+        cfg,
+    )
+    .unwrap();
     match outcome {
         Outcome::DeadlineExceeded { unconverged } => {
             assert_eq!(unconverged, vec![DpmacId::new(7)]);
@@ -120,11 +136,21 @@ fn interrupted_run_completes_on_rerun() {
     // fresh converge must still succeed (idempotent, re-observes actual state).
     let _ = observed;
     assert_eq!(
-        engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap(),
+        engine::ensure(
+            &desired,
+            &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+            fast_cfg()
+        )
+        .unwrap(),
         Outcome::Converged
     );
     assert_eq!(
-        engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap(),
+        engine::ensure(
+            &desired,
+            &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+            fast_cfg()
+        )
+        .unwrap(),
         Outcome::Converged
     );
 }
@@ -140,7 +166,12 @@ fn allow_gate_refuses_a_disruptive_plan_and_changes_nothing() {
         prune: false,
         allow: Class::Hitless,
     };
-    let outcome = engine::ensure(&desired, &backend, &backend, cfg).unwrap();
+    let outcome = engine::ensure(
+        &desired,
+        &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+        cfg,
+    )
+    .unwrap();
     assert_eq!(
         outcome,
         Outcome::DisruptionRefused {
@@ -169,7 +200,12 @@ fn same_run_rebuild_is_refused_after_one_create_and_no_destroy() {
         .with_readback_drift();
     let desired = sized_desired(8);
 
-    let outcome = engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap();
+    let outcome = engine::ensure(
+        &desired,
+        &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+        fast_cfg(),
+    )
+    .unwrap();
     match outcome {
         Outcome::RebuildRefused { refusals } => {
             assert_eq!(refusals.len(), 1);
@@ -209,7 +245,12 @@ fn standing_divergent_dpni_still_converges_via_the_ordered_rebuild() {
         });
     let desired = sized_desired(8);
 
-    let outcome = engine::ensure(&desired, &backend, &backend, fast_cfg()).unwrap();
+    let outcome = engine::ensure(
+        &desired,
+        &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
+        fast_cfg(),
+    )
+    .unwrap();
     assert_eq!(outcome, Outcome::Converged);
     // The standing dpni was torn down once and rebuilt (not left to churn).
     assert_eq!(

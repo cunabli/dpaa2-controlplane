@@ -21,6 +21,7 @@ use super::command::{
     Connected, Disconnected, Peer, Plug, act_on_the_wire, held_for, interface_object, peer_object,
     plug,
 };
+use crate::orchestration::run::Run;
 
 /// A family whose objects have interfaces: the family its marker names, and which peers its
 /// interfaces take.
@@ -136,28 +137,28 @@ type InterfacesRead = (Option<u32>, Option<DpswIfFace>);
 
 /// Reads the object of `interface` through the container that holds it with the family's
 /// `read`.
-fn read_interfaces<F: InterfaceFamily, M: McControl + ?Sized>(
+fn read_interfaces<F: InterfaceFamily, M: McControl, K>(
     verb: ActVerb,
-    mc: &M,
+    run: &Run<M, K>,
     interface: Interface<F>,
     read: &impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
 ) -> Result<InterfacesRead, ActError> {
     let object = interface.object();
-    let (holder, _) = held_for(verb, mc, object)?;
+    let (holder, _) = held_for(verb, run, object)?;
     read(holder, object, interface.index).map_err(|cause| ActError::preparing(verb, object, cause))
 }
 
 /// Reads the object before the `verb` on `interface`, and refuses with the family's `refuse` an
 /// interface the object does not have; no act is sent. Gives the face the interface reads.
-fn prepare<F: InterfaceFamily, M: McControl + ?Sized>(
+fn prepare<F: InterfaceFamily, M: McControl, K>(
     verb: ActVerb,
-    mc: &M,
+    run: &Run<M, K>,
     interface: Interface<F>,
     read: &impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
     refuse: &impl Fn(u32, u32) -> Option<Error>,
 ) -> Result<Option<DpswIfFace>, ActError> {
     let object = interface.object();
-    let (count, face) = read_interfaces(verb, mc, interface, read)?;
+    let (count, face) = read_interfaces(verb, run, interface, read)?;
     let cause = match count {
         None => Error::Backend(format!("{object} reads no interface count")),
         Some(count) => match refuse(interface.index, count) {
@@ -169,14 +170,14 @@ fn prepare<F: InterfaceFamily, M: McControl + ?Sized>(
 }
 
 /// Whether `interface` reads facing `asked`, or facing nothing when `asked` is `None`.
-fn facing<F: InterfaceFamily, M: McControl + ?Sized>(
+fn facing<F: InterfaceFamily, M: McControl, K>(
     verb: ActVerb,
-    mc: &M,
+    run: &Run<M, K>,
     interface: Interface<F>,
     asked: Option<ObjectRef>,
     read: &impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
 ) -> Result<Finding, Error> {
-    let (_, face) = read_interfaces(verb, mc, interface, read).map_err(|error| error.cause)?;
+    let (_, face) = read_interfaces(verb, run, interface, read).map_err(|error| error.cause)?;
     let face = face.unwrap_or(DpswIfFace::Unobservable);
     let object = interface.endpoint();
     Ok(match (asked, face) {
@@ -194,8 +195,8 @@ fn facing<F: InterfaceFamily, M: McControl + ?Sized>(
 
 /// The connect act, which takes the plug of a network interface peer: it cannot be sent before
 /// that plug is settled (models/orchestration/mutation.qnt invariant (h)).
-fn connect_port<F: InterfaceFamily, M: McControl + ?Sized>(
-    mc: &M,
+fn connect_port<F: InterfaceFamily, M: McControl, K>(
+    run: &Run<M, K>,
     operands: &ConnectOperands<F>,
     _peer: Option<&Plug>,
     read: &impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
@@ -205,40 +206,40 @@ fn connect_port<F: InterfaceFamily, M: McControl + ?Sized>(
     let peer = peer_object(&operands.peer);
     act(interface, peer)?;
     Accepted::<Connected>::new(ActVerb::Connect, interface.object())
-        .check(facing(ActVerb::Connect, mc, interface, Some(peer), read))
+        .check(facing(ActVerb::Connect, run, interface, Some(peer), read))
         .map(Shown::settled)
 }
 
 /// Connects the operands' interface with the family's `act`, after the family's `read` and
 /// `refuse` take the interface. The object is never plugged here; a network interface peer is,
 /// unless told not to (object-mutations design D3).
-pub(super) fn connect<F: InterfaceFamily, M: McControl + ?Sized>(
-    mc: &M,
+pub(super) fn connect<F: InterfaceFamily, M: McControl, K>(
+    run: &Run<M, K>,
     operands: &ConnectOperands<F>,
     read: impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
     refuse: impl Fn(u32, u32) -> Option<Error>,
     act: impl FnOnce(Interface<F>, ObjectRef) -> Result<(), ActError>,
 ) -> Result<Settled, ActError> {
-    prepare(ActVerb::Connect, mc, operands.interface, &read, &refuse)?;
+    prepare(ActVerb::Connect, run, operands.interface, &read, &refuse)?;
     let peer = match operands.peer {
-        Peer::Interface(peer) => Some(plug(mc, interface_object(peer), operands.plug)?),
+        Peer::Interface(peer) => Some(plug(run, interface_object(peer), operands.plug)?),
         Peer::Port(_) => None,
     };
-    connect_port(mc, operands, peer.as_ref(), &read, act)
+    connect_port(run, operands, peer.as_ref(), &read, act)
 }
 
 /// Disconnects the operands' interface on the wire, after the family's `read` and `refuse` take
 /// the interface. The management port disconnects only by a network interface end
 /// (object-mutations design D1). An edge with no disconnect is refused before any act
 /// (object-mutations task 3.4; ADR-0009).
-pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized>(
-    mc: &M,
+pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl, K>(
+    run: &Run<M, K>,
     operands: &DisconnectOperands<F>,
     read: impl Fn(DprcId, ObjectRef, u32) -> Result<InterfacesRead, Error>,
     refuse: impl Fn(u32, u32) -> Option<Error>,
 ) -> Result<Settled, ActError> {
     let interface = operands.interface;
-    let face = prepare(ActVerb::Disconnect, mc, interface, &read, &refuse)?;
+    let face = prepare(ActVerb::Disconnect, run, interface, &read, &refuse)?;
     if let Some(DpswIfFace::Connected(peer)) = face
         && edge_destroy_only(F::FAMILY, peer.family())
     {
@@ -253,28 +254,35 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl + ?Sized
         ));
     }
     let step = Primitive::Disconnect {
-        ancestor: mc.root(),
+        ancestor: run.root(),
         endpoint: interface.endpoint(),
     };
-    act_on_the_wire(mc, ActVerb::Disconnect, interface.object(), None, &step)?;
+    act_on_the_wire(
+        run.mc(),
+        ActVerb::Disconnect,
+        interface.object(),
+        None,
+        &step,
+    )?;
     Accepted::<Disconnected>::new(ActVerb::Disconnect, interface.object())
-        .check(facing(ActVerb::Disconnect, mc, interface, None, &read))
+        .check(facing(ActVerb::Disconnect, run, interface, None, &read))
         .map(Shown::settled)
 }
 
 /// `interfaces!(Family: kind => read |mc, holder, object, index| expr, refuse |index, count|
-/// expr, admit |index, peer| expr, connect |acting, interface, peer| expr; ...)` writes each
-/// family's connect, disconnect and unbind onto the marker `Family`, whose objects are of the
+/// expr, admit |index, peer| expr, connect |acting, ancestor, interface, peer| expr; ...)` writes
+/// each family's connect, disconnect and unbind onto the marker `Family`, whose objects are of the
 /// family `kind`. The read gives the object's `num_ifs` and the face of interface `index`; the
 /// refusal gives the error of an interface the object does not have, `None` when it has it; the
-/// admission is the family's pair law; the connect is the family's act.
+/// admission is the family's pair law; the connect is the family's act, issued at `ancestor`, the
+/// run's root.
 macro_rules! interfaces {
     ($(
         $family:ident: $kind:expr =>
             read |$mc:ident, $holder:ident, $object:ident, $index:ident| $read:expr,
             refuse |$refused:ident, $count:ident| $refuse:expr,
             admit |$admitted:ident, $offered:ident| $admit:expr,
-            connect |$acting:ident, $interface:ident, $peer:ident| $connect:expr;
+            connect |$acting:ident, $ancestor:ident, $interface:ident, $peer:ident| $connect:expr;
     )*) => {$(
         impl $crate::orchestration::mutation::InterfaceFamily for $family {
             const FAMILY: ::dpaa2_api::core::family::Family = $kind;
@@ -300,21 +308,21 @@ macro_rules! interfaces {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
                 $crate::orchestration::mutation::interface::connect(
-                    mc,
+                    run,
                     operands,
                     |$holder, $object, $index| {
-                        let $mc = mc;
+                        let $mc = run.mc();
                         $read
                     },
                     |$refused, $count| $refuse,
                     |$interface, $peer| {
-                        let $acting = ::dpaa2_api::contract::Acting::new(mc);
+                        let $acting = ::dpaa2_api::contract::Acting::new(run.mc());
+                        let $ancestor = run.root();
                         $connect
                     },
                 )
@@ -334,16 +342,15 @@ macro_rules! interfaces {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
                 $crate::orchestration::mutation::interface::disconnect(
-                    mc,
+                    run,
                     operands,
                     |$holder, $object, $index| {
-                        let $mc = mc;
+                        let $mc = run.mc();
                         $read
                     },
                     |$refused, $count| $refuse,

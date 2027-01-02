@@ -22,6 +22,7 @@ use dpaa2_api::plan::matcher;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use self::budgets::{Budgets, Census, ContainerChange, Undeclared};
@@ -166,24 +167,23 @@ struct Planning<'a> {
 impl BoardVisitor for Planning<'_> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
-        let plan = plan(&mc, &kernel, self.execution, self.file, self.root, self.backend, self.forced);
+        let plan = plan(&run, self.execution, self.file, self.root, self.backend, self.forced);
         *self.planned = Some(plan);
         Ok(ExitCode::SUCCESS)
     }
 }
 
 fn plan<M: McControl, K: KernelControl>(
-    mc: &M,
-    kernel: &K,
+    run: &Run<M, K>,
     execution: &Execution,
     file: &Path,
     root: &str,
     backend: String,
     forced: bool,
 ) -> Result<(Plan, DesiredTopology, ObservedTopology), Failure> {
+    let (mc, kernel) = (run.mc(), run.kernel());
     let (intent, compiled) = load_on_board(file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
     let observed = engine::observe(mc, kernel)?;
@@ -195,12 +195,12 @@ fn plan<M: McControl, K: KernelControl>(
         },
         &BTreeSet::new(),
     );
-    let (admission, pool_drift, switch_work) = engine::plan_admission(&compiled.plan, mc)?;
+    let (admission, pool_drift, switch_work) = engine::plan_admission(&compiled.plan, run)?;
     let convergences = engine::plan_containers(&compiled.plan, mc)?;
     let undeclared = engine::plan_prune_report(&compiled.plan, mc)?;
     let population = engine::plan_population(&compiled.plan, mc, kernel)?;
-    let links = engine::plan_links(&compiled.plan, mc)?;
-    let demuxes = engine::plan_demuxes(&compiled.plan, mc)?;
+    let links = engine::plan_links(&compiled.plan, run)?;
+    let demuxes = engine::plan_demuxes(&compiled.plan, run)?;
     // The plan's worst class is the worst each pass judges for itself.
     let worst = [reconciled.headline(), pool_drift.headline()]
         .into_iter()
@@ -225,9 +225,9 @@ fn plan<M: McControl, K: KernelControl>(
     }
     let mut wiring = Wiring::default();
     wiring::pool_refusals(&pool_drift, &population, &mut wiring);
-    wiring::links(&compiled.plan, &links, mc.root(), &root, &mut wiring);
+    wiring::links(&compiled.plan, &links, run.root(), &root, &mut wiring);
     wiring::switches(&switch_work, &root, &mut wiring);
-    wiring::demuxes(&demuxes, mc.root(), &root, &children, &mut wiring);
+    wiring::demuxes(&demuxes, run.root(), &root, &children, &mut wiring);
     changes.extend(wiring.changes);
     for change in &mut changes {
         if let Some(peer) = &mut change.peer.0 {

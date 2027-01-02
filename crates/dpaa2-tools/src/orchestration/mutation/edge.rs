@@ -10,6 +10,7 @@ use dpaa2_api::core::model::{Endpoint, ObjectRef};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::command::{Connected, Disconnected, Plug, plug};
+use crate::orchestration::run::Run;
 
 /// A family whose objects are connection ends themselves: how it names one of its objects, and
 /// what that object connects to.
@@ -107,8 +108,8 @@ fn connect_edge<F: EdgeFamily>(
 /// Refuses a pair the family's `admit` does not take before any act, then plugs each unplugged
 /// end of the edge where it is held, connects with the family's `act` and checks the family's
 /// `read`; the firmware refuses what it cannot connect (object-mutations design D3).
-pub(super) fn connect<F: EdgeFamily, M: McControl + ?Sized>(
-    mc: &M,
+pub(super) fn connect<F: EdgeFamily, M: McControl, K>(
+    run: &Run<M, K>,
     operands: &EdgeConnectOperands<F>,
     admit: impl FnOnce(F::Object, &F::Peer) -> Result<(), Error>,
     read: impl Fn(F::Object) -> Result<Option<ObjectRef>, Error>,
@@ -117,9 +118,9 @@ pub(super) fn connect<F: EdgeFamily, M: McControl + ?Sized>(
     admit(operands.interface, &operands.peer).map_err(|cause| {
         ActError::preparing(ActVerb::Connect, F::object(operands.interface), cause)
     })?;
-    let object = plug(mc, F::object(operands.interface), operands.plug)?;
+    let object = plug(run, F::object(operands.interface), operands.plug)?;
     let peer = F::plugged_peer(&operands.peer)
-        .map(|peer| plug(mc, peer, operands.plug))
+        .map(|peer| plug(run, peer, operands.plug))
         .transpose()?;
     connect_edge(operands, &object, peer.as_ref(), &read, act)
 }
@@ -139,9 +140,9 @@ pub(super) fn disconnect<F: EdgeFamily>(
 
 /// `edges!(Family: Object, Peer => object |object| expr, peer |peer| expr, plugged |peer| expr,
 /// pairs |object, peer| expr, admit |mc, object, peer| expr, connection |mc, object| expr,
-/// connect |mc, object, peer| expr, disconnect |mc, object| expr; ...)` writes each family's
+/// connect |run, object, peer| expr, disconnect |run, object| expr; ...)` writes each family's
 /// connect and disconnect onto the marker `Family`, which names its objects by `Object` and
-/// connects them to a `Peer`. The plugged peer is the peer's object when the connect plugs it
+/// connects them to a `Peer`; the reads take the MC backend, the acts the run. The plugged peer is the peer's object when the connect plugs it
 /// too; the pair law refuses from the two names alone a pair the family never takes; the
 /// admission refuses a pair before any act, the plugs included; the connection is the peer the
 /// object reads connected to; the connect and disconnect are the family's acts.
@@ -154,8 +155,8 @@ macro_rules! edges {
             pairs |$paired:ident, $paired_peer:ident| $pairs:expr,
             admit |$admit_mc:ident, $admitted:ident, $admitted_peer:ident| $admit:expr,
             connection |$read_mc:ident, $read:ident| $connection:expr,
-            connect |$connect_mc:ident, $connected:ident, $to:ident| $connect:expr,
-            disconnect |$disconnect_mc:ident, $disconnected:ident| $disconnect:expr;
+            connect |$connect_run:ident, $connected:ident, $to:ident| $connect:expr,
+            disconnect |$disconnect_run:ident, $disconnected:ident| $disconnect:expr;
     )*) => {$(
         impl $crate::orchestration::mutation::EdgeFamily for $family {
             type Object = $object;
@@ -196,24 +197,23 @@ macro_rules! edges {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
                 $crate::orchestration::mutation::edge::connect(
-                    mc,
+                    run,
                     operands,
                     |$admitted, $admitted_peer| {
-                        let $admit_mc = mc;
+                        let $admit_mc = run.mc();
                         $admit
                     },
                     |$read| {
-                        let $read_mc = mc;
+                        let $read_mc = run.mc();
                         $connection
                     },
                     |$connected, $to| {
-                        let $connect_mc = mc;
+                        let $connect_run = run;
                         $connect
                     },
                 )
@@ -235,19 +235,18 @@ macro_rules! edges {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
                 $crate::orchestration::mutation::edge::disconnect(
                     operands,
                     |$read| {
-                        let $read_mc = mc;
+                        let $read_mc = run.mc();
                         $connection
                     },
                     |$disconnected| {
-                        let $disconnect_mc = mc;
+                        let $disconnect_run = run;
                         $disconnect
                     },
                 )

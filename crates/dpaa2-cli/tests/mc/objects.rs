@@ -17,6 +17,7 @@ use dpaa2_cli::board::{BoardProvider, BoardVisitor, SeatFailure};
 use dpaa2_cli::cli::BackendChoice;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_mc::{RestoolMc, Runner};
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::SharedExporter;
 
 use crate::common::{BoardOf, FakeBoard, RecordingUdev, only_basic_styles, run_on};
@@ -181,7 +182,7 @@ impl BoardProvider for CountingBoard {
     ) -> Result<ExitCode, SeatFailure> {
         let mc = RestoolMc::with_runner(CountingRunner(Rc::clone(&self.0)), root);
         visitor
-            .visit(mc, FakeBackend::new())
+            .visit(Run::new(mc, FakeBackend::new(), root))
             .map_err(SeatFailure::Command)
     }
 }

@@ -1858,10 +1858,6 @@ impl<R: Runner> CaptureSource for RestoolMc<R> {
 }
 
 impl<R: Runner> McControl for RestoolMc<R> {
-    fn root(&self) -> DprcId {
-        self.root
-    }
-
     fn observe(&self) -> Result<ObservedTopology, Error> {
         let show = self.run_verb(&["dprc", "show", &self.container])?;
         let (dpni_ids, dpmac_ids) = parse::parse_dprc_show(&show);
@@ -2602,15 +2598,6 @@ mod tests {
 
     /// `restool --mc-version` prints one line; it reads back as the three numbers, and a
     /// line of another shape is a parse failure (nested-cli task 4.1).
-    // object-mutations task 3.9.1: the shim answers the root it was built with.
-    #[test]
-    fn root_answers_the_container_the_shim_was_built_with() {
-        for root in [DprcId::new(1), DprcId::new(5)] {
-            let mc = RestoolMc::with_runner(ScriptedRunner::canned(&[]), root);
-            assert_eq!(mc.root(), root);
-        }
-    }
-
     #[test]
     fn firmware_version_reads_the_mc_version_line() {
         let runner = ScriptedRunner::canned(&[("--mc-version", "MC firmware version: 10.39.0\n")]);

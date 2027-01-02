@@ -11,6 +11,7 @@ use dpaa2_api::core::model::{DpmacId, MacAddr, ObjectRef};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, RootPeer};
 use dpaa2_tools::engine;
 use dpaa2_tools::orchestration::mutation::families::dpmac::MacPorts;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::status::{self, PortMacFace};
 
 use super::super::identity::Identity;
@@ -136,8 +137,9 @@ fn declared_mac(config: &Path, dpmac: DpmacId) -> Result<Option<MacAddr>, Failur
 }
 
 /// The dpmacs that sit on a demux uplink, read from every demux on the board.
-fn uplinks<M: McControl>(mc: &M) -> Result<BTreeMap<DpmacId, ObjectRef>, Error> {
-    let mut rows = status::dpdmux_details(mc, mc.root())?;
+fn uplinks<M: McControl, K>(run: &Run<M, K>) -> Result<BTreeMap<DpmacId, ObjectRef>, Error> {
+    let mc = run.mc();
+    let mut rows = status::dpdmux_details(mc, run.root())?;
     for child in mc.observe_containers()?.keys() {
         rows.extend(status::dpdmux_details(mc, *child)?);
     }
@@ -149,13 +151,12 @@ impl Show for Objects {
     type Report = Port;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         config: &Path,
     ) -> Result<Port, Failure> {
-        Port::read(mc, kernel, arguments.object, root, config)
+        Port::read(run, arguments.object, root, config)
     }
 }
 
@@ -164,29 +165,28 @@ impl ReadBack for Objects {
     type Report = Port;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         config: &Path,
     ) -> Result<Option<Port>, Failure> {
-        Port::read(mc, kernel, object, root, config).map(Some)
+        Port::read(run, object, root, config).map(Some)
     }
 }
 
 impl Port {
-    /// The MAC port `id`, read from `mc` and its host `kernel` under the root container `root`;
+    /// The MAC port `id`, read on the run `run` under the root container `root`;
     /// `config` is the configuration file whose declared MAC judges the port's MAC relation.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses a port the root container does not hold.
     pub(crate) fn read<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         id: Identity,
         root: &str,
         config: &Path,
     ) -> Result<Self, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         let dpmac = DpmacId::new(id.object.ordinal());
         let Some(row) = mc
             .observe_objects(None)?
@@ -202,7 +202,7 @@ impl Port {
         };
         let declared = declared_mac(config, dpmac)?;
         let topology = engine::observe(mc, kernel)?;
-        let uplinks = uplinks(mc)?;
+        let uplinks = uplinks(run)?;
         let reading = status::port_reading(mc, kernel, dpmac, declared, &topology, &uplinks)?;
         let peer = reading.peer.map(|peer| match peer {
             RootPeer::Dpni(dpni) => dpni.id.to_string(),

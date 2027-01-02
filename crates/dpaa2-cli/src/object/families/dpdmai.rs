@@ -11,6 +11,7 @@ use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpdmai::{DpdmaiCfg, NumQueues, Priority};
 use dpaa2_tools::orchestration::mutation::families::dpdmai::DmaInterfaces;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -61,12 +62,12 @@ impl Show for Objects {
     type Report = MemoryAccessInterface;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<MemoryAccessInterface, Failure> {
+        let mc = run.mc();
         MemoryAccessInterface::read(mc, arguments.object, root)
     }
 }
@@ -76,12 +77,12 @@ impl ReadBack for Objects {
     type Report = MemoryAccessInterface;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<MemoryAccessInterface>, Failure> {
+        let mc = run.mc();
         MemoryAccessInterface::read(mc, object, root).map(Some)
     }
 }

@@ -62,13 +62,12 @@ macro_rules! label_config {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
                 $crate::orchestration::mutation::command::label_on_the_wire(
-                    mc,
+                    run,
                     operands.object,
                     &operands.label,
                 )
@@ -82,13 +81,13 @@ pub(super) use label_config;
 /// `lifecycle!(...)` writes each family's marker type and its create, destroy and label-only
 /// config, from rows of one of four kinds:
 ///
-/// - `Family: Configuration => create |acting, container, operands| expr, destroy |mc, object|
-///   expr;` names the family's own create and destroy acts.
+/// - `Family: Configuration => create |run, container, operands| expr, destroy |run, object|
+///   expr;` names the family's own create and destroy, the create issued through the run.
 /// - `Family: edge Kind(Configuration) => shape |configuration| expr;` is a family the wire seam
 ///   alone carries, with one endpoint: its create labels the object and leaves it unplugged.
 /// - `Family: leaf Kind(Configuration) => shape |configuration| expr;` is such a family with no
 ///   endpoint: its create labels and plugs the object unless the operands say not to.
-/// - `Family: leaf Kind(Configuration) => shape |configuration| expr, destroy |mc, object|
+/// - `Family: leaf Kind(Configuration) => shape |configuration| expr, destroy |run, object|
 ///   expr;` is a family with no endpoint whose create rides the wire seam as a leaf row's does
 ///   and whose destroy is the family's own act.
 ///
@@ -99,13 +98,13 @@ macro_rules! lifecycle {
     ($(
         $(#[$attribute:meta])*
         $family:ident: leaf $kind:ident($configuration:ty) =>
-            shape |$given:ident| $shape:expr, destroy |$mc:ident, $object:ident| $destroy:expr;
+            shape |$given:ident| $shape:expr, destroy |$run:ident, $object:ident| $destroy:expr;
     )*) => {$(
         lifecycle!(@leaf $kind);
         lifecycle!(@wire_create $(#[$attribute])* $family:
             $crate::orchestration::mutation::LeafCreateOperands<$configuration> =>
             |operands| ($given, $shape, operands.plug));
-        lifecycle!(@destroy $family => |$mc, $object| $destroy);
+        lifecycle!(@destroy $family => |$run, $object| $destroy);
     )*};
     ($(
         $(#[$attribute:meta])*
@@ -136,15 +135,15 @@ macro_rules! lifecycle {
     ($(
         $(#[$attribute:meta])*
         $family:ident: $configuration:ty =>
-            create |$acting:ident, $container:ident, $given:ident| $create:expr,
-            destroy |$mc:ident, $object:ident| $destroy:expr;
+            create |$creator:ident, $container:ident, $given:ident| $create:expr,
+            destroy |$run:ident, $object:ident| $destroy:expr;
     )*) => {$(
         lifecycle!(@create $(#[$attribute])* $family:
             $crate::orchestration::mutation::CreateOperands<$configuration> =>
-            |mc, _kernel, operands| {
-                let $acting = ::dpaa2_api::contract::Acting::new(mc);
+            |run, operands| {
+                let $creator = run;
                 let $container =
-                    $crate::orchestration::mutation::command::child(mc, operands.container);
+                    $crate::orchestration::mutation::command::child(run, operands.container);
                 let $given = operands;
                 let created = $create?;
                 let settled = $crate::orchestration::mutation::Accepted::<
@@ -153,7 +152,7 @@ macro_rules! lifecycle {
                 .left_to_the_verdict();
                 Ok((created, settled))
             });
-        lifecycle!(@destroy $family => |$mc, $object| $destroy);
+        lifecycle!(@destroy $family => |$run, $object| $destroy);
         $crate::orchestration::mutation::lifecycle::label_config!($family);
     )*};
     (@leaf $kind:ident) => {
@@ -171,18 +170,17 @@ macro_rules! lifecycle {
         |$given:ident| ($configuration:ident, $shape:expr, $plug:expr) $(, $extra:ident)?) => {
         lifecycle!(@wire_create $(#[$attribute])* $family: $operands =>
             |$given| ($configuration, $shape, $plug));
-        lifecycle!(@destroy $family => |mc, object|
-            $crate::orchestration::mutation::command::destroy_on_the_wire(mc, *object));
+        lifecycle!(@destroy $family => |run, object|
+            $crate::orchestration::mutation::command::destroy_on_the_wire(run.mc(), *object));
         $(lifecycle!(@$extra $family);)?
     };
     // The create through the wire seam and the label-only config.
     (@wire_create $(#[$attribute:meta])* $family:ident: $operands:ty =>
         |$given:ident| ($configuration:ident, $shape:expr, $plug:expr)) => {
-        lifecycle!(@create $(#[$attribute])* $family: $operands => |mc, kernel, $given| {
+        lifecycle!(@create $(#[$attribute])* $family: $operands => |run, $given| {
             let $configuration = &$given.configuration;
             $crate::orchestration::mutation::command::create_on_the_wire(
-                mc,
-                kernel,
+                run,
                 $given.container,
                 &$given.label,
                 $shape,
@@ -195,7 +193,7 @@ macro_rules! lifecycle {
         $crate::orchestration::mutation::command::object_unbind!($family);
     };
     (@create $(#[$attribute:meta])* $family:ident: $operands:ty =>
-        |$mc:ident, $kernel:ident, $given:ident| $create:expr) => {
+        |$run:ident, $given:ident| $create:expr) => {
         $(#[$attribute])*
         pub struct $family;
 
@@ -212,8 +210,7 @@ macro_rules! lifecycle {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                $mc: &M,
-                $kernel: &K,
+                $run: &$crate::orchestration::run::Run<M, K>,
                 $given: &Self::Operands,
             ) -> Result<
                 (::dpaa2_api::core::model::ObjectRef, $crate::orchestration::mutation::Settled),
@@ -223,7 +220,7 @@ macro_rules! lifecycle {
             }
         }
     };
-    (@destroy $family:ident => |$mc:ident, $object:ident| $destroy:expr) => {
+    (@destroy $family:ident => |$run:ident, $object:ident| $destroy:expr) => {
         impl $crate::orchestration::mutation::Destroy for $family {
             type Operands = $crate::orchestration::mutation::DestroyOperands;
 
@@ -237,12 +234,11 @@ macro_rules! lifecycle {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                mc: &M,
-                _kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
-                let $mc = mc;
+                let $run = run;
                 let $object = &operands.object;
                 $destroy?;
                 Ok($crate::orchestration::mutation::Accepted::<
@@ -273,6 +269,7 @@ pub(crate) mod tests {
         Config, ContainerListing, Create, Destroy, DestroyOperands, LabelOperands, Listing,
         Reading, Verdict, create, destroy, holding,
     };
+    use crate::orchestration::run::Run;
 
     /// The child container [`board`] makes.
     pub(crate) const CHILD: DprcId = DprcId::new(2);
@@ -334,8 +331,17 @@ pub(crate) mod tests {
         fake: &FakeBackend,
         operands: &<F as Create>::Operands,
     ) -> ObjectRef {
+        created_on::<F>(fake, FakeBackend::DEFAULT_ROOT, operands)
+    }
+
+    /// [`created`] on a board opened at `root`.
+    pub(crate) fn created_on<F: WireRow>(
+        fake: &FakeBackend,
+        root: DprcId,
+        operands: &<F as Create>::Operands,
+    ) -> ObjectRef {
         let listing = ContainerListing::new(fake, F::container(operands), F::FAMILY);
-        let verdict = create::<F, _, _, _>(listing, fake, fake, operands);
+        let verdict = create::<F, _, _, _>(listing, &Run::new(fake, fake, root), operands);
         let Ok(Verdict::Done {
             after: Reading::Held(listed),
         }) = verdict
@@ -392,7 +398,10 @@ pub(crate) mod tests {
     pub(crate) fn a_create_in_a_child_lists_the_object_there<F: WireRow>() {
         let fake = board();
         if F::FAMILY.root_only() {
-            let error = failed(F::create(&fake, &fake, &operands::<F>(Some(CHILD), true)));
+            let error = failed(F::create(
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+                &operands::<F>(Some(CHILD), true),
+            ));
             assert_eq!(act_of(&error).verb, ActVerb::Create);
             return;
         }
@@ -429,8 +438,26 @@ pub(crate) mod tests {
         container: Option<DprcId>,
         served: ObjectRef,
     ) {
+        a_plug_the_driver_cannot_take_is_refused_on::<F>(
+            fake,
+            FakeBackend::DEFAULT_ROOT,
+            container,
+            served,
+        );
+    }
+
+    /// [`a_plug_the_driver_cannot_take_is_refused`] on a board opened at `root`.
+    pub(crate) fn a_plug_the_driver_cannot_take_is_refused_on<F: WireRow>(
+        fake: &FakeBackend,
+        root: DprcId,
+        container: Option<DprcId>,
+        served: ObjectRef,
+    ) {
         let listed = fake.observe_objects(container).expect("listing");
-        let error = failed(F::create(fake, fake, &operands::<F>(container, true)));
+        let error = failed(F::create(
+            &Run::new(fake, fake, root),
+            &operands::<F>(container, true),
+        ));
         assert_eq!(act_of(&error).verb, ActVerb::Create);
         assert_eq!(
             act_of(&error).object,
@@ -449,7 +476,10 @@ pub(crate) mod tests {
     /// A refused wire create names the create of the new object and lists nothing.
     pub(crate) fn a_refused_create_names_the_new_object_and_lists_nothing<F: WireRow>() {
         let fake = FakeBackend::new().with_wire_create_refusal();
-        let error = failed(F::create(&fake, &fake, &operands::<F>(None, true)));
+        let error = failed(F::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<F>(None, true),
+        ));
         assert_eq!(act_of(&error).verb, ActVerb::Create);
         assert_eq!(
             act_of(&error).object,
@@ -464,7 +494,10 @@ pub(crate) mod tests {
     /// A label the board does not show fails the create naming the label; no plug follows.
     pub(crate) fn a_label_that_does_not_take_fails_the_create_naming_the_label<F: WireRow>() {
         let fake = FakeBackend::new().with_wire_label_set_that_does_not_take();
-        let error = failed(F::create(&fake, &fake, &operands::<F>(None, true)));
+        let error = failed(F::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<F>(None, true),
+        ));
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert!(matches!(error.cause, Error::LabelNotTaken { .. }));
         let [listed] = &fake.observe_objects(None).expect("listing")[..] else {
@@ -482,7 +515,10 @@ pub(crate) mod tests {
             assert!(!row(&fake, object).1.plugged);
             return;
         }
-        let error = failed(F::create(&fake, &fake, &operands::<F>(None, true)));
+        let error = failed(F::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<F>(None, true),
+        ));
         assert_eq!(act_of(&error).verb, ActVerb::Assign);
         let ActObject::Existing(object) = act_of(&error).object else {
             panic!("the plug acts on the created object");
@@ -500,8 +536,7 @@ pub(crate) mod tests {
         let object = created::<F>(&fake, &operands::<F>(None, true));
         let verdict = destroy::<F, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &DestroyOperands { object },
         );
         assert!(matches!(
@@ -518,7 +553,11 @@ pub(crate) mod tests {
         let fake = FakeBackend::new();
         let object = created::<F>(&fake, &operands::<F>(None, true));
         let label = ConstructName::from("relabelled");
-        F::config(&fake, &fake, &LabelOperands { object, label }).expect("the config");
+        F::config(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &LabelOperands { object, label },
+        )
+        .expect("the config");
         assert_eq!(row(&fake, object).1.label.as_str(), "relabelled");
     }
 

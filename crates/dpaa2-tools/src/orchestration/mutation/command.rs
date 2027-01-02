@@ -18,6 +18,7 @@ use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::verdict::{Expectation, Reading, Verdict, judge};
+use crate::orchestration::run::Run;
 
 /// Reads the object a mutation acts on, before its acts and after them.
 pub trait Reader {
@@ -158,9 +159,9 @@ fn holding_one<M: McControl + ?Sized>(
     Ok(None)
 }
 
-/// The child container `container` names; `None` when it is the root `mc` was opened at.
-pub(super) fn child<M: McControl + ?Sized>(mc: &M, container: Option<DprcId>) -> Option<DprcId> {
-    let root = mc.root();
+/// The child container `container` names; `None` when it is the root `run` was opened at.
+pub(super) fn child<M, K>(run: &Run<M, K>, container: Option<DprcId>) -> Option<DprcId> {
+    let root = run.root();
     container.filter(|container| *container != root)
 }
 
@@ -172,18 +173,18 @@ pub(super) fn child<M: McControl + ?Sized>(mc: &M, container: Option<DprcId>) ->
 ///
 /// # Errors
 /// [`Error::DriverTakesNoNewObject`] naming the held object, or the failed read's own error.
-pub(super) fn plug_admitted<M: McControl + ?Sized, K: KernelControl + ?Sized>(
-    mc: &M,
-    kernel: &K,
+pub(super) fn plug_admitted<M: McControl, K: KernelControl>(
+    run: &Run<M, K>,
     family: Family,
     container: Option<DprcId>,
     plugged: Option<ObjectRef>,
 ) -> Result<(), Error> {
+    let (mc, kernel) = (run.mc(), run.kernel());
     if !family.has_kernel_driver() || family.hot_bind_available() {
         return Ok(());
     }
     // The kernel serves the run's root, the one container it gives a device file (ADR-0006).
-    if let Some(container) = child(mc, container) {
+    if let Some(container) = child(run, container) {
         let driver = kernel.bound_driver(container)?;
         if driver.as_ref().map(RawDriver::as_str) != Some(FSL_MC_DPRC_DRIVER) {
             return Ok(());
@@ -207,13 +208,13 @@ pub(super) fn plug_admitted<M: McControl + ?Sized, K: KernelControl + ?Sized>(
 ///
 /// # Errors
 /// The `verb` on `object`, beside the failed read or the missing holder.
-pub(super) fn held_for<M: McControl + ?Sized>(
+pub(super) fn held_for<M: McControl, K>(
     verb: ActVerb,
-    mc: &M,
+    run: &Run<M, K>,
     object: ObjectRef,
 ) -> Result<(DprcId, ObservedPoolObject), ActError> {
-    match holding(mc, object) {
-        Ok(Some((holder, row))) => Ok((holder.unwrap_or_else(|| mc.root()), row)),
+    match holding(run.mc(), object) {
+        Ok(Some((holder, row))) => Ok((holder.unwrap_or(run.root()), row)),
         Ok(None) => {
             let cause = Error::Backend(format!("no container holds {object}"));
             Err(ActError::preparing(verb, object, cause))
@@ -223,12 +224,12 @@ pub(super) fn held_for<M: McControl + ?Sized>(
 }
 
 /// Whether the row of `object` reads the label `label`.
-pub(super) fn listed_label<M: McControl + ?Sized>(
-    mc: &M,
+pub(super) fn listed_label<M: McControl, K>(
+    run: &Run<M, K>,
     object: ObjectRef,
     label: &ConstructName,
 ) -> Result<Finding, Error> {
-    let (_, row) = held_for(ActVerb::Config, mc, object).map_err(|error| error.cause)?;
+    let (_, row) = held_for(ActVerb::Config, run, object).map_err(|error| error.cause)?;
     if row.label.as_str() == label.as_str() {
         return Ok(Finding::Shows);
     }
@@ -245,31 +246,31 @@ pub(super) fn listed_label<M: McControl + ?Sized>(
 /// # Errors
 /// The config on `object`, beside the failed read, the backend's refusal or failure, or the
 /// label the row does not show.
-pub(super) fn label_on_the_wire<M: McControl + WireControl + ?Sized>(
-    mc: &M,
+pub(super) fn label_on_the_wire<M: McControl + WireControl, K>(
+    run: &Run<M, K>,
     object: ObjectRef,
     label: &ConstructName,
 ) -> Result<Settled, ActError> {
-    let (holder, _) = held_for(ActVerb::Config, mc, object)?;
+    let (holder, _) = held_for(ActVerb::Config, run, object)?;
     let step = Primitive::SetLabel {
         container: holder,
         object,
         label: label.clone(),
     };
-    act_on_the_wire(mc, ActVerb::Config, object, None, &step)?;
+    act_on_the_wire(run.mc(), ActVerb::Config, object, None, &step)?;
     Accepted::<Labelled>::new(ActVerb::Config, object)
-        .check(listed_label(mc, object, label))
+        .check(listed_label(run, object, label))
         .map(Shown::settled)
 }
 
 /// Whether `object` reads held in `to` and plugged as `plugged`, each only when asked.
-pub(super) fn placement<M: McControl + ?Sized>(
-    mc: &M,
+pub(super) fn placement<M: McControl, K>(
+    run: &Run<M, K>,
     object: ObjectRef,
     to: Option<DprcId>,
     plugged: Option<bool>,
 ) -> Result<Finding, Error> {
-    let (holder, row) = held_for(ActVerb::Assign, mc, object).map_err(|error| error.cause)?;
+    let (holder, row) = held_for(ActVerb::Assign, run, object).map_err(|error| error.cause)?;
     if to.is_none_or(|to| to == holder) && plugged.is_none_or(|plugged| plugged == row.plugged) {
         return Ok(Finding::Shows);
     }
@@ -326,21 +327,21 @@ pub fn plug_by_default(choice: Option<bool>) -> bool {
 }
 
 /// Plugs `object` where it is held when `asked` and its row reads unplugged.
-pub(super) fn plug<M: McControl + ?Sized>(
-    mc: &M,
+pub(super) fn plug<M: McControl, K>(
+    run: &Run<M, K>,
     object: ObjectRef,
     asked: bool,
 ) -> Result<Plug, ActError> {
     if !asked {
         return Ok(Plug::NotAsked);
     }
-    let (holder, row) = held_for(ActVerb::Assign, mc, object)?;
+    let (holder, row) = held_for(ActVerb::Assign, run, object)?;
     if row.plugged {
         return Ok(Plug::AlreadyPlugged);
     }
-    Acting::new(mc).dprc_assign(holder, object, None, Some(true))?;
+    Acting::new(run.mc()).dprc_assign(holder, object, None, Some(true))?;
     Accepted::<Plugged>::new(ActVerb::Assign, object)
-        .check(placement(mc, object, None, Some(true)))
+        .check(placement(run, object, None, Some(true)))
         .map(Plug::Shown)
 }
 
@@ -354,16 +355,16 @@ pub(super) fn plug<M: McControl + ?Sized>(
 /// container only is refused a child container, and a family the board holds one of is refused
 /// while that one exists, before any act. So is a plug the family's kernel driver can only
 /// refuse, as [`plug_admitted`] reads it.
-pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized, K: KernelControl + ?Sized>(
-    mc: &M,
-    kernel: &K,
+pub(super) fn create_on_the_wire<M: McControl + WireControl, K: KernelControl>(
+    run: &Run<M, K>,
     container: Option<DprcId>,
     label: &ConstructName,
     shape: CreateShape,
     asked: bool,
 ) -> Result<(ObjectRef, Settled), ActError> {
+    let mc = run.mc();
     let family = shape.family();
-    let placement = child(mc, container);
+    let placement = child(run, container);
     if family.root_only() && placement.is_some() {
         let cause = Error::Config(format!(
             "a {family} can be created in the root container only"
@@ -378,12 +379,12 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized, K: KernelC
         }
     }
     if asked {
-        plug_admitted(mc, kernel, family, container, None)
+        plug_admitted(run, family, container, None)
             .map_err(|cause| ActError::creating(family, label, placement, cause))?;
     }
     let step = Primitive::Create {
         family,
-        container: container.unwrap_or_else(|| mc.root()),
+        container: container.unwrap_or(run.root()),
         flags: None,
         shape: Some(shape),
     };
@@ -396,8 +397,8 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl + ?Sized, K: KernelC
         }
         Err(cause) => return Err(refused(cause)),
     };
-    let labelled = label_on_the_wire(mc, object, label)?;
-    let settled = match plug(mc, object, asked)? {
+    let labelled = label_on_the_wire(run, object, label)?;
+    let settled = match plug(run, object, asked)? {
         Plug::Shown(shown) => shown.settled(),
         Plug::AlreadyPlugged | Plug::NotAsked => labelled,
     };
@@ -483,12 +484,11 @@ macro_rules! object_unbind {
                     + ::dpaa2_api::contract::WireControl,
                 K: ::dpaa2_api::contract::KernelControl,
             >(
-                _mc: &M,
-                kernel: &K,
+                run: &$crate::orchestration::run::Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<$crate::orchestration::mutation::Settled, ::dpaa2_api::contract::ActError>
             {
-                $crate::orchestration::mutation::command::unbind(kernel, operands)
+                $crate::orchestration::mutation::command::unbind(run.kernel(), operands)
             }
         }
     };

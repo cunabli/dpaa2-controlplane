@@ -319,7 +319,6 @@ macro_rules! verbs {
     ($expand:ident) => {
         $expand! {
             McControl {
-                answer root() -> DprcId;
                 read observe() -> ObservedTopology;
                 read read_inventory() -> Inventory;
                 read firmware_version() -> McFirmwareVersion;
@@ -429,18 +428,11 @@ macro_rules! facade {
             }
         )*
     };
-    // An answer cannot fail, so it carries no `Result`.
-    (@forward answer $name:ident() -> $ret:ty) => {
-        fn $name(&self) -> $ret {
-            self.backend.$name()
-        }
-    };
     (@forward $class:ident $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty) => {
         fn $name(&self, $($arg: $ty),*) -> Result<$ret, Error> {
             self.backend.$name($($arg),*)
         }
     };
-    (@inherent $seam:ident answer $name:ident() -> $ret:ty) => {};
     (@inherent $seam:ident read $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty) => {};
     (@inherent $seam:ident act $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $act:expr) => {
         /// Runs the verb on the wrapped backend.
@@ -455,6 +447,24 @@ macro_rules! facade {
 }
 
 verbs!(facade);
+
+/// Expands the table into plain forwarding through a shared reference, so a run can hold a
+/// borrowed backend.
+macro_rules! by_reference {
+    ($($seam:ident { $($class:ident $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty $(=> $act:expr)?;)* })*) => {
+        $(
+            impl<B: $seam + ?Sized> $seam for &B {
+                $(
+                    fn $name(&self, $($arg: $ty),*) -> Result<$ret, Error> {
+                        $seam::$name(*self, $($arg),*)
+                    }
+                )*
+            }
+        )*
+    };
+}
+
+verbs!(by_reference);
 
 #[cfg(test)]
 mod tests {
@@ -481,12 +491,6 @@ mod tests {
                     $(failing!(@fail $class $name($($arg: $ty),*) -> $ret);)*
                 }
             )*
-        };
-        // The one answer is the root, which the backend opened at the fake's default.
-        (@fail answer $name:ident() -> $ret:ty) => {
-            fn $name(&self) -> $ret {
-                crate::contract::fake::FakeBackend::DEFAULT_ROOT
-            }
         };
         (@fail $class:ident $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty) => {
             fn $name(&self, $($arg: $ty),*) -> Result<$ret, Error> {

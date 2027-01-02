@@ -73,8 +73,9 @@ impl<B> Recording<B> {
     }
 
     /// The same layer on the board whose root container is `root`: a carried create in `root`
-    /// journals no container, as its [`McControl`] twin does. Without it, every carried create
-    /// journals its container.
+    /// journals no container, as its [`McControl`] twin does, and a plain connect journals `root`
+    /// as its ancestor. Without it, every carried create journals its container and a plain
+    /// connect is refused before it is sent.
     #[must_use]
     pub fn with_root(self, root: DprcId) -> Self {
         Self {
@@ -112,10 +113,6 @@ impl<B: CaptureSource> Recording<B> {
 }
 
 impl<B: McControl + CaptureSource> McControl for Recording<B> {
-    fn root(&self) -> DprcId {
-        self.backend.root()
-    }
-
     fn observe(&self) -> Result<ObservedTopology, Error> {
         self.backend.observe()
     }
@@ -173,10 +170,14 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
     }
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
+        // A plain connect is issued at the run's root, which a layer opened on no root cannot name.
+        let ancestor = self.root.ok_or_else(|| {
+            Error::Config("a recording layer opened on no root cannot journal a connect".to_owned())
+        })?;
         self.backend.connect(dpni, dpmac)?;
-        // A plain connect is issued at the backend's root; the peer is the `dpmac.N` ref (rollback.rs mapping).
+        // The peer is the `dpmac.N` ref (rollback.rs mapping).
         self.record_session(ActuationRecord::Connected {
-            ancestor: self.backend.root(),
+            ancestor,
             dpni,
             peer: ObjectRef::new(Family::Dpmac, dpmac.into_inner()),
         });
@@ -678,7 +679,7 @@ mod tests {
         let journal = handle();
         let board = FakeBackend::new();
         let child = board.dprc_create(
-            board.root(),
+            FakeBackend::DEFAULT_ROOT,
             crate::families::dprc::Options::DEFAULT,
             &ConstructName::from("child"),
         );
@@ -698,13 +699,14 @@ mod tests {
         );
     }
 
-    // A plain connect journals the backend's root as its ancestor, on any root
+    // A plain connect journals the layer's root as its ancestor, on any root
     // (object-mutations task 3.9.3).
     #[test]
     fn a_plain_connect_journals_the_backend_root() {
         let journal = handle();
         let root = DprcId::new(5);
-        let backend = Recording::new(FakeBackend::new().with_root(root), Rc::clone(&journal));
+        let backend =
+            Recording::new(FakeBackend::new().with_root(root), Rc::clone(&journal)).with_root(root);
         let dpni = backend
             .create_dpni(&ConstructName::from("port"), &DpniCfg::defaults())
             .unwrap();
@@ -754,7 +756,8 @@ mod tests {
         let wrapped = Recording::new(
             FakeBackend::new().with_dpmac(dpmac, LinkType::Phy, mac),
             Rc::clone(&journal),
-        );
+        )
+        .with_root(FakeBackend::DEFAULT_ROOT);
         let wrapped_id = wrapped.create_dpni(&label, &DpniCfg::defaults()).unwrap();
         wrapped.connect(wrapped_id, dpmac).unwrap();
 

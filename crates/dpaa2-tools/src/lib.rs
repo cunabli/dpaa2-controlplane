@@ -20,6 +20,8 @@ use dpaa2_api::intent::refuse::{Compiled, Refusal, compile};
 use dpaa2_api::intent::{Intent, kernel_tenant};
 use dpaa2_api::plan::admission::AdmissionRefusal;
 
+use crate::orchestration::run::Run;
+
 pub use engine::{
     ContainerOutcome, ConvergeConfig, Outcome, PoolDrift, PoolFamilyDrift, PoolOutcome,
     PopulationOutcome, apply, converge_containers, converge_pools, converge_population, ensure,
@@ -93,15 +95,15 @@ pub fn compile_on_board<M: McControl>(mc: &M, mut intent: Intent) -> Result<Gate
 ///
 /// # Errors
 /// Propagates a backend read failure.
-pub fn ensure_gate<M: McControl>(mc: &M, intent: Intent) -> Result<Gate, Error> {
-    let (intent, compiled) = match compile_on_board(mc, intent)? {
+pub fn ensure_gate<M: McControl, K>(run: &Run<M, K>, intent: Intent) -> Result<Gate, Error> {
+    let (intent, compiled) = match compile_on_board(run.mc(), intent)? {
         Gate::Admitted(intent, compiled) => (intent, compiled),
         refused @ Gate::Refused(_) => return Ok(refused),
     };
     if let Err(refusal) = engine::reify_guard(&compiled.plan) {
         return Ok(Gate::Refused(GateRefusal::Incomplete(refusal)));
     }
-    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, mc)?;
+    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, run)?;
     if let Err(refusals) = admission.verdict {
         return Ok(Gate::Refused(GateRefusal::Admission(refusals)));
     }

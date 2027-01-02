@@ -15,16 +15,16 @@ use crate::orchestration::mutation::lifecycle::lifecycle;
 lifecycle! {
     /// The buffer pool family, `dpbp`.
     BufferPools: leaf Dpbp(()) => shape |_configuration| CreateShape::Dpbp,
-        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+        destroy |run, object| Acting::new(run.mc()).pool_destroy(object);
     /// The I/O portal family, `dpio`.
     IoPortals: leaf Dpio(DpioCfg) => shape |configuration| CreateShape::Dpio(*configuration),
-        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+        destroy |run, object| Acting::new(run.mc()).pool_destroy(object);
     /// The concentrator family, `dpcon`.
     Concentrators: leaf Dpcon(Priorities) => shape |priorities| CreateShape::Dpcon(*priorities),
-        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+        destroy |run, object| Acting::new(run.mc()).pool_destroy(object);
     /// The command portal family, `dpmcp`.
     CommandPortals: leaf Dpmcp(()) => shape |_configuration| CreateShape::Dpmcp,
-        destroy |mc, object| Acting::new(mc).pool_destroy(object);
+        destroy |run, object| Acting::new(run.mc()).pool_destroy(object);
 }
 
 #[cfg(test)]
@@ -40,13 +40,15 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::dpcon_default_priorities;
 
     use super::*;
+
     use crate::orchestration::mutation::lifecycle::tests::{
         CHILD, RUN_ROOT, WireRow, a_plug_the_driver_cannot_take_is_refused, act_of, board,
-        board_on, created, failed, seeded, wire_row_tests,
+        board_on, created_on, failed, seeded, wire_row_tests,
     };
     use crate::orchestration::mutation::{
         Config, Create, LabelOperands, LeafCreateOperands, Settled,
     };
+    use crate::orchestration::run::Run;
 
     impl WireRow for BufferPools {
         const FAMILY: Family = Family::Dpbp;
@@ -146,11 +148,24 @@ mod tests {
 
     /// One object of each pool family, created through its verb in `container`.
     fn each(fake: &FakeBackend, container: Option<DprcId>) -> [ObjectRef; 4] {
+        each_on(fake, FakeBackend::DEFAULT_ROOT, container)
+    }
+
+    /// [`each`] on a board opened at `root`.
+    fn each_on(fake: &FakeBackend, root: DprcId, container: Option<DprcId>) -> [ObjectRef; 4] {
         [
-            created::<BufferPools>(fake, &BufferPools::operands(container, label(), true)),
-            created::<IoPortals>(fake, &IoPortals::operands(container, label(), true)),
-            created::<Concentrators>(fake, &Concentrators::operands(container, label(), true)),
-            created::<CommandPortals>(fake, &CommandPortals::operands(container, label(), true)),
+            created_on::<BufferPools>(fake, root, &BufferPools::operands(container, label(), true)),
+            created_on::<IoPortals>(fake, root, &IoPortals::operands(container, label(), true)),
+            created_on::<Concentrators>(
+                fake,
+                root,
+                &Concentrators::operands(container, label(), true),
+            ),
+            created_on::<CommandPortals>(
+                fake,
+                root,
+                &CommandPortals::operands(container, label(), true),
+            ),
         ]
     }
 
@@ -178,12 +193,23 @@ mod tests {
         object: ObjectRef,
         label: ConstructName,
     ) -> Result<Settled, ActError> {
+        configured_on(fake, FakeBackend::DEFAULT_ROOT, object, label)
+    }
+
+    /// [`configured`] on a board opened at `root`.
+    fn configured_on(
+        fake: &FakeBackend,
+        root: DprcId,
+        object: ObjectRef,
+        label: ConstructName,
+    ) -> Result<Settled, ActError> {
         let operands = LabelOperands { object, label };
+        let run = Run::new(fake, fake, root);
         match object.family() {
-            Family::Dpbp => BufferPools::config(fake, fake, &operands),
-            Family::Dpio => IoPortals::config(fake, fake, &operands),
-            Family::Dpcon => Concentrators::config(fake, fake, &operands),
-            _ => CommandPortals::config(fake, fake, &operands),
+            Family::Dpbp => BufferPools::config(&run, &operands),
+            Family::Dpio => IoPortals::config(&run, &operands),
+            Family::Dpcon => Concentrators::config(&run, &operands),
+            _ => CommandPortals::config(&run, &operands),
         }
     }
 
@@ -240,12 +266,12 @@ mod tests {
     fn a_create_on_another_root_lands_in_that_root_or_its_child() {
         for container in [None, Some(RUN_ROOT)] {
             let (fake, _) = board_on(RUN_ROOT);
-            for object in each(&fake, container) {
+            for object in each_on(&fake, RUN_ROOT, container) {
                 assert_listed(&fake, Some(RUN_ROOT), object);
             }
         }
         let (fake, child) = board_on(RUN_ROOT);
-        for object in each(&fake, Some(child)) {
+        for object in each_on(&fake, RUN_ROOT, Some(child)) {
             assert_listed(&fake, Some(child), object);
             assert_eq!(row(&fake, Some(RUN_ROOT), object), None);
         }
@@ -254,8 +280,8 @@ mod tests {
     #[test]
     fn a_label_config_on_another_root_relabels_the_row_in_that_root() {
         let (fake, _) = board_on(RUN_ROOT);
-        let [object, ..] = each(&fake, None);
-        configured(&fake, object, ConstructName::from("pool1")).expect("the config");
+        let [object, ..] = each_on(&fake, RUN_ROOT, None);
+        configured_on(&fake, RUN_ROOT, object, ConstructName::from("pool1")).expect("the config");
         let listed = row(&fake, Some(RUN_ROOT), object).expect("the root lists the object");
         assert_eq!(listed.label.as_str(), "pool1");
     }
@@ -266,7 +292,10 @@ mod tests {
         let served = ObjectRef::new(Family::Dpio, 0);
         let fake = seeded(FakeBackend::new(), FakeBackend::DEFAULT_ROOT, served, true);
         a_plug_the_driver_cannot_take_is_refused::<IoPortals>(&fake, None, served);
-        IoPortals::create(&fake, &fake, &IoPortals::operands(None, label(), false))
-            .expect("the create");
+        IoPortals::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &IoPortals::operands(None, label(), false),
+        )
+        .expect("the create");
     }
 }

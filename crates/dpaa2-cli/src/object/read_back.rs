@@ -11,6 +11,7 @@ use dpaa2_api::contract::{ActError, ActObject, KernelControl, McControl, WireCon
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::ObjectRef;
 use dpaa2_tools::orchestration::mutation::{self, Reader, Verdict};
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use super::identity::Identity;
@@ -90,16 +91,14 @@ impl<R: Report> Outcome for (Answer<R>, Exit) {
 
 /// One mutating verb's library entry, as the shared flow runs it.
 pub(super) trait Act {
-    /// Runs the library's verb on the seated board `mc` and its host `kernel`, between two
-    /// reads through `reader`.
+    /// Runs the library's verb on the run `run`, between two reads through `reader`.
     ///
     /// # Errors
     /// The read before could not be taken.
     fn act<R: Reader, M: McControl + WireRead + WireControl, K: KernelControl>(
         self,
         reader: R,
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
     ) -> Result<Verdict<R::Value, R::Error>, R::Error>;
 }
 
@@ -133,17 +132,16 @@ struct Mutating<'a, F: ReadBack, A> {
 impl<F: ReadBack, A: Act> BoardVisitor for Mutating<'_, F, A> {
     fn visit<M: McControl + WireRead + WireControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
         let reads = Reads {
-            read: |reading| take::<F, _, _>(&mc, &kernel, reading, self.root, self.config),
+            read: |reading| take::<F, _, _>(&run, reading, self.root, self.config),
             before: self.before,
             missing: Cell::new(None),
         };
         *self.answer = Some(
             self.act
-                .act(&reads, &mc, &kernel)
+                .act(&reads, &run)
                 .map(|verdict| reads.created_standing(verdict))
                 .and_then(|verdict| answered(verdict, reads.missing.get(), self.root)),
         );
@@ -267,12 +265,12 @@ fn answered<R: Report + Debug + 'static>(
 /// Reads what `reading` names for family `F`; an object is read as itself, never one of its
 /// interfaces.
 fn take<F: ReadBack, M: McControl + WireRead, K: KernelControl>(
-    mc: &M,
-    kernel: &K,
+    run: &Run<M, K>,
     reading: Reading,
     root: &str,
     config: &Path,
 ) -> Result<Answer<F::Report>, Failure> {
+    let mc = run.mc();
     match reading {
         Reading::Container(container) => {
             let list = ObjectList::read(mc, F::FAMILY, &ListArguments { container })?;
@@ -281,7 +279,7 @@ fn take<F: ReadBack, M: McControl + WireRead, K: KernelControl>(
         Reading::Listing(object) => presence(mc, Identity::of(object.object), root),
         Reading::Object(object) => {
             let object = Identity::of(object.object);
-            match F::read_back(mc, kernel, object, root, config) {
+            match F::read_back(run, object, root, config) {
                 Ok(Some(shown)) => Ok(Answer::Shown(shown)),
                 // A family without a read, or whose read the backend in use does not carry, is
                 // answered from its list.
@@ -326,6 +324,7 @@ mod tests {
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
     use dpaa2_tools::link::Udev;
     use dpaa2_tools::orchestration::mutation::{Accepted, Expectation, Reading, Settled, judge};
+    use dpaa2_tools::orchestration::run::Run;
     use dpaa2_trace::SharedExporter;
 
     use super::super::identity::Identity;
@@ -443,6 +442,7 @@ mod tests {
             use dpaa2_api::core::model::{DprcId, ObjectRef};
             use dpaa2_api::core::types::ConstructName;
             use dpaa2_tools::orchestration::mutation::{self, Settled};
+            use dpaa2_tools::orchestration::run::Run;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::pool::PoolObject;
@@ -475,12 +475,12 @@ mod tests {
                 type Report = super::Pooled;
 
                 fn show<M: McControl + WireRead, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     arguments: &ObjectArguments,
                     root: &str,
                     config: &Path,
                 ) -> Result<super::Pooled, Failure> {
+                    let mc = run.mc();
                     PoolObject::read(mc, arguments.object, root, config)
                         .map(|base| super::Pooled { base })
                 }
@@ -491,12 +491,12 @@ mod tests {
                 type Report = super::Pooled;
 
                 fn read_back<M: McControl + WireRead, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     object: Identity,
                     root: &str,
                     config: &Path,
                 ) -> Result<Option<super::Pooled>, Failure> {
+                    let mc = run.mc();
                     PoolObject::read(mc, object, root, config)
                         .map(|base| Some(super::Pooled { base }))
                 }
@@ -531,10 +531,10 @@ mod tests {
                 }
 
                 fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     operands: &CreateArguments,
                 ) -> Result<(ObjectRef, Settled), ActError> {
+                    let mc = run.mc();
                     if operands.refuse {
                         return Err(super::super::refusal().into());
                     }
@@ -600,10 +600,10 @@ mod tests {
                         }
 
                         fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
-                            mc: &M,
-                            _kernel: &K,
+                            run: &Run<M, K>,
                             operands: &Acting,
                         ) -> Result<Settled, ActError> {
+                            let mc = run.mc();
                             act(mc, operands)?;
                             let object = operands.on.unwrap_or(operands.object);
                             Ok(super::super::settled(ActVerb::$verb, object))
@@ -632,6 +632,7 @@ mod tests {
             use dpaa2_api::core::family::Family;
             use dpaa2_api::core::model::{DprcId, ObjectRef};
             use dpaa2_tools::orchestration::mutation::{self, Settled};
+            use dpaa2_tools::orchestration::run::Run;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Create, Destroy, ReadBack};
@@ -672,10 +673,10 @@ mod tests {
                 }
 
                 fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     operands: &CreateArguments,
                 ) -> Result<(ObjectRef, Settled), ActError> {
+                    let mc = run.mc();
                     let created =
                         super::super::create_lost(mc, FAMILY, operands.container, operands.lost)?;
                     Ok((
@@ -711,10 +712,10 @@ mod tests {
                 }
 
                 fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     operands: &DestroyArguments,
                 ) -> Result<Settled, ActError> {
+                    let mc = run.mc();
                     if !operands.keep {
                         super::super::destroy(mc, operands.object)?;
                     }
@@ -735,6 +736,7 @@ mod tests {
             use dpaa2_api::core::model::ObjectRef;
             use dpaa2_api::core::types::ConstructName;
             use dpaa2_tools::orchestration::mutation::{self, Settled};
+            use dpaa2_tools::orchestration::run::Run;
 
             use super::super::super::super::identity::{self, Identity};
             use super::super::super::super::verbs::{Config, ReadBack};
@@ -749,8 +751,7 @@ mod tests {
                 type Report = super::Pooled;
 
                 fn read_back<M: McControl + WireRead, K: KernelControl>(
-                    _mc: &M,
-                    _kernel: &K,
+                    _run: &Run<M, K>,
                     _object: Identity,
                     _root: &str,
                     _config: &Path,
@@ -784,10 +785,10 @@ mod tests {
                 }
 
                 fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-                    mc: &M,
-                    _kernel: &K,
+                    run: &Run<M, K>,
                     operands: &ConfigArguments,
                 ) -> Result<Settled, ActError> {
+                    let mc = run.mc();
                     super::super::stamp(mc, operands.object, &operands.label)?;
                     Ok(super::super::settled(ActVerb::Config, operands.object))
                 }
@@ -854,7 +855,7 @@ mod tests {
 
         fn seat<V: BoardVisitor>(
             &self,
-            _root: DprcId,
+            root: DprcId,
             _backend: BackendChoice,
             _exporter: Option<SharedExporter>,
             visitor: V,
@@ -875,7 +876,7 @@ mod tests {
                 .with_pool_object(FakeBackend::DEFAULT_ROOT, row(Family::Dpcon, 5))
                 .with_pool_object(FakeBackend::DEFAULT_ROOT, row(sixth, 6));
             visitor
-                .visit(board, FakeBackend::new())
+                .visit(Run::new(board, FakeBackend::new(), root))
                 .map_err(SeatFailure::Command)
         }
     }

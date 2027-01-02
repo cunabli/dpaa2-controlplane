@@ -12,6 +12,7 @@ use dpaa2_api::families::dpio::default_dpio_cfg;
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
 use dpaa2_tools::orchestration::mutation::families::pool::IoPortals;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::pool::{PoolObject, priorities};
@@ -74,12 +75,12 @@ impl Show for Objects {
     type Report = IoPortal;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         config: &Path,
     ) -> Result<IoPortal, Failure> {
+        let mc = run.mc();
         IoPortal::read(mc, arguments.object, root, config)
     }
 }
@@ -89,12 +90,12 @@ impl ReadBack for Objects {
     type Report = IoPortal;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         config: &Path,
     ) -> Result<Option<IoPortal>, Failure> {
+        let mc = run.mc();
         IoPortal::read(mc, object, root, config).map(Some)
     }
 }

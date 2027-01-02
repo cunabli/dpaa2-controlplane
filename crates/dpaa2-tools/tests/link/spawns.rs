@@ -39,6 +39,7 @@ use dpaa2_api::plan::Class;
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::engine::{self, ConvergeConfig};
+use dpaa2_tools::orchestration::run::Run;
 
 const LINK: &str = "l0";
 
@@ -104,10 +105,6 @@ impl SpawnCounter {
 }
 
 impl McControl for SpawnCounter {
-    fn root(&self) -> DprcId {
-        self.inner.root()
-    }
-
     fn observe_pool(
         &self,
         container: Option<DprcId>,
@@ -323,7 +320,12 @@ fn converge_links_spends_seven_spawns_per_root_child_link() {
     mc.inner
         .create_dpni_in(child, &DpniCfg::defaults(), &ConstructName::from(LINK))
         .unwrap();
-    let outcome = engine::converge_links(&compiled.plan, &mc, disruptive()).unwrap();
+    let outcome = engine::converge_links(
+        &compiled.plan,
+        &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
+        disruptive(),
+    )
+    .unwrap();
     assert!(
         matches!(outcome, engine::LinkOutcome::Converged),
         "the one-link pass converges: {outcome:?}"

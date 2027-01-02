@@ -49,6 +49,7 @@ mod tests {
     use dpaa2_api::core::model::ObjectRef;
 
     use super::super::{Accepted, Destroy, Settled};
+    use crate::orchestration::run::Run;
 
     /// A family that carries `destroy`, to list in a row.
     struct Pool;
@@ -61,8 +62,7 @@ mod tests {
         }
 
         fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-            _mc: &M,
-            _kernel: &K,
+            _run: &Run<M, K>,
             operands: &ObjectRef,
         ) -> Result<Settled, ActError> {
             Ok(Accepted::<()>::new(ActVerb::Destroy, *operands).left_to_the_verdict())

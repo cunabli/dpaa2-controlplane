@@ -264,7 +264,17 @@ fn act(
     format: &str,
     arguments: &[&str],
 ) -> (Exit, String, String, Kept) {
-    let board = Kept::new(fresh());
+    act_on(fresh, FakeBackend::DEFAULT_ROOT, format, arguments)
+}
+
+/// [`act`] on a board opened at `root`.
+fn act_on(
+    fresh: fn() -> FakeBackend,
+    root: DprcId,
+    format: &str,
+    arguments: &[&str],
+) -> (Exit, String, String, Kept) {
+    let board = Kept::on(fresh(), root);
     let mut command = vec!["dpaa2ctl", "--format", format, "object", "dpni"];
     command.extend_from_slice(arguments);
     let (code, stdout, stderr) = run_on(&command, board.clone());
@@ -866,8 +876,9 @@ fn on_another_root_a_create_naming_that_root_lands_in_it_unplugged() {
         "--container",
         "dprc.5",
     ];
-    let (code, stdout, stderr, kept) = act(
+    let (code, stdout, stderr, kept) = act_on(
         || FakeBackend::new().with_root(DprcId::new(5)),
+        DprcId::new(5),
         "json",
         &arguments,
     );

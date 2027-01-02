@@ -20,7 +20,7 @@
 
 ## 6. The run
 
-- [ ] 6.1 The run value holds the backends, the root and the journal and is the only issuer of a verb; the ten sequences become its methods; `McControl::root`, the `answer` class of `verbs!` and the loose root arguments are deleted; `Run` the outcome becomes `RunOutcome` and `Step` becomes `Pass`
+- [x] 6.1 The run value holds the backends, the root and the journal and is the only caller of a verb; the ten sequences stay thin row issuers on `McControl`, called only through the run; `McControl::root`, the `answer` class of `verbs!` and the loose root arguments are deleted; `Run` the outcome becomes `RunOutcome` and `Step` becomes `Pass`
 
 ## 7. Composition
 

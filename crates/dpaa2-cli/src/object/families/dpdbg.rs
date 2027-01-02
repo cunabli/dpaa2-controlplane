@@ -8,6 +8,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_tools::orchestration::mutation::families::dpdbg::DebugObjects;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::Identity;
 use super::super::verbs::{
@@ -52,12 +53,12 @@ impl Show for Objects {
     type Report = DebugObject;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<DebugObject, Failure> {
+        let mc = run.mc();
         DebugObject::read(mc, arguments.object, root)
     }
 }
@@ -67,12 +68,12 @@ impl ReadBack for Objects {
     type Report = DebugObject;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        _kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<DebugObject>, Failure> {
+        let mc = run.mc();
         DebugObject::read(mc, object, root).map(Some)
     }
 }

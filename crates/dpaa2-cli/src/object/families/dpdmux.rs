@@ -14,6 +14,7 @@ use dpaa2_tools::orchestration::mutation::CreateOperands;
 use dpaa2_tools::orchestration::mutation::families::dpdmux::{
     DefaultInterface, DemuxCreate, Demuxes, DownlinkCount, MaxDmatEntries, MaxMcGroups,
 };
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -88,13 +89,12 @@ impl Show for Objects {
     type Report = Demux;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<Demux, Failure> {
-        Demux::read(mc, kernel, arguments.object, root)
+        Demux::read(run, arguments.object, root)
     }
 }
 
@@ -103,13 +103,12 @@ impl ReadBack for Objects {
     type Report = Demux;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<Demux>, Failure> {
-        Demux::read(mc, kernel, object, root).map(Some)
+        Demux::read(run, object, root).map(Some)
     }
 }
 
@@ -219,19 +218,19 @@ lifecycle_verbs!(Demuxes);
 interface_verbs!(Demuxes: "object dpdmux connect", "object dpdmux disconnect");
 
 impl Demux {
-    /// The demultiplexer `id`, read from `mc` and its host `kernel` under the root container
+    /// The demultiplexer `id`, read on the run `run` under the root container
     /// `root`.
     ///
     /// # Errors
     /// Propagates a backend read error, and refuses an object no container holds.
     pub(crate) fn read<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         id: Identity,
         root: &str,
     ) -> Result<Self, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         let (holder, row) = verbs::held(mc, id, root)?;
-        let detail = mc.observe_dpdmux(holder.unwrap_or_else(|| mc.root()), id.object)?;
+        let detail = mc.observe_dpdmux(holder.unwrap_or(run.root()), id.object)?;
         let interfaces: Vec<DemuxInterface> = detail
             .ifaces
             .into_iter()

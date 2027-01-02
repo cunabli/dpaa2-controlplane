@@ -12,12 +12,13 @@ use dpaa2_api::plan::dprc::options_from_permissions;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::run::Run;
 
 use super::apply::board::Kept;
 use super::apply::{ONE_PORT, ROUTER, apply, fresh, json};
 use super::plan::changes::{DECLARED, READ_BACK, asserted, other_mac};
 use super::plan::{assert_plain_words, compiled, container_with, disruptive, intent_file};
-use crate::common::board::{seed, with_ports};
+use crate::common::board::{seed_on, with_ports};
 use crate::common::run_on;
 
 /// Two ports the kernel terminates.
@@ -151,7 +152,12 @@ fn the_changes_are_the_rows_the_plan_shows_for_the_ports() {
 fn a_pending_rebind_is_a_row_that_leaves_the_answer() {
     let board = Kept::new(fresh().with_bound_dprc(DprcId::new(2), RawDriver::from("vfio-fsl-mc")));
     let plan = compiled(&board.0, ROUTER).plan;
-    engine::converge_containers(&plan, &*board.0, disruptive()).unwrap();
+    engine::converge_containers(
+        &plan,
+        &Run::new(&*board.0, &*board.0, FakeBackend::DEFAULT_ROOT),
+        disruptive(),
+    )
+    .unwrap();
     let (code, stdout, stderr) = status(&board, "table", ROUTER);
     assert_eq!(stderr, "");
     assert_eq!(code, Exit::Done, "{stdout}");
@@ -251,9 +257,9 @@ fn on_another_root_apply_then_plan_and_status_find_nothing_to_do() {
             .with_root(root)
             .with_inventory(ref_inventory(16)),
     );
-    let board = seed(board, Family::Dpbp, 0, 16, false);
-    let board = seed(board, Family::Dpmcp, 16, 64, false);
-    let board = Kept::new(seed(board, Family::Dpcon, 80, 64, false));
+    let board = seed_on(board, root, Family::Dpbp, 0, 16, false);
+    let board = seed_on(board, root, Family::Dpmcp, 16, 64, false);
+    let board = Kept::on(seed_on(board, root, Family::Dpcon, 80, 64, false), root);
     let text = format!(
         "{ROUTER}{ONE_PORT}[link.l0]\ninterface_a = \"kernel\"\ninterface_b = \"router\"\n"
     );

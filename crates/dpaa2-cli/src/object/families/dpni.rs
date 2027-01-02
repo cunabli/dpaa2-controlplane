@@ -20,6 +20,7 @@ use dpaa2_tools::orchestration::mutation::families::dpni::{
 use dpaa2_tools::orchestration::mutation::{
     CreateOperands, EdgeConnectOperands, Peer, plug_by_default,
 };
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::options::{OptionWords, mask};
@@ -110,12 +111,12 @@ impl Show for Objects {
     type Report = NetworkInterface;
 
     fn show<M: McControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<NetworkInterface, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         NetworkInterface::read(mc, kernel, arguments.object, root)
     }
 }
@@ -125,12 +126,12 @@ impl ReadBack for Objects {
     type Report = NetworkInterface;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<NetworkInterface>, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         NetworkInterface::read(mc, kernel, object, root).map(Some)
     }
 }
@@ -364,6 +365,7 @@ mod tests {
     use dpaa2_api::core::model::{DpniId, MacAddr, ObjectRef, ObservedDpni};
     use dpaa2_api::families::dpni::RAW_ESCAPE_VARIANTS;
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+    use dpaa2_tools::orchestration::run::Run;
 
     use super::super::super::identity::Identity;
     use super::super::super::options::OptionWords;
@@ -402,8 +404,7 @@ mod tests {
         let read = || {
             let object = Identity::of(ObjectRef::new(FAMILY, 3));
             Objects::read_back(
-                &board,
-                &kernel,
+                &Run::new(&board, &kernel, FakeBackend::DEFAULT_ROOT),
                 object,
                 "dprc.1",
                 Path::new("/no/such/file"),

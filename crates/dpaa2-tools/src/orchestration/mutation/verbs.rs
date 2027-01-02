@@ -10,6 +10,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use super::check::Settled;
 use super::command::{Observed, Reader};
 use super::verdict::{Expectation, Verdict};
+use crate::orchestration::run::Run;
 
 /// `create`: one new object of the family.
 pub trait Create {
@@ -19,14 +20,13 @@ pub trait Create {
     /// The container the operands name for the object, the root when `None`.
     fn container(operands: &Self::Operands) -> Option<DprcId>;
 
-    /// Issues the create's acts on the ports `mc` and `kernel`, and gives the created object
-    /// beside the proof that every act was settled.
+    /// Issues the create's acts on the ports of `run`, and gives the created object beside the
+    /// proof that every act was settled.
     ///
     /// # Errors
     /// The act that failed, beside its cause; the acts before it are not undone.
     fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         operands: &Self::Operands,
     ) -> Result<(ObjectRef, Settled), ActError>;
 }
@@ -43,14 +43,13 @@ macro_rules! object_verbs {
             /// The object the verb acts on, as the operands name it.
             fn object(operands: &Self::Operands) -> ObjectRef;
 
-            /// Issues the verb's acts on the ports `mc` and `kernel`, in order, and answers with
-            /// the proof that every act was settled.
+            /// Issues the verb's acts on the ports of `run`, in order, and answers with the proof
+            /// that every act was settled.
             ///
             /// # Errors
             /// The act that failed, beside its cause; the acts before it are not undone.
             fn $method<M: McControl + WireRead + WireControl, K: KernelControl>(
-                mc: &M,
-                kernel: &K,
+                run: &Run<M, K>,
                 operands: &Self::Operands,
             ) -> Result<Settled, ActError>;
         }
@@ -82,7 +81,7 @@ object_verbs! {
 macro_rules! entries {
     ($($entry:ident: $verb:ident, $expectation:ident => $created:expr;)*) => {$(
         #[doc = concat!("Runs family `F`'s `", stringify!($entry), "` with `operands` on the ports")]
-        /// `mc` and `kernel`, between two reads through `reader`.
+        /// of `run`, between two reads through `reader`.
         ///
         /// # Errors
         /// The read before could not be taken; no act was sent.
@@ -93,13 +92,12 @@ macro_rules! entries {
             K: KernelControl,
         >(
             reader: R,
-            mc: &M,
-            kernel: &K,
+            run: &Run<M, K>,
             operands: &F::Operands,
         ) -> Result<Verdict<R::Value, R::Error>, R::Error> {
             let observed = Observed::read(reader)?;
             Ok(observed.issue(Expectation::$expectation, || {
-                F::$entry(mc, kernel, operands).map($created)
+                F::$entry(run, operands).map($created)
             }))
         }
     )*};
@@ -154,12 +152,11 @@ mod tests {
         }
 
         fn create<M: McControl + WireRead + WireControl, K: KernelControl>(
-            mc: &M,
-            _kernel: &K,
+            run: &Run<M, K>,
             operands: &Operands,
         ) -> Result<(ObjectRef, Settled), ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
-            let acting = Acting::new(mc);
+            let acting = Acting::new(run.mc());
             let created = acting.dpbp_create(None, &ConstructName::from("spare"))?;
             if operands.lost {
                 acting.pool_destroy(&created)?;
@@ -177,13 +174,12 @@ mod tests {
         }
 
         fn destroy<M: McControl + WireRead + WireControl, K: KernelControl>(
-            mc: &M,
-            _kernel: &K,
+            run: &Run<M, K>,
             operands: &Operands,
         ) -> Result<Settled, ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
             if operands.lost {
-                Acting::new(mc).pool_destroy(&operands.object)?;
+                Acting::new(run.mc()).pool_destroy(&operands.object)?;
             }
             Ok(Accepted::<()>::new(ActVerb::Destroy, operands.object).left_to_the_verdict())
         }
@@ -197,12 +193,11 @@ mod tests {
         }
 
         fn config<M: McControl + WireRead + WireControl, K: KernelControl>(
-            mc: &M,
-            _kernel: &K,
+            run: &Run<M, K>,
             operands: &Operands,
         ) -> Result<Settled, ActError> {
             ISSUED.with(|issued| issued.set(issued.get() + 1));
-            let acting = Acting::new(mc);
+            let acting = Acting::new(run.mc());
             acting.dprc_assign(FakeBackend::DEFAULT_ROOT, operands.object, None, Some(true))?;
             if operands.lost {
                 acting.pool_destroy(&operands.object)?;
@@ -239,14 +234,22 @@ mod tests {
         let fake = board();
         // The read before reads a listed object; the read after reads the created one.
         let reader = || Listing::new(&fake, None, ObjectRef::new(Family::Dpbp, HELD));
-        let kept = create::<Pool, _, _, _>(reader(), &fake, &fake, &operands(HELD, false));
+        let kept = create::<Pool, _, _, _>(
+            reader(),
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(HELD, false),
+        );
         assert!(matches!(
             kept,
             Ok(Verdict::Done {
                 after: Reading::Held(())
             })
         ));
-        let lost = create::<Pool, _, _, _>(reader(), &fake, &fake, &operands(HELD, true));
+        let lost = create::<Pool, _, _, _>(
+            reader(),
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands(HELD, true),
+        );
         assert!(matches!(
             lost,
             Ok(Verdict::Contradicted {
@@ -261,8 +264,7 @@ mod tests {
         let object = ObjectRef::new(Family::Dpbp, HELD);
         let kept = destroy::<Pool, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(HELD, false),
         );
         assert!(matches!(
@@ -273,8 +275,7 @@ mod tests {
         ));
         let gone = destroy::<Pool, _, _, _>(
             Listing::new(&fake, None, object),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(HELD, true),
         );
         assert!(matches!(
@@ -292,8 +293,7 @@ mod tests {
             let fake = board();
             let verdict = config::<Pool, _, _, _>(
                 Listing::new(&fake, None, object),
-                &fake,
-                &fake,
+                &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
                 &operands(HELD, lost),
             );
             assert!(matches!(verdict, Ok(Verdict::Done { .. })), "{lost}");
@@ -306,8 +306,7 @@ mod tests {
         let absent = ObjectRef::new(Family::Dpbp, HELD + 1);
         let verdict = config::<Pool, _, _, _>(
             Listing::new(&fake, None, absent),
-            &fake,
-            &fake,
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
             &operands(HELD + 1, true),
         );
         assert!(matches!(verdict, Ok(Verdict::Absent)));

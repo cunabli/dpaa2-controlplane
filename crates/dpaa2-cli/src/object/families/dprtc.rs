@@ -10,6 +10,7 @@ use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_tools::orchestration::mutation::families::dprtc::Clocks;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::identity::{self, Identity};
 use super::super::verbs::{
@@ -56,12 +57,12 @@ impl Show for Objects {
     type Report = RealTimeClock;
 
     fn show<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         arguments: &ObjectArguments,
         root: &str,
         _config: &Path,
     ) -> Result<RealTimeClock, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         RealTimeClock::read(mc, kernel, arguments.object, root)
     }
 }
@@ -71,12 +72,12 @@ impl ReadBack for Objects {
     type Report = RealTimeClock;
 
     fn read_back<M: McControl + WireRead, K: KernelControl>(
-        mc: &M,
-        kernel: &K,
+        run: &Run<M, K>,
         object: Identity,
         root: &str,
         _config: &Path,
     ) -> Result<Option<RealTimeClock>, Failure> {
+        let (mc, kernel) = (run.mc(), run.kernel());
         RealTimeClock::read(mc, kernel, object, root).map(Some)
     }
 }

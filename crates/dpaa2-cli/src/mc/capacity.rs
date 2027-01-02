@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::inventory::Ceiling;
+use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
 use crate::board::{BoardProvider, BoardVisitor, Holdings};
@@ -45,11 +46,10 @@ struct Reading<'a> {
 impl BoardVisitor for Reading<'_> {
     fn visit<M: McControl + CaptureSource, K: KernelControl>(
         self,
-        mc: M,
-        _kernel: K,
+        run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
-        let inventory = mc.read_inventory()?;
-        let Holdings(containers) = Holdings::read(&mc, self.root)?;
+        let inventory = run.mc().read_inventory()?;
+        let Holdings(containers) = Holdings::read(run.mc(), self.root)?;
         let items = inventory
             .ceilings
             .iter()

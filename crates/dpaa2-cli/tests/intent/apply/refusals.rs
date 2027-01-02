@@ -12,6 +12,7 @@ use dpaa2_api::plan::dprc::options_from_permissions;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::run::Run;
 
 use super::super::plan::{compiled, container_with, disruptive};
 use super::board::Kept;
@@ -106,7 +107,12 @@ fn a_pending_rebind_is_refused_without_the_disruptive_allowance() {
     // since, so only a rebind lets the kernel see them.
     let board = Kept::new(fresh().with_bound_dprc(DprcId::new(2), RawDriver::from("vfio-fsl-mc")));
     let plan = compiled(&board.0, ROUTER).plan;
-    engine::converge_containers(&plan, &*board.0, disruptive()).unwrap();
+    engine::converge_containers(
+        &plan,
+        &Run::new(&*board.0, &*board.0, FakeBackend::DEFAULT_ROOT),
+        disruptive(),
+    )
+    .unwrap();
     let containers = board.0.observe_containers().unwrap();
     let topology = board.0.observe().unwrap();
     let (code, stdout, stderr) = apply(&board, "table", ROUTER, &[]);

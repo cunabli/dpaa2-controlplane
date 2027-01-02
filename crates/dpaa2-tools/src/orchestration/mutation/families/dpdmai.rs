@@ -24,10 +24,12 @@ mod tests {
     use dpaa2_api::families::dpdmai::{NumQueues, Priority};
 
     use super::*;
+
     use crate::orchestration::mutation::lifecycle::tests::{
         WireRow, operands, seeded, wire_row_tests,
     };
     use crate::orchestration::mutation::{Create, LeafCreateOperands};
+    use crate::orchestration::run::Run;
 
     impl WireRow for DmaInterfaces {
         const FAMILY: Family = Family::Dpdmai;
@@ -61,7 +63,10 @@ mod tests {
             unbound,
             false,
         );
-        DmaInterfaces::create(&fake, &fake, &operands::<DmaInterfaces>(None, true))
-            .expect("the create");
+        DmaInterfaces::create(
+            &Run::new(&fake, &fake, FakeBackend::DEFAULT_ROOT),
+            &operands::<DmaInterfaces>(None, true),
+        )
+        .expect("the create");
     }
 }

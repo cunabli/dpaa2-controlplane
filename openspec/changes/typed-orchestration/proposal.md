@@ -33,7 +33,7 @@ The layers are act, verb, then mutation or pass, then the frontend
   label, plug or connect in a pass or a mutation that is not a verb.
 - **O4. The run is built once and owns its facts.** One value, built
   where the frontend assembles the backends, holds the backends, the
-  root and the journal, and is the only issuer of a verb. Done when
+  root and the journal, and is the only caller of a verb. Done when
   `McControl::root` and the `answer` class of `verbs!` are deleted and no
   function takes a bare root beside a run. **BREAKING** for the public
   library surface of `dpaa2-tools` and `dpaa2-api`.
@@ -75,7 +75,7 @@ with its size before any code.
 ### New Capabilities
 
 - `typed-verbs`: the act rule for backends, the verb table and its
-  typestates, the run as the only issuer of a verb, the detectors, and
+  typestates, the run as the only caller of a verb, the detectors, and
   the resume law of a stopped create.
 
 ### Modified Capabilities
