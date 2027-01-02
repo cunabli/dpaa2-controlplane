@@ -157,3 +157,50 @@ _Avoid_: state (for this answer), health
 What the tool says about its own working, at a chosen verbosity; never
 part of a command's result and never a Trace.
 _Avoid_: debug output, logs (for the result), trace (for verbosity)
+
+```mermaid
+flowchart TD
+    CLI["dpaa2-cli: object commands"] --> ACT
+    INTENT["dpaa2-cli: intent plan / apply / status"] --> PIPE
+    ACT["Act: read, verb, check, read, judge<br/>(dpaa2-tools orchestration/mutation)"] --> VERB
+    PIPE["Pipeline of passes: observe, plan, issue, observe<br/>(dpaa2-tools engine.rs today)"] --> VERB
+    VERB["Verb: one family, one action,<br/>typed order of commands<br/>(the verb table)"] --> CMD
+    CMD["Command: one MC command or one kernel write<br/>(the port; restool, portal, fake)"] --> MC["MC and kernel"]
+```
+
+### Library layers
+
+**Act**:
+One Management Complex command or one kernel write; the smallest thing
+that changes the board.
+_Avoid_: primitive, command (for this unit), step
+
+**Contract**:
+The acts and reads the library core asks for, stated as traits; the only
+thing a backend implements.
+_Avoid_: port (a network noun here), seam (unqualified), interface
+
+**Backend**:
+An implementation of the contract: restool, the MC portal, sysfs, or the
+fake board.
+_Avoid_: adapter, driver, shim (for the role)
+
+**Verb**:
+For one family and one action, the typed order of its acts, stated once.
+It reads nothing and judges nothing, and forbids only an order the MC or
+kernel refuses or one the next read could not recognise.
+_Avoid_: act (for the whole sequence), composite, recipe
+
+**Mutation**:
+The guided change of one object at the operator's word: read, verb,
+check, read, judge.
+_Avoid_: object command, operation, act (for the flow)
+
+**Pass**:
+One unit of the reconciler: it reads one concern, plans the difference
+to the intent, and issues verbs.
+_Avoid_: step, stage (that names a gate before any act), phase
+
+**Pipeline**:
+The passes of one apply, in their fixed order.
+_Avoid_: engine, workflow
