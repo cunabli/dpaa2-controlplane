@@ -23,6 +23,7 @@ use dpaa2_api::families::dprc;
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::{CounterReadout, DpswCfg};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
+use dpaa2_api::families::verbs::{self, LegacyDpbpCreate};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_trace::{Attempt, Capture, CaptureSource};
 
@@ -209,19 +210,8 @@ impl<
 /// bus rescan is a kernel bus write").
 impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
     fn actuate(&self, step: &Primitive) -> Actuated {
-        let family = match step {
-            Primitive::Rescan => return self.portal.actuate(step),
-            Primitive::Create { family, .. } => *family,
-            Primitive::Destroy { object } => object.family(),
-            Primitive::SetMac { .. } => Family::Dpni,
-            Primitive::CreateContainer { .. }
-            | Primitive::Assign { .. }
-            | Primitive::Unassign { .. }
-            | Primitive::SetPlugged { .. }
-            | Primitive::Connect { .. }
-            | Primitive::Disconnect { .. }
-            | Primitive::SetLocked { .. }
-            | Primitive::SetLabel { .. } => Family::Dprc,
+        let Some(family) = owner_of(step) else {
+            return self.portal.actuate(step);
         };
         if self.on_portal(family) {
             self.portal.actuate(step)
@@ -229,6 +219,24 @@ impl<R: WireControl, P: WireControl> WireControl for DispatchMc<R, P> {
             self.restool.actuate(step)
         }
     }
+}
+
+/// The family whose verb `step` belongs to; `None` for the rescan, which rides no family.
+fn owner_of(step: &Primitive) -> Option<Family> {
+    Some(match step {
+        Primitive::Rescan => return None,
+        Primitive::Create { family, .. } => *family,
+        Primitive::Destroy { object } => object.family(),
+        Primitive::SetMac { .. } => Family::Dpni,
+        Primitive::CreateContainer { .. }
+        | Primitive::Assign { .. }
+        | Primitive::Unassign { .. }
+        | Primitive::SetPlugged { .. }
+        | Primitive::Connect { .. }
+        | Primitive::Disconnect { .. }
+        | Primitive::SetLocked { .. }
+        | Primitive::SetLabel { .. } => Family::Dprc,
+    })
 }
 
 /// Each probe routes to the backend that owns its family, as the verbs do.
@@ -404,13 +412,13 @@ impl<
         if !self.on_portal(Family::Dpbp) && !self.on_portal(Family::Dprc) {
             return self.restool.dpbp_create(container, label);
         }
-        let container = container.unwrap_or(self.root);
-        self.composed_create(
-            container,
-            CreateShape::Dpbp,
-            label,
-            &[After::Plug, After::Label],
-        )
+        // A refused verb journals nothing, so the frames gathered before it are stale.
+        self.gathered.take();
+        let verb = LegacyDpbpCreate::new(container.unwrap_or(self.root), label);
+        Ok(verbs::issue(verb, |act| {
+            let step = act.as_command()?;
+            self.leg(owner_of(step).unwrap_or(Family::Dprc), step)
+        })?)
     }
 
     fn dpmcp_create(

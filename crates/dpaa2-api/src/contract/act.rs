@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::contract::{
-    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, McControl, McFirmwareVersion,
+    DpdmuxDetail, DpseciDetail, DpswDetail, KernelControl, KernelWrite, McControl,
+    McFirmwareVersion, Primitive,
 };
 use crate::core::error::Error;
 use crate::core::family::Family;
@@ -25,6 +26,31 @@ use crate::families::dpseci::DpseciCfg;
 use crate::families::dpsw::DpswCfg;
 use crate::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
 use crate::plan::dprc::ObservedContainer;
+
+/// One board change: an MC command or a kernel write. A verb yields its acts as these values
+/// and a backend carries each one alone (change typed-orchestration, bead dpaa2-controlplane-q11a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// One MC command, carried by a [`WireControl`](crate::contract::WireControl).
+    Command(Primitive),
+    /// One kernel write, carried by a [`KernelControl`].
+    Kernel(KernelWrite),
+}
+
+impl Act {
+    /// The MC command this act is.
+    ///
+    /// # Errors
+    /// [`Error::NotCarried`] for a kernel write, which no wire carries.
+    pub fn as_command(&self) -> Result<&Primitive, Error> {
+        match self {
+            Self::Command(step) => Ok(step),
+            Self::Kernel(_) => Err(Error::NotCarried {
+                method: "a kernel write on the wire",
+            }),
+        }
+    }
+}
 
 /// The object verbs an act is named in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

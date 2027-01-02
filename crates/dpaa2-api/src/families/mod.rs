@@ -18,3 +18,4 @@ pub mod dprtc;
 pub mod dpseci;
 pub mod dpsw;
 pub mod pool_lifecycle;
+pub mod verbs;

@@ -28,9 +28,9 @@ mod mc;
 mod recording;
 mod wire;
 
-pub use act::{ActError, ActObject, ActVerb, Acting, AttemptedAct};
+pub use act::{Act, ActError, ActObject, ActVerb, Acting, AttemptedAct};
 pub use config::ConfigSource;
-pub use kernel::KernelControl;
+pub use kernel::{KernelControl, KernelWrite};
 pub use mc::{
     DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
     DpswIfFace, McControl, McFirmwareVersion,

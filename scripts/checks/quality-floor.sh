@@ -30,6 +30,8 @@ run sh "$here/process-refs.sh" literals
 run sh "$here/test-process-refs.sh"
 run sh "$here/root-constants.sh"
 run sh "$here/test-root-constants.sh"
+# Report-only until change typed-orchestration enforces it: the counts are its progress measure.
+run sh "$here/typed-verbs.sh"
 run cargo build --workspace
 run cargo fmt --all --check
 run cargo clippy --workspace -- -D warnings

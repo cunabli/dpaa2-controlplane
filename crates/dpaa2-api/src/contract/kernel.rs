@@ -168,3 +168,41 @@ pub trait KernelControl {
     /// Returns an error only if the kernel state cannot be read at all.
     fn driver_of(&self, object: &ObjectRef) -> Result<Option<RawDriver>, Error>;
 }
+
+/// One kernel write: the single board change a [`KernelControl`] write method carries, as a
+/// value a verb can yield (change typed-orchestration, bead dpaa2-controlplane-q11a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KernelWrite {
+    /// [`KernelControl::bind`].
+    Bind(DpniId),
+    /// [`KernelControl::unbind`].
+    Unbind(DpniId),
+    /// [`KernelControl::vfio_set_override`].
+    VfioSetOverride(DprcId),
+    /// [`KernelControl::vfio_bind`].
+    VfioBind(DprcId),
+    /// [`KernelControl::dprc_kernel_bind`].
+    DprcKernelBind(DprcId),
+    /// [`KernelControl::vfio_unbind`].
+    VfioUnbind(DprcId),
+    /// [`KernelControl::unbind_current`].
+    UnbindCurrent(ObjectRef),
+}
+
+impl KernelWrite {
+    /// Carries the write on `kernel`, through the one method it names.
+    ///
+    /// # Errors
+    /// The error that method returns.
+    pub fn carry<K: KernelControl + ?Sized>(&self, kernel: &K) -> Result<(), Error> {
+        match self {
+            Self::Bind(dpni) => kernel.bind(*dpni),
+            Self::Unbind(dpni) => kernel.unbind(*dpni),
+            Self::VfioSetOverride(dprc) => kernel.vfio_set_override(*dprc),
+            Self::VfioBind(dprc) => kernel.vfio_bind(*dprc),
+            Self::DprcKernelBind(dprc) => kernel.dprc_kernel_bind(*dprc),
+            Self::VfioUnbind(dprc) => kernel.vfio_unbind(*dprc),
+            Self::UnbindCurrent(object) => kernel.unbind_current(object),
+        }
+    }
+}

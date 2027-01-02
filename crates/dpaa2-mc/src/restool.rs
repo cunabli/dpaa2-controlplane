@@ -13,7 +13,7 @@ use std::path::Path;
 
 use dpaa2_api::contract::{
     DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpseciPortalReadout, DpswDetail, DpswIfDetail,
-    DpswIfFace, Evidence, McControl, McFirmwareVersion, RestoolInvocation,
+    DpswIfFace, Evidence, McControl, McFirmwareVersion, RestoolInvocation, WireControl,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::{ALL_FAMILIES, DERIVED_FAMILIES, Family};
@@ -44,6 +44,7 @@ use dpaa2_api::families::dpsw::{
     MaxVlans, NumIfs, ObservedOpts, RawEscape as DpswRawEscape, Taildrop,
 };
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
+use dpaa2_api::families::verbs::{self, LegacyDpbpCreate};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc as dprc_plan;
 use dpaa2_hal::families::dpseci::GetAttributes as DpseciGetAttributes;
@@ -2297,9 +2298,11 @@ impl<R: Runner> McControl for RestoolMc<R> {
     ) -> Result<ObjectRef, Error> {
         // dpbp has zero create options (`docs/baseline/dpbp.md` "Option inventory": the
         // `dpbp_cfg.options` placeholder is discarded by the flib) — only `--container`.
-        let argv = script_create_argv(Family::Dpbp, &[], self.container_name(container));
-        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        self.pool_create(Family::Dpbp, &arg_refs, label, container)
+        // The verb row's acts run one restool command each.
+        let verb = LegacyDpbpCreate::new(container.unwrap_or(self.root), label);
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     fn dpmcp_create(

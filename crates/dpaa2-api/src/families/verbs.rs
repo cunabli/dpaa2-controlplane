@@ -1,0 +1,456 @@
+//! The verb table: for one family and one action, the typed order of its acts, stated once
+//! (ADR-0018 places a family's verb surface here; change typed-orchestration).
+//!
+//! A verb is a pure typestate value. Each stage names one act and leads to exactly one next
+//! stage, so a row admits no other order. A conditional act is an operand the caller passes:
+//! its stage stays in the row and is skipped when the operand is off. A verb performs no IO;
+//! [`issue`] hands each act to the carrier the caller supplies, and a flow that checks the
+//! board between acts drives the [`Stage`]s itself.
+//!
+//! Until the reconciler labels before it plugs, a pool family has two rows: the ruled one
+//! (create, label, then plug when asked) and a legacy one in the reconciler's order today
+//! (create, plug, label). The legacy rows go with that flip.
+//!
+//! The create leads to the label, so a flow cannot take the plug first:
+//!
+//! ```
+//! use dpaa2_api::contract::Applied;
+//! use dpaa2_api::core::family::Family;
+//! use dpaa2_api::core::model::{DprcId, ObjectRef};
+//! use dpaa2_api::core::types::ConstructName;
+//! use dpaa2_api::families::verbs::{DpbpCreate, DpbpLabel, Stage};
+//! let verb = DpbpCreate::new(DprcId::new(2), &ConstructName::from("pool"), true);
+//! let object = ObjectRef::new(Family::Dpbp, 4);
+//! let _label: DpbpLabel = verb.landed(Applied::Created(object)).unwrap();
+//! ```
+//!
+//! ```compile_fail
+//! use dpaa2_api::contract::Applied;
+//! use dpaa2_api::core::family::Family;
+//! use dpaa2_api::core::model::{DprcId, ObjectRef};
+//! use dpaa2_api::core::types::ConstructName;
+//! use dpaa2_api::families::verbs::{DpbpCreate, DpbpPlug, Stage};
+//! let verb = DpbpCreate::new(DprcId::new(2), &ConstructName::from("pool"), true);
+//! let object = ObjectRef::new(Family::Dpbp, 4);
+//! // A plug before the label leaves an object the next read cannot tell as ours (ADR-0010).
+//! let _plug: DpbpPlug = verb.landed(Applied::Created(object)).unwrap();
+//! ```
+
+use crate::contract::{Act, Applied, CreateShape, Primitive};
+use crate::core::error::Error;
+use crate::core::model::{DprcId, ObjectRef};
+use crate::core::types::ConstructName;
+
+/// A create verb before its create act lands: its operands.
+#[derive(Debug, Clone)]
+struct Asked {
+    container: DprcId,
+    shape: CreateShape,
+    label: ConstructName,
+    plug: bool,
+}
+
+/// A create verb after its create act landed: the created object and the operands left.
+#[derive(Debug, Clone)]
+struct Created {
+    container: DprcId,
+    object: ObjectRef,
+    label: ConstructName,
+    plug: bool,
+}
+
+/// An act that follows a create, on the created object in its container.
+#[derive(Debug, Clone, Copy)]
+enum Leg {
+    Label,
+    Plug,
+}
+
+impl Created {
+    fn act(&self, leg: Leg) -> Act {
+        Act::Command(match leg {
+            Leg::Label => Primitive::SetLabel {
+                container: self.container,
+                object: self.object,
+                label: self.label.clone(),
+            },
+            Leg::Plug => Primitive::SetPlugged {
+                container: self.container,
+                object: self.object,
+                plugged: true,
+            },
+        })
+    }
+
+    fn wants(&self, leg: Leg) -> bool {
+        match leg {
+            Leg::Label => true,
+            Leg::Plug => self.plug,
+        }
+    }
+}
+
+/// The act that failed, the object the verb had created before it, and the cause.
+#[derive(Debug)]
+pub struct VerbFailure {
+    /// The act the carrier refused or failed to carry, boxed to keep the error small.
+    pub act: Box<Act>,
+    /// The object an earlier create act made, `None` when the create itself failed.
+    pub created: Option<ObjectRef>,
+    /// The error as the carrier raised it.
+    pub cause: Error,
+}
+
+// The contract returns a bare error, so the failed act and the created object stop here.
+impl From<VerbFailure> for Error {
+    fn from(failure: VerbFailure) -> Self {
+        failure.cause
+    }
+}
+
+/// One stage of a verb: the act it names, and the stage that act leads to.
+pub trait Stage: Sized {
+    /// The stage after this stage's act.
+    type Next: Issue;
+
+    /// The act this stage names.
+    fn act(&self) -> Act;
+
+    /// Whether the caller asked for this stage's act; a stage it did not ask for is passed
+    /// over with nothing carried.
+    fn wanted(&self) -> bool;
+
+    /// The object the verb's create act made, `None` before it lands.
+    fn created(&self) -> Option<ObjectRef>;
+
+    /// The next stage, from what this stage's act did ([`Applied::Done`] when it was passed
+    /// over).
+    ///
+    /// # Errors
+    /// A create act that named no object.
+    fn landed(self, applied: Applied) -> Result<Self::Next, Error>;
+}
+
+/// A verb [`issue`] can run to its end.
+pub trait Issue {
+    /// Hands the remaining acts to `carry` in order and returns the created object.
+    ///
+    /// # Errors
+    /// The first act that failed.
+    fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
+        self,
+        carry: &mut C,
+    ) -> Result<ObjectRef, VerbFailure>;
+}
+
+/// A create verb whose acts have all landed.
+#[derive(Debug)]
+pub struct Done(Created);
+
+impl Issue for Done {
+    fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
+        self,
+        _carry: &mut C,
+    ) -> Result<ObjectRef, VerbFailure> {
+        Ok(self.0.object)
+    }
+}
+
+impl<S: Stage> Issue for S {
+    fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
+        self,
+        carry: &mut C,
+    ) -> Result<ObjectRef, VerbFailure> {
+        let act = self.act();
+        let created = self.created();
+        let outcome = if self.wanted() {
+            carry(&act)
+        } else {
+            Ok(Applied::Done)
+        };
+        match outcome.and_then(|applied| self.landed(applied)) {
+            Ok(next) => next.issue(carry),
+            Err(cause) => Err(VerbFailure {
+                act: Box::new(act),
+                created,
+                cause,
+            }),
+        }
+    }
+}
+
+/// Sends `verb`'s acts through `carry`, in the one order its type allows, and returns the
+/// created object.
+///
+/// # Errors
+/// The first act that failed; the acts before it are not undone.
+pub fn issue<V: Issue>(
+    verb: V,
+    mut carry: impl FnMut(&Act) -> Result<Applied, Error>,
+) -> Result<ObjectRef, VerbFailure> {
+    verb.issue(&mut carry)
+}
+
+// One stage per leg: `$stage` names the `$leg` act on the created object and leads to `$next`.
+macro_rules! legs {
+    ($stage:ident : $leg:ident, $next:ident : $next_leg:ident $(, $rest:ident : $rest_leg:ident)*) => {
+        legs!(@stage $stage, $leg, $next);
+        legs!($next : $next_leg $(, $rest : $rest_leg)*);
+    };
+    ($stage:ident : $leg:ident) => {
+        legs!(@stage $stage, $leg, Done);
+    };
+    (@stage $stage:ident, $leg:ident, $next:ident) => {
+        #[doc = concat!("The ", stringify!($leg), " stage of a create verb.")]
+        #[derive(Debug)]
+        pub struct $stage(Created);
+
+        impl Stage for $stage {
+            type Next = $next;
+            fn act(&self) -> Act {
+                self.0.act(Leg::$leg)
+            }
+            fn wanted(&self) -> bool {
+                self.0.wants(Leg::$leg)
+            }
+            fn created(&self) -> Option<ObjectRef> {
+                Some(self.0.object)
+            }
+            fn landed(self, _applied: Applied) -> Result<$next, Error> {
+                Ok($next(self.0))
+            }
+        }
+    };
+}
+
+// One row per family action: the verb, its operands, its create shape, whether it plugs, then
+// its legs in the order the row states.
+macro_rules! create_verbs {
+    ($(
+        $(#[$doc:meta])*
+        $verb:ident { $($operand:ident : $type:ty),* } shape $shape:expr, plugged $plug:expr;
+        then $first:ident : $first_leg:ident $(, $stage:ident : $leg:ident)*;
+    )*) => {$(
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub struct $verb(Asked);
+
+        impl $verb {
+            /// The verb, before any act.
+            #[must_use]
+            pub fn new(container: DprcId, label: &ConstructName $(, $operand: $type)*) -> Self {
+                Self(Asked {
+                    container,
+                    shape: $shape,
+                    label: label.clone(),
+                    plug: $plug,
+                })
+            }
+        }
+
+        impl Stage for $verb {
+            type Next = $first;
+            fn act(&self) -> Act {
+                Act::Command(Primitive::Create {
+                    family: self.0.shape.family(),
+                    container: self.0.container,
+                    flags: None,
+                    shape: Some(self.0.shape.clone()),
+                })
+            }
+            fn wanted(&self) -> bool {
+                true
+            }
+            fn created(&self) -> Option<ObjectRef> {
+                None
+            }
+            fn landed(self, applied: Applied) -> Result<$first, Error> {
+                let Applied::Created(object) = applied else {
+                    return Err(Error::Backend(format!(
+                        "the {} create named no object",
+                        self.0.shape.family().as_str()
+                    )));
+                };
+                Ok($first(Created {
+                    container: self.0.container,
+                    object,
+                    label: self.0.label,
+                    plug: self.0.plug,
+                }))
+            }
+        }
+
+        legs!($first : $first_leg $(, $stage : $leg)*);
+    )*};
+}
+
+create_verbs! {
+    /// dpbp create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpbpCreate { plug: bool } shape CreateShape::Dpbp, plugged plug;
+    then DpbpLabel: Label, DpbpPlug: Plug;
+
+    /// The reconciler's dpbp create until it labels before it plugs: create, plug, label.
+    LegacyDpbpCreate {} shape CreateShape::Dpbp, plugged true;
+    then LegacyDpbpPlug: Plug, LegacyDpbpLabel: Label;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+    use crate::contract::fake::FakeBackend;
+    use crate::contract::{KernelControl, KernelWrite};
+    use crate::core::family::Family;
+
+    const CHILD: DprcId = DprcId::new(3);
+
+    fn label() -> ConstructName {
+        ConstructName::from("pool")
+    }
+
+    /// Carries every act, naming `dpbp.9` for a create, and keeps each act in order.
+    fn board(acts: &RefCell<Vec<Act>>) -> impl FnMut(&Act) -> Result<Applied, Error> + '_ {
+        |act| {
+            acts.borrow_mut().push(act.clone());
+            Ok(match act {
+                Act::Command(Primitive::Create { family, .. }) => {
+                    Applied::Created(ObjectRef::new(*family, 9))
+                }
+                _ => Applied::Done,
+            })
+        }
+    }
+
+    fn create() -> Act {
+        Act::Command(Primitive::Create {
+            family: Family::Dpbp,
+            container: CHILD,
+            flags: None,
+            shape: Some(CreateShape::Dpbp),
+        })
+    }
+
+    fn set_label() -> Act {
+        Act::Command(Primitive::SetLabel {
+            container: CHILD,
+            object: ObjectRef::new(Family::Dpbp, 9),
+            label: label(),
+        })
+    }
+
+    fn plug() -> Act {
+        Act::Command(Primitive::SetPlugged {
+            container: CHILD,
+            object: ObjectRef::new(Family::Dpbp, 9),
+            plugged: true,
+        })
+    }
+
+    // The verb table: each dpbp row's acts, in the row's order.
+    #[test]
+    fn each_dpbp_row_issues_its_acts_in_its_order() {
+        let legacy = RefCell::default();
+        let object = issue(LegacyDpbpCreate::new(CHILD, &label()), board(&legacy)).expect("legacy");
+        assert_eq!(object, ObjectRef::new(Family::Dpbp, 9));
+        assert_eq!(legacy.into_inner(), vec![create(), plug(), set_label()]);
+
+        let ruled = RefCell::default();
+        issue(DpbpCreate::new(CHILD, &label(), true), board(&ruled)).expect("ruled");
+        assert_eq!(ruled.into_inner(), vec![create(), set_label(), plug()]);
+
+        let unplugged = RefCell::default();
+        issue(DpbpCreate::new(CHILD, &label(), false), board(&unplugged)).expect("unplugged");
+        assert_eq!(unplugged.into_inner(), vec![create(), set_label()]);
+    }
+
+    #[test]
+    fn a_failed_leg_names_its_act_and_the_created_object() {
+        let carried = board_refusing(plug());
+        let failure = issue(LegacyDpbpCreate::new(CHILD, &label()), carried)
+            .expect_err("the plug is refused");
+        assert_eq!(*failure.act, plug());
+        assert_eq!(failure.created, Some(ObjectRef::new(Family::Dpbp, 9)));
+        assert!(matches!(failure.cause, Error::McStatus { status: 0x8 }));
+    }
+
+    #[test]
+    fn a_failed_create_names_no_object() {
+        let carried = board_refusing(create());
+        let failure = issue(DpbpCreate::new(CHILD, &label(), true), carried)
+            .expect_err("the create is refused");
+        assert_eq!(*failure.act, create());
+        assert_eq!(failure.created, None);
+    }
+
+    #[test]
+    fn a_create_that_names_no_object_stops_the_verb() {
+        let acts = RefCell::new(Vec::new());
+        let failure = issue(DpbpCreate::new(CHILD, &label(), true), |act: &Act| {
+            acts.borrow_mut().push(act.clone());
+            Ok(Applied::Done)
+        })
+        .expect_err("no object");
+        assert_eq!(*failure.act, create());
+        assert!(matches!(failure.cause, Error::Backend(_)));
+        assert_eq!(acts.into_inner(), vec![create()]);
+    }
+
+    // The fake board carries a verb's acts through its own single commands.
+    #[test]
+    fn the_fake_board_lists_a_dpbp_its_acts_made() {
+        let fake = FakeBackend::new();
+        let object = issue(
+            DpbpCreate::new(FakeBackend::DEFAULT_ROOT, &label(), true),
+            |act: &Act| {
+                use crate::contract::WireControl;
+                fake.actuate(act.as_command()?).outcome?
+            },
+        )
+        .expect("created");
+        let rows =
+            crate::contract::McControl::observe_pool(&fake, None, Family::Dpbp).expect("listing");
+        let row = rows
+            .iter()
+            .find(|row| row.object == object)
+            .expect("listed");
+        assert!(row.plugged);
+        assert_eq!(row.label.as_str(), "pool");
+    }
+
+    #[test]
+    fn a_kernel_write_is_carried_by_its_one_method_and_never_on_the_wire() {
+        let fake = FakeBackend::new();
+        let child = crate::contract::McControl::dprc_create(
+            &fake,
+            FakeBackend::DEFAULT_ROOT,
+            crate::families::dprc::Options::DEFAULT,
+            &label(),
+        )
+        .expect("child");
+        KernelWrite::VfioSetOverride(child)
+            .carry(&fake)
+            .expect("override");
+        assert_eq!(
+            fake.driver_override(child).expect("read").as_deref(),
+            Some(crate::families::dprc::VFIO_FSL_MC_DRIVER)
+        );
+        let act = Act::Kernel(KernelWrite::VfioBind(child));
+        assert!(matches!(act.as_command(), Err(Error::NotCarried { .. })));
+    }
+
+    /// [`board`], but refusing `refused` with the MC no-space status.
+    fn board_refusing(refused: Act) -> impl FnMut(&Act) -> Result<Applied, Error> {
+        move |act| {
+            if *act == refused {
+                return Err(Error::McStatus { status: 0x8 });
+            }
+            Ok(match act {
+                Act::Command(Primitive::Create { family, .. }) => {
+                    Applied::Created(ObjectRef::new(*family, 9))
+                }
+                _ => Applied::Done,
+            })
+        }
+    }
+}

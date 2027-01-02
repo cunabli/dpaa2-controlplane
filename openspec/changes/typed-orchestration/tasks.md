@@ -1,6 +1,6 @@
 ## 1. Verb framework, detectors, canary
 
-- [ ] 1.1 The verb typestate, its macro and the act type over the MC single command and the kernel write land in `dpaa2-api` `families/`; the dpbp create runs through its row on the production route, the restool backend and the fake; the detectors of O1, O3 and O4 land in the quality floor, report-only, with their counts; the canary's cost is recorded
+- [x] 1.1 The verb typestate, its macro and the act type over the MC single command and the kernel write land in `dpaa2-api` `families/`; the dpbp create runs through its row on the production route, the restool backend and the fake; the detectors of O1, O3 and O4 land in the quality floor, report-only, with their counts; the canary's cost is recorded
 
 ## 2. The ten sequences
 
