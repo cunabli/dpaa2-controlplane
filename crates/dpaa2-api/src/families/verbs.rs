@@ -38,8 +38,13 @@
 
 use crate::contract::{Act, Applied, CreateShape, Primitive};
 use crate::core::error::Error;
-use crate::core::model::{DprcId, ObjectRef};
+use crate::core::model::{DprcId, Endpoint, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpdmux::DpdmuxCfg;
+use crate::families::dpio::{DpioCfg, Priorities};
+use crate::families::dpni::DpniCfg;
+use crate::families::dpseci::DpseciCfg;
+use crate::families::dpsw::DpswCfg;
 
 /// A create verb before its create act lands: its operands.
 #[derive(Debug, Clone)]
@@ -133,14 +138,17 @@ pub trait Stage: Sized {
 
 /// A verb [`issue`] can run to its end.
 pub trait Issue {
-    /// Hands the remaining acts to `carry` in order and returns the created object.
+    /// What the verb hands back once its acts have landed: the created object for a create.
+    type Output;
+
+    /// Hands the remaining acts to `carry` in order and returns the verb's output.
     ///
     /// # Errors
     /// The first act that failed.
     fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
         self,
         carry: &mut C,
-    ) -> Result<ObjectRef, VerbFailure>;
+    ) -> Result<Self::Output, VerbFailure>;
 }
 
 /// A create verb whose acts have all landed.
@@ -148,6 +156,8 @@ pub trait Issue {
 pub struct Done(Created);
 
 impl Issue for Done {
+    type Output = ObjectRef;
+
     fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
         self,
         _carry: &mut C,
@@ -156,11 +166,28 @@ impl Issue for Done {
     }
 }
 
+/// A verb with no created object whose acts have all landed.
+#[derive(Debug)]
+pub struct Linked;
+
+impl Issue for Linked {
+    type Output = ();
+
+    fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
+        self,
+        _carry: &mut C,
+    ) -> Result<(), VerbFailure> {
+        Ok(())
+    }
+}
+
 impl<S: Stage> Issue for S {
+    type Output = <S::Next as Issue>::Output;
+
     fn issue<C: FnMut(&Act) -> Result<Applied, Error>>(
         self,
         carry: &mut C,
-    ) -> Result<ObjectRef, VerbFailure> {
+    ) -> Result<Self::Output, VerbFailure> {
         let act = self.act();
         let created = self.created();
         let outcome = if self.wanted() {
@@ -187,7 +214,7 @@ impl<S: Stage> Issue for S {
 pub fn issue<V: Issue>(
     verb: V,
     mut carry: impl FnMut(&Act) -> Result<Applied, Error>,
-) -> Result<ObjectRef, VerbFailure> {
+) -> Result<V::Output, VerbFailure> {
     verb.issue(&mut carry)
 }
 
@@ -292,6 +319,128 @@ create_verbs! {
     /// The reconciler's dpbp create until it labels before it plugs: create, plug, label.
     LegacyDpbpCreate {} shape CreateShape::Dpbp, plugged true;
     then LegacyDpbpPlug: Plug, LegacyDpbpLabel: Label;
+
+    /// dpni create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpniCreate { cfg: DpniCfg, plug: bool } shape CreateShape::Dpni(cfg), plugged plug;
+    then DpniLabel: Label, DpniPlug: Plug;
+
+    /// dpmcp create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpmcpCreate { plug: bool } shape CreateShape::Dpmcp, plugged plug;
+    then DpmcpLabel: Label, DpmcpPlug: Plug;
+
+    /// The reconciler's dpmcp create until it labels before it plugs: create, plug, label.
+    LegacyDpmcpCreate {} shape CreateShape::Dpmcp, plugged true;
+    then LegacyDpmcpPlug: Plug, LegacyDpmcpLabel: Label;
+
+    /// dpcon create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpconCreate { priorities: Priorities, plug: bool } shape CreateShape::Dpcon(priorities),
+        plugged plug;
+    then DpconLabel: Label, DpconPlug: Plug;
+
+    /// The reconciler's dpcon create until it labels before it plugs: create, plug, label.
+    LegacyDpconCreate { priorities: Priorities } shape CreateShape::Dpcon(priorities),
+        plugged true;
+    then LegacyDpconPlug: Plug, LegacyDpconLabel: Label;
+
+    /// dpio create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpioCreate { cfg: DpioCfg, plug: bool } shape CreateShape::Dpio(cfg), plugged plug;
+    then DpioLabel: Label, DpioPlug: Plug;
+
+    /// The reconciler's dpio create until it labels before it plugs: create, plug, label.
+    LegacyDpioCreate { cfg: DpioCfg } shape CreateShape::Dpio(cfg), plugged true;
+    then LegacyDpioPlug: Plug, LegacyDpioLabel: Label;
+
+    /// dpseci create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpseciCreate { cfg: DpseciCfg, plug: bool } shape CreateShape::Dpseci(cfg), plugged plug;
+    then DpseciLabel: Label, DpseciPlug: Plug;
+
+    /// The reconciler's dpseci create until it labels before it plugs: create, plug, label.
+    LegacyDpseciCreate { cfg: DpseciCfg } shape CreateShape::Dpseci(cfg), plugged true;
+    then LegacyDpseciPlug: Plug, LegacyDpseciLabel: Label;
+
+    /// dpsw create: create, then label; a switch is never plugged.
+    DpswCreate { cfg: DpswCfg } shape CreateShape::Dpsw(cfg), plugged false;
+    then DpswLabel: Label;
+
+    /// dpdmux create: create, then label; a demux is never plugged.
+    DpdmuxCreate { cfg: DpdmuxCfg } shape CreateShape::Dpdmux(cfg), plugged false;
+    then DpdmuxLabel: Label;
+}
+
+/// The operands of a dpni connect: the container that plugs the dpni and connects it.
+#[derive(Debug, Clone)]
+struct Link {
+    container: DprcId,
+    dpni: ObjectRef,
+    dpmac: ObjectRef,
+}
+
+/// A dpni connect before its plug act: plug the dpni in its container, then connect it.
+#[derive(Debug)]
+pub struct DpniConnect(Link);
+
+impl DpniConnect {
+    /// The verb, before any act.
+    #[must_use]
+    pub fn new(container: DprcId, dpni: ObjectRef, dpmac: ObjectRef) -> Self {
+        Self(Link {
+            container,
+            dpni,
+            dpmac,
+        })
+    }
+}
+
+impl Stage for DpniConnect {
+    type Next = DpniLink;
+
+    fn act(&self) -> Act {
+        Act::Command(Primitive::SetPlugged {
+            container: self.0.container,
+            object: self.0.dpni,
+            plugged: true,
+        })
+    }
+
+    fn wanted(&self) -> bool {
+        true
+    }
+
+    fn created(&self) -> Option<ObjectRef> {
+        None
+    }
+
+    fn landed(self, _applied: Applied) -> Result<DpniLink, Error> {
+        Ok(DpniLink(self.0))
+    }
+}
+
+/// A dpni connect after its plug landed: the connect act remains.
+#[derive(Debug)]
+pub struct DpniLink(Link);
+
+impl Stage for DpniLink {
+    type Next = Linked;
+
+    fn act(&self) -> Act {
+        Act::Command(Primitive::Connect {
+            ancestor: self.0.container,
+            a: Endpoint::new(self.0.dpni, None),
+            b: Endpoint::new(self.0.dpmac, None),
+        })
+    }
+
+    fn wanted(&self) -> bool {
+        true
+    }
+
+    fn created(&self) -> Option<ObjectRef> {
+        None
+    }
+
+    fn landed(self, _applied: Applied) -> Result<Linked, Error> {
+        Ok(Linked)
+    }
 }
 
 #[cfg(test)]

@@ -44,7 +44,10 @@ use dpaa2_api::families::dpsw::{
     MaxVlans, NumIfs, ObservedOpts, RawEscape as DpswRawEscape, Taildrop,
 };
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
-use dpaa2_api::families::verbs::{self, LegacyDpbpCreate};
+use dpaa2_api::families::verbs::{
+    self, DpdmuxCreate, DpniConnect, DpniCreate, DpswCreate, LegacyDpbpCreate, LegacyDpconCreate,
+    LegacyDpioCreate, LegacyDpmcpCreate, LegacyDpseciCreate,
+};
 use dpaa2_api::intent::compiled::Container;
 use dpaa2_api::plan::dprc as dprc_plan;
 use dpaa2_hal::families::dpseci::GetAttributes as DpseciGetAttributes;
@@ -1538,67 +1541,11 @@ impl<R: Runner> RestoolMc<R> {
         self
     }
 
-    /// `restool --script <type> create …` then plug the result into the container,
-    /// stamping it with the providing construct's name. Returns the created object
-    /// reference (e.g. `dpcon.5`). A pool-family companion carries no identity of its
-    /// own: the label names the construct that provides it, so the object is readable in
-    /// bare restool and — the name being in the declared set — recognized as ours next
-    /// pass (ADR-0010 §4 as refined by ADR-0015 decisions 13 + 14). A stamp failure
-    /// simply propagates.
-    fn create_and_plug(
-        &self,
-        create_args: &[&str],
-        label: &ConstructName,
-        container: Option<DprcId>,
-    ) -> Result<String, Error> {
-        let out = self.run_verb(create_args)?;
-        let obj = parse::parse_object_ref(&out)
-            .ok_or_else(|| Error::Parse(format!("no object id in `{}`", out.trim())))?
-            .to_owned();
-        self.assign_plugged(&obj, &self.container_name(container))?;
-        self.stamp_label(&obj, label)?;
-        Ok(obj)
-    }
-
     /// The `dprc.N` name a pool verb targets: the explicit child when given, else the
     /// shim's own root container — the create-verb default, mirroring how the rest of the
     /// shim operates in `self.container` (pool-objects task 3.1).
     fn container_name(&self, container: Option<DprcId>) -> String {
         container.map_or_else(|| self.container.clone(), |id| id.to_string())
-    }
-
-    /// `restool --script <family> create …` → stamp `label` → plug (via
-    /// [`Self::create_and_plug`]), recovering the created object as a typed [`ObjectRef`]
-    /// of `family`. The delta→id dispatch edge calls this N times for a grow
-    /// (pool-objects design D2); `create_and_plug` returns the raw `family.N` token, and
-    /// the family is known at the call site, so only the ordinal is parsed back.
-    fn pool_create(
-        &self,
-        family: Family,
-        create_args: &[&str],
-        label: &ConstructName,
-        container: Option<DprcId>,
-    ) -> Result<ObjectRef, Error> {
-        let obj = self.create_and_plug(create_args, label, container)?;
-        created_ref(family, &obj)
-    }
-
-    /// `restool dprc set-label <obj> --label=<name>` (ADR-0010 §4; ADR-0015 decision 9):
-    /// stamps the owning construct's name on `obj`. Board-verified to land even on a
-    /// locked container (V-DPRC-3). The name is bounded to the MC's 15-char cap by
-    /// ADR-0015 decision 13, so it is never truncated.
-    fn stamp_label(&self, obj: &str, label: &ConstructName) -> Result<(), Error> {
-        self.run_argv(&set_label_argv(obj, label))?;
-        Ok(())
-    }
-
-    /// `restool dprc assign <container> --object=<obj> --plugged=1`: plugs `obj` in the
-    /// container it was created in — `container` is the explicit child a pool/dpni create
-    /// carried, else the shim's own root. A child-targeted create must plug in that child,
-    /// not the root (pool-objects task 3.3; DPRC-I3: allocation never crosses a container).
-    fn assign_plugged(&self, obj: &str, container: &str) -> Result<(), Error> {
-        self.run_argv(&assign_argv(container, obj, None, Some(true)))?;
-        Ok(())
     }
 
     /// Borrows the underlying runner (used by tests to inspect issued commands).
@@ -2132,17 +2079,11 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // The compiled block is rendered verbatim (dpni-typestate task 4.1). `root_container`
         // does not retarget the container here — the shim already operates in its own
         // (dpni-typestate design D1); placement is the assign/move tile's concern.
-        let queues = self.effective_queues(cfg);
-        // Probe-time companions come from the pool construct's root pool (pool-objects design D9).
-        let create_args = dpni_create_args(cfg, queues);
-        let arg_refs: Vec<&str> = create_args.iter().map(String::as_str).collect();
-        let out = self.run_verb(&arg_refs)?;
-        let id = parse::parse_dpni_object_id(&out)
-            .ok_or_else(|| Error::Parse(format!("could not parse created dpni id from `{out}`")))?;
-        self.stamp_label(&id.to_string(), label)?;
-        Ok(id)
         // The DPNI is plugged (triggering the driver probe) in `connect()`, after
         // any actuate-mode `set_mac` — matching the design recipe's ordering.
+        let verb = DpniCreate::new(self.root, label, cfg.clone(), false);
+        let object = verbs::issue(verb, |act| self.actuate(act.as_command()?).outcome?)?;
+        Ok(DpniId::new(object.ordinal()))
     }
 
     fn create_dpni_in(
@@ -2151,26 +2092,23 @@ impl<R: Runner> McControl for RestoolMc<R> {
         cfg: &DpniCfg,
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
-        let queues = self.effective_queues(cfg);
-        let mut create_args = dpni_create_args(cfg, queues);
-        create_args.push(format!("--container={container}"));
-        let arg_refs: Vec<&str> = create_args.iter().map(String::as_str).collect();
-        let out = self.run_verb(&arg_refs)?;
-        let id = parse::parse_dpni_object_id(&out)
-            .ok_or_else(|| Error::Parse(format!("could not parse created dpni id from `{out}`")))?;
-        // Stamp before plug so no read-back window shows the object unlabelled (ADR-0010 §4
-        // ABA guard); then plug it in the child, never the root.
-        self.stamp_label(&id.to_string(), label)?;
-        self.assign_plugged(&id.to_string(), &container.to_string())?;
-        Ok(id)
+        // Label before plug, so no read-back window shows the object unlabelled (ADR-0010 §4
+        // ABA guard); the plug lands in the child, never the root.
+        let verb = DpniCreate::new(container, label, cfg.clone(), true);
+        let object = verbs::issue(verb, |act| self.actuate(act.as_command()?).outcome?)?;
+        Ok(DpniId::new(object.ordinal()))
     }
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
         // Plug the DPNI in here, not at create time, so actuate-mode `set_mac`
         // always runs against an unplugged DPNI (design recipe: create -> [set-mac]
         // -> plug+connect -> sync). A root dpni plugs in the shim's own container.
-        self.assign_plugged(&dpni.to_string(), &self.container)?;
-        self.run_argv(&connect_argv(&self.container, dpni, dpmac))?;
+        let verb = DpniConnect::new(
+            self.root,
+            ObjectRef::new(Family::Dpni, dpni.into_inner()),
+            ObjectRef::new(Family::Dpmac, dpmac.into_inner()),
+        );
+        verbs::issue(verb, |act| self.actuate(act.as_command()?).outcome?)?;
         self.sync()
     }
 
@@ -2204,8 +2142,8 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // `dprc set-label dpni.N --label=<name>`, decision 9's repair verb (ADR-0015):
         // rewrites the construct name as the object's MC label to repair drift or
         // realize a rename on a standing object. The create path already stamps the
-        // name via [`Self::stamp_label`]; this is the level-triggered repair.
-        self.stamp_label(&dpni.to_string(), label)?;
+        // name through its create row; this is the level-triggered repair.
+        self.run_argv(&set_label_argv(dpni, label))?;
         self.sync()
     }
 
@@ -2313,9 +2251,10 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // dpmcp takes no create option the reconciler sets (`docs/baseline/dpmcp.md`
         // "Option inventory"): its one option token and pool-assigned portal id are left
         // at restool defaults, so the create is bare but for `--container`.
-        let argv = script_create_argv(Family::Dpmcp, &[], self.container_name(container));
-        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        self.pool_create(Family::Dpmcp, &arg_refs, label, container)
+        let verb = LegacyDpmcpCreate::new(container.unwrap_or(self.root), label);
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     fn dpcon_create(
@@ -2327,10 +2266,10 @@ impl<R: Runner> McControl for RestoolMc<R> {
         // `--num-priorities` is dpcon's sole create option (`docs/baseline/dpcon.md`
         // "Option inventory": 1–8, default 2), rendered ahead of `--container` as the
         // dprc-script recipe does.
-        let prio = format!("--num-priorities={}", priorities.get());
-        let argv = script_create_argv(Family::Dpcon, &[&prio], self.container_name(container));
-        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        self.pool_create(Family::Dpcon, &arg_refs, label, container)
+        let verb = LegacyDpconCreate::new(container.unwrap_or(self.root), label, priorities);
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     fn dpio_create(
@@ -2339,9 +2278,10 @@ impl<R: Runner> McControl for RestoolMc<R> {
         cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let argv = dpio_create_argv(cfg, self.container_name(container));
-        let arg_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        self.pool_create(Family::Dpio, &arg_refs, label, container)
+        let verb = LegacyDpioCreate::new(container.unwrap_or(self.root), label, cfg);
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
@@ -2355,17 +2295,16 @@ impl<R: Runner> McControl for RestoolMc<R> {
         self.sync()
     }
 
-    // Renders the typed `DpseciCfg` verbatim via `dpseci_create_args`; re-observation is the
-    // convergence oracle, the exit code never the verdict (`docs/baseline/dpseci.md`).
     fn create_dpseci_in(
         &self,
         container: Option<DprcId>,
         cfg: &DpseciCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let args = dpseci_create_args(cfg, &self.container_name(container));
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.pool_create(Family::Dpseci, &arg_refs, label, container)
+        let verb = LegacyDpseciCreate::new(container.unwrap_or(self.root), label, cfg.clone());
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
@@ -2395,29 +2334,16 @@ impl<R: Runner> McControl for RestoolMc<R> {
         Ok(assemble_dpsw_detail(&info))
     }
 
-    // Renders the typed `DpswCfg` verbatim via `build_dpsw_create_args`; re-observation is the
-    // convergence oracle, the exit code never the verdict (`docs/baseline/dpsw.md`).
-    // Plugging is NOT this verb's job: it creates and stamps the create-time label (ADR-0015 law),
-    // and the reconciler plugs last after the port connects (`docs/baseline/dpsw.md` "Lifecycle
-    // ordering"; plan surface `PlugSwitch`; bead dpaa2-controlplane-dbf.22).
     fn create_dpsw_in(
         &self,
         container: Option<DprcId>,
         cfg: &DpswCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let args = build_dpsw_create_args(cfg, &self.container_name(container));
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let out = self.run_verb(&arg_refs)?;
-        let obj = parse::parse_object_ref(&out)
-            .ok_or_else(|| Error::Parse(format!("no object id in `{}`", out.trim())))?
-            .to_owned();
-        self.stamp_label(&obj, label)?;
-        let ordinal = obj
-            .rsplit_once('.')
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .ok_or_else(|| Error::Parse(format!("no ordinal in created `{obj}`")))?;
-        Ok(ObjectRef::new(Family::Dpsw, ordinal))
+        let verb = DpswCreate::new(container.unwrap_or(self.root), label, cfg.clone());
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
@@ -2438,26 +2364,16 @@ impl<R: Runner> McControl for RestoolMc<R> {
         Ok(())
     }
 
-    // Renders the typed `DpdmuxCfg` via `build_dpdmux_create_args` and stamps the create-time
-    // label (ADR-0015 decision 13). Plugging is NOT this verb's job (design D5 (dpdmux-typestate)).
     fn create_dpdmux_in(
         &self,
         container: Option<DprcId>,
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let args = build_dpdmux_create_args(cfg, &self.container_name(container));
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let out = self.run_verb(&arg_refs)?;
-        let obj = parse::parse_object_ref(&out)
-            .ok_or_else(|| Error::Parse(format!("no object id in `{}`", out.trim())))?
-            .to_owned();
-        self.stamp_label(&obj, label)?;
-        let ordinal = obj
-            .rsplit_once('.')
-            .and_then(|(_, n)| n.parse::<u32>().ok())
-            .ok_or_else(|| Error::Parse(format!("no ordinal in created `{obj}`")))?;
-        Ok(ObjectRef::new(Family::Dpdmux, ordinal))
+        let verb = DpdmuxCreate::new(container.unwrap_or(self.root), label, *cfg);
+        Ok(verbs::issue(verb, |act| {
+            self.actuate(act.as_command()?).outcome?
+        })?)
     }
 
     // Verifies destruction by re-observing presence, not the exit code: a child-container destroy
@@ -3787,7 +3703,7 @@ mod tests {
     #[test]
     fn dpbp_create_renders_bare_container_stamps_and_plugs() {
         // dpbp create is `--container` only (zero options); create → plug → stamp is the
-        // create_and_plug sequence, and the created ref comes back typed.
+        // create, plug, label is the legacy pool row, and the created ref comes back typed.
         let runner = ScriptedRunner::new(vec![
             ("--script dpbp create --container=dprc.1", ok("dpbp.0\n")),
             ("dprc assign dprc.1 --object=dpbp.0 --plugged=1", ok("")),

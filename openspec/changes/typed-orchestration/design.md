@@ -3,8 +3,8 @@
 The reconciler (`dpaa2-tools` `engine.rs`) is 66 free functions over the
 contract `McControl` (`dpaa2-api` `contract/mc.rs`): 13 reads, 14 single
 changes, 10 multi-command sequences, and `root`. Each backend writes the
-sequences itself: the restool backend in `create_and_plug`, the routing
-layer in `composed_create` with loose leg lists, the fake board as one
+sequences itself: the restool backend in its own create methods, the routing
+layer in its own create methods with loose leg lists, the fake board as one
 state change. The object mutations (`dpaa2-tools`
 `orchestration/mutation`) write their sequences over the single-command
 contract `WireControl`. In production every family runs on the portal,

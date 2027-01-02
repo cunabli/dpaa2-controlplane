@@ -4,7 +4,7 @@
 
 ## 2. The ten sequences
 
-- [ ] 2.1 The other nine multi-command sequences become rows, with a legacy row per pool family for the reconciler's current order; `composed_create`, `After`, `create_and_plug`, `pool_create`, the in-method `stamp_label` calls and the hand-written dispatch dpio create are deleted; one test on the verb table replaces the six `wire.rs` `composite_*` tests
+- [x] 2.1 The other nine multi-command sequences become rows, with a legacy row per pool family for the reconciler's current order; `composed_create`, `After`, `create_and_plug`, `pool_create`, the in-method `stamp_label` calls and the hand-written dispatch dpio create are deleted; one test on the verb table replaces the six `wire.rs` `composite_*` tests
 
 ## 3. Fake board
 

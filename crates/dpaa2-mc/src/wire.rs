@@ -372,12 +372,16 @@ mod tests {
     use dpaa2_api::contract::fake::FakeBackend;
     use std::cell::RefCell;
 
-    use dpaa2_api::contract::{McControl, RestoolCreateFlags, RestoolInvocation};
-    use dpaa2_api::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
+    use dpaa2_api::contract::{Act, Applied, McControl, RestoolCreateFlags, RestoolInvocation};
+    use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
     use dpaa2_api::families::dpdmux::KERNEL_CFG;
     use dpaa2_api::families::dpio::Priorities;
     use dpaa2_api::families::dpni::DpniCfg;
+    use dpaa2_api::families::verbs::{
+        self, DpdmuxCreate, DpniConnect, DpniCreate, DpswCreate, LegacyDpbpCreate,
+        LegacyDpconCreate, LegacyDpioCreate, LegacyDpmcpCreate, LegacyDpseciCreate,
+    };
 
     use super::*;
     use crate::runner::RunOutcome;
@@ -1005,16 +1009,157 @@ mod tests {
         mc.runner().take()
     }
 
-    /// The intent verbs and the wire primitives render the shared MC step identically, so
-    /// the two ports cannot drift apart (bead dpaa2-controlplane-t4s): each composite's
-    /// matching invocation equals the primitive's sole one. Topology and MAC verbs here,
-    /// container, destroy, and create verbs in the sibling test.
-    #[test]
-    fn composite_topology_verbs_render_the_primitive_step() {
-        let mc = mc(Echo::ok());
+    /// The primitive a shaped create sends to `container`.
+    fn shaped(family: Family, container: DprcId, shape: CreateShape) -> Primitive {
+        Primitive::Create {
+            family,
+            container,
+            flags: None,
+            shape: Some(shape),
+        }
+    }
+
+    /// The plug of `object` in `container`, as the verbs and the composites send it.
+    fn plug_in(container: DprcId, object: ObjectRef) -> Primitive {
+        Primitive::SetPlugged {
+            container,
+            object,
+            plugged: true,
+        }
+    }
+
+    /// The label stamp of `object` in `container`.
+    fn label_in(container: DprcId, object: ObjectRef, label: &ConstructName) -> Primitive {
+        Primitive::SetLabel {
+            container,
+            object,
+            label: label.clone(),
+        }
+    }
+
+    /// The acts a verb yields, in the order it yields them. A create makes `<family>.7`,
+    /// the object `Echo` names.
+    fn acts(verb: impl verbs::Issue) -> Vec<Primitive> {
+        let carried = RefCell::new(Vec::new());
+        verbs::issue(verb, |act: &Act| {
+            carried.borrow_mut().push(act.as_command()?.clone());
+            Ok(match act {
+                Act::Command(Primitive::Create { family, .. }) => {
+                    Applied::Created(ObjectRef::new(*family, 7))
+                }
+                _ => Applied::Done,
+            })
+        })
+        .expect("the verb lands");
+        carried.into_inner()
+    }
+
+    /// The pool, switch and demux creates: each restool method sends its verb's acts in the
+    /// order the row states.
+    fn pool_and_switch_creates_render_their_verb_rows(mc: &RestoolMc<Echo>) {
+        let child = DprcId::new(2);
+        let label = ConstructName::from("t");
+        let prim = |step: Primitive| prim(mc, &step);
+        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(mc, f);
+        let same = |c: Vec<Vec<String>>, expect: Vec<Primitive>| {
+            let rendered: Vec<Vec<String>> = expect.into_iter().map(prim).collect();
+            assert_eq!(c, rendered);
+        };
+
+        // The pool families plug, then label, on restool (the legacy rows).
+        let pool = ObjectRef::new(Family::Dpbp, 7);
+        let c = comp(&|| mc.dpbp_create(Some(child), &label).map(drop));
+        let expect = vec![
+            shaped(Family::Dpbp, child, CreateShape::Dpbp),
+            plug_in(child, pool),
+            label_in(child, pool, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(acts(LegacyDpbpCreate::new(child, &label)), expect);
+
+        let pool = ObjectRef::new(Family::Dpmcp, 7);
+        let c = comp(&|| mc.dpmcp_create(Some(child), &label).map(drop));
+        let expect = vec![
+            shaped(Family::Dpmcp, child, CreateShape::Dpmcp),
+            plug_in(child, pool),
+            label_in(child, pool, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(acts(LegacyDpmcpCreate::new(child, &label)), expect);
+
+        let priorities = Priorities::new(5).expect("in range");
+        let pool = ObjectRef::new(Family::Dpcon, 7);
+        let c = comp(&|| mc.dpcon_create(Some(child), priorities, &label).map(drop));
+        let expect = vec![
+            shaped(Family::Dpcon, child, CreateShape::Dpcon(priorities)),
+            plug_in(child, pool),
+            label_in(child, pool, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(
+            acts(LegacyDpconCreate::new(child, &label, priorities)),
+            expect
+        );
+
+        let dpio_cfg = crate::pool::default_dpio_cfg();
+        let pool = ObjectRef::new(Family::Dpio, 7);
+        let c = comp(&|| mc.dpio_create(Some(child), dpio_cfg, &label).map(drop));
+        let expect = vec![
+            shaped(Family::Dpio, child, CreateShape::Dpio(dpio_cfg)),
+            plug_in(child, pool),
+            label_in(child, pool, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(acts(LegacyDpioCreate::new(child, &label, dpio_cfg)), expect);
+
+        let seci_cfg = dpseci_cfg();
+        let pool = ObjectRef::new(Family::Dpseci, 7);
+        let c = comp(&|| {
+            mc.create_dpseci_in(Some(child), &seci_cfg, &label)
+                .map(drop)
+        });
+        let expect = vec![
+            shaped(Family::Dpseci, child, CreateShape::Dpseci(seci_cfg.clone())),
+            plug_in(child, pool),
+            label_in(child, pool, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(
+            acts(LegacyDpseciCreate::new(child, &label, seci_cfg.clone())),
+            expect
+        );
+
+        // A switch and a demux are labelled, never plugged.
+        let sw_cfg = dpsw_cfg();
+        let sw = ObjectRef::new(Family::Dpsw, 7);
+        let c = comp(&|| mc.create_dpsw_in(Some(child), &sw_cfg, &label).map(drop));
+        let expect = vec![
+            shaped(Family::Dpsw, child, CreateShape::Dpsw(sw_cfg.clone())),
+            label_in(child, sw, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(acts(DpswCreate::new(child, &label, sw_cfg.clone())), expect);
+
+        let c = comp(&|| {
+            mc.create_dpdmux_in(Some(child), &KERNEL_CFG, &label)
+                .map(drop)
+        });
+        let demux = ObjectRef::new(Family::Dpdmux, 7);
+        let expect = vec![
+            shaped(Family::Dpdmux, child, CreateShape::Dpdmux(KERNEL_CFG)),
+            label_in(child, demux, &label),
+        ];
+        same(c, expect.clone());
+        assert_eq!(acts(DpdmuxCreate::new(child, &label, KERNEL_CFG)), expect);
+    }
+
+    /// The topology, container and destroy verbs each render their one primitive.
+    fn topology_and_destroy_render_one_primitive_each(mc: &RestoolMc<Echo>) {
         let root = FakeBackend::DEFAULT_ROOT;
-        let prim = |step: Primitive| prim(&mc, &step);
-        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
+        let child = DprcId::new(2);
+        let dpni = |n: u32| ObjectRef::new(Family::Dpni, n);
+        let prim = |step: Primitive| prim(mc, &step);
+        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(mc, f);
 
         let c = comp(&|| mc.dprc_connect(root, DpniId::new(5), ObjectRef::new(Family::Dpmac, 4)));
         assert_eq!(
@@ -1056,18 +1201,6 @@ mod tests {
                 mac
             })
         );
-    }
-
-    /// The container, destroy, and bare-create halves of the drift pin
-    /// (bead dpaa2-controlplane-t4s).
-    #[test]
-    fn composite_container_and_lifecycle_verbs_render_the_primitive_step() {
-        let mc = mc(Echo::ok());
-        let root = FakeBackend::DEFAULT_ROOT;
-        let child = DprcId::new(2);
-        let label = ConstructName::from("t");
-        let prim = |step: Primitive| prim(&mc, &step);
-        let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
 
         let c = comp(&|| mc.dprc_assign(root, dpni(5), Some(child), None));
         assert_eq!(
@@ -1117,170 +1250,80 @@ mod tests {
         let pool = ObjectRef::new(Family::Dpbp, 3);
         let c = comp(&|| mc.pool_destroy(&pool));
         assert_eq!(c[0], prim(Primitive::Destroy { object: pool }));
-
-        // Shaped create, plug, then label (portal-carried-surface design D4; R-3.6-1..3).
-        let priorities = Priorities::new(5).expect("5");
-        for (shape, c) in [
-            (
-                CreateShape::Dpbp,
-                comp(&|| mc.dpbp_create(Some(child), &label).map(drop)),
-            ),
-            (
-                CreateShape::Dpmcp,
-                comp(&|| mc.dpmcp_create(Some(child), &label).map(drop)),
-            ),
-            (
-                CreateShape::Dpcon(priorities),
-                comp(&|| mc.dpcon_create(Some(child), priorities, &label).map(drop)),
-            ),
-        ] {
-            let family = shape.family();
-            let object = ObjectRef::new(family, 7);
-            assert_eq!(
-                c[0],
-                prim(Primitive::Create {
-                    family,
-                    container: child,
-                    flags: None,
-                    shape: Some(shape),
-                }),
-                "{family:?}"
-            );
-            assert_eq!(
-                c[1],
-                prim(Primitive::SetPlugged {
-                    container: child,
-                    object,
-                    plugged: true,
-                }),
-                "{family:?}"
-            );
-            assert_eq!(
-                c[2],
-                prim(Primitive::SetLabel {
-                    container: child,
-                    object,
-                    label: label.clone(),
-                }),
-                "{family:?}"
-            );
-        }
     }
 
-    /// The dpni half of the drift pin (bead dpaa2-controlplane-t4s): both dpni creates are
-    /// the shaped create and the label primitive, and the child create then plugs
-    /// (portal-carried-surface design D4; ruling R1 on bead dpaa2-controlplane-teb.8).
+    /// The verb table against the restool wire (change typed-orchestration, stage 2). Each
+    /// family's create and the dpni connect carry their acts in the order written here, and
+    /// the restool method sends the same invocations in that order. The topology, container
+    /// and destroy verbs each render their one primitive.
     #[test]
-    fn composite_dpni_creates_render_the_primitive_steps() {
+    fn the_verb_table_renders_the_restool_steps() {
         let mc = mc(Echo::ok());
         let (root, child) = (FakeBackend::DEFAULT_ROOT, DprcId::new(2));
         let label = ConstructName::from("t");
         let prim = |step: Primitive| prim(&mc, &step);
         let comp = |f: &dyn Fn() -> Result<(), Error>| comp(&mc, f);
+        // Each case: the invocations the restool method sends, then the verb's acts rendered.
+        let same = |c: Vec<Vec<String>>, expect: Vec<Primitive>| {
+            let rendered: Vec<Vec<String>> = expect.into_iter().map(prim).collect();
+            assert_eq!(c, rendered);
+        };
+
+        // dpni: the root create labels only; a child create labels, then plugs.
         let cfg = DpniCfg::defaults();
-        let create = |container| Primitive::Create {
-            family: Family::Dpni,
-            container,
-            flags: None,
-            shape: Some(CreateShape::Dpni(cfg.clone())),
-        };
-        let stamp = |container| Primitive::SetLabel {
-            container,
-            object: dpni(7),
-            label: label.clone(),
-        };
+        let made = ObjectRef::new(Family::Dpni, 7);
+        let dpni_create =
+            |container| shaped(Family::Dpni, container, CreateShape::Dpni(cfg.clone()));
         let c = comp(&|| mc.create_dpni(&label, &cfg).map(drop));
-        assert_eq!(c, [prim(create(root)), prim(stamp(root))]);
+        let expect = vec![dpni_create(root), label_in(root, made, &label)];
+        same(c, expect.clone());
+        assert_eq!(
+            acts(DpniCreate::new(root, &label, cfg.clone(), false)),
+            expect
+        );
         let c = comp(&|| mc.create_dpni_in(child, &cfg, &label).map(drop));
-        let plug = Primitive::SetPlugged {
-            container: child,
-            object: dpni(7),
-            plugged: true,
-        };
-        assert_eq!(c, [prim(create(child)), prim(stamp(child)), prim(plug)]);
-    }
+        let expect = vec![
+            dpni_create(child),
+            label_in(child, made, &label),
+            plug_in(child, made),
+        ];
+        same(c, expect.clone());
+        assert_eq!(
+            acts(DpniCreate::new(child, &label, cfg.clone(), true)),
+            expect
+        );
 
-    /// The dpsw half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
-    /// shaped create and the label primitive, with no plug (portal-carried-surface design D4;
-    /// bead dpaa2-controlplane-teb.9).
-    #[test]
-    fn composite_dpsw_create_renders_the_primitive_steps() {
-        let mc = mc(Echo::ok());
-        let child = DprcId::new(2);
-        let label = ConstructName::from("t");
-        let c = comp(&mc, &|| {
-            mc.create_dpsw_in(Some(child), &dpsw_cfg(), &label)
-                .map(drop)
-        });
-        let create = Primitive::Create {
-            family: Family::Dpsw,
-            container: child,
-            flags: None,
-            shape: Some(CreateShape::Dpsw(dpsw_cfg())),
-        };
-        let stamp = Primitive::SetLabel {
-            container: child,
-            object: ObjectRef::new(Family::Dpsw, 7),
-            label: label.clone(),
-        };
-        assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
-    }
+        pool_and_switch_creates_render_their_verb_rows(&mc);
 
-    /// The dpseci half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
-    /// shaped create, then the plug, then the label, restool's pool order
-    /// (portal-carried-surface design D4; bead dpaa2-controlplane-teb.11).
-    #[test]
-    fn composite_dpseci_create_renders_the_primitive_steps() {
-        let mc = mc(Echo::ok());
-        let child = DprcId::new(2);
-        let label = ConstructName::from("t");
-        let object = ObjectRef::new(Family::Dpseci, 7);
-        let c = comp(&mc, &|| {
-            mc.create_dpseci_in(Some(child), &dpseci_cfg(), &label)
-                .map(drop)
-        });
-        let create = Primitive::Create {
-            family: Family::Dpseci,
-            container: child,
-            flags: None,
-            shape: Some(CreateShape::Dpseci(dpseci_cfg())),
-        };
-        let plug = Primitive::SetPlugged {
-            container: child,
-            object,
-            plugged: true,
-        };
-        let stamp = Primitive::SetLabel {
-            container: child,
-            object,
-            label: label.clone(),
-        };
-        assert_eq!(c, [prim(&mc, &create), prim(&mc, &plug), prim(&mc, &stamp)]);
-    }
+        // The dpni connect plugs the dpni in the root, then connects it; the restool
+        // method then runs the bus sync, which is restool's own named exception.
+        let link = ObjectRef::new(Family::Dpmac, 4);
+        let c = comp(&|| mc.connect(DpniId::new(5), DpmacId::new(4)));
+        let expect = vec![
+            plug_in(root, ObjectRef::new(Family::Dpni, 5)),
+            Primitive::Connect {
+                ancestor: root,
+                a: Endpoint::new(ObjectRef::new(Family::Dpni, 5), None),
+                b: Endpoint::new(link, None),
+            },
+        ];
+        assert_eq!(
+            acts(DpniConnect::new(
+                root,
+                ObjectRef::new(Family::Dpni, 5),
+                link
+            )),
+            expect
+        );
+        assert_eq!(
+            c,
+            [
+                prim(expect[0].clone()),
+                prim(expect[1].clone()),
+                prim(Primitive::Rescan)
+            ]
+        );
 
-    /// The dpdmux half of the drift pin (bead dpaa2-controlplane-t4s): the child create is the
-    /// shaped create and the label primitive, with no plug (portal-carried-surface design D4;
-    /// bead dpaa2-controlplane-teb.10).
-    #[test]
-    fn composite_dpdmux_create_renders_the_primitive_steps() {
-        let mc = mc(Echo::ok());
-        let child = DprcId::new(2);
-        let label = ConstructName::from("t");
-        let c = comp(&mc, &|| {
-            mc.create_dpdmux_in(Some(child), &KERNEL_CFG, &label)
-                .map(drop)
-        });
-        let create = Primitive::Create {
-            family: Family::Dpdmux,
-            container: child,
-            flags: None,
-            shape: Some(CreateShape::Dpdmux(KERNEL_CFG)),
-        };
-        let stamp = Primitive::SetLabel {
-            container: child,
-            object: ObjectRef::new(Family::Dpdmux, 7),
-            label: label.clone(),
-        };
-        assert_eq!(c, [prim(&mc, &create), prim(&mc, &stamp)]);
+        topology_and_destroy_render_one_primitive_each(&mc);
     }
 }

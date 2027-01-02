@@ -6,9 +6,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use dpaa2_api::contract::{
-    Actuated, Applied, CreateShape, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpswDetail,
-    DpswIfDetail, DpswIfFace, McControl, McFirmwareVersion, Primitive, Probe, Readback,
-    WireControl, WireRead,
+    Actuated, Applied, DpdmuxDetail, DpdmuxIfDetail, DpseciDetail, DpswDetail, DpswIfDetail,
+    DpswIfFace, McControl, McFirmwareVersion, Primitive, Probe, Readback, WireControl, WireRead,
 };
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -23,7 +22,10 @@ use dpaa2_api::families::dprc;
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::dpsw::{CounterReadout, DpswCfg};
 use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
-use dpaa2_api::families::verbs::{self, LegacyDpbpCreate};
+use dpaa2_api::families::verbs::{
+    self, DpdmuxCreate, DpioCreate, DpniCreate, DpswCreate, LegacyDpbpCreate, LegacyDpconCreate,
+    LegacyDpmcpCreate, LegacyDpseciCreate,
+};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_trace::{Attempt, Capture, CaptureSource};
 
@@ -56,17 +58,6 @@ pub const LEDGER_PROJECTION: [(Family, Backend); 16] = [
     (Family::Dprtc, Backend::Portal),
     (Family::Dpdbg, Backend::Portal),
 ];
-
-/// A dprc leg that follows a composed create (portal-carried-surface design D4). Each
-/// family's composite lists them in restool's own order: a dpni labels then plugs, a pool
-/// object plugs then labels, a switch or demux only labels.
-#[derive(Debug, Clone, Copy)]
-enum After {
-    /// Stamp the create-time label.
-    Label,
-    /// Plug the object in its container.
-    Plug,
-}
 
 /// A [`McControl`] that routes each method to the restool or the portal backend.
 #[derive(Debug)]
@@ -155,49 +146,18 @@ impl<
         }
     }
 
-    /// A shaped create composed from routed legs: the create on its family's backend, then
-    /// the dprc legs `after` names, in restool's order for that family
-    /// (portal-carried-surface design D4; rulings R1 on bead dpaa2-controlplane-teb.8 and the
-    /// slices on beads dpaa2-controlplane-teb.9 to teb.11).
-    fn composed_create(
+    /// Issues a create verb through the routed legs: each act goes to the backend its
+    /// family rides, and the legs' frames are gathered for the journal (ADR-0027). A refused
+    /// verb journals nothing, so the frames gathered before it are stale.
+    fn issue_create<V: verbs::Issue<Output = ObjectRef>>(
         &self,
-        container: DprcId,
-        shape: CreateShape,
-        label: &ConstructName,
-        after: &[After],
+        verb: V,
     ) -> Result<ObjectRef, Error> {
-        // A refused composite journals nothing, so its gathered frames are stale here, as a
-        // portal primitive discards its stale log at entry.
         self.gathered.take();
-        let family = shape.family();
-        let create = Primitive::Create {
-            family,
-            container,
-            flags: None,
-            shape: Some(shape),
-        };
-        let Applied::Created(object) = self.leg(family, &create)? else {
-            return Err(Error::Backend(format!(
-                "the {} create named no object",
-                family.as_str()
-            )));
-        };
-        for leg in after {
-            let step = match leg {
-                After::Label => Primitive::SetLabel {
-                    container,
-                    object,
-                    label: label.clone(),
-                },
-                After::Plug => Primitive::SetPlugged {
-                    container,
-                    object,
-                    plugged: true,
-                },
-            };
-            self.leg(Family::Dprc, &step)?;
-        }
-        Ok(object)
+        Ok(verbs::issue(verb, |act| {
+            let step = act.as_command()?;
+            self.leg(owner_of(step).unwrap_or(Family::Dprc), step)
+        })?)
     }
 }
 
@@ -307,9 +267,8 @@ impl<
         if !self.on_portal(Family::Dpni) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpni(label, cfg);
         }
-        let shape = CreateShape::Dpni(cfg.clone());
-        let object = self.composed_create(self.root, shape, label, &[After::Label])?;
-        Ok(DpniId::new(object.ordinal()))
+        let verb = DpniCreate::new(self.root, label, cfg.clone(), false);
+        Ok(DpniId::new(self.issue_create(verb)?.ordinal()))
     }
 
     fn create_dpni_in(
@@ -321,9 +280,8 @@ impl<
         if !self.on_portal(Family::Dpni) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpni_in(container, cfg, label);
         }
-        let shape = CreateShape::Dpni(cfg.clone());
-        let object = self.composed_create(container, shape, label, &[After::Label, After::Plug])?;
-        Ok(DpniId::new(object.ordinal()))
+        let verb = DpniCreate::new(container, label, cfg.clone(), true);
+        Ok(DpniId::new(self.issue_create(verb)?.ordinal()))
     }
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
@@ -412,13 +370,7 @@ impl<
         if !self.on_portal(Family::Dpbp) && !self.on_portal(Family::Dprc) {
             return self.restool.dpbp_create(container, label);
         }
-        // A refused verb journals nothing, so the frames gathered before it are stale.
-        self.gathered.take();
-        let verb = LegacyDpbpCreate::new(container.unwrap_or(self.root), label);
-        Ok(verbs::issue(verb, |act| {
-            let step = act.as_command()?;
-            self.leg(owner_of(step).unwrap_or(Family::Dprc), step)
-        })?)
+        self.issue_create(LegacyDpbpCreate::new(container.unwrap_or(self.root), label))
     }
 
     fn dpmcp_create(
@@ -429,13 +381,10 @@ impl<
         if !self.on_portal(Family::Dpmcp) && !self.on_portal(Family::Dprc) {
             return self.restool.dpmcp_create(container, label);
         }
-        let container = container.unwrap_or(self.root);
-        self.composed_create(
-            container,
-            CreateShape::Dpmcp,
+        self.issue_create(LegacyDpmcpCreate::new(
+            container.unwrap_or(self.root),
             label,
-            &[After::Plug, After::Label],
-        )
+        ))
     }
 
     fn dpcon_create(
@@ -447,9 +396,8 @@ impl<
         if !self.on_portal(Family::Dpcon) && !self.on_portal(Family::Dprc) {
             return self.restool.dpcon_create(container, priorities, label);
         }
-        let container = container.unwrap_or(self.root);
-        let shape = CreateShape::Dpcon(priorities);
-        self.composed_create(container, shape, label, &[After::Plug, After::Label])
+        let verb = LegacyDpconCreate::new(container.unwrap_or(self.root), label, priorities);
+        self.issue_create(verb)
     }
 
     // A cross-family composite rides the dispatch altitude: the create leg on dpio's
@@ -464,41 +412,14 @@ impl<
         if !self.on_portal(Family::Dpio) && !self.on_portal(Family::Dprc) {
             return self.restool.dpio_create(container, cfg, label);
         }
-        // The create primitive carries no dpio operands: it sends the default shape.
+        // The portal carries the default dpio shape only (its create has no other operands).
         if cfg != crate::pool::default_dpio_cfg() {
             return Err(Error::NotCarried {
                 method: "dpio_create with a non-default cfg",
             });
         }
-        let container = container.unwrap_or(self.root);
-        self.gathered.take();
-        let create = Primitive::Create {
-            family: Family::Dpio,
-            container,
-            flags: None,
-            shape: None,
-        };
-        let Applied::Created(object) = self.leg(Family::Dpio, &create)? else {
-            return Err(Error::Backend("the dpio create named no object".to_owned()));
-        };
-        // Label before plug, so no read-back shows the object unlabelled (ADR-0010 §4): a
-        // deliberate divergence from restool's create, plug, label pool order.
-        let label = label.clone();
-        self.leg(
-            Family::Dprc,
-            &Primitive::SetLabel {
-                container,
-                object,
-                label,
-            },
-        )?;
-        let plug = Primitive::SetPlugged {
-            container,
-            object,
-            plugged: true,
-        };
-        self.leg(Family::Dprc, &plug)?;
-        Ok(object)
+        let verb = DpioCreate::new(container.unwrap_or(self.root), label, cfg, true);
+        self.issue_create(verb)
     }
 
     fn pool_destroy(&self, object: &ObjectRef) -> Result<(), Error> {
@@ -515,9 +436,8 @@ impl<
         if !self.on_portal(Family::Dpseci) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpseci_in(container, cfg, label);
         }
-        let container = container.unwrap_or(self.root);
-        let shape = CreateShape::Dpseci(cfg.clone());
-        self.composed_create(container, shape, label, &[After::Plug, After::Label])
+        let verb = LegacyDpseciCreate::new(container.unwrap_or(self.root), label, cfg.clone());
+        self.issue_create(verb)
     }
 
     fn destroy_dpseci(&self, container: Option<DprcId>, dpseci: &ObjectRef) -> Result<(), Error> {
@@ -563,13 +483,11 @@ impl<
         if !self.on_portal(Family::Dpsw) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpsw_in(container, cfg, label);
         }
-        let container = container.unwrap_or(self.root);
-        self.composed_create(
-            container,
-            CreateShape::Dpsw(cfg.clone()),
+        self.issue_create(DpswCreate::new(
+            container.unwrap_or(self.root),
             label,
-            &[After::Label],
-        )
+            cfg.clone(),
+        ))
     }
 
     fn destroy_dpsw(&self, container: Option<DprcId>, dpsw: &ObjectRef) -> Result<(), Error> {
@@ -586,8 +504,11 @@ impl<
         if !self.on_portal(Family::Dpdmux) && !self.on_portal(Family::Dprc) {
             return self.restool.create_dpdmux_in(container, cfg, label);
         }
-        let container = container.unwrap_or(self.root);
-        self.composed_create(container, CreateShape::Dpdmux(*cfg), label, &[After::Label])
+        self.issue_create(DpdmuxCreate::new(
+            container.unwrap_or(self.root),
+            label,
+            *cfg,
+        ))
     }
 
     fn destroy_dpdmux(&self, container: Option<DprcId>, dpdmux: &ObjectRef) -> Result<(), Error> {
