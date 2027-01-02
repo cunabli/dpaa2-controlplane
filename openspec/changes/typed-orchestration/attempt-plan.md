@@ -159,3 +159,29 @@ one measurement and is not a bound; the stop rule is the bound.
   and the `McControl` ruling above are read with this change.
 - Ruled by the user: the two model comments that cite the moved
   population file by its old path are reworded, comment only.
+- After the review, ruled by the user: everything the review found is
+  done in this one change, by further workflows, in this order: the
+  guard fixes (tasks 9.1.1 to 9.1.5), stage 8, then one way into a
+  backend (tasks 10.1 to 10.4), then the close-out. The review is
+  revisited when that is done.
+- Ruled by the user: the options with no wire change. Restool's rescan
+  after a connect stays inside the restool backend; restool is a
+  fallback and test route, every family rides the portal. The portal
+  connect keeps its one session. `McControl` is not needed to support
+  several backends, the command carrier already does that; it ends as a
+  contract of reads.
+- Defaults of the main loop for what the user did not rule, each the
+  option with no wire change or the smaller one: (D14) the combined
+  move-and-plug assign becomes one command on the carrier; (D15)
+  restool's destroy confirmation stays inside the restool backend;
+  (D16) the five create rows added at stage 7 stay without a journal
+  row, since no pass converges them and a mutation is never rolled
+  back, and the recording layer says so; (D17) dispatch keeps refusing
+  a dpio shape that is not the default, wherever the method moves;
+  (D18) the VFIO bind becomes a row, so D9 stands; (D19) the journal
+  file carries the partial marker as an optional field, so banked files
+  stay readable; (D20) `create_dpio_seat` is left as it is; (D21) the
+  stage 8 model change lands as its own commit without a stop, and its
+  diff is in the report; (D22) the review fixes land as their own
+  commits, not folded into the stage commits.
+
