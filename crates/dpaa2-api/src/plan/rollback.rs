@@ -55,6 +55,7 @@
 //! prior value is a plan-rollback design D1 non-goal, so they are not journaled as
 //! reversible kinds.
 
+use crate::contract::Act;
 use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, ObjectRef};
 use dpaa2_trace::{Attempt, Capture};
@@ -176,6 +177,9 @@ pub struct JournalEntry {
     pub captures: Vec<Capture>,
     /// The session's attempts in wire order, open through close.
     pub attempts: Vec<Attempt>,
+    /// For a verb that failed after its create landed, the acts that landed, in order; `None`
+    /// for a verb whose acts all landed. Rollback reverses the row either way.
+    pub partial: Option<Vec<Act>>,
 }
 
 /// The run journal: a run-scoped, append-only, in-memory record of the run's observed
@@ -199,13 +203,30 @@ impl RunJournal {
     }
 
     /// Appends one observed actuation with its session's attempts. The recording layer
-    /// calls this only for a verb that succeeded (spec "A failed verb leaves no journal row").
+    /// calls this only for a verb that succeeded.
     pub fn append(&mut self, record: ActuationRecord, attempts: Vec<Attempt>) {
+        self.push(record, attempts, None);
+    }
+
+    /// Appends the row of a verb that failed after its create landed: the record names the
+    /// object it left and `landed` the acts that landed (spec "A verb that fails after an act
+    /// landed leaves a partial row").
+    pub fn append_partial(
+        &mut self,
+        record: ActuationRecord,
+        attempts: Vec<Attempt>,
+        landed: Vec<Act>,
+    ) {
+        self.push(record, attempts, Some(landed));
+    }
+
+    fn push(&mut self, record: ActuationRecord, attempts: Vec<Attempt>, partial: Option<Vec<Act>>) {
         let captures = attempts.iter().filter_map(Attempt::capture).collect();
         self.entries.push(JournalEntry {
             record,
             captures,
             attempts,
+            partial,
         });
     }
 

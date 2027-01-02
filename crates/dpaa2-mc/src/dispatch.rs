@@ -147,8 +147,8 @@ impl<
     }
 
     /// Issues a create verb through the routed legs: each act goes to the backend its
-    /// family rides, and the legs' frames are gathered for the journal (ADR-0027). A refused
-    /// verb journals nothing, so the frames gathered before it are stale.
+    /// family rides, and the legs' frames are gathered for the journal (ADR-0027). A verb
+    /// refused at its first act journals nothing, so the frames gathered before it are stale.
     fn issue_create<V: verbs::Issue<Output = ObjectRef>>(
         &self,
         verb: V,

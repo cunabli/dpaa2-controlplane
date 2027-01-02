@@ -6,6 +6,7 @@ use std::fmt;
 use dpaa2_api::core::error::Error;
 use dpaa2_api::families::dpni::DeadOptionRefusal;
 use dpaa2_api::families::dprc::MC_STATUS_NO_RESOURCES;
+use dpaa2_api::families::verbs::VerbFailure;
 use dpaa2_api::families::{dpdmux, dpio, dpseci, dpsw, pool_lifecycle};
 use dpaa2_api::intent::refuse::Refusal;
 use dpaa2_api::plan::RebuildRefusal;
@@ -76,6 +77,7 @@ pub fn code_while_acting(error: &Error) -> Code {
             status: Some(MC_STATUS_NO_RESOURCES),
             ..
         } => MID_RUN_OVERCOMMIT,
+        Error::Stopped(failure) => code_while_acting(&failure.cause),
         other => other.code(),
     }
 }
@@ -247,6 +249,8 @@ error_codes! {
         DriverTakesNoNewObject { .. } => E0430,
         PriorityCountsDiffer { .. } => E0429,
         ConnectedToItself { .. } => E0149,
+        // A stopped verb's code is its cause's.
+        Stopped(failure) => from failure,
     }
     open Refusal as REFUSAL_ROWS {
         // Shared by every site that names an undeclared tenant.
@@ -406,6 +410,13 @@ error_codes! {
         Compile(refusals) => each refusals,
         Incomplete(refusal) => from refusal,
         Admission(refusals) => each refusals,
+    }
+}
+
+/// A verb that stopped after its create landed has the code of the cause that stopped it.
+impl Coded for Box<VerbFailure> {
+    fn code(&self) -> Code {
+        self.cause.code()
     }
 }
 

@@ -818,7 +818,7 @@ fn drive_wire<W: WireControl + CaptureSource>(
         return drive_trace_with(trace, cfg, create, &wire, board, prompt, out);
     };
     let handle = dpaa2_api::contract::JournalHandle::default();
-    let recorded = Recording::new(wire, std::rc::Rc::clone(&handle));
+    let recorded = Recording::new(wire, std::rc::Rc::clone(&handle)).with_root(ROOT_CONTAINER);
     let outcome = drive_trace_with(trace, cfg, create, &recorded, board, prompt, out);
     let written =
         dpaa2_verify::intent::witness::to_json(provenance, &handle.borrow()).and_then(|t| {

@@ -1359,8 +1359,8 @@ fn a_journaled_create_carries_its_whole_session() {
     );
 }
 
-// Spec "A failed verb leaves no journal row": the refused create's session is answered,
-// so it consumes seqs, but it journals nothing and leaves nothing in the next row.
+// Spec "A verb whose first act fails leaves no journal row": the refused create's session is
+// answered, so it consumes seqs, but it journals nothing and leaves nothing in the next row.
 #[test]
 fn a_refused_create_leaves_no_row_no_residue_and_a_seq_gap() {
     let mut fake = FakeMc::new(State::Populated);

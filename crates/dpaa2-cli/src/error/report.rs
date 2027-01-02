@@ -114,6 +114,10 @@ impl Reason {
 /// its code's summary. Only a variant this build has no code for keeps the library's own words.
 impl From<&Error> for Reason {
     fn from(error: &Error) -> Self {
+        // A verb that stopped after its create landed reads as the cause that stopped it.
+        if let Error::Stopped(failure) = error {
+            return Self::from(&failure.cause);
+        }
         let code = error.code();
         let mut reason = match error {
             Error::SeatCeilingExceeded(refusal) => Self::of(code, refusal),
@@ -376,6 +380,7 @@ mod tests {
     use dpaa2_api::families::dpio::{SeatCeilingExceeded, SeatRegime};
     use dpaa2_api::families::dpni::Unrepresentable;
     use dpaa2_api::families::pool_lifecycle::{PoolFamily, RawDriver, RawLabel, ShrinkBelowDraw};
+    use dpaa2_api::families::verbs::VerbFailure;
     use dpaa2_api::families::{dpseci, dpsw};
     use dpaa2_api::intent::compiled::BindingRegime;
     use dpaa2_api::plan::dprc::{Attribution, OptionBit};
@@ -703,6 +708,17 @@ mod tests {
                     "dpci.0 was named as both ends of the connection; a connection joins two \
                      different communication interfaces",
                 ),
+            ),
+            (
+                Error::Stopped(Box::new(VerbFailure {
+                    act: Box::new(dpaa2_api::contract::Act::Command(
+                        dpaa2_api::contract::Primitive::Rescan,
+                    )),
+                    created: Some(ObjectRef::new(Family::Dpbp, 7)),
+                    landed: Vec::new(),
+                    cause: Error::Backend("set-label failed".into()),
+                })),
+                Some("the command failed: set-label failed"),
             ),
         ]
     }

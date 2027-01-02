@@ -28,7 +28,7 @@ mod mc;
 mod recording;
 mod wire;
 
-pub use act::{Act, ActError, ActObject, ActVerb, Acting, AttemptedAct};
+pub use act::{Act, ActError, ActObject, ActVerb, Acting, AttemptedAct, StoppedCreate};
 pub use config::ConfigSource;
 pub use kernel::{KernelControl, KernelWrite};
 pub use mc::{

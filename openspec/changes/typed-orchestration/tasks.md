@@ -12,7 +12,7 @@
 
 ## 4. Error and journal
 
-- [ ] 4.1 A failed verb names its act and the numbered object; the journal holds one row per verb and a partial row for a verb that failed after an act landed; the wire journal stops comparing with a hard-coded root
+- [x] 4.1 A failed verb names its act and the numbered object; the journal holds one row per verb and a partial row for a verb that failed after an act landed; the wire journal stops comparing with a hard-coded root
 
 ## 5. Sequences leave the backend crate
 

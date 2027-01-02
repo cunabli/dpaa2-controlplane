@@ -8,6 +8,7 @@ use crate::core::family::Family;
 use crate::core::model::{DpniId, DprcId, Endpoint, MacAddr, ObjectRef};
 use crate::core::types::ConstructName;
 use crate::families::pool_lifecycle::{RawDriver, RawLabel};
+use crate::families::verbs::VerbFailure;
 use crate::families::{dpdmux, dpio, dpni, dpseci, dpsw, pool_lifecycle};
 use crate::intent::compiled::BindingRegime;
 use crate::plan::dprc::Attribution;
@@ -302,6 +303,12 @@ pub enum Error {
         /// The object of the family the driver already holds.
         served: ObjectRef,
     },
+
+    /// A verb whose act failed after its create act landed: the cause, beside the failed act,
+    /// the acts that landed and the object they left. It reads as its cause (change
+    /// typed-orchestration).
+    #[error("{}", .0.cause)]
+    Stopped(Box<VerbFailure>),
 }
 
 /// The family names, separated by ", ".
@@ -313,7 +320,7 @@ fn names(families: &[Family]) -> String {
 /// The `Error` variant names, in declaration order, so a caller can map every
 /// failure by type (nested-cli task 2.3.1; ADR-0014). Kept honest by the
 /// exhaustive `match` in [`Error::name`].
-pub const ERROR_VARIANTS: [&str; 34] = [
+pub const ERROR_VARIANTS: [&str; 35] = [
     "Backend",
     "Parse",
     "Config",
@@ -348,6 +355,7 @@ pub const ERROR_VARIANTS: [&str; 34] = [
     "PriorityCountsDiffer",
     "ConnectedToItself",
     "DriverTakesNoNewObject",
+    "Stopped",
 ];
 
 impl Error {
@@ -391,6 +399,7 @@ impl Error {
             Self::PriorityCountsDiffer { .. } => "PriorityCountsDiffer",
             Self::ConnectedToItself { .. } => "ConnectedToItself",
             Self::DriverTakesNoNewObject { .. } => "DriverTakesNoNewObject",
+            Self::Stopped(_) => "Stopped",
         }
     }
 }

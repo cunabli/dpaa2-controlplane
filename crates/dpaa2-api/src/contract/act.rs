@@ -111,6 +111,20 @@ pub enum ActObject {
         /// The label the create stamps.
         label: ConstructName,
     },
+    /// An object a create verb made before a later act of the same verb failed, boxed to keep
+    /// the error small.
+    Created(Box<StoppedCreate>),
+}
+
+/// A create verb that stopped after its create act landed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoppedCreate {
+    /// The label the create stamps.
+    pub label: ConstructName,
+    /// The object as the board numbers it.
+    pub object: ObjectRef,
+    /// The act of the verb that failed after the create landed.
+    pub failed: Act,
 }
 
 /// The act a verb was attempting when it failed.
@@ -198,6 +212,32 @@ impl ActError {
             act: Some(on(verb, object, None)),
             cause,
         }
+    }
+}
+
+/// The error of the act `act`, or, when its verb stopped after its create landed, of that create
+/// verb naming the failed act and the object it left.
+fn named(act: AttemptedAct, cause: Error) -> ActError {
+    let Error::Stopped(failure) = cause else {
+        return ActError {
+            act: Some(act),
+            cause,
+        };
+    };
+    let (ActObject::New { label, .. }, Some(object)) = (&act.object, failure.created) else {
+        return ActError {
+            act: Some(act),
+            cause: Error::Stopped(failure),
+        };
+    };
+    let object = ActObject::Created(Box::new(StoppedCreate {
+        label: label.clone(),
+        object,
+        failed: *failure.act,
+    }));
+    ActError {
+        act: Some(AttemptedAct { object, ..act }),
+        cause: failure.cause,
     }
 }
 
@@ -406,12 +446,10 @@ macro_rules! facade {
         /// Runs the verb on the wrapped backend.
         ///
         /// # Errors
-        /// Returns the backend's error unchanged as the cause, beside the act that failed.
+        /// Returns the backend's error as the cause, beside the act that failed; a verb that
+        /// stopped after its create landed gives its own cause, beside the object it left.
         pub fn $name(&self, $($arg: $ty),*) -> Result<$ret, ActError> {
-            $seam::$name(self.backend, $($arg),*).map_err(|cause| ActError {
-                act: Some($act),
-                cause,
-            })
+            $seam::$name(self.backend, $($arg),*).map_err(|cause| named($act, cause))
         }
     };
 }

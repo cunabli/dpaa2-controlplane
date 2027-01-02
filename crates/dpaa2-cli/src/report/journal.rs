@@ -206,6 +206,10 @@ pub fn attempted(act: &AttemptedAct, root: &str) -> Act {
     let object = match &act.object {
         ActObject::Existing(object) => board_object(*object),
         ActObject::New { family, label } => ObjectName::planned(*family, label.clone()),
+        // A create that stopped after it landed still names the create it attempted.
+        ActObject::Created(stopped) => {
+            ObjectName::planned(stopped.object.family(), stopped.label.clone())
+        }
     };
     let container_create = matches!(
         act.object,

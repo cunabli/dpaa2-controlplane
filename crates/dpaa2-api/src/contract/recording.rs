@@ -9,9 +9,10 @@
 //! refused until a second cross-cutting layer earns it (plan-rollback design D3).
 //!
 //! **Ordering law (plan-rollback design D3):** recording sits *inside* retry — the wrapped
-//! backend verbs carry their own retries (`dpaa2-mc`), so a row is appended only once a verb
-//! finally returns `Ok`, and a verb that errors appends nothing. The journal therefore holds
-//! the actuation that succeeded, never a failed attempt.
+//! backend verbs carry their own retries (`dpaa2-mc`), so a row is appended once a verb
+//! finally returns `Ok`. A verb that errors appends nothing, unless it stopped after its
+//! create landed: then it appends a partial row naming the object it left, so rollback
+//! addresses what the board received (change typed-orchestration).
 //!
 //! The record carries the **observed** result (the MC-assigned id/ref, the home container),
 //! never an intended input, so a later rollback addresses the object that exists. The
@@ -56,6 +57,7 @@ pub type JournalHandle = Rc<RefCell<RunJournal>>;
 pub struct Recording<B> {
     backend: B,
     journal: JournalHandle,
+    root: Option<DprcId>,
 }
 
 impl<B> Recording<B> {
@@ -63,7 +65,22 @@ impl<B> Recording<B> {
     /// journal.
     #[must_use]
     pub fn new(backend: B, journal: JournalHandle) -> Self {
-        Self { backend, journal }
+        Self {
+            backend,
+            journal,
+            root: None,
+        }
+    }
+
+    /// The same layer on the board whose root container is `root`: a carried create in `root`
+    /// journals no container, as its [`McControl`] twin does. Without it, every carried create
+    /// journals its container.
+    #[must_use]
+    pub fn with_root(self, root: DprcId) -> Self {
+        Self {
+            root: Some(root),
+            ..self
+        }
     }
 
     /// Appends one observed actuation. Called only on a verb that returned `Ok`.
@@ -77,6 +94,20 @@ impl<B: CaptureSource> Recording<B> {
     /// backend (ADR-0027). Called only on a verb that returned `Ok`.
     fn record_session(&self, record: ActuationRecord) {
         self.record(record, self.backend.drain_attempts());
+    }
+
+    /// Appends the partial row of a create verb that stopped after its create landed: the
+    /// row `record` names for the object it left. Any other error appends nothing.
+    fn record_stopped(&self, error: &Error, record: impl FnOnce(ObjectRef) -> ActuationRecord) {
+        if let Error::Stopped(failure) = error
+            && let Some(object) = failure.created
+        {
+            self.journal.borrow_mut().append_partial(
+                record(object),
+                self.backend.drain_attempts(),
+                failure.landed.clone(),
+            );
+        }
     }
 }
 
@@ -106,7 +137,12 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
     }
 
     fn create_dpni(&self, label: &ConstructName, cfg: &DpniCfg) -> Result<DpniId, Error> {
-        let dpni = self.backend.create_dpni(label, cfg)?;
+        let dpni = self.backend.create_dpni(label, cfg).inspect_err(|error| {
+            self.record_stopped(error, |object| ActuationRecord::DpniCreated {
+                dpni: DpniId::new(object.ordinal()),
+                container: None,
+            });
+        })?;
         self.record_session(ActuationRecord::DpniCreated {
             dpni,
             container: None,
@@ -120,7 +156,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         cfg: &DpniCfg,
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
-        let dpni = self.backend.create_dpni_in(container, cfg, label)?;
+        let dpni = self
+            .backend
+            .create_dpni_in(container, cfg, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::DpniCreated {
+                    dpni: DpniId::new(object.ordinal()),
+                    container: Some(container),
+                });
+            })?;
         self.record_session(ActuationRecord::DpniCreated {
             dpni,
             container: Some(container),
@@ -227,7 +271,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.dpbp_create(container, label)?;
+        let object = self
+            .backend
+            .dpbp_create(container, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::PoolObjectCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
@@ -237,7 +289,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.dpmcp_create(container, label)?;
+        let object = self
+            .backend
+            .dpmcp_create(container, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::PoolObjectCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
@@ -248,7 +308,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         priorities: Priorities,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.dpcon_create(container, priorities, label)?;
+        let object = self
+            .backend
+            .dpcon_create(container, priorities, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::PoolObjectCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
@@ -259,7 +327,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.dpio_create(container, cfg, label)?;
+        let object = self
+            .backend
+            .dpio_create(container, cfg, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::PoolObjectCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::PoolObjectCreated { object, container });
         Ok(object)
     }
@@ -274,7 +350,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         cfg: &DpseciCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.create_dpseci_in(container, cfg, label)?;
+        let object = self
+            .backend
+            .create_dpseci_in(container, cfg, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::DpseciCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::DpseciCreated { object, container });
         Ok(object)
     }
@@ -293,7 +377,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         cfg: &DpswCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.create_dpsw_in(container, cfg, label)?;
+        let object = self
+            .backend
+            .create_dpsw_in(container, cfg, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::DpswCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::DpswCreated { object, container });
         Ok(object)
     }
@@ -308,7 +400,15 @@ impl<B: McControl + CaptureSource> McControl for Recording<B> {
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.backend.create_dpdmux_in(container, cfg, label)?;
+        let object = self
+            .backend
+            .create_dpdmux_in(container, cfg, label)
+            .inspect_err(|error| {
+                self.record_stopped(error, |object| ActuationRecord::DpdmuxCreated {
+                    object,
+                    container,
+                });
+            })?;
         self.record_session(ActuationRecord::DpdmuxCreated { object, container });
         Ok(object)
     }
@@ -371,7 +471,7 @@ impl<B: WireControl + CaptureSource> WireControl for Recording<B> {
         let actuated = self.backend.actuate(step);
         // A refused or transport-failed primitive appends nothing.
         if let Ok(Ok(applied)) = &actuated.outcome
-            && let Some(record) = wire_record(step, *applied)
+            && let Some(record) = wire_record(step, *applied, self.root)
         {
             self.record_session(record);
         }
@@ -379,15 +479,16 @@ impl<B: WireControl + CaptureSource> WireControl for Recording<B> {
     }
 }
 
-// The root of the board this single-command journal is used on, by tests and the board harness.
-const BOARD_ROOT: DprcId = DprcId::new(1);
-
-/// The row a carried primitive appends: the row its [`McControl`] twin appends, or `None`
-/// where the twin journals nothing (placements, plugs, labels, locks, MAC writes,
-/// disconnects, rescans, destroys, demux edges).
-fn wire_record(step: &Primitive, applied: Applied) -> Option<ActuationRecord> {
+/// The row a carried primitive appends on the board rooted at `root`: the row its
+/// [`McControl`] twin appends, or `None` where the twin journals nothing (placements, plugs,
+/// labels, locks, MAC writes, disconnects, rescans, destroys, demux edges).
+fn wire_record(
+    step: &Primitive,
+    applied: Applied,
+    root: Option<DprcId>,
+) -> Option<ActuationRecord> {
     // The twin's root call names no container; a child placement names its own.
-    let home = |c: DprcId| (c != BOARD_ROOT).then_some(c);
+    let home = |c: DprcId| (Some(c) != root).then_some(c);
     match (step, applied) {
         (Primitive::CreateContainer { .. }, Applied::Created(o)) => {
             Some(ActuationRecord::DprcCreated {
@@ -618,7 +719,8 @@ mod tests {
         );
     }
 
-    // Spec "A failed verb leaves no journal row": a refused create appends nothing.
+    // Spec "A verb whose first act fails leaves no journal row": a refused create appends
+    // nothing.
     #[test]
     fn a_failed_verb_leaves_no_row() {
         let journal = handle();
@@ -751,7 +853,8 @@ mod tests {
         let wire = Recording::new(
             Wire::new(crate::contract::fake::FakeWire::new(4)),
             Rc::clone(&journal),
-        );
+        )
+        .with_root(FakeBackend::DEFAULT_ROOT);
         let child = DprcId::new(2);
         wire.actuate(&Primitive::CreateContainer {
             parent: FakeBackend::DEFAULT_ROOT,
@@ -787,8 +890,8 @@ mod tests {
         assert!(journal.borrow().entries().all(|e| e.attempts.len() == 1));
     }
 
-    // Spec "A failed verb leaves no journal row": a refused and a transport-failed primitive
-    // both append nothing.
+    // Spec "A verb whose first act fails leaves no journal row": a refused and a
+    // transport-failed primitive both append nothing.
     #[test]
     fn a_failed_primitive_leaves_no_row() {
         let create = Primitive::CreateContainer {

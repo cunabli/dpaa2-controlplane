@@ -102,14 +102,21 @@ pub struct VerbFailure {
     pub act: Box<Act>,
     /// The object an earlier create act made, `None` when the create itself failed.
     pub created: Option<ObjectRef>,
+    /// The acts of the verb that landed before the failed one, in order.
+    pub landed: Vec<Act>,
     /// The error as the carrier raised it.
     pub cause: Error,
 }
 
-// The contract returns a bare error, so the failed act and the created object stop here.
+// A verb that stopped after its create landed keeps the failed act and the object it left, so
+// the journal and the error can name them; any other failure is its bare cause.
 impl From<VerbFailure> for Error {
     fn from(failure: VerbFailure) -> Self {
-        failure.cause
+        if failure.created.is_some() {
+            Self::Stopped(Box::new(failure))
+        } else {
+            failure.cause
+        }
     }
 }
 
@@ -190,16 +197,23 @@ impl<S: Stage> Issue for S {
     ) -> Result<Self::Output, VerbFailure> {
         let act = self.act();
         let created = self.created();
-        let outcome = if self.wanted() {
+        let wanted = self.wanted();
+        let outcome = if wanted {
             carry(&act)
         } else {
             Ok(Applied::Done)
         };
         match outcome.and_then(|applied| self.landed(applied)) {
-            Ok(next) => next.issue(carry),
+            Ok(next) => next.issue(carry).map_err(|mut failure| {
+                if wanted {
+                    failure.landed.insert(0, act);
+                }
+                failure
+            }),
             Err(cause) => Err(VerbFailure {
                 act: Box::new(act),
                 created,
+                landed: Vec::new(),
                 cause,
             }),
         }
@@ -521,6 +535,32 @@ mod tests {
         assert_eq!(*failure.act, plug());
         assert_eq!(failure.created, Some(ObjectRef::new(Family::Dpbp, 9)));
         assert!(matches!(failure.cause, Error::McStatus { status: 0x8 }));
+    }
+
+    #[test]
+    fn a_failed_leg_lists_the_acts_that_landed_and_stops_the_error_on_the_object() {
+        let failure = issue(
+            DpbpCreate::new(CHILD, &label(), true),
+            board_refusing(plug()),
+        )
+        .expect_err("the plug is refused");
+        assert_eq!(failure.landed, vec![create(), set_label()]);
+        let Error::Stopped(stopped) = Error::from(failure) else {
+            panic!("a verb that created its object stops on it");
+        };
+        assert_eq!(stopped.created, Some(ObjectRef::new(Family::Dpbp, 9)));
+        assert!(matches!(stopped.cause, Error::McStatus { status: 0x8 }));
+
+        let refused = issue(
+            DpbpCreate::new(CHILD, &label(), true),
+            board_refusing(create()),
+        )
+        .expect_err("the create is refused");
+        assert_eq!(refused.landed, Vec::new());
+        assert!(matches!(
+            Error::from(refused),
+            Error::McStatus { status: 0x8 }
+        ));
     }
 
     #[test]

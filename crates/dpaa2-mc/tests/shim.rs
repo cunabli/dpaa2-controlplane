@@ -10,13 +10,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dpaa2_api::contract::{JournalHandle, McControl, Recording};
+use dpaa2_api::contract::{
+    Act, ActObject, ActVerb, Acting, CreateShape, JournalHandle, McControl, Primitive, Recording,
+};
 use dpaa2_api::core::error::Error;
-use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr};
+use dpaa2_api::core::family::Family;
+use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, LinkType, MacAddr, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpmac::{self, CounterReadout};
 use dpaa2_api::families::dpni::{DpniCfg, NumQueues, Profile};
-use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal};
+use dpaa2_api::plan::rollback::{ActuationRecord, RunJournal, reverse};
 use dpaa2_mc::parse::{
     parse_dpmac_info, parse_dpni_info, parse_dpni_object_id, parse_dprc_show, parse_dpseci_info,
 };
@@ -164,6 +167,98 @@ fn a_restool_journaled_row_carries_no_captures() {
         }
     );
     assert_eq!(rows[0].captures, []);
+}
+
+// Spec "A verb that fails after an act landed leaves a partial row" and "The label fails after
+// the create landed": the dpbp create and its plug landed, then its label was refused.
+#[test]
+fn a_dpbp_create_refused_at_its_label_leaves_a_partial_row_naming_the_dpbp() {
+    let child = DprcId::new(2);
+    let dpbp = ObjectRef::new(Family::Dpbp, 1);
+    let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
+    let mc = Recording::new(
+        RestoolMc::with_runner(FailingRunner::new(("dprc", "set-label")), DprcId::new(1)),
+        Rc::clone(&journal),
+    );
+    let error = Acting::new(&mc)
+        .dpbp_create(Some(child), &ConstructName::from("pool"))
+        .expect_err("the label is refused");
+
+    let act = error.act.expect("the failure names its verb");
+    assert_eq!(act.verb, ActVerb::Create);
+    let ActObject::Created(stopped) = act.object else {
+        panic!("the failure names the created object: {:?}", act.object);
+    };
+    assert_eq!((stopped.label.as_str(), stopped.object), ("pool", dpbp));
+    assert_eq!(
+        stopped.failed,
+        Act::Command(Primitive::SetLabel {
+            container: child,
+            object: dpbp,
+            label: ConstructName::from("pool"),
+        })
+    );
+    assert!(matches!(error.cause, Error::Backend(_)));
+
+    let journal = journal.borrow();
+    let rows: Vec<_> = journal.entries().collect();
+    assert_eq!(rows.len(), 1, "one row for the verb");
+    let completed = ActuationRecord::PoolObjectCreated {
+        object: dpbp,
+        container: Some(child),
+    };
+    assert_eq!(rows[0].record, completed);
+    assert_eq!(reverse(&rows[0].record), reverse(&completed));
+    assert_eq!(
+        rows[0].partial,
+        Some(vec![
+            Act::Command(Primitive::Create {
+                family: Family::Dpbp,
+                container: child,
+                flags: None,
+                shape: Some(CreateShape::Dpbp),
+            }),
+            Act::Command(Primitive::SetPlugged {
+                container: child,
+                object: dpbp,
+                plugged: true,
+            }),
+        ])
+    );
+}
+
+// Spec "A verb whose first act fails leaves no journal row", and a completed verb's row is
+// whole: no partial acts.
+#[test]
+fn a_dpbp_create_refused_at_its_create_leaves_no_row() {
+    let journal: JournalHandle = Rc::new(RefCell::new(RunJournal::new()));
+    let refused = Recording::new(
+        RestoolMc::with_runner(FailingRunner::new(("--script", "dpbp")), DprcId::new(1)),
+        Rc::clone(&journal),
+    );
+    let error = Acting::new(&refused)
+        .dpbp_create(None, &ConstructName::from("pool"))
+        .expect_err("the create is refused");
+    assert!(matches!(
+        error.act.map(|act| act.object),
+        Some(ActObject::New {
+            family: Family::Dpbp,
+            ..
+        })
+    ));
+    assert!(journal.borrow().is_empty());
+
+    let completed = Recording::new(
+        RestoolMc::with_runner(RecordingRunner::new(), DprcId::new(1)),
+        Rc::clone(&journal),
+    );
+    completed
+        .dpbp_create(None, &ConstructName::from("pool"))
+        .expect("scripted create");
+    let journal = journal.borrow();
+    let rows: Vec<_> = journal.entries().collect();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].partial, None);
 }
 
 /// A runner that returns canned output keyed by the first three args, else the first two,
