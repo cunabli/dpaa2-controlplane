@@ -9,8 +9,8 @@ use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::{DpmacId, MacAddr, ObjectRef};
 use dpaa2_api::families::dpmac::{CounterRead, CounterReadout, RootPeer};
-use dpaa2_tools::engine;
 use dpaa2_tools::orchestration::mutation::families::dpmac::MacPorts;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::status::{self, PortMacFace};
 
@@ -201,7 +201,7 @@ impl Port {
             return Err(Failure::refused(ErrorReport::from(reason)));
         };
         let declared = declared_mac(config, dpmac)?;
-        let topology = engine::observe(mc, kernel)?;
+        let topology = passes::observe(mc, kernel)?;
         let uplinks = uplinks(run)?;
         let reading = status::port_reading(mc, kernel, dpmac, declared, &topology, &uplinks)?;
         let peer = reading.peer.map(|peer| match peer {

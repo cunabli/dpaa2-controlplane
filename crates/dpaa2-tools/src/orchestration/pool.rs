@@ -282,16 +282,15 @@ fn reclaim<M: McControl, K>(
     container: Option<DprcId>,
     victim: &ObservedPoolObject,
 ) -> Result<(), ActError> {
-    let mc = &Acting::new(run.mc());
     if victim.plugged {
-        mc.dprc_assign(
+        run.dprc_assign(
             container.unwrap_or(run.root()),
             victim.object,
             None,
             Some(false),
         )?;
     }
-    mc.pool_destroy(&victim.object)
+    Acting::new(run.mc()).pool_destroy(&victim.object)
 }
 
 #[cfg(test)]

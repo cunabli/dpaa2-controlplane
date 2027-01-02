@@ -15,7 +15,7 @@ use dpaa2_api::plan::connect::{LinkDryRunAction, WireHeldRefusal};
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxRefusal, MuxStep};
 use dpaa2_api::plan::pool::PoolDrift;
 use dpaa2_api::plan::populate::ChildPlan;
-use dpaa2_tools::engine::{DemuxVerdict, DemuxWork, LinkDryRun, SwitchVerdict, SwitchWork};
+use dpaa2_tools::orchestration::passes::{DemuxVerdict, DemuxWork, LinkDryRun, SwitchVerdict, SwitchWork};
 
 // The plan's own helper modules, not other commands.
 use super::changes::source_of;

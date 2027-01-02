@@ -8,7 +8,7 @@ use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::families::dprc::{ObservedResident, Options, ResidentKind};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::testkit::ref_inventory;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 
 use super::{
@@ -343,13 +343,13 @@ fn converged_child() -> FakeBackend {
             .replace("[intent]\nschema = 1\n", ""),
     )
     .plan;
-    engine::converge_containers(
+    passes::converge_containers(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),
     )
     .unwrap();
-    engine::converge_population(
+    passes::converge_population(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),

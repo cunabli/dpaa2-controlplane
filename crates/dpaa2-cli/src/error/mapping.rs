@@ -16,7 +16,7 @@ use dpaa2_api::plan::dpdmux::MuxRefusal;
 use dpaa2_api::plan::dprc::Attribution;
 use dpaa2_api::plan::dpsw::PortOverflow;
 use dpaa2_api::plan::rollback_exec::FailureDisposition;
-use dpaa2_tools::engine::{
+use dpaa2_tools::orchestration::passes::{
     ContainerOutcome, DemuxOutcome, DriftCause, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PopulationOutcome, PruneOutcome, ReifyRefusal, RootDpniPruneOutcome,
     SwitchOutcome,
@@ -433,7 +433,7 @@ mod tests {
     use dpaa2_api::plan::admission::AdmissionRefusal;
     use dpaa2_api::plan::dprc::{Attribution, OptionBit};
     use dpaa2_tools::GateRefusal;
-    use dpaa2_tools::engine::{DriftCause, LinkOutcome, Outcome};
+    use dpaa2_tools::orchestration::passes::{DriftCause, LinkOutcome, Outcome};
 
     use super::{Code, Coded, Codes, ERROR_ROWS, RAISED_BY_CONTEXT, REFUSAL_ROWS, ROW_CODES};
     use crate::error::catalogue;

@@ -74,7 +74,8 @@
 # child create meets the refusal.
 #
 # WHY dpbp IS THE RACED FAMILY, AND THE OPERATOR PRECONDITION. Admission reads
-# the ROOT pool's free counts (crates/dpaa2-tools/src/engine.rs plan_admission,
+# the ROOT pool's free counts (plan_admission in
+# crates/dpaa2-tools/src/orchestration/passes/admission.rs,
 # observe_pool(None, ...)). The reference board is pool-tight: V-ADMIT-1 (ledger)
 # recorded dpbp free headroom 1 and the root dpcon pool locally dry (V-DPRC-10:
 # all 16 dpcons plugged/held). dpcon free 0 means admission refuses ANY dpcon

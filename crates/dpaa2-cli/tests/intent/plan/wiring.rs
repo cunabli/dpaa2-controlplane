@@ -15,7 +15,7 @@ use dpaa2_api::families::dpsw::CounterReadout;
 use dpaa2_api::intent::compiled::Attributes;
 use dpaa2_api::plan::dpdmux::{MuxPlan, MuxStep};
 use dpaa2_api::testkit::ref_inventory;
-use dpaa2_tools::engine::{self, DemuxVerdict};
+use dpaa2_tools::orchestration::passes::{self, DemuxVerdict};
 use dpaa2_tools::orchestration::run::Run;
 
 use super::{compiled, disruptive, document, fresh, intent_file, table};
@@ -223,26 +223,26 @@ fn a_fresh_board_creates_the_root_consumer_and_the_demux_waits() {
 fn demux_due() -> FakeBackend {
     let board = one_cpu();
     let plan = compiled(&board, SHARED_UPLINK).plan;
-    engine::converge_containers(
+    passes::converge_containers(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),
     )
     .unwrap();
-    engine::converge_pools(
+    passes::converge_pools(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),
-        engine::PoolPass::Grow,
+        passes::PoolPass::Grow,
     )
     .unwrap();
-    engine::converge_population(
+    passes::converge_population(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),
     )
     .unwrap();
-    engine::converge_links(
+    passes::converge_links(
         &plan,
         &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT),
         disruptive(),
@@ -288,7 +288,7 @@ fn demux_made(read: fn(&DpdmuxCfg, &BTreeMap<u32, ObjectRef>) -> DpdmuxDetail) -
     let plan = compiled(&board, SHARED_UPLINK).plan;
     let mut peers = BTreeMap::new();
     for work in
-        engine::plan_demuxes(&plan, &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT)).unwrap()
+        passes::plan_demuxes(&plan, &Run::new(&board, &board, FakeBackend::DEFAULT_ROOT)).unwrap()
     {
         if let DemuxVerdict::Judged {
             plan: MuxPlan::Steps(steps),

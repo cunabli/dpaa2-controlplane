@@ -69,7 +69,7 @@ fn intent_over_is_refused_naming_the_dpcon_budget() {
 
     // Fresh board: all companions pending, so the dpcon draw exceeds observed free headroom (ADR-0023 design D5/D8).
     let mc = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )

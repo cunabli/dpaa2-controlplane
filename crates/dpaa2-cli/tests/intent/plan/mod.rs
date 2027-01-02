@@ -32,7 +32,7 @@ use dpaa2_api::plan::dprc::{ObservedContainer, options_from_permissions};
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::Gate;
-use dpaa2_tools::engine::ConvergeConfig;
+use dpaa2_tools::orchestration::passes::ConvergeConfig;
 use std::collections::BTreeMap;
 
 use crate::common::{BoardOf, run_on};

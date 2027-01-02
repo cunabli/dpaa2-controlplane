@@ -6,7 +6,6 @@
 //! backend with no hardware (design D10; restool-baseline); the `dpaa2ctl` binary is a thin CLI over
 //! it.
 
-pub mod engine;
 pub mod link;
 pub mod orchestration;
 pub mod status;
@@ -22,7 +21,7 @@ use dpaa2_api::plan::admission::AdmissionRefusal;
 
 use crate::orchestration::run::Run;
 
-pub use engine::{
+pub use orchestration::passes::{
     ContainerOutcome, ConvergeConfig, Outcome, PoolDrift, PoolFamilyDrift, PoolOutcome,
     PopulationOutcome, apply, converge_containers, converge_pools, converge_population, ensure,
     observe, plan_containers, plan_pools, plan_population,
@@ -70,7 +69,7 @@ pub enum GateRefusal {
     /// The intent does not compile against the live inventory.
     Compile(BTreeSet<Refusal>),
     /// A planned construct has no executor (ADR-0023 "no dead family").
-    Incomplete(engine::ReifyRefusal),
+    Incomplete(orchestration::passes::ReifyRefusal),
     /// The pending draw exceeds a budget (ADR-0023 design D5).
     Admission(Vec<AdmissionRefusal>),
 }
@@ -100,10 +99,11 @@ pub fn ensure_gate<M: McControl, K>(run: &Run<M, K>, intent: Intent) -> Result<G
         Gate::Admitted(intent, compiled) => (intent, compiled),
         refused @ Gate::Refused(_) => return Ok(refused),
     };
-    if let Err(refusal) = engine::reify_guard(&compiled.plan) {
+    if let Err(refusal) = orchestration::passes::reify_guard(&compiled.plan) {
         return Ok(Gate::Refused(GateRefusal::Incomplete(refusal)));
     }
-    let (admission, _drift, _switches) = engine::plan_admission(&compiled.plan, run)?;
+    let (admission, _drift, _switches) =
+        orchestration::passes::plan_admission(&compiled.plan, run)?;
     if let Err(refusals) = admission.verdict {
         return Ok(Gate::Refused(GateRefusal::Admission(refusals)));
     }

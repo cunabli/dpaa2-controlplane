@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
@@ -52,7 +52,7 @@ impl BoardVisitor for Wait<'_> {
         self,
         run: Run<M, K>,
     ) -> Result<ExitCode, Error> {
-        let ready = engine::wait_ready(
+        let ready = passes::wait_ready(
             run.mc(),
             Duration::from_secs(self.timeout),
             Duration::from_millis(500),

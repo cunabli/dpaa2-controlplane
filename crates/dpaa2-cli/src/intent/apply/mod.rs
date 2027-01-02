@@ -17,7 +17,7 @@ use dpaa2_api::core::model::{ObjectRef, Presence};
 use dpaa2_api::families::dpio::SeatDisposition;
 use dpaa2_api::families::pool_lifecycle::PoolDisposition;
 use dpaa2_api::plan::rollback_exec::FailureDisposition;
-use dpaa2_tools::engine::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
+use dpaa2_tools::orchestration::passes::{FamilyPruneOutcome, PruneOutcome, RootDpniPruneOutcome};
 use dpaa2_tools::orchestration::pipeline::Stopped;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;

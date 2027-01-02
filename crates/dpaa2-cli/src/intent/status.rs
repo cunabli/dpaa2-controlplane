@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::status::StatusReport;
 use dpaa2_trace::CaptureSource;
@@ -111,9 +111,9 @@ fn judge<M: McControl, K: KernelControl>(
 ) -> Result<IntentStatus, Failure> {
     let (intent, compiled) = load_on_board(judging.file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
-    let observed = engine::observe(mc, kernel)?;
+    let observed = passes::observe(mc, kernel)?;
     let report = StatusReport::compute(&desired, &observed);
-    let obligations = engine::link_obligations(&compiled.plan, mc, kernel)?;
+    let obligations = passes::link_obligations(&compiled.plan, mc, kernel)?;
     let root = ContainerName {
         id: Some(judging.root.to_owned()),
         label: None,

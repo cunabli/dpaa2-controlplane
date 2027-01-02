@@ -354,8 +354,8 @@ run 11 "$DPAA2CTL" --config "$RESULTS/step-10-empty.toml" intent apply --prune -
 expect_zero 11 "empty-intent apply tears both regimes down"
 # Grow-only capacity a teardown cannot return renders as a clean_on_reboot row, observed vs
 # required 0 (ADR-0020 decision 2). A row fires per family that holds labeled + plugged
-# capacity now; the empty-label DPL boot pool stays silent (engine.rs residue() reads
-# labeled_plugged).
+# capacity now; the empty-label DPL boot pool stays silent (the pool census of dpaa2-api
+# pool_lifecycle.rs reads labeled_plugged).
 grep -qE '^  dpcon +[0-9]+ +dprc[.]1$' "$RESULTS/step-11-out.txt"; check 11 $? "dpcon grew to 34 in the step-9 highwater leg, labeled + plugged ⇒ residue"
 grep -qE '^  dpmcp +[0-9]+ +dprc[.]1$' "$RESULTS/step-11-out.txt"; check 11 $? "the 18 managed dpmcp are labeled + plugged ⇒ residue"
 grep -qE '^  dpbp +[0-9]+ +dprc[.]1$' "$RESULTS/step-11-out.txt"; check 11 $? "the 2 managed dpbp are labeled + plugged (the bare survivor is unlabeled ⇒ silent) ⇒ residue"

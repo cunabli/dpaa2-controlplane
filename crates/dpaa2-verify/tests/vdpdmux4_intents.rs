@@ -1,9 +1,9 @@
 //! Pins the board-suite V-DPDMUX-4 operand offline (dpdmux-typestate task 8.3, bead
 //! dpaa2-controlplane-17y.21): the committed `intent-shared-uplink.toml` the witness sitting
 //! runs through `dpaa2ctl` must equal the R1 offline pre-check intent (`r1_intent()` in
-//! crates/dpaa2-tools/src/engine.rs, the dpdmux-typestate design D9 rule R1), so a drift in
-//! the operand fails here instead of on the board mid-sitting. No board is touched — the
-//! operand is parsed by the shipped `dpaa2-config` parser, completed exactly as
+//! crates/dpaa2-tools/src/orchestration/passes/mod.rs, the dpdmux-typestate design D9 rule
+//! R1), so a drift in the operand fails here instead of on the board mid-sitting. No board is
+//! touched — the operand is parsed by the shipped `dpaa2-config` parser, completed exactly as
 //! `compile_intent` completes it (`dpaa2_tools::complete_kernel` injects the reserved
 //! kernel tenant), and compiled against the reference inventory.
 

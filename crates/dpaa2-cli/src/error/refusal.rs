@@ -22,7 +22,7 @@ use dpaa2_api::plan::connect::{ChildDeferredVisibility, WireEnd, WireHeldRefusal
 use dpaa2_api::plan::dpdmux::MuxRefusal;
 use dpaa2_api::plan::dprc::{Attribution, OptionBit};
 use dpaa2_api::plan::dpsw::PortOverflow;
-use dpaa2_tools::engine::{
+use dpaa2_tools::orchestration::passes::{
     ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome, PoolOutcome,
     PopulationOutcome, PruneOutcome, ReifyRefusal, RootDpniPruneOutcome, SwitchOutcome,
 };

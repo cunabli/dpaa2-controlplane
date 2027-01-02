@@ -11,7 +11,7 @@ use dpaa2_api::intent::compiled::dprc_default_options;
 use dpaa2_api::plan::dprc::options_from_permissions;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_cli::error::exit::Exit;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 
 use super::apply::board::Kept;
@@ -152,7 +152,7 @@ fn the_changes_are_the_rows_the_plan_shows_for_the_ports() {
 fn a_pending_rebind_is_a_row_that_leaves_the_answer() {
     let board = Kept::new(fresh().with_bound_dprc(DprcId::new(2), RawDriver::from("vfio-fsl-mc")));
     let plan = compiled(&board.0, ROUTER).plan;
-    engine::converge_containers(
+    passes::converge_containers(
         &plan,
         &Run::new(&*board.0, &*board.0, FakeBackend::DEFAULT_ROOT),
         disruptive(),

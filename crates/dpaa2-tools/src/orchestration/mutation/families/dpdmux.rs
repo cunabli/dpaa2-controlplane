@@ -38,8 +38,8 @@ interfaces! {
             }),
         ),
         admit |index, peer| demux_edge(index, peer).map_err(Error::DemuxIllegalEdge),
-        connect |acting, ancestor, interface, peer|
-            acting.connect_demux_port(ancestor, interface.object(), interface.index, peer);
+        connect |run, interface, peer|
+            run.connect_demux_port(interface.object(), interface.index, peer);
 }
 
 ranged! {

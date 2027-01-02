@@ -163,7 +163,7 @@ flowchart TD
     CLI["dpaa2-cli: object commands"] --> ACT
     INTENT["dpaa2-cli: intent plan / apply / status"] --> PIPE
     ACT["Act: read, verb, check, read, judge<br/>(dpaa2-tools orchestration/mutation)"] --> VERB
-    PIPE["Pipeline of passes: observe, plan, issue, observe<br/>(dpaa2-tools engine.rs today)"] --> VERB
+    PIPE["Pipeline of passes: observe, plan, issue, observe<br/>(dpaa2-tools orchestration/passes)"] --> VERB
     VERB["Verb: one family, one action,<br/>typed order of commands<br/>(the verb table)"] --> CMD
     CMD["Command: one MC command or one kernel write<br/>(the port; restool, portal, fake)"] --> MC["MC and kernel"]
 ```

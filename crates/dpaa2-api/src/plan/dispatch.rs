@@ -14,7 +14,7 @@
 //!
 //! Shape (ADR-0023 design D10 leaves it to this parcel): a plain exhaustive `match`, not a
 //! visitor trait. A visitor with one implementor is an abstraction this seam does
-//! not earn; the `match` is the interim `engine::reify_guard` (dpsw-typestate task
+//! not earn; the `match` is the interim `passes::reify_guard` (dpsw-typestate task
 //! 6.4) upgraded to return the typed row, so the completeness guard and this table
 //! are one place, not two (the guard is absorbed, not duplicated).
 //!

@@ -33,7 +33,7 @@ use dpaa2_api::plan::dprc::{
 use dpaa2_api::plan::rollback::{FailurePolicy, RunJournal};
 use dpaa2_api::plan::rollback_exec::{FailureDisposition, apply_failure_policy};
 use dpaa2_api::testkit::ref_inventory;
-use dpaa2_tools::engine::{
+use dpaa2_tools::orchestration::passes::{
     self, ContainerOutcome, ConvergeConfig, PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome,
     RootDpniPruneOutcome,
 };
@@ -110,7 +110,7 @@ fn consumer_on_empty_board_converges_to_only_the_container_and_reruns_clean() {
 
     // Empty board: exactly one consumer, planned to create only its child DPRC — no
     // companion/dpni steps — with the derived mask/label/placement (reconciler delta).
-    let planned = engine::plan_containers(&compiled.plan, &backend).unwrap();
+    let planned = passes::plan_containers(&compiled.plan, &backend).unwrap();
     assert_eq!(planned.len(), 1);
     let router = &planned[0];
     assert_eq!(router.container.label.as_str(), "router");
@@ -124,7 +124,7 @@ fn consumer_on_empty_board_converges_to_only_the_container_and_reruns_clean() {
 
     // First run: converges the container.
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -140,14 +140,14 @@ fn consumer_on_empty_board_converges_to_only_the_container_and_reruns_clean() {
     assert_eq!(seen.placement, Container::Root);
 
     // Second run: zero planned actions, converged verdict, no new container.
-    let replan = engine::plan_containers(&compiled.plan, &backend).unwrap();
+    let replan = passes::plan_containers(&compiled.plan, &backend).unwrap();
     assert!(
         replan.iter().all(|c| c.plan.is_converged()),
         "the second run plans zero actions"
     );
     assert_eq!(replan[0].verdict, ContainerVerdict::Converged);
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -169,7 +169,7 @@ fn a_refused_create_is_attributed_and_does_not_converge() {
     // convergence (design D4; ADR-0003; plan-rollback review M1; bead dpaa2-controlplane-985).
     let compiled = compiled_router();
     let backend = FakeBackend::new().with_dprc_create_refusal(Error::McStatus { status: 0x6 });
-    let err = engine::converge_containers(
+    let err = passes::converge_containers(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         disruptive_cfg(),
@@ -206,7 +206,7 @@ fn a_mid_run_container_overcommit_reaches_the_failure_seam_and_rolls_back() {
         Rc::clone(&journal),
     );
 
-    engine::converge_pools(
+    passes::converge_pools(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
         disruptive_cfg(),
@@ -216,7 +216,7 @@ fn a_mid_run_container_overcommit_reaches_the_failure_seam_and_rolls_back() {
     let grown = journal.borrow().len();
     assert!(grown > 0, "the grow phase journals an executed prefix");
 
-    let text = engine::converge_containers(
+    let text = passes::converge_containers(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
         disruptive_cfg(),
@@ -266,7 +266,7 @@ fn converge_reobserves_the_created_candidate_per_id() {
     let compiled = compiled_router();
     let backend = FakeBackend::new();
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -338,7 +338,7 @@ fn full_fingerprint_orphan_is_pruned_and_reruns_clean() {
         orphan_container("foreign", Options::DEFAULT, Container::Root),
     );
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -351,7 +351,7 @@ fn full_fingerprint_orphan_is_pruned_and_reruns_clean() {
         "the orphan was torn down"
     );
     assert_eq!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -370,7 +370,7 @@ fn prune_verdict_reobserves_destroyed_id_as_absent() {
         orphan_container("foreign", Options::DEFAULT, Container::Root),
     );
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -395,7 +395,7 @@ fn partial_fingerprint_orphan_is_pruned_under_the_double_gate() {
         orphan_container("foreign", partial, Container::Root),
     );
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -415,7 +415,7 @@ fn empty_label_container_is_report_only_and_untouched() {
         DprcId::new(5),
         orphan_container("", Options::DEFAULT, Container::Root),
     );
-    match engine::prune_containers(
+    match passes::prune_containers(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         prune_disruptive_cfg(),
@@ -451,7 +451,7 @@ fn candidate_without_prune_is_reported_not_dispatched() {
         ..ConvergeConfig::default()
     };
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             cfg
@@ -475,7 +475,7 @@ fn candidate_below_disruptive_is_refused_not_dispatched() {
         allow: Class::Hitless,
         ..ConvergeConfig::default()
     };
-    match engine::prune_containers(
+    match passes::prune_containers(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         cfg,
@@ -501,7 +501,7 @@ fn declared_consumer_is_torn_down_once_intent_empties() {
     let compiled = compiled_router();
     let backend = FakeBackend::new();
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -513,7 +513,7 @@ fn declared_consumer_is_torn_down_once_intent_empties() {
 
     let empty = compiled_empty();
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &empty.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -523,7 +523,7 @@ fn declared_consumer_is_torn_down_once_intent_empties() {
     ));
     assert!(backend.observe_containers().unwrap().is_empty());
     assert_eq!(
-        engine::prune_containers(
+        passes::prune_containers(
             &empty.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -545,7 +545,7 @@ fn plugged_resident_orphan_prune_is_refused_not_aborted() {
         .plugged = true;
     let backend = FakeBackend::new().with_container(DprcId::new(5), orphan);
 
-    let outcome = engine::prune_containers(
+    let outcome = passes::prune_containers(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         prune_disruptive_cfg(),
@@ -570,7 +570,7 @@ fn locked_orphan_prune_is_lock_gated_and_survives() {
     orphan.state = ContainerState::Locked;
     let backend = FakeBackend::new().with_container(DprcId::new(5), orphan);
 
-    let outcome = engine::prune_containers(
+    let outcome = passes::prune_containers(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         prune_disruptive_cfg(),
@@ -651,7 +651,7 @@ fn population_kernel_child_is_not_vfio_handed_and_judges_by_readback() {
     let backend =
         FakeBackend::new().with_bound_dprc(DprcId::new(2), RawDriver::from("fsl_mc_dprc"));
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -660,7 +660,7 @@ fn population_kernel_child_is_not_vfio_handed_and_judges_by_readback() {
         ContainerOutcome::Converged
     );
     assert_eq!(
-        engine::converge_population(
+        passes::converge_population(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -679,7 +679,7 @@ fn population_kernel_child_is_not_vfio_handed_and_judges_by_readback() {
         !audit.iter().any(|a| a == "dprc_kernel_bind:dprc.2"),
         "an already kernel-bound child gets no bind kick (bead dpaa2-controlplane-dbf.19): {audit:?}"
     );
-    let plans = engine::plan_population(&compiled.plan, &backend, &backend).unwrap();
+    let plans = passes::plan_population(&compiled.plan, &backend, &backend).unwrap();
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].regime, BindingRegime::KernelDriven);
     assert!(plans[0].kernel_bound(), "reads back bound to fsl_mc_dprc");
@@ -693,7 +693,7 @@ fn population_unbound_kernel_child_is_converging_not_an_error() {
     let compiled = compiled_kernel_edge();
     let backend = FakeBackend::new();
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -702,7 +702,7 @@ fn population_unbound_kernel_child_is_converging_not_an_error() {
         ContainerOutcome::Converged
     );
     assert_eq!(
-        engine::converge_population(
+        passes::converge_population(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -742,7 +742,7 @@ fn population_converges_the_child_then_reruns_clean() {
     let backend = FakeBackend::new();
 
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -751,7 +751,7 @@ fn population_converges_the_child_then_reruns_clean() {
         ContainerOutcome::Converged
     );
     assert_eq!(
-        engine::converge_population(
+        passes::converge_population(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -773,11 +773,11 @@ fn population_converges_the_child_then_reruns_clean() {
     assert_eq!(count(Family::Dpio), 10);
 
     // The plan re-reads converged and a second pass leaves the census untouched.
-    let plans = engine::plan_population(&compiled.plan, &backend, &backend).unwrap();
+    let plans = passes::plan_population(&compiled.plan, &backend, &backend).unwrap();
     assert_eq!(plans.len(), 1);
     assert!(plans[0].is_converged(), "the re-plan is converged");
     assert_eq!(
-        engine::converge_population(
+        passes::converge_population(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -799,7 +799,7 @@ fn population_refuses_bound_child_drift_without_consent() {
     let backend =
         FakeBackend::new().with_bound_dprc(DprcId::new(2), RawDriver::from("vfio-fsl-mc"));
     assert_eq!(
-        engine::converge_containers(
+        passes::converge_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -809,7 +809,7 @@ fn population_refuses_bound_child_drift_without_consent() {
     );
 
     // The default allow is Hitless — below the Disruptive rebind consent.
-    match engine::converge_population(
+    match passes::converge_population(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         ConvergeConfig::default(),
@@ -822,7 +822,7 @@ fn population_refuses_bound_child_drift_without_consent() {
             residue,
         } => {
             assert_eq!(label.as_str(), "router");
-            assert_eq!(cause, engine::DriftCause::RebindDeclined);
+            assert_eq!(cause, passes::DriftCause::RebindDeclined);
             assert!(residue.to_string().contains("router"));
         }
         other => panic!("expected a declined-consent drift refusal, got {other:?}"),
@@ -874,7 +874,7 @@ fn undeclared_managed_labelled_root_dpni_prunes_under_the_double_gate() {
         .with_dpni(root_dpni(3, None, Some(17)));
 
     // First gate: `--prune` withheld ⇒ report-only, nothing torn down.
-    match engine::prune_root_dpnis(
+    match passes::prune_root_dpnis(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         disruptive_cfg(),
@@ -902,7 +902,7 @@ fn undeclared_managed_labelled_root_dpni_prunes_under_the_double_gate() {
     );
 
     // Both gates held ⇒ kern0 is torn down in ADR-0008 §8 order (disconnect, unbind, destroy); the declared "wan0" and the empty-label DPL dpni survive.
-    match engine::prune_root_dpnis(
+    match passes::prune_root_dpnis(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         prune_disruptive_cfg(),
@@ -946,7 +946,7 @@ fn unconnected_candidate_still_unbinds_and_destroys() {
     let backend =
         FakeBackend::new().with_dpni(root_dpni(2, Some(ConstructName::from("kern0")), None));
 
-    match engine::prune_root_dpnis(
+    match passes::prune_root_dpnis(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         prune_disruptive_cfg(),
@@ -977,7 +977,7 @@ fn root_dpni_prune_gates_never_touch_the_kernel_seam() {
         FakeBackend::new().with_dpni(root_dpni(2, Some(ConstructName::from("kern0")), Some(4)));
 
     assert!(matches!(
-        engine::prune_root_dpnis(
+        passes::prune_root_dpnis(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             disruptive_cfg()
@@ -990,7 +990,7 @@ fn root_dpni_prune_gates_never_touch_the_kernel_seam() {
         allow: Class::Hitless,
         ..ConvergeConfig::default()
     };
-    match engine::prune_root_dpnis(
+    match passes::prune_root_dpnis(
         &compiled.plan,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         refuse_cfg,
@@ -1022,7 +1022,7 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
         .with_in_use_pool_object(FakeBackend::DEFAULT_ROOT, kern_row(Family::Dpmcp, 2));
 
     assert_eq!(
-        engine::converge_pools(
+        passes::converge_pools(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg(),
@@ -1034,7 +1034,7 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
     );
 
     assert_eq!(
-        engine::converge_pools(
+        passes::converge_pools(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg(),
@@ -1044,7 +1044,7 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
         PoolOutcome::Converged
     );
     assert!(matches!(
-        engine::prune_root_dpnis(
+        passes::prune_root_dpnis(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -1053,7 +1053,7 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
         RootDpniPruneOutcome::Pruned { .. }
     ));
     assert_eq!(
-        engine::converge_pools(
+        passes::converge_pools(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg(),
@@ -1075,7 +1075,7 @@ fn root_pool_plugged_capacity_is_grow_only_residue_after_teardown() {
 
     // The residue is reported, never silent: the grown, still-labelled root capacity renders on
     // the dry-run surface even at the empty intent, where `managed` reads zero (ADR-0020 decision 2).
-    let drift = engine::plan_pools(&compiled.plan, &backend).unwrap();
+    let drift = passes::plan_pools(&compiled.plan, &backend).unwrap();
     let residue_families: Vec<Family> = drift
         .families
         .iter()
@@ -1119,7 +1119,7 @@ fn container_prune_unbinds_and_disconnects_before_destroy() {
         .unwrap();
 
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -1158,7 +1158,7 @@ fn container_prune_unbind_is_driver_agnostic_and_level_triggered() {
         )
         .with_bound_dprc(DprcId::new(5), RawDriver::from("fsl_mc_dprc"));
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&kernel_bound, &kernel_bound, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -1178,7 +1178,7 @@ fn container_prune_unbind_is_driver_agnostic_and_level_triggered() {
         orphan_container("foreign", Options::DEFAULT, Container::Root),
     );
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&unbound, &unbound, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -1238,7 +1238,7 @@ fn container_prune_skips_disconnect_for_an_unconnected_child_dpni() {
         .unwrap();
 
     assert!(matches!(
-        engine::prune_containers(
+        passes::prune_containers(
             &compiled.plan,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             prune_disruptive_cfg()
@@ -1283,7 +1283,7 @@ fn dpio_seat_residue_reads_observed_above_required() {
                 drawn: false,
             },
         );
-    let drift = engine::plan_pools(&compiled.plan, &backend).unwrap();
+    let drift = passes::plan_pools(&compiled.plan, &backend).unwrap();
     assert_eq!(drift.dpio_observed, 2);
     assert_eq!(drift.dpio_required, 0);
 }

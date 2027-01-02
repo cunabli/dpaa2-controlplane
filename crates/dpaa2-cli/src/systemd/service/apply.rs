@@ -9,7 +9,7 @@ use std::path::Path;
 
 use dpaa2_api::contract::{KernelControl, McControl};
 use dpaa2_api::core::error::Error;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::link::{self, Udev};
 
 use super::LinkDirectory;
@@ -102,7 +102,7 @@ impl<U: Udev> HostStep<'_, U> {
             self.directory,
         )
         .map_err(|error| failed(&error))?;
-        converged.observed = engine::observe(mc, kernel).map_err(|error| failed(&error))?;
+        converged.observed = passes::observe(mc, kernel).map_err(|error| failed(&error))?;
         // The step reloads and triggers only when it wrote a file.
         let triggered = !written.is_empty();
         let rows: Vec<AppliedName> = considered

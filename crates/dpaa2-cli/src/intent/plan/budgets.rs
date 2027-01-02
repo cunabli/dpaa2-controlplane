@@ -18,7 +18,7 @@ use dpaa2_api::plan::dprc::{
 };
 use dpaa2_api::plan::pool::PoolDrift;
 use dpaa2_api::plan::populate::ChildPlan;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 
 use crate::report::cell::{
     Action, Admission, Amount, ContainerName, Disposition, Disruption, Maybe, PruneKind, Scope,
@@ -87,7 +87,7 @@ impl Value for Budgets {
 /// The admission judgment as rows: each pool the run draws on in the root container, each
 /// board-wide pool and the switch address budget. A refusal stays a row; the plan is still the
 /// report.
-pub(super) fn budgets(admission: &engine::Admission, root: &ContainerName) -> Budgets {
+pub(super) fn budgets(admission: &passes::Admission, root: &ContainerName) -> Budgets {
     let refusals: &[AdmissionRefusal] = admission.verdict.as_ref().err().map_or(&[], Vec::as_slice);
     let judged = |refused: bool, free: Option<i64>| match (refused, free) {
         (true, _) => Verdict::Refused,

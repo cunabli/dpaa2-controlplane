@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use dpaa2_api::contract::{KernelControl, McControl};
-use dpaa2_tools::engine::ConvergeConfig;
+use dpaa2_tools::orchestration::passes::ConvergeConfig;
 pub(crate) use dpaa2_tools::orchestration::pipeline::{Converged, Pass, RunOutcome};
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;

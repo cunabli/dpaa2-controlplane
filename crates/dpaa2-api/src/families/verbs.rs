@@ -40,6 +40,8 @@ use crate::contract::{Act, Applied, CreateShape, Primitive};
 use crate::core::error::Error;
 use crate::core::model::{DprcId, Endpoint, ObjectRef};
 use crate::core::types::ConstructName;
+use crate::families::dpdcei::DpdceiCfg;
+use crate::families::dpdmai::DpdmaiCfg;
 use crate::families::dpdmux::DpdmuxCfg;
 use crate::families::dpio::{DpioCfg, Priorities};
 use crate::families::dpni::DpniCfg;
@@ -379,6 +381,27 @@ create_verbs! {
     /// dpdmux create: create, then label; a demux is never plugged.
     DpdmuxCreate { cfg: DpdmuxCfg } shape CreateShape::Dpdmux(cfg), plugged false;
     then DpdmuxLabel: Label;
+
+    /// dpci create: create, then label; a dpci is plugged by its connect, never by its create.
+    DpciCreate { priorities: crate::families::dpci::Priorities }
+        shape CreateShape::Dpci(priorities), plugged false;
+    then DpciLabel: Label;
+
+    /// dpdcei create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpdceiCreate { cfg: DpdceiCfg, plug: bool } shape CreateShape::Dpdcei(cfg), plugged plug;
+    then DpdceiLabel: Label, DpdceiPlug: Plug;
+
+    /// dpdmai create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpdmaiCreate { cfg: DpdmaiCfg, plug: bool } shape CreateShape::Dpdmai(cfg), plugged plug;
+    then DpdmaiLabel: Label, DpdmaiPlug: Plug;
+
+    /// dprtc create: create, label, then plug when asked (label before plug, ADR-0010).
+    DprtcCreate { plug: bool } shape CreateShape::Dprtc, plugged plug;
+    then DprtcLabel: Label, DprtcPlug: Plug;
+
+    /// dpdbg create: create, label, then plug when asked (label before plug, ADR-0010).
+    DpdbgCreate { plug: bool } shape CreateShape::Dpdbg, plugged plug;
+    then DpdbgLabel: Label, DpdbgPlug: Plug;
 }
 
 /// The operands of a dpni connect: the container that plugs the dpni and connects it.

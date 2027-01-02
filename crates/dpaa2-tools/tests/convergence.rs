@@ -13,7 +13,7 @@ use dpaa2_api::intent::compiled::CompiledPlan;
 use dpaa2_api::intent::kernel_tenant;
 use dpaa2_api::plan::Class;
 use dpaa2_tools::StatusReport;
-use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::passes::{self, ConvergeConfig, Outcome};
 use dpaa2_tools::orchestration::run::Run;
 
 const MAC_7: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x07]);
@@ -64,7 +64,7 @@ fn fast_cfg() -> ConvergeConfig {
 fn converges_waiting_for_async_netdev() {
     // netdev appears two observe ticks after connect.
     let (backend, desired) = one_port_backend(2);
-    let outcome = engine::ensure(
+    let outcome = passes::ensure(
         &desired,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         fast_cfg(),
@@ -81,7 +81,7 @@ fn converges_waiting_for_async_netdev() {
 fn second_run_is_a_noop() {
     let (backend, desired) = one_port_backend(0);
     assert_eq!(
-        engine::ensure(
+        passes::ensure(
             &desired,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             fast_cfg()
@@ -90,7 +90,7 @@ fn second_run_is_a_noop() {
         Outcome::Converged
     );
     // Re-run against the now-converged system: no transitions, still converged.
-    let observed = engine::observe(&backend, &backend).unwrap();
+    let observed = passes::observe(&backend, &backend).unwrap();
     let report = StatusReport::compute(&desired, &observed);
     assert!(!report.has_diverged(), "second run must be a no-op");
     assert_eq!(
@@ -111,7 +111,7 @@ fn deadline_exceeded_reports_unconverged_ports() {
     };
     // First pass creates+connects; because deadline is zero it reports on the next
     // evaluation that it did not converge.
-    let outcome = engine::ensure(
+    let outcome = passes::ensure(
         &desired,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         cfg,
@@ -131,12 +131,12 @@ fn deadline_exceeded_reports_unconverged_ports() {
 fn interrupted_run_completes_on_rerun() {
     // Simulate a partial prior run: DPNI created + connected but netdev not yet up.
     let (backend, desired) = one_port_backend(0);
-    let observed = engine::observe(&backend, &backend).unwrap();
+    let observed = passes::observe(&backend, &backend).unwrap();
     // Apply only the create+connect part of the plan by converging once; then a
     // fresh converge must still succeed (idempotent, re-observes actual state).
     let _ = observed;
     assert_eq!(
-        engine::ensure(
+        passes::ensure(
             &desired,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             fast_cfg()
@@ -145,7 +145,7 @@ fn interrupted_run_completes_on_rerun() {
         Outcome::Converged
     );
     assert_eq!(
-        engine::ensure(
+        passes::ensure(
             &desired,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             fast_cfg()
@@ -166,7 +166,7 @@ fn allow_gate_refuses_a_disruptive_plan_and_changes_nothing() {
         prune: false,
         allow: Class::Hitless,
     };
-    let outcome = engine::ensure(
+    let outcome = passes::ensure(
         &desired,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         cfg,
@@ -187,7 +187,7 @@ fn allow_gate_refuses_a_disruptive_plan_and_changes_nothing() {
 fn status_exits_diverged_before_provisioning() {
     let (backend, desired) = one_port_backend(0);
     // Before any convergence, the port is absent -> diverged.
-    let observed = engine::observe(&backend, &backend).unwrap();
+    let observed = passes::observe(&backend, &backend).unwrap();
     let report = StatusReport::compute(&desired, &observed);
     assert!(report.has_diverged());
 }
@@ -200,7 +200,7 @@ fn same_run_rebuild_is_refused_after_one_create_and_no_destroy() {
         .with_readback_drift();
     let desired = sized_desired(8);
 
-    let outcome = engine::ensure(
+    let outcome = passes::ensure(
         &desired,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         fast_cfg(),
@@ -245,7 +245,7 @@ fn standing_divergent_dpni_still_converges_via_the_ordered_rebuild() {
         });
     let desired = sized_desired(8);
 
-    let outcome = engine::ensure(
+    let outcome = passes::ensure(
         &desired,
         &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
         fast_cfg(),

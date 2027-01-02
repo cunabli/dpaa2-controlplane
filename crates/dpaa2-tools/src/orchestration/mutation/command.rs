@@ -5,8 +5,10 @@
 //! The acts stop at the first failure and nothing is undone; the read after says what stands.
 //! The reads, checks and label set that more than one family's verbs share live here too.
 
+use std::cell::RefCell;
+
 use dpaa2_api::contract::{
-    ActError, ActVerb, Acting, Applied, CreateShape, KernelControl, McControl, Primitive,
+    Act, ActError, ActVerb, Acting, Applied, CreateShape, KernelControl, McControl, Primitive,
     WireControl,
 };
 use dpaa2_api::core::error::Error;
@@ -15,6 +17,11 @@ use dpaa2_api::core::model::{DpmacId, DpniId, DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dprc::{FSL_MC_DPRC_DRIVER, VFIO_FSL_MC_DRIVER};
 use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawDriver};
+use dpaa2_api::families::verbs::{
+    self, DpbpCreate, DpciCreate, DpconCreate, DpdbgCreate, DpdceiCreate, DpdmaiCreate,
+    DpdmuxCreate, DpioCreate, DpmcpCreate, DpniCreate, DprtcCreate, DpseciCreate, DpswCreate,
+    Issue,
+};
 
 use super::check::{Accepted, Finding, Settled, Shown};
 use super::verdict::{Expectation, Reading, Verdict, judge};
@@ -252,12 +259,7 @@ pub(super) fn label_on_the_wire<M: McControl + WireControl, K>(
     label: &ConstructName,
 ) -> Result<Settled, ActError> {
     let (holder, _) = held_for(ActVerb::Config, run, object)?;
-    let step = Primitive::SetLabel {
-        container: holder,
-        object,
-        label: label.clone(),
-    };
-    act_on_the_wire(run.mc(), ActVerb::Config, object, None, &step)?;
+    run.label_object(holder, object, label)?;
     Accepted::<Labelled>::new(ActVerb::Config, object)
         .check(listed_label(run, object, label))
         .map(Shown::settled)
@@ -339,7 +341,7 @@ pub(super) fn plug<M: McControl, K>(
     if row.plugged {
         return Ok(Plug::AlreadyPlugged);
     }
-    Acting::new(run.mc()).dprc_assign(holder, object, None, Some(true))?;
+    run.dprc_assign(holder, object, None, Some(true))?;
     Accepted::<Plugged>::new(ActVerb::Assign, object)
         .check(placement(run, object, None, Some(true)))
         .map(Plug::Shown)
@@ -347,7 +349,8 @@ pub(super) fn plug<M: McControl, K>(
 
 /// Creates an object of `shape`'s family on the wire in `container`, the root when `None`,
 /// which leaves it unlabelled and unplugged; then labels it, and plugs it when `asked`
-/// (ADR-0030). The create is left to the verdict; the label and the plug are checked.
+/// (ADR-0030), in the order of the family's create row. The create is left to the verdict; the
+/// label and the plug are checked.
 ///
 /// # Errors
 /// The act that failed, beside its cause: the create of the new object, the config of its label
@@ -382,27 +385,89 @@ pub(super) fn create_on_the_wire<M: McControl + WireControl, K: KernelControl>(
         plug_admitted(run, family, container, None)
             .map_err(|cause| ActError::creating(family, label, placement, cause))?;
     }
-    let step = Primitive::Create {
-        family,
-        container: container.unwrap_or(run.root()),
-        flags: None,
-        shape: Some(shape),
-    };
     let refused = |cause| ActError::creating(family, label, placement, cause);
-    let object = match mc.actuate(&step).outcome.and_then(|refused| refused) {
-        Ok(Applied::Created(object)) => object,
-        Ok(Applied::Done) => {
-            let cause = Error::Backend(format!("the {family} create named no object"));
-            return Err(refused(cause));
+    let container = container.unwrap_or(run.root());
+    macro_rules! by_row {
+        ($verb:expr) => {
+            create_by_row(run, $verb, label, refused)
+        };
+    }
+    match shape {
+        CreateShape::Dpni(cfg) => by_row!(DpniCreate::new(container, label, cfg, asked)),
+        CreateShape::Dpsw(cfg) => by_row!(DpswCreate::new(container, label, cfg)),
+        CreateShape::Dpdmux(cfg) => by_row!(DpdmuxCreate::new(container, label, cfg)),
+        CreateShape::Dpseci(cfg) => by_row!(DpseciCreate::new(container, label, cfg, asked)),
+        CreateShape::Dpbp => by_row!(DpbpCreate::new(container, label, asked)),
+        CreateShape::Dpmcp => by_row!(DpmcpCreate::new(container, label, asked)),
+        CreateShape::Dpcon(priorities) => {
+            by_row!(DpconCreate::new(container, label, priorities, asked))
         }
-        Err(cause) => return Err(refused(cause)),
+        CreateShape::Dpio(cfg) => by_row!(DpioCreate::new(container, label, cfg, asked)),
+        CreateShape::Dpci(priorities) => by_row!(DpciCreate::new(container, label, priorities)),
+        CreateShape::Dpdcei(cfg) => by_row!(DpdceiCreate::new(container, label, cfg, asked)),
+        CreateShape::Dpdmai(cfg) => by_row!(DpdmaiCreate::new(container, label, cfg, asked)),
+        CreateShape::Dprtc => by_row!(DprtcCreate::new(container, label, asked)),
+        CreateShape::Dpdbg => by_row!(DpdbgCreate::new(container, label, asked)),
+    }
+}
+
+/// Issues the create row `verb` through the run, one act at a time: its label and its plug are
+/// each read for, carried and checked as [`label_on_the_wire`] and [`plug`] do (the mutation
+/// drives the row its own way, typed-orchestration design D5). A failed create act, or one that
+/// names no object, is the `refused` create.
+///
+/// # Errors
+/// The act that failed, beside its cause; the acts before it are not undone.
+fn create_by_row<M: McControl + WireControl, K, V: Issue<Output = ObjectRef>>(
+    run: &Run<M, K>,
+    verb: V,
+    label: &ConstructName,
+    refused: impl Fn(Error) -> ActError,
+) -> Result<(ObjectRef, Settled), ActError> {
+    // The act a failed carry names, kept beside the cause the row hands back.
+    let named = RefCell::new(None);
+    let settled = RefCell::new(None);
+    let carried = |act: &Act| -> Result<Applied, ActError> {
+        match act {
+            Act::Command(Primitive::SetLabel { object, .. }) => {
+                held_for(ActVerb::Config, run, *object)?;
+                run.carry(act).map_err(|cause| {
+                    ActError::refused(ActVerb::Config, *object, None, None, cause)
+                })?;
+                let shown = Accepted::<Labelled>::new(ActVerb::Config, *object)
+                    .check(listed_label(run, *object, label))?;
+                settled.replace(Some(shown.settled()));
+            }
+            Act::Command(Primitive::SetPlugged { object, .. }) => {
+                if let Plug::Shown(shown) = plug(run, *object, true)? {
+                    settled.replace(Some(shown.settled()));
+                }
+            }
+            _ => return run.carry(act).map_err(&refused),
+        }
+        Ok(Applied::Done)
     };
-    let labelled = label_on_the_wire(run, object, label)?;
-    let settled = match plug(run, object, asked)? {
-        Plug::Shown(shown) => shown.settled(),
-        Plug::AlreadyPlugged | Plug::NotAsked => labelled,
-    };
-    Ok((object, settled))
+    let created = verbs::issue(verb, |act| {
+        carried(act).map_err(|error| {
+            named.replace(Some(error.act));
+            error.cause
+        })
+    });
+    match created {
+        Ok(object) => {
+            let settled = settled
+                .into_inner()
+                .expect("every create row labels its object");
+            Ok((object, settled))
+        }
+        Err(failure) => Err(match named.into_inner() {
+            Some(act) => ActError {
+                act,
+                cause: failure.cause,
+            },
+            None => refused(failure.cause),
+        }),
+    }
 }
 
 /// Sends `step` on the wire as the `verb` on `object`, which a connect wires to `peer`.

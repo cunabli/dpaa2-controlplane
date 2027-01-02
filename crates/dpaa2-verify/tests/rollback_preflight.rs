@@ -33,7 +33,7 @@ use dpaa2_api::plan::admission::{AdmissionRefusal, GrossDraw};
 use dpaa2_api::plan::capacity::{GlobalBudget, PoolHeadroom};
 use dpaa2_api::plan::dprc::ObservedContainer;
 use dpaa2_api::testkit::ref_inventory;
-use dpaa2_tools::engine::Admission;
+use dpaa2_tools::orchestration::passes::Admission;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::{Gate, GateRefusal};
 use dpaa2_verify::board::adapter::ROOT_CONTAINER;
@@ -107,7 +107,7 @@ fn dpbp_draw(admission: &Admission) -> i64 {
 fn the_recorded_snapshot_refuses_the_pool_tight_intent_naming_dpbp() {
     let compiled = compile_operand("intent-overcommit.toml");
     let snapshot = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&snapshot, &snapshot, FakeBackend::DEFAULT_ROOT),
     )
@@ -143,7 +143,7 @@ fn the_operator_staged_board_admits_the_intent() {
     let compiled = compile_operand("intent-overcommit.toml");
 
     let snapshot = FakeBackend::new().with_inventory(ref_inventory(CPUS));
-    let (snap_admission, _d, _s) = dpaa2_tools::engine::plan_admission(
+    let (snap_admission, _d, _s) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&snapshot, &snapshot, FakeBackend::DEFAULT_ROOT),
     )
@@ -171,7 +171,7 @@ fn the_operator_staged_board_admits_the_intent() {
         }
     }
 
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&staged, &staged, FakeBackend::DEFAULT_ROOT),
     )
@@ -200,7 +200,7 @@ fn a_counted_dpcon_ceiling_joins_the_global_row_in_the_face() {
         .ceilings
         .insert(Family::Dpcon, Ceiling::Counted(1));
     let mc = FakeBackend::new().with_inventory(inventory);
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -239,7 +239,7 @@ fn the_global_bp_draw_sums_the_root_grow_and_the_child_population() {
     let mut inventory = ref_inventory(CPUS);
     inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(4));
     let mc = FakeBackend::new().with_inventory(inventory.clone());
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -258,7 +258,7 @@ fn the_global_bp_draw_sums_the_root_grow_and_the_child_population() {
     // One unit short of the summed draw refuses on the global row (it admitted at draw 2 before).
     inventory.ceilings.insert(Family::Dpbp, Ceiling::Counted(3));
     let mc = FakeBackend::new().with_inventory(inventory);
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -318,7 +318,7 @@ fn an_aged_board_sums_the_child_remainder_against_the_live_global_free() {
             drawn: false,
         },
     );
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -376,7 +376,7 @@ fn the_compiled_plan_stages_the_kernel_companions_in_root_and_the_tenant_in_a_ch
 /// decision 1), so the re-run refuses at admission on the bp row instead of dispatching.
 fn rev9_drained(mc: &FakeBackend) -> Vec<AdmissionRefusal> {
     let compiled = compile_operand("intent-overcommit.toml");
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(mc, mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -494,7 +494,7 @@ fn the_rev10_step1_board_admits_with_drain_room_on_both_ledgers() {
         dpaa2_tools::compile_on_board(&mc, operand()),
         "step 1 compiles on the staged board",
     );
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &compiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )
@@ -601,7 +601,7 @@ fn a_converged_operand_re_admits_though_live_bp_free_is_below_its_total() {
         dpaa2_tools::compile_on_board(&mc, operand()),
         "the converged intent compiles",
     );
-    let (admission, _drift, _switches) = dpaa2_tools::engine::plan_admission(
+    let (admission, _drift, _switches) = dpaa2_tools::orchestration::passes::plan_admission(
         &recompiled.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
     )

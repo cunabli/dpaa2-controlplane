@@ -18,7 +18,7 @@ use dpaa2_api::plan::rollback::{ActuationRecord, FailurePolicy};
 use dpaa2_api::plan::rollback_exec::{FailureDisposition, apply_failure_policy};
 use dpaa2_trace::CaptureSource;
 
-use crate::engine::{
+use crate::orchestration::passes::{
     self, ContainerOutcome, ConvergeConfig, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PoolPass, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };
@@ -237,52 +237,52 @@ fn passes<M: McControl, K: KernelControl>(
     // Grow first: the kernel interface's bind draws its companions from the root pool.
     before(Pass::PoolGrow);
     let grown =
-        engine::converge_pools(plan, run, config, PoolPass::Grow).map_err(Pass::PoolGrow.tag())?;
+        passes::converge_pools(plan, run, config, PoolPass::Grow).map_err(Pass::PoolGrow.tag())?;
     if grown.stops() {
         return stop(Stopped::Pools(grown));
     }
     before(Pass::Ports);
-    let outcome = engine::ensure(&desired, run, config).map_err(Pass::Ports.tag())?;
+    let outcome = passes::ensure(&desired, run, config).map_err(Pass::Ports.tag())?;
     if outcome.stops() {
         return stop(Stopped::Ports(outcome));
     }
     before(Pass::Containers);
     let containers =
-        engine::converge_containers(plan, run, config).map_err(Pass::Containers.tag())?;
+        passes::converge_containers(plan, run, config).map_err(Pass::Containers.tag())?;
     if containers.stops() {
         return stop(Stopped::Containers(containers));
     }
     before(Pass::Population);
     let population =
-        engine::converge_population(plan, run, config).map_err(Pass::Population.tag())?;
+        passes::converge_population(plan, run, config).map_err(Pass::Population.tag())?;
     if population.stops() {
         return stop(Stopped::Population(population));
     }
     before(Pass::Links);
-    let links = engine::converge_links(plan, run, config).map_err(Pass::Links.tag())?;
+    let links = passes::converge_links(plan, run, config).map_err(Pass::Links.tag())?;
     if links.stops() {
         return stop(Stopped::Links(links));
     }
     before(Pass::Switches);
-    let switches = engine::converge_switches(plan, run, config).map_err(Pass::Switches.tag())?;
+    let switches = passes::converge_switches(plan, run, config).map_err(Pass::Switches.tag())?;
     if switches.stops() {
         return stop(Stopped::Switches(switches));
     }
     before(Pass::Demuxes);
-    let demuxes = engine::converge_demuxes(plan, run, config).map_err(Pass::Demuxes.tag())?;
+    let demuxes = passes::converge_demuxes(plan, run, config).map_err(Pass::Demuxes.tag())?;
     if demuxes.stops() {
         return stop(Stopped::Demuxes(demuxes));
     }
     before(Pass::ContainerPrune);
     let pruned_containers =
-        engine::prune_containers(plan, run, config).map_err(Pass::ContainerPrune.tag())?;
+        passes::prune_containers(plan, run, config).map_err(Pass::ContainerPrune.tag())?;
     if pruned_containers.stops() {
         return stop(Stopped::ContainerPrune(pruned_containers));
     }
     // Demuxes first: teardown reverses create, and the demux converged last
     // (bead dpaa2-controlplane-17y.28).
     before(Pass::DemuxPrune);
-    let demux_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpdmux, |mc, o| {
+    let demux_prune = passes::prune_family(plan, mc, kernel, config, Family::Dpdmux, |mc, o| {
         mc.destroy_dpdmux(None, o)
     })
     .map_err(Pass::DemuxPrune.tag())?;
@@ -290,7 +290,7 @@ fn passes<M: McControl, K: KernelControl>(
         return stop(Stopped::FamilyPrune(demux_prune));
     }
     before(Pass::SwitchPrune);
-    let switch_prune = engine::prune_family(plan, mc, kernel, config, Family::Dpsw, |mc, o| {
+    let switch_prune = passes::prune_family(plan, mc, kernel, config, Family::Dpsw, |mc, o| {
         mc.destroy_dpsw(None, o)
     })
     .map_err(Pass::SwitchPrune.tag())?;
@@ -299,28 +299,28 @@ fn passes<M: McControl, K: KernelControl>(
     }
     before(Pass::RootDpniPrune);
     let root_dpnis =
-        engine::prune_root_dpnis(plan, run, config).map_err(Pass::RootDpniPrune.tag())?;
+        passes::prune_root_dpnis(plan, run, config).map_err(Pass::RootDpniPrune.tag())?;
     if root_dpnis.stops() {
         return stop(Stopped::RootDpniPrune(root_dpnis));
     }
     // Shrink last, once every consumer that drew the pool is gone.
     before(Pass::PoolShrink);
-    let shrunk = engine::converge_pools(plan, run, config, PoolPass::Shrink)
+    let shrunk = passes::converge_pools(plan, run, config, PoolPass::Shrink)
         .map_err(Pass::PoolShrink.tag())?;
     if shrunk.stops() {
         return stop(Stopped::Pools(shrunk));
     }
     // Root capacity is grow-only: the surplus these reads find stays until a reboot (ADR-0020).
     before(Pass::PoolRead);
-    let pools = engine::plan_pools(plan, mc).map_err(Pass::PoolRead.tag())?;
+    let pools = passes::plan_pools(plan, mc).map_err(Pass::PoolRead.tag())?;
     before(Pass::PopulationRead);
     let population =
-        engine::plan_population(plan, mc, kernel).map_err(Pass::PopulationRead.tag())?;
+        passes::plan_population(plan, mc, kernel).map_err(Pass::PopulationRead.tag())?;
     if let Outcome::DeadlineExceeded { .. } = outcome {
         return Ok(Ending::Late(outcome));
     }
     before(Pass::Observe);
-    let observed = engine::observe(mc, kernel).map_err(Pass::Observe.tag())?;
+    let observed = passes::observe(mc, kernel).map_err(Pass::Observe.tag())?;
     Ok(Ending::Converged(Box::new(Converged {
         warnings: compiled.warnings.clone(),
         journal: Vec::new(),

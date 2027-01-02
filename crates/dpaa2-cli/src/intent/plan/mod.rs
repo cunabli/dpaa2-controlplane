@@ -21,7 +21,7 @@ use dpaa2_api::intent::refuse::Warning;
 use dpaa2_api::plan::matcher;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::populate::ChildPlan;
-use dpaa2_tools::engine;
+use dpaa2_tools::orchestration::passes;
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_trace::CaptureSource;
 
@@ -186,7 +186,7 @@ fn plan<M: McControl, K: KernelControl>(
     let (mc, kernel) = (run.mc(), run.kernel());
     let (intent, compiled) = load_on_board(file, mc)?;
     let desired = compiled.desired_topology_root(&intent);
-    let observed = engine::observe(mc, kernel)?;
+    let observed = passes::observe(mc, kernel)?;
     let reconciled = reconcile_with(
         &desired,
         &observed,
@@ -195,12 +195,12 @@ fn plan<M: McControl, K: KernelControl>(
         },
         &BTreeSet::new(),
     );
-    let (admission, pool_drift, switch_work) = engine::plan_admission(&compiled.plan, run)?;
-    let convergences = engine::plan_containers(&compiled.plan, mc)?;
-    let undeclared = engine::plan_prune_report(&compiled.plan, mc)?;
-    let population = engine::plan_population(&compiled.plan, mc, kernel)?;
-    let links = engine::plan_links(&compiled.plan, run)?;
-    let demuxes = engine::plan_demuxes(&compiled.plan, run)?;
+    let (admission, pool_drift, switch_work) = passes::plan_admission(&compiled.plan, run)?;
+    let convergences = passes::plan_containers(&compiled.plan, mc)?;
+    let undeclared = passes::plan_prune_report(&compiled.plan, mc)?;
+    let population = passes::plan_population(&compiled.plan, mc, kernel)?;
+    let links = passes::plan_links(&compiled.plan, run)?;
+    let demuxes = passes::plan_demuxes(&compiled.plan, run)?;
     // The plan's worst class is the worst each pass judges for itself.
     let worst = [reconciled.headline(), pool_drift.headline()]
         .into_iter()

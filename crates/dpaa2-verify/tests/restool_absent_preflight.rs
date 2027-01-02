@@ -17,7 +17,7 @@ use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
 use dpaa2_api::testkit::ref_inventory;
 use dpaa2_tools::Gate;
-use dpaa2_tools::engine::{self, ContainerOutcome, ConvergeConfig, PruneOutcome};
+use dpaa2_tools::orchestration::passes::{self, ContainerOutcome, ConvergeConfig, PruneOutcome};
 use dpaa2_tools::orchestration::run::Run;
 
 /// The suite under preflight.
@@ -83,7 +83,7 @@ fn admission_admits_the_unstaged_reference_board() {
     let mc = FakeBackend::new().with_inventory(inventory);
     let c = compile_on(&mc, INTENT);
     let (admission, _, _) =
-        engine::plan_admission(&c.plan, &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT))
+        passes::plan_admission(&c.plan, &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT))
             .expect("admission judges");
     assert!(admission.verdict.is_ok(), "{:?}", admission.verdict);
     assert!(
@@ -101,10 +101,10 @@ fn the_cycle_needs_allow_disruptive_and_prunes_the_child() {
     let mc = FakeBackend::new().with_inventory(ref_inventory(CPUS));
     let c = compile_on(&mc, INTENT);
 
-    let containers = engine::plan_containers(&c.plan, &mc).expect("plan containers");
+    let containers = passes::plan_containers(&c.plan, &mc).expect("plan containers");
     assert_eq!(containers[0].plan.headline(), Class::Disruptive);
     assert!(matches!(
-        engine::converge_containers(
+        passes::converge_containers(
             &c.plan,
             &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
             ConvergeConfig::default()
@@ -112,13 +112,13 @@ fn the_cycle_needs_allow_disruptive_and_prunes_the_child() {
         Ok(ContainerOutcome::DisruptionRefused { .. })
     ));
 
-    engine::converge_containers(
+    passes::converge_containers(
         &c.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
         disruptive(false),
     )
     .expect("converge containers");
-    engine::converge_population(
+    passes::converge_population(
         &c.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
         disruptive(false),
@@ -126,7 +126,7 @@ fn the_cycle_needs_allow_disruptive_and_prunes_the_child() {
     .expect("populate");
 
     let empty = compile_on(&mc, "[intent]\nschema = 1\n");
-    let PruneOutcome::Pruned { .. } = engine::prune_containers(
+    let PruneOutcome::Pruned { .. } = passes::prune_containers(
         &empty.plan,
         &Run::new(&mc, &mc, FakeBackend::DEFAULT_ROOT),
         disruptive(true),

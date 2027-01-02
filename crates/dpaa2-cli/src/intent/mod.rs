@@ -12,7 +12,7 @@ use dpaa2_api::intent::Intent;
 use dpaa2_api::intent::refuse::Compiled;
 use dpaa2_api::plan::Class;
 use dpaa2_api::plan::rollback::FailurePolicy;
-use dpaa2_tools::engine::ConvergeConfig;
+use dpaa2_tools::orchestration::passes::ConvergeConfig;
 use dpaa2_tools::{Gate, GateRefusal};
 
 use crate::configuration::load;

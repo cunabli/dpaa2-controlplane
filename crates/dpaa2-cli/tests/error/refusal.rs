@@ -32,7 +32,7 @@ use dpaa2_cli::error::refusal::{
 };
 use dpaa2_cli::error::report::Failure;
 use dpaa2_cli::report::Format;
-use dpaa2_tools::engine::{
+use dpaa2_tools::orchestration::passes::{
     ContainerOutcome, DemuxOutcome, DriftCause, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PopulationOutcome, PruneOutcome, ReifyRefusal, RootDpniPruneOutcome,
     SwitchOutcome,

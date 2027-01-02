@@ -270,19 +270,19 @@ pub(super) fn disconnect<F: InterfaceFamily, M: McControl + WireControl, K>(
 }
 
 /// `interfaces!(Family: kind => read |mc, holder, object, index| expr, refuse |index, count|
-/// expr, admit |index, peer| expr, connect |acting, ancestor, interface, peer| expr; ...)` writes
+/// expr, admit |index, peer| expr, connect |run, interface, peer| expr; ...)` writes
 /// each family's connect, disconnect and unbind onto the marker `Family`, whose objects are of the
 /// family `kind`. The read gives the object's `num_ifs` and the face of interface `index`; the
 /// refusal gives the error of an interface the object does not have, `None` when it has it; the
-/// admission is the family's pair law; the connect is the family's act, issued at `ancestor`, the
-/// run's root.
+/// admission is the family's pair law; the connect is the family's act, issued through the run
+/// under its root.
 macro_rules! interfaces {
     ($(
         $family:ident: $kind:expr =>
             read |$mc:ident, $holder:ident, $object:ident, $index:ident| $read:expr,
             refuse |$refused:ident, $count:ident| $refuse:expr,
             admit |$admitted:ident, $offered:ident| $admit:expr,
-            connect |$acting:ident, $ancestor:ident, $interface:ident, $peer:ident| $connect:expr;
+            connect |$run:ident, $interface:ident, $peer:ident| $connect:expr;
     )*) => {$(
         impl $crate::orchestration::mutation::InterfaceFamily for $family {
             const FAMILY: ::dpaa2_api::core::family::Family = $kind;
@@ -321,8 +321,7 @@ macro_rules! interfaces {
                     },
                     |$refused, $count| $refuse,
                     |$interface, $peer| {
-                        let $acting = ::dpaa2_api::contract::Acting::new(run.mc());
-                        let $ancestor = run.root();
+                        let $run = run;
                         $connect
                     },
                 )

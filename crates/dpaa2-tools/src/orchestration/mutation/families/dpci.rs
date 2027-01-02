@@ -92,14 +92,7 @@ edges! {
         },
         admit |mc, object, peer| admits(mc, object, *peer),
         connection |mc, object| connection(mc, object),
-        connect |run, object, peer| {
-            let step = Primitive::Connect {
-                ancestor: run.root(),
-                a: Endpoint::new(object.object(), None),
-                b: Endpoint::new(peer, None),
-            };
-            act_on_the_wire(run.mc(), ActVerb::Connect, object.object(), Some(peer), &step)
-        },
+        connect |run, object, peer| run.connect_objects(object.object(), peer),
         disconnect |run, object| {
             let step = Primitive::Disconnect {
                 ancestor: run.root(),

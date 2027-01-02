@@ -115,8 +115,8 @@ interfaces! {
             })
         }),
         admit |_index, _peer| Ok(()),
-        connect |acting, ancestor, interface, peer|
-            acting.connect_switch_port(ancestor, interface.object(), interface.index, peer);
+        connect |run, interface, peer|
+            run.connect_switch_port(interface.object(), interface.index, peer);
 }
 
 #[cfg(test)]

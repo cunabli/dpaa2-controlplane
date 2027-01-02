@@ -4,7 +4,7 @@
 use std::fmt::Display;
 
 use dpaa2_tools::GateRefusal;
-use dpaa2_tools::engine::{
+use dpaa2_tools::orchestration::passes::{
     ContainerOutcome, DemuxOutcome, FamilyPruneOutcome, LinkOutcome, Outcome,
     PoolOutcome, PopulationOutcome, PruneOutcome, RootDpniPruneOutcome, SwitchOutcome,
 };

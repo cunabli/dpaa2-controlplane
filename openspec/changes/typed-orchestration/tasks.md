@@ -24,7 +24,7 @@
 
 ## 7. Composition
 
-- [ ] 7.1 `engine.rs` dissolves into passes under `orchestration/` that ask the run for verbs; the mutations drive the same rows with their checks; the detectors of O1, O3 and O4 enforce
+- [x] 7.1 `engine.rs` dissolves into passes under `orchestration/` that ask the run for verbs; the mutations drive the same rows with their checks; the detectors of O1, O3 and O4 enforce
 
 ## 8. Label before plug
 

@@ -114,7 +114,7 @@ impl Create for Containers {
         run: &Run<M, K>,
         operands: &CreateOperands,
     ) -> Result<(ObjectRef, Settled), ActError> {
-        let created = container_object(Acting::new(run.mc()).dprc_create(
+        let created = container_object(run.dprc_create(
             operands.parent.unwrap_or(run.root()),
             operands.options,
             &operands.label,
@@ -161,7 +161,7 @@ impl Assign for Containers {
             plug_admitted(run, object.family(), container, Some(object))
                 .map_err(|cause| ActError::preparing(ActVerb::Assign, object, cause))?;
         }
-        Acting::new(run.mc()).dprc_assign(holder, object, operands.to, operands.plugged)?;
+        run.dprc_assign(holder, object, operands.to, operands.plugged)?;
         Accepted::<Placed>::new(ActVerb::Assign, object)
             .check(placement(run, object, operands.to, operands.plugged))
             .map(Shown::settled)
@@ -206,7 +206,7 @@ impl Config for Containers {
             .label
             .as_ref()
             .map(|label| {
-                acting.dprc_set_label(container, label)?;
+                run.dprc_set_label(container, label)?;
                 Accepted::<Labelled>::new(ActVerb::Config, object)
                     .check(container_label(run.mc(), container, label))
                     .map(Shown::settled)

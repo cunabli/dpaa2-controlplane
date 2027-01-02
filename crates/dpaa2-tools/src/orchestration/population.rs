@@ -395,7 +395,7 @@ pub fn dispatch_child_population<M: McControl, K>(
         if let Some(peer) = d.peer
             && d.needs_connect()
         {
-            mc.dprc_connect(run.root(), id, peer)?;
+            run.dprc_connect(id, peer)?;
         }
     }
 

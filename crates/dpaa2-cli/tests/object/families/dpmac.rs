@@ -20,7 +20,7 @@ use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
 use dpaa2_api::plan::{Class, Transition};
 use dpaa2_cli::error::exit::Exit;
 use dpaa2_tools::StatusReport;
-use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::passes::{self, ConvergeConfig, Outcome};
 use dpaa2_tools::orchestration::run::Run;
 
 use crate::common::board::Kept;
@@ -71,7 +71,7 @@ fn converged() -> FakeBackend {
         allow: Class::Disruptive,
     };
     assert_eq!(
-        engine::ensure(
+        passes::ensure(
             &desired(),
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             config
@@ -244,7 +244,7 @@ fn a_shown_value_never_reaches_the_plan() {
         let (code, _, _) = show(board, "table", "dpmac.7", NO_FILE);
         assert_eq!(code, Exit::Done);
         let backend = board();
-        let observed = engine::observe(&backend, &backend).unwrap();
+        let observed = passes::observe(&backend, &backend).unwrap();
         let report = StatusReport::compute(&desired(), &observed);
         assert_eq!(report.plan.transitions, [] as [Transition; 0]);
         assert!(!report.has_diverged());

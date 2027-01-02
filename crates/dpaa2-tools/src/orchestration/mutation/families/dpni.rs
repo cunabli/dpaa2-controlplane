@@ -120,7 +120,7 @@ edges! {
         pairs |_interface, _peer| Ok(()),
         admit |_mc, _interface, _peer| Ok(()),
         connection |mc, interface| mc.dprc_get_connection(interface),
-        connect |run, interface, peer| Acting::new(run.mc()).dprc_connect(run.root(), interface, peer),
+        connect |run, interface, peer| run.dprc_connect(interface, peer),
         disconnect |run, interface| Acting::new(run.mc()).dprc_disconnect(run.root(), interface);
 }
 
@@ -168,7 +168,7 @@ impl Config for NetworkInterfaces {
             .label
             .as_ref()
             .map(|label| {
-                acting.set_label(interface, label)?;
+                run.set_label(interface, label)?;
                 Accepted::<Labelled>::new(ActVerb::Config, object)
                     .check(listed_label(run, object, label))
                     .map(Shown::settled)

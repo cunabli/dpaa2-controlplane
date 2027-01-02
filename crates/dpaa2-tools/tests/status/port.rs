@@ -7,7 +7,7 @@ use dpaa2_api::contract::fake::FakeBackend;
 use dpaa2_api::core::model::{DesiredPort, DesiredTopology, DpmacId, DpniId, LinkType, MacAddr};
 use dpaa2_api::families::dpmac::{CarrierReading, CarrierSource, CounterRead, CounterReadout};
 use dpaa2_api::plan::Class;
-use dpaa2_tools::engine::{self, ConvergeConfig, Outcome};
+use dpaa2_tools::orchestration::passes::{self, ConvergeConfig, Outcome};
 use dpaa2_tools::orchestration::run::Run;
 use dpaa2_tools::{StatusReport, status};
 
@@ -32,7 +32,7 @@ fn converged_kernel_port() -> (FakeBackend, DesiredTopology) {
         .with_carrier(CarrierSource::PeerDpni(DpniId::new(1)), true);
     let desired = DesiredTopology::from_ports([DesiredPort::new(DpmacId::new(7), "lan0")]);
     assert_eq!(
-        engine::ensure(
+        passes::ensure(
             &desired,
             &Run::new(&backend, &backend, FakeBackend::DEFAULT_ROOT),
             fast_cfg()
@@ -49,7 +49,7 @@ fn displayed_values_never_reach_the_plan() {
     // values both plan zero actions and report converged — the display never reaches the plan.
     let (backend, desired) = converged_kernel_port();
 
-    let observed1 = engine::observe(&backend, &backend).unwrap();
+    let observed1 = passes::observe(&backend, &backend).unwrap();
     let report1 = StatusReport::compute(&desired, &observed1);
     assert_eq!(
         report1.plan.transitions,
@@ -77,7 +77,7 @@ fn displayed_values_never_reach_the_plan() {
         ),
     );
 
-    let observed2 = engine::observe(&backend, &backend).unwrap();
+    let observed2 = passes::observe(&backend, &backend).unwrap();
     let report2 = StatusReport::compute(&desired, &observed2);
     assert_eq!(
         report2.plan.transitions,

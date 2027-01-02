@@ -231,8 +231,8 @@ The two modes differ only in which transitions fire. The preview (the
 read-only dry run) fires none, so UNRESOLVED is a legitimate preview
 state: the preview completes on any board, a fresh one included, and
 surfaces each unresolved edge as a per-row pending verdict
-(`engine::Pending { waits_on, interlock }`, carried by
-`engine::DemuxVerdict::Pending(Pending)`), never as an error. Converge
+(`passes::Pending { waits_on, interlock }`, carried by
+`passes::DemuxVerdict::Pending(Pending)`), never as an error. Converge
 fires every transition in pass order — creation precedes consumption
 within one invocation — so UNRESOLVED at a consuming pass names a creator
 defect, never a wait, and converge raises the row's interlock error

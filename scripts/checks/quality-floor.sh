@@ -30,7 +30,8 @@ run sh "$here/process-refs.sh" literals
 run sh "$here/test-process-refs.sh"
 run sh "$here/root-constants.sh"
 run sh "$here/test-root-constants.sh"
-# Report-only until change typed-orchestration enforces it: the counts are its progress measure.
+# Fails on a backend that changes the board twice, a flow act not asked of the run, or a root
+# asked of anything but the run (change typed-orchestration).
 run sh "$here/typed-verbs.sh"
 run cargo build --workspace
 run cargo fmt --all --check
