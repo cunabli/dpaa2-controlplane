@@ -43,6 +43,10 @@ use crate::families::dpsw::{
     DpswCfg, FdbAgingTime, MaxFdbEntries, MaxFdbMcGroups, MaxFdbs, MaxVlans, NumIfs, ObservedOpts,
 };
 use crate::families::pool_lifecycle::{ObservedPoolObject, RawDriver, RawLabel};
+use crate::families::verbs::{
+    self, DpdmuxCreate, DpniCreate, DpswCreate, Issue, LegacyDpbpCreate, LegacyDpconCreate,
+    LegacyDpioCreate, LegacyDpmcpCreate, LegacyDpseciCreate,
+};
 use crate::intent::compiled::Container;
 use crate::plan::dprc::ObservedContainer;
 use dpaa2_trace::{Capture, CaptureSource};
@@ -137,6 +141,16 @@ fn no_interface(object: ObjectRef, interface: u32, count: u32) -> Error {
     ))
 }
 
+/// The listing row of an object a create just made: unlabelled, unplugged and undrawn.
+fn fresh_row(object: ObjectRef) -> ObservedPoolObject {
+    ObservedPoolObject {
+        object,
+        label: RawLabel::from(""),
+        plugged: false,
+        drawn: false,
+    }
+}
+
 /// The refusal of an act naming `container`, which the board does not hold
 /// (object-mutations task 3.9.1).
 fn not_held(container: DprcId) -> Error {
@@ -173,9 +187,11 @@ enum Undone {
     MacSet,
     /// A [`McControl::set_label`] that leaves the label unchanged.
     LabelSet,
-    /// A wire [`Primitive::SetLabel`] that leaves the listing row's label unchanged.
+    /// A wire [`Primitive::SetLabel`] that leaves the object's label unchanged, the label act of
+    /// a fake create included.
     WireLabelSet,
-    /// A [`McControl::dprc_assign`] that leaves the object where and as it was.
+    /// A [`McControl::dprc_assign`] that leaves the object where and as it was; every wire assign
+    /// and plug rides it, the plug act of a fake create included.
     Assign,
     /// A [`McControl::dprc_unassign`] that leaves the object where it was.
     Unassign,
@@ -243,7 +259,8 @@ struct FakeState {
     refuse_connect_that_connects: Option<fn() -> Error>,
     /// The acts every call of which is accepted and not done.
     undone: HashSet<Undone>,
-    /// When set, every wire [`Primitive::Create`] is refused with the MC no-space status.
+    /// When set, every wire [`Primitive::Create`] is refused with the MC no-space status, the
+    /// create act of a fake create included.
     refuse_wire_create: bool,
     /// The shape each wire [`Primitive::Create`] made its object with, which the object's
     /// [`WireRead`] probes answer from.
@@ -410,28 +427,78 @@ impl FakeBackend {
         }
     }
 
-    /// Mints one plugged, stamped pool object of `family` in `container` and records it so
-    /// a later [`McControl::observe_pool`] of that container reads it back (create → stamp
-    /// → plug; pool-objects task 3.1).
-    fn push_pool_object(
-        &self,
-        container: DprcId,
-        family: Family,
-        label: &ConstructName,
-    ) -> ObjectRef {
+    /// The container `container` names, `None` ⇒ the root.
+    fn container(&self, container: Option<DprcId>) -> DprcId {
+        container.unwrap_or(self.state.borrow().root)
+    }
+
+    /// Issues a create verb through the fake's own wire acts, so a create and the acts it is
+    /// made of meet the same state and the same fault switches (change typed-orchestration).
+    fn issue_create<V: Issue<Output = ObjectRef>>(&self, verb: V) -> Result<ObjectRef, Error> {
+        Ok(verbs::issue(verb, |act| self.take(act.as_command()?))?)
+    }
+
+    /// Lists one unlabelled, unplugged dpsw in `container` with a detail synthesized from the
+    /// cfg, audited so a create test asserts create → connects → plug (dpsw-typestate task 6.4).
+    fn mint_dpsw(&self, container: DprcId, cfg: &DpswCfg) -> Result<ObjectRef, Error> {
+        let container = self.home(Some(container))?;
         let mut st = self.state.borrow_mut();
-        let object = ObjectRef::new(family, st.next_pool);
+        let object = ObjectRef::new(Family::Dpsw, st.next_pool);
         st.next_pool += 1;
+        st.audit.push(format!("create_dpsw:{object}"));
+        st.pool_objects.push((container, fresh_row(object)));
+        st.dpsw_details.insert(object, dpsw_detail_of(cfg));
+        Ok(object)
+    }
+
+    /// Lists one unlabelled, unplugged dpdmux in `container`, the dpsw create's bookkeeping
+    /// (dpdmux-typestate task 5.1; object-mutations task 3.4).
+    fn mint_dpdmux(&self, container: DprcId, cfg: &DpdmuxCfg) -> Result<ObjectRef, Error> {
+        let container = self.home(Some(container))?;
+        let mut st = self.state.borrow_mut();
+        let object = ObjectRef::new(Family::Dpdmux, st.next_pool);
+        st.next_pool += 1;
+        st.audit.push(format!("create_dpdmux:{object}"));
+        st.pool_objects.push((container, fresh_row(object)));
+        st.dpdmux_details.insert(object, dpdmux_detail_of(cfg));
+        Ok(object)
+    }
+
+    /// Observes one unlabelled root dpni built from `cfg` and lists it unplugged in the root.
+    fn mint_root_dpni(&self, cfg: &DpniCfg) -> DpniId {
+        let mut st = self.state.borrow_mut();
+        let id = DpniId::new(st.next_index);
+        st.next_index += 1;
+        // Record the handed-in block so a test can assert it reached the backend (dpni-typestate task 4.1).
+        st.created_cfgs.push((id, cfg.clone()));
+        // When armed, a diverging num_queues models the mispredicted read-back (pool-objects design D12).
+        let mut observation = DpniObservation::project(cfg);
+        if st.readback_drift {
+            let bumped = if observation.num_queues.get() >= 2 {
+                1
+            } else {
+                2
+            };
+            observation.num_queues = NumQueues::new(bumped).expect("1..=2 within the envelope");
+        }
+        st.dpnis.push(ObservedDpni {
+            id,
+            label: None,
+            connected_to: None,
+            mac: None,
+            netdev: None,
+            attributes: BTreeMap::new(),
+            // Project the create's read-back so fake-vs-reconcile tests exercise cfg drift (7fv.2).
+            cfg_observation: Some(observation),
+        });
+        // A root pool row too, read back by the root link pass (cross-dprc-links task 5.2); unplugged
+        // on create, as the plug follows the connect (cross-dprc-links design D4).
+        let root = st.root;
         st.pool_objects.push((
-            container,
-            ObservedPoolObject {
-                object,
-                label: RawLabel::from(label.as_str()),
-                plugged: true,
-                drawn: false,
-            },
+            root,
+            fresh_row(ObjectRef::new(Family::Dpni, id.into_inner())),
         ));
-        object
+        id
     }
 
     /// Debits the MC-global pool budget for one pool-family create (plan-rollback design D11):
@@ -588,7 +655,7 @@ impl FakeBackend {
     }
 
     /// Makes every wire [`Primitive::SetLabel`] accepted without changing the label the
-    /// object's listing row reads.
+    /// object reads, the label act of a fake create included.
     #[must_use]
     pub fn with_wire_label_set_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::WireLabelSet);
@@ -596,14 +663,15 @@ impl FakeBackend {
     }
 
     /// Makes every wire [`Primitive::Create`] refused with the MC no-space status, listing
-    /// nothing.
+    /// nothing; a fake create's create act is one.
     #[must_use]
     pub fn with_wire_create_refusal(self) -> Self {
         self.state.borrow_mut().refuse_wire_create = true;
         self
     }
 
-    /// Makes every [`McControl::dprc_assign`] accepted without moving or plugging the object.
+    /// Makes every [`McControl::dprc_assign`] accepted without moving or plugging the object;
+    /// every wire assign and plug rides it, a fake create's plug act included.
     #[must_use]
     pub fn with_assign_that_does_not_take(self) -> Self {
         self.state.borrow_mut().undone.insert(Undone::Assign);
@@ -1107,66 +1175,29 @@ impl McControl for FakeBackend {
             .ok_or_else(|| Error::Backend(format!("fake: no dpseci {dpseci}")))
     }
 
+    // Labelled before any read, unplugged: the plug follows the connect (ADR-0010 §4).
     fn create_dpni(
         &self,
         label: &crate::core::types::ConstructName,
         cfg: &DpniCfg,
     ) -> Result<DpniId, Error> {
-        let mut st = self.state.borrow_mut();
-        let id = DpniId::new(st.next_index);
-        st.next_index += 1;
-        // Record the handed-in block so a test can assert it reached the backend (dpni-typestate task 4.1).
-        st.created_cfgs.push((id, cfg.clone()));
-        // When armed, a diverging num_queues models the mispredicted read-back (pool-objects design D12).
-        let mut observation = DpniObservation::project(cfg);
-        if st.readback_drift {
-            let bumped = if observation.num_queues.get() >= 2 {
-                1
-            } else {
-                2
-            };
-            observation.num_queues = NumQueues::new(bumped).expect("1..=2 within the envelope");
-        }
-        // The object is stamped with the construct name at create (ADR-0010 §4 ABA
-        // guard), so a re-observe never sees it unlabelled.
-        st.dpnis.push(ObservedDpni {
-            id,
-            label: Some(label.clone()),
-            connected_to: None,
-            mac: None,
-            netdev: None,
-            attributes: BTreeMap::new(),
-            // Project the create's read-back so fake-vs-reconcile tests exercise cfg drift (7fv.2).
-            cfg_observation: Some(observation),
-        });
-        // A root dpni is also a `dprc.1` pool row, so `observe_pool(None, Dpni)` reads it back —
-        // the root link pass resolves link ends there (cross-dprc-links task 5.2). Unplugged on
-        // create: the plug follows the connect (the populate-connect-bind order, cross-dprc-links design D4).
-        let root = st.root;
-        st.pool_objects.push((
-            root,
-            ObservedPoolObject {
-                object: ObjectRef::new(Family::Dpni, id.into_inner()),
-                label: RawLabel::from(label.as_str()),
-                plugged: false,
-                drawn: false,
-            },
-        ));
-        Ok(id)
+        let root = self.state.borrow().root;
+        let object = self.issue_create(DpniCreate::new(root, label, cfg.clone(), false))?;
+        Ok(DpniId::new(object.ordinal()))
     }
 
-    // A bare child dpni is modeled as a plugged, stamped pool row in `container`, so
+    // A bare child dpni is a plugged, stamped pool row in `container`, so
     // `observe_pool(Some(child), Dpni)` reads it back — the dpni half of a child
     // population (pool-objects task 3.3). No dependency chain and no connect, matching
     // the shim's bare create; the id follows the pool ordinal.
     fn create_dpni_in(
         &self,
         container: DprcId,
-        _cfg: &DpniCfg,
+        cfg: &DpniCfg,
         label: &ConstructName,
     ) -> Result<DpniId, Error> {
-        let obj = self.push_pool_object(self.home(Some(container))?, Family::Dpni, label);
-        Ok(DpniId::new(obj.ordinal()))
+        let object = self.issue_create(DpniCreate::new(container, label, cfg.clone(), true))?;
+        Ok(DpniId::new(object.ordinal()))
     }
 
     fn connect(&self, dpni: DpniId, dpmac: DpmacId) -> Result<(), Error> {
@@ -1539,16 +1570,14 @@ impl McControl for FakeBackend {
         Ok(())
     }
 
-    // The pool verbs record the create's `container` (None ⇒ root); each create stamps and
-    // plugs so `observe_pool` reads it back plugged and undrawn (pool-objects task 3.1; draw seeded separately, design D10).
+    // The pool verbs create in `container` (None ⇒ root) in the reconciler's order, so
+    // `observe_pool` reads each back stamped, plugged and undrawn (pool-objects task 3.1; draw seeded separately, design D10).
     fn dpbp_create(
         &self,
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        self.debit_global(Family::Dpbp)?;
-        Ok(self.push_pool_object(container, Family::Dpbp, label))
+        self.issue_create(LegacyDpbpCreate::new(self.container(container), label))
     }
 
     fn dpmcp_create(
@@ -1556,31 +1585,26 @@ impl McControl for FakeBackend {
         container: Option<DprcId>,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        self.debit_global(Family::Dpmcp)?;
-        Ok(self.push_pool_object(container, Family::Dpmcp, label))
+        self.issue_create(LegacyDpmcpCreate::new(self.container(container), label))
     }
 
     fn dpcon_create(
         &self,
         container: Option<DprcId>,
-        _priorities: Priorities,
+        priorities: Priorities,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        self.debit_global(Family::Dpcon)?;
-        Ok(self.push_pool_object(container, Family::Dpcon, label))
+        let verb = LegacyDpconCreate::new(self.container(container), label, priorities);
+        self.issue_create(verb)
     }
 
     fn dpio_create(
         &self,
         container: Option<DprcId>,
-        _cfg: DpioCfg,
+        cfg: DpioCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        self.debit_global(Family::Dpio)?;
-        Ok(self.push_pool_object(container, Family::Dpio, label))
+        self.issue_create(LegacyDpioCreate::new(self.container(container), label, cfg))
     }
 
     // Removing the row credits the MC-global counter back when the family carries one, the
@@ -1603,12 +1627,8 @@ impl McControl for FakeBackend {
         cfg: &DpseciCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let object = self.push_pool_object(self.home(container)?, Family::Dpseci, label);
-        self.state
-            .borrow_mut()
-            .dpseci_details
-            .insert(object, dpseci_detail_of(cfg));
-        Ok(object)
+        let verb = LegacyDpseciCreate::new(self.container(container), label, cfg.clone());
+        self.issue_create(verb)
     }
 
     // Removes the object from the pool rows and detail map, auditing like the dpni destroy (dpseci-typestate task 3.3).
@@ -1642,22 +1662,11 @@ impl McControl for FakeBackend {
         cfg: &DpswCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        let mut st = self.state.borrow_mut();
-        let object = ObjectRef::new(Family::Dpsw, st.next_pool);
-        st.next_pool += 1;
-        st.audit.push(format!("create_dpsw:{object}"));
-        st.pool_objects.push((
-            container,
-            ObservedPoolObject {
-                object,
-                label: RawLabel::from(label.as_str()),
-                plugged: false,
-                drawn: false,
-            },
-        ));
-        st.dpsw_details.insert(object, dpsw_detail_of(cfg));
-        Ok(object)
+        self.issue_create(DpswCreate::new(
+            self.container(container),
+            label,
+            cfg.clone(),
+        ))
     }
 
     // Records the switch-port edge on the dpsw's detail so a later observe_dpsw reflects the
@@ -1731,22 +1740,7 @@ impl McControl for FakeBackend {
         cfg: &DpdmuxCfg,
         label: &ConstructName,
     ) -> Result<ObjectRef, Error> {
-        let container = self.home(container)?;
-        let mut st = self.state.borrow_mut();
-        let object = ObjectRef::new(Family::Dpdmux, st.next_pool);
-        st.next_pool += 1;
-        st.audit.push(format!("create_dpdmux:{object}"));
-        st.pool_objects.push((
-            container,
-            ObservedPoolObject {
-                object,
-                label: RawLabel::from(label.as_str()),
-                plugged: false,
-                drawn: false,
-            },
-        ));
-        st.dpdmux_details.insert(object, dpdmux_detail_of(cfg));
-        Ok(object)
+        self.issue_create(DpdmuxCreate::new(self.container(container), label, *cfg))
     }
 
     // Removes the object from the pool rows and detail map, auditing like the dpsw destroy
@@ -2010,17 +2004,20 @@ impl FakeBackend {
                 container,
                 shape: Some(CreateShape::Dpsw(config)),
                 ..
-            } => self
-                .create_dpsw_in(Some(*container), config, &ConstructName::empty())
-                .map(Applied::Created),
+            } => self.mint_dpsw(*container, config).map(Applied::Created),
             Primitive::Create {
                 container,
                 shape: Some(CreateShape::Dpdmux(config)),
                 ..
-            } => self
-                .create_dpdmux_in(Some(*container), config, &ConstructName::empty())
-                .map(Applied::Created),
-            // The other create paths stamp or plug, so the row is listed here directly.
+            } => self.mint_dpdmux(*container, config).map(Applied::Created),
+            Primitive::Create {
+                container,
+                shape: Some(CreateShape::Dpni(config)),
+                ..
+            } if *container == self.state.borrow().root => Ok(Applied::Created(ObjectRef::new(
+                Family::Dpni,
+                self.mint_root_dpni(config).into_inner(),
+            ))),
             Primitive::Create {
                 family,
                 container,
@@ -2180,16 +2177,33 @@ impl FakeBackend {
             Primitive::SetLocked { container, locked } => self
                 .dprc_set_locked(*container, *locked)
                 .map(|()| Applied::Done),
-            Primitive::SetLabel { object, label, .. } => {
+            // Matched by container too: a root dpni and a child's can share an ordinal on the fake.
+            Primitive::SetLabel {
+                container,
+                object,
+                label,
+            } => {
                 let mut state = self.state.borrow_mut();
                 let takes = !state.undone.contains(&Undone::WireLabelSet);
+                let root = state.root;
                 let (_, row) = state
                     .pool_objects
                     .iter_mut()
-                    .find(|(_, row)| row.object == *object)
+                    .find(|(holder, row)| holder == container && row.object == *object)
                     .ok_or_else(|| Error::Backend(format!("{object} does not exist")))?;
-                if takes {
-                    row.label = RawLabel::from(label.as_str());
+                if !takes {
+                    return Ok(Applied::Done);
+                }
+                row.label = RawLabel::from(label.as_str());
+                // A root dpni's observation reads the label too, as `set_label` leaves it.
+                if *container == root
+                    && object.family() == Family::Dpni
+                    && let Some(dpni) = state
+                        .dpnis
+                        .iter_mut()
+                        .find(|dpni| dpni.id.into_inner() == object.ordinal())
+                {
+                    dpni.label = Some(label.clone());
                 }
                 Ok(Applied::Done)
             }
@@ -3096,11 +3110,12 @@ mod tests {
 
     #[test]
     fn an_assign_that_does_not_take_leaves_the_row() {
-        let backend = FakeBackend::new().with_assign_that_does_not_take();
+        let backend = FakeBackend::new();
         let child = child(&backend);
         let object = backend
             .dpbp_create(None, &ConstructName::from("p"))
             .expect("dpbp");
+        let backend = backend.with_assign_that_does_not_take();
         backend
             .dprc_assign(FakeBackend::DEFAULT_ROOT, object, Some(child), Some(false))
             .expect("assign");

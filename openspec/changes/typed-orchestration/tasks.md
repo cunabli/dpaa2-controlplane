@@ -8,7 +8,7 @@
 
 ## 3. Fake board
 
-- [ ] 3.1 The fake board's creates run through its own single changes; each fault knob keeps one stated meaning
+- [x] 3.1 The fake board's creates run through its own single changes; each fault knob keeps one stated meaning
 
 ## 4. Error and journal
 

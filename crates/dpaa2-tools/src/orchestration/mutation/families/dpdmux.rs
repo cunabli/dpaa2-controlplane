@@ -295,8 +295,9 @@ mod tests {
 
     #[test]
     fn a_wire_label_set_that_does_not_take_fails_the_config() {
-        let fake = FakeBackend::new().with_wire_label_set_that_does_not_take();
+        let fake = FakeBackend::new();
         let object = created(&fake, &given(1));
+        let fake = fake.with_wire_label_set_that_does_not_take();
         let error = failed(labelled(&fake, object), "the label did not take");
         assert_eq!(act_of(&error).verb, ActVerb::Config);
         assert!(matches!(
