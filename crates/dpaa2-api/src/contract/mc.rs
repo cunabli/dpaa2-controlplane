@@ -332,7 +332,7 @@ pub trait McControl {
     /// deliberate divergence from [`create_dpni`](Self::create_dpni)'s root path. Unlike
     /// that root create, this issues **no** private dependency chain and **no** connect:
     /// a child's companions come from the pool disposition the reconciler converges
-    /// separately (`dpaa2_mc::populate::dispatch_child_population`), not from a consumer's own
+    /// separately (`dpaa2_tools::orchestration::population::dispatch_child_population`), not from a consumer's own
     /// transactional chain, and a VFIO-consumed child is never kernel-connected here.
     ///
     /// `cfg` is the same compiled, in-envelope create block [`create_dpni`](Self::create_dpni)
@@ -603,7 +603,7 @@ pub trait McControl {
     /// This is the raw create only. The dpio→dpmcp probe-draw ordering (a dpmcp must
     /// exist before a consumer probes the dpio, DPIO-I1/DPMCP-I1) is procedural in the
     /// adapter, not a verb obligation (mc-backend spec; the set-MAC-before-plug
-    /// precedent) — the `dpaa2_mc::pool::create_dpio_seat` helper sequences the pair.
+    /// precedent) — the `dpaa2_tools::orchestration::pool::create_dpio_seat` helper sequences the pair.
     ///
     /// # Errors
     /// Returns [`Error::McStatus`] (e.g. `-ERANGE` past the online-CPU seat ceiling,

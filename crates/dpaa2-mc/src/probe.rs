@@ -1,7 +1,7 @@
 //! The kernel root-bind face: a root dpni's `dpaa2-eth` bind observed per-target and
 //! judged into a typed [`BindProbe`] (mc-backend spec requirement 2; pool-objects task 3.2).
 //!
-//! This module composes read-only observations exactly as [`pool`](crate::pool) composes
+//! This module composes read-only observations exactly as `orchestration::pool` in `dpaa2-tools` composes
 //! the delta→id dispatch: it gathers the facts the pure core needs — the bound driver name,
 //! the netdev, and each companion family's kernel-poolable census — and hands them to
 //! [`judge_bind_probe`], which owns every rule (the core judges, the adapter reports;

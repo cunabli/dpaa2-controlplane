@@ -1101,7 +1101,7 @@ mod tests {
             expect
         );
 
-        let dpio_cfg = crate::pool::default_dpio_cfg();
+        let dpio_cfg = dpaa2_api::families::dpio::default_dpio_cfg();
         let pool = ObjectRef::new(Family::Dpio, 7);
         let c = comp(&|| mc.dpio_create(Some(child), dpio_cfg, &label).map(drop));
         let expect = vec![

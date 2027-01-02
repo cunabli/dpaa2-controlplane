@@ -41,38 +41,11 @@ use dpaa2_api::contract::{ActError, Acting, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::model::{DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
+use dpaa2_api::families::dpio::DpioCfg;
 use dpaa2_api::families::pool_lifecycle::{
     CustodyScope, ObservedPoolObject, PoolDeltas, PoolFamily, PoolMembership, ShrinkBelowDraw,
+    dpcon_default_priorities,
 };
-
-/// The dpcon default priority count (`docs/baseline/dpcon.md` "Option inventory": 1–8,
-/// **default 2**). Counts are the only plan input in phase 3.1, so a grown dpcon takes the
-/// baseline default; a plan-carried priorities value is a later phase's concern.
-///
-/// # Panics
-/// Never in practice: the fixed priority count 2 is within the MC create range 1..=8.
-#[must_use]
-pub fn dpcon_default_priorities() -> Priorities {
-    Priorities::new(2).expect("the dpcon baseline default 2 is within the MC create range 1..=8")
-}
-
-/// The plain dpio create-cfg a grown seat takes — the ls-addni dpio defaults
-/// (`DPIO_LOCAL_CHANNEL`, 8 priorities; `docs/baseline/dpio.md` "Option inventory"). The
-/// compiled dpio companion is [`Attributes::Unsized`](dpaa2_api::intent::compiled::Attributes),
-/// so a cfg drawn from the plan is a later tile — this is the deliberate stand-in until then,
-/// shared by the child population and the root pool convergence (pool-objects design D4).
-///
-/// # Panics
-/// Never in practice: the fixed priority count 8 is within the MC create range 1..=8.
-#[must_use]
-pub fn default_dpio_cfg() -> DpioCfg {
-    DpioCfg {
-        mode: ChannelMode::LocalChannel,
-        priorities: Priorities::new(8)
-            .expect("the ls-addni dpio default 8 is in the MC range 1..=8"),
-    }
-}
 
 /// The outcome of dispatching one (container, pool-family) delta: the concrete objects
 /// created, destroyed, and pruned, plus the post-dispatch census read straight back from
@@ -320,7 +293,7 @@ fn reclaim<M: McControl>(
 #[cfg(test)]
 mod tests {
     //! Dispatch over the shim mapping, driven through [`RestoolMc`] and a scripted runner
-    //! (the transcript-test idiom, mirroring `restool.rs`): a grow becomes N creates and a
+    //! (the transcript-test idiom, mirroring `dpaa2-mc` `restool.rs`): a grow becomes N creates and a
     //! re-observe (mc-backend scenario 1), a surplus destroy targets exactly the
     //! adapter-selected free-ours id and re-observes (scenario 2), a prune reclaims only
     //! foreign-free rows, and `create_dpio_seat` orders the dpmcp before the dpio.
@@ -330,10 +303,8 @@ mod tests {
 
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::types::ConstructName;
-    use dpaa2_api::families::dpio::ChannelMode;
-
-    use crate::restool::RestoolMc;
-    use crate::runner::{RunOutcome, Runner};
+    use dpaa2_api::families::dpio::{ChannelMode, Priorities};
+    use dpaa2_mc::{RestoolMc, RunOutcome, Runner};
 
     use super::*;
 

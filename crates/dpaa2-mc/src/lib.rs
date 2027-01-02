@@ -11,8 +11,6 @@
 //! - [`restool`]: the [`RestoolMc`] MC shim and command recipe.
 //! - [`dispatch`]: the [`DispatchMc`] verb-owner router between restool and portal (mc-portal-backend design D5).
 //! - [`kernel`]: the [`SysfsKernel`] netdev/bind adapter.
-//! - [`pool`]: the pool-family delta→id dispatch edge (pool-objects design D2).
-//! - [`populate`]: child-container population + the VFIO handoff (pool-objects task 3.3).
 //! - [`portal`]: portal-backed observation over the typed send seam (mc-portal-backend design D13).
 //! - [`portal_backend`]: the portal-backed [`McControl`](dpaa2_api::contract::McControl) (mc-portal-backend design D13).
 //! - [`portal_judgment`]: static disambiguation of portal refusals (mc-portal-backend design D9).
@@ -30,8 +28,6 @@ pub mod equivalence;
 mod error_surface;
 pub mod kernel;
 pub mod parse;
-pub mod pool;
-pub mod populate;
 pub mod portal;
 pub mod portal_backend;
 pub mod portal_judgment;
@@ -43,11 +39,6 @@ pub mod wire;
 
 pub use dispatch::{Backend, DispatchMc, LEDGER_PROJECTION};
 pub use kernel::SysfsKernel;
-pub use pool::{PoolDispatch, create_dpio_seat, default_dpio_cfg, dispatch_pool_deltas};
-pub use populate::{
-    ChildPopulation, dispatch_child_population, observe_link_census, plan_child_population,
-    vfio_handoff,
-};
 pub use portal_backend::{
     BUILT_FOR_FIRMWARE, PortalMc, ProbeAct, ReopeningPortal, probe_root_device,
 };

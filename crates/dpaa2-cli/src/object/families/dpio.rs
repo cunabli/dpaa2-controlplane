@@ -8,8 +8,8 @@ use dpaa2_api::contract::{KernelControl, McControl, WireRead};
 use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
+use dpaa2_api::families::dpio::default_dpio_cfg;
 use dpaa2_api::families::dpio::{ChannelMode, DpioCfg, Priorities};
-use dpaa2_mc::pool::default_dpio_cfg;
 use dpaa2_tools::orchestration::mutation::families::pool::IoPortals;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 

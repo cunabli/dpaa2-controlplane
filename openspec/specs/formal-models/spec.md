@@ -531,7 +531,7 @@ The ledger lint SHALL be green.
 
 The dpseci model SHALL state the census-poisoning law — any unobservable
 custody row makes the dpseci face judge nothing — as a pure predicate
-with a directed run, twinning the Rust guard in `populate.rs` so the
+with a directed run, twinning the Rust guard in `dpaa2-tools` `orchestration/population.rs` so the
 convergence-affecting law no longer lives Rust-only (ADR-0002,
 quint-is-the-spec). The change SHALL record whether the dpni and pool
 families share the same idiom gap.

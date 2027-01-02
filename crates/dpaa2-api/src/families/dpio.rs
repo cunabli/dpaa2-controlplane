@@ -192,6 +192,23 @@ pub struct DpioCfg {
     pub priorities: Priorities,
 }
 
+/// The plain dpio create-cfg a grown seat takes — the ls-addni dpio defaults
+/// (`DPIO_LOCAL_CHANNEL`, 8 priorities; `docs/baseline/dpio.md` "Option inventory"). The
+/// compiled dpio companion is [`Attributes::Unsized`](crate::intent::compiled::Attributes),
+/// so a cfg drawn from the plan is a later tile — this is the deliberate stand-in until then,
+/// shared by the child population and the root pool convergence (pool-objects design D4).
+///
+/// # Panics
+/// Never in practice: the fixed priority count 8 is within the MC create range 1..=8.
+#[must_use]
+pub fn default_dpio_cfg() -> DpioCfg {
+    DpioCfg {
+        mode: ChannelMode::LocalChannel,
+        priorities: Priorities::new(8)
+            .expect("the ls-addni dpio default 8 is in the MC range 1..=8"),
+    }
+}
+
 /// A dpio seat — the Rust twin of the `dpio.qnt` `DpioSeat` record
 /// (`{ mode, numPriorities, regime, probed }`; pool-objects design D4).
 ///

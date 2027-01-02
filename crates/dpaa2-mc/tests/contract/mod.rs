@@ -433,7 +433,7 @@ pub fn dpio_create_returns_the_created_ref_labelled_and_plugged<M: McControl>(b:
     let dpio = mc
         .dpio_create(
             None,
-            dpaa2_mc::default_dpio_cfg(),
+            dpaa2_api::families::dpio::default_dpio_cfg(),
             &ConstructName::from("vpp"),
         )
         .expect("create");

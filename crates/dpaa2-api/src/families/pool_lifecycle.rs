@@ -48,6 +48,7 @@ use crate::core::family::Family;
 use crate::core::inventory::{Availability, Ceiling, judge_label};
 use crate::core::model::ObjectRef;
 use crate::core::types::{ConstructName, raw_capture};
+use crate::families::dpio::Priorities;
 use crate::intent::compiled::{CompiledPlan, Container};
 
 /// The three pooled families that instantiate the one P3 allocator shape (`pooled:
@@ -794,7 +795,7 @@ raw_capture! {
 /// in-use refusal IS the per-victim drawn signal, so the managed destroy path treats it as an
 /// observation, skips the held victim, and tries the next candidate; the caller surfaces the
 /// typed [`ShrinkBelowDraw`] only when the free candidates run out (pool-objects design D10;
-/// `dpaa2_mc::pool::dispatch_pool_deltas`). A twin/kernel-face that CAN read the draw sets
+/// `dpaa2_tools::orchestration::pool::dispatch_pool_deltas`). A twin/kernel-face that CAN read the draw sets
 /// `drawn` from the observation, and [`census_of`] then splits the two facets straight through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservedPoolObject {
@@ -956,6 +957,17 @@ pub fn census_of(rows: &[ObservedPoolObject], declared: &BTreeSet<ConstructName>
 #[must_use]
 pub fn poolable(rows: &[ObservedPoolObject]) -> i64 {
     i64::try_from(rows.iter().filter(|r| r.plugged).count()).unwrap_or(i64::MAX)
+}
+
+/// The dpcon default priority count (`docs/baseline/dpcon.md` "Option inventory": 1–8,
+/// **default 2**). Counts are the only plan input in phase 3.1, so a grown dpcon takes the
+/// baseline default; a plan-carried priorities value is a later phase's concern.
+///
+/// # Panics
+/// Never in practice: the fixed priority count 2 is within the MC create range 1..=8.
+#[must_use]
+pub fn dpcon_default_priorities() -> Priorities {
+    Priorities::new(2).expect("the dpcon baseline default 2 is within the MC create range 1..=8")
 }
 
 #[cfg(test)]

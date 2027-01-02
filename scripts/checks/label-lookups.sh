@@ -34,7 +34,7 @@ crates/dpaa2-api/src/plan/dprc.rs:declared.values().any(|c| c.label == observed.
 # judge_dpseci's signature census: collects the custody multiset for the
 # assign-or-refuse judgment, a membership collection, not a first-match pick
 # (design D5 row 19, the named style precedent; matcher-unification).
-crates/dpaa2-mc/src/populate.rs:rows.iter().filter(|r| r.label.as_str() == label.as_str())
+crates/dpaa2-tools/src/orchestration/population.rs:rows.iter().filter(|r| r.label.as_str() == label.as_str())
 ALLOW
 )
 fi

@@ -9,7 +9,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::model::DprcId;
 use dpaa2_api::core::types::ConstructName;
 use dpaa2_api::families::dpio::Priorities;
-use dpaa2_mc::pool::dpcon_default_priorities;
+use dpaa2_api::families::pool_lifecycle::dpcon_default_priorities;
 use dpaa2_tools::orchestration::mutation::families::pool::Concentrators;
 use dpaa2_tools::orchestration::mutation::{LeafCreateOperands, plug_by_default};
 

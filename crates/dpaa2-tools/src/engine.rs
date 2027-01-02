@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::orchestration::pool::dispatch_pool_deltas;
+use crate::orchestration::population::{
+    dispatch_child_population, observe_link_census, plan_child_population, vfio_handoff,
+};
 use dpaa2_api::contract::{ActError, Acting, KernelControl, McControl};
 use dpaa2_api::core::error::Error;
 use dpaa2_api::core::family::Family;
@@ -20,6 +24,7 @@ use dpaa2_api::core::model::{
 };
 use dpaa2_api::core::types::{ConstructName, TenantName};
 use dpaa2_api::families::dpdmux::DpdmuxCfg;
+use dpaa2_api::families::dpio::default_dpio_cfg;
 use dpaa2_api::families::dpio::derived_seats;
 use dpaa2_api::families::dprc::Options;
 use dpaa2_api::families::pool_lifecycle::{
@@ -58,10 +63,6 @@ use dpaa2_api::plan::matcher::{
 use dpaa2_api::plan::populate::ChildPlan;
 use dpaa2_api::plan::reconcile::{ReconcileOptions, reconcile_with};
 use dpaa2_api::plan::{Class, Plan, RebuildRefusal, Transition};
-use dpaa2_mc::{
-    default_dpio_cfg, dispatch_child_population, dispatch_pool_deltas, observe_link_census,
-    plan_child_population, vfio_handoff,
-};
 
 /// The root pool drift value types now live in [`dpaa2_api::plan::pool`]; re-exported so the
 /// `dpaa2ctl` frontend keeps addressing them through `engine::` (bead H part 1).
@@ -2162,7 +2163,7 @@ pub fn plan_population<M: McControl, K: KernelControl>(
 /// Converges every declared child container's population toward the compiled plan
 /// (pool-objects D11; system-integration req 1), run after [`converge_containers`] so each
 /// child exists before it is populated. Mirrors [`converge_pools`] at child scope: plan → gate →
-/// dispatch → read-back verdict, composing the `dpaa2_mc::populate` edge (no new policy).
+/// dispatch → read-back verdict, composing the `orchestration::population` edge (no new policy).
 ///
 /// The pass, in order:
 /// - Reads every child's plan ([`plan_population`]). A child that is already VFIO-bound yet

@@ -2,8 +2,8 @@
 //! userspace dataplane its own populated, VFIO-bound dprc (mc-backend spec requirement 3;
 //! pool-objects design D2/D5).
 //!
-//! This module composes read-back-judged observations exactly as [`pool`](crate::pool)
-//! composes the delta→id dispatch and [`probe`](crate::probe) composes the root-bind
+//! This module composes read-back-judged observations exactly as [`pool`](crate::orchestration::pool)
+//! composes the delta→id dispatch and `dpaa2_mc::probe` composes the root-bind
 //! read-back: [`plan_child_population`] gathers each family's child census against the
 //! compiled plan, [`dispatch_child_population`] actuates the deltas through the pure family
 //! surface (`dpaa2_api::families`) and returns the post-dispatch census — the read-back IS
@@ -39,7 +39,7 @@ use dpaa2_api::core::family::Family;
 use dpaa2_api::core::inventory::Ceiling;
 use dpaa2_api::core::model::{DpniId, DprcId, ObjectRef};
 use dpaa2_api::core::types::ConstructName;
-use dpaa2_api::families::dpio::derived_seats;
+use dpaa2_api::families::dpio::{default_dpio_cfg, derived_seats};
 use dpaa2_api::families::dprc::VfioBind;
 use dpaa2_api::families::dpseci::DpseciCfg;
 use dpaa2_api::families::pool_lifecycle::{
@@ -53,7 +53,7 @@ use dpaa2_api::plan::matcher::{
 };
 use dpaa2_api::plan::populate::{ChildDpseci, ChildPlan, DpseciCensus, PlannedChildDpni};
 
-use crate::pool::{default_dpio_cfg, dispatch_pool_deltas};
+use crate::orchestration::pool::dispatch_pool_deltas;
 
 /// The trio traversal a child population converges in: dpmcp→dpbp→dpcon, dependency
 /// bottom first (everything draws a dpmcp; pool-objects design D8). dpio is not here — it
@@ -368,7 +368,7 @@ pub fn plan_child_population<M: McControl, K: KernelControl>(
 ///   refusal on a row the census read free) returns typed on [`ChildPopulation::refusal`] and
 ///   stops the pass at that family — never an error (pool-objects design D10).
 /// - **dpio seats**: creates the seat deficit as plain `dpio_create`s, NOT
-///   [`create_dpio_seat`](crate::pool::create_dpio_seat): the dpmcp-probe pairing is the
+///   [`create_dpio_seat`](crate::orchestration::pool::create_dpio_seat): the dpmcp-probe pairing is the
 ///   kernel dpio driver's draw, and a VFIO child's dpio is userspace-consumed
 ///   (`docs/baseline/dpio.md`; ADR-0012).
 ///
@@ -518,12 +518,14 @@ mod tests {
     use dpaa2_api::core::model::{DpmacId, MacMode};
     use dpaa2_api::core::types::TenantName;
     use dpaa2_api::families::dpio::{SeatDisposition, SeatRegime};
+    use dpaa2_api::families::dprc::VFIO_FSL_MC_DRIVER;
     use dpaa2_api::families::dpseci::{DpseciOpt, OptionMask};
     use dpaa2_api::families::pool_lifecycle::{ObservedPoolObject, RawLabel};
     use dpaa2_api::intent::refuse::compile;
     use dpaa2_api::intent::{Crypto, Dataplane, Intent, Isolation, Link, Port, Tenant, TenantRef};
     use dpaa2_api::plan::Class;
     use dpaa2_api::testkit::ref_inventory;
+    use dpaa2_mc::SysfsKernel;
 
     use super::*;
 
@@ -984,6 +986,43 @@ mod tests {
         let mc = FakeBackend::new();
         let bind = vfio_handoff(&mc, DprcId::new(2)).expect("handoff");
         assert_eq!(bind, VfioBind::BoundVfioFslMc);
+    }
+
+    #[test]
+    fn vfio_handoff_over_sysfs_writes_override_and_bind_then_classifies_the_link() {
+        // pool-objects task 3.3 on real files: the handoff writes driver_override and the bind
+        // node, then classifies the read-back driver link (the core judges, not the write).
+        let base = std::env::temp_dir().join("dpaa2-tools-vfio-handoff");
+        let _ = std::fs::remove_dir_all(&base);
+        let devices = base.join("devices");
+        let drivers = base.join("drivers");
+        let dprc_dir = devices.join("dprc.2");
+        std::fs::create_dir_all(&dprc_dir).unwrap();
+        std::fs::create_dir_all(drivers.join(VFIO_FSL_MC_DRIVER)).unwrap();
+        std::fs::create_dir_all(base.join("iommu_groups/11")).unwrap();
+        // The kernel's post-bind links are present when the handoff reads them back.
+        std::os::unix::fs::symlink(drivers.join(VFIO_FSL_MC_DRIVER), dprc_dir.join("driver"))
+            .unwrap();
+        std::os::unix::fs::symlink(base.join("iommu_groups/11"), dprc_dir.join("iommu_group"))
+            .unwrap();
+        let kernel = SysfsKernel::new(DprcId::new(1))
+            .with_devices_root(&devices)
+            .with_drivers_root(&drivers);
+        let dprc = DprcId::new(2);
+
+        let bind = vfio_handoff(&kernel, dprc).expect("handoff");
+
+        // The override was written and the bind node carries the child id.
+        assert_eq!(
+            kernel.driver_override(dprc).expect("override"),
+            Some(VFIO_FSL_MC_DRIVER.to_owned())
+        );
+        assert_eq!(
+            std::fs::read_to_string(drivers.join(VFIO_FSL_MC_DRIVER).join("bind")).unwrap(),
+            "dprc.2"
+        );
+        assert_eq!(bind, VfioBind::BoundVfioFslMc);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // ---- the dpni↔dpni link peer (cross-dprc-links task 5.2; design D2) ----

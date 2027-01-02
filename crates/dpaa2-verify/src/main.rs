@@ -1069,8 +1069,9 @@ fn lock_step(
     .map_err(|e| e.to_string())
 }
 
-/// The families production reads with `observe_pool`: the pool families (pool.rs), the
-/// typestate families' status reads (dpaa2-tools status.rs), and dpni (populate.rs).
+/// The families production reads with `observe_pool`: the pool families
+/// (`dpaa2-tools` `orchestration/pool.rs`), the typestate families' status reads
+/// (dpaa2-tools status.rs), and dpni (`orchestration/population.rs`).
 const POOL_READS: [dpaa2_api::core::family::Family; 8] = {
     use dpaa2_api::core::family::Family::{Dpbp, Dpcon, Dpdmux, Dpio, Dpmcp, Dpni, Dpseci, Dpsw};
     [Dpbp, Dpcon, Dpio, Dpmcp, Dpni, Dpseci, Dpsw, Dpdmux]

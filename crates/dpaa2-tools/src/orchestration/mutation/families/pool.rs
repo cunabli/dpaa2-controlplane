@@ -35,8 +35,9 @@ mod tests {
     use dpaa2_api::core::family::Family;
     use dpaa2_api::core::model::{DprcId, ObjectRef};
     use dpaa2_api::core::types::ConstructName;
+    use dpaa2_api::families::dpio::default_dpio_cfg;
     use dpaa2_api::families::pool_lifecycle::ObservedPoolObject;
-    use dpaa2_mc::pool::{default_dpio_cfg, dpcon_default_priorities};
+    use dpaa2_api::families::pool_lifecycle::dpcon_default_priorities;
 
     use super::*;
     use crate::orchestration::mutation::lifecycle::tests::{

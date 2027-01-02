@@ -14,7 +14,7 @@ ADR-0026 (the descriptor IR and its command allowlist), ADR-0018 (policy stays i
 | `data/dpaa2/invocations.cue` | adapter/harness path → restool flib calls → catalogued verb ids (113 catalogued verbs in `data/dpaa2/gen/dpaa2.json`) |
 | `restool/` (sibling checkout `../restool` from the repo root) | `mc_v10/fsl_*_cmd.h` rsp structs, `mc_v10/*.c` flib decode bodies, `*_commands.c` composites |
 | `crates/dpaa2-api/src/contract/mc.rs:222-781` | the 38 `McControl` methods |
-| `crates/dpaa2-mc/src/{parse,populate,restool}.rs` | which response fields the shim consumes today |
+| `crates/dpaa2-mc/src/{parse,restool}.rs` and `crates/dpaa2-tools/src/orchestration/population.rs` | which response fields the shim consumes today |
 | `crates/dpaa2-hal/src/core/{portal,firmware,handle}.rs`, `families/` | encode sums and the only decode precedents |
 | `models/board/*/corpus/*.mc` (34 files) | raw 64-byte CMD/RSP pairs tapped at the ioctl on the board |
 | the board kernel's build tree, `linux/drivers/bus/fsl-mc/` (Linux 6.6.52; outside this repo) | how the kernel returns MC answers to userspace |

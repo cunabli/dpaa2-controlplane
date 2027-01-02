@@ -413,7 +413,7 @@ impl<
             return self.restool.dpio_create(container, cfg, label);
         }
         // The portal carries the default dpio shape only (its create has no other operands).
-        if cfg != crate::pool::default_dpio_cfg() {
+        if cfg != dpaa2_api::families::dpio::default_dpio_cfg() {
             return Err(Error::NotCarried {
                 method: "dpio_create with a non-default cfg",
             });
@@ -1087,7 +1087,7 @@ mod tests {
             ctrl_if: true,
         })
         .unwrap();
-        let dpio_cfg = crate::pool::default_dpio_cfg();
+        let dpio_cfg = dpaa2_api::families::dpio::default_dpio_cfg();
         each("observe", mc.observe().err());
         each("read_inventory", mc.read_inventory().err());
         each("observe_dpmac", mc.observe_dpmac(mac).err());
@@ -1646,7 +1646,7 @@ mod tests {
     fn a_flipped_dpio_creates_on_the_portal_and_labels_and_plugs_on_restool() {
         let mc = dispatch(&[(Family::Dpio, Backend::Portal)], false);
         let label = ConstructName::from("x");
-        let created = mc.dpio_create(None, crate::pool::default_dpio_cfg(), &label);
+        let created = mc.dpio_create(None, dpaa2_api::families::dpio::default_dpio_cfg(), &label);
         assert_eq!(created.unwrap(), ObjectRef::new(Family::Dpio, 7));
         assert_eq!(
             drain(&mc),
@@ -1658,7 +1658,7 @@ mod tests {
         );
         let other = DpioCfg {
             mode: dpaa2_api::families::dpio::ChannelMode::NoChannel,
-            ..crate::pool::default_dpio_cfg()
+            ..dpaa2_api::families::dpio::default_dpio_cfg()
         };
         assert!(matches!(
             mc.dpio_create(None, other, &label),

@@ -16,7 +16,7 @@
 
 ## 5. Sequences leave the backend crate
 
-- [ ] 5.1 The pool grow and reclaim, the child population and the VFIO hand-off move from `dpaa2-mc` to `dpaa2-tools` `orchestration/`; the two default configurations move to `dpaa2-api`
+- [x] 5.1 The pool grow and reclaim, the child population and the VFIO hand-off move from `dpaa2-mc` to `dpaa2-tools` `orchestration/`; the two default configurations move to `dpaa2-api`
 
 ## 6. The run
 

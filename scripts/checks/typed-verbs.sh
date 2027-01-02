@@ -102,7 +102,7 @@ files crates/dpaa2-mc/src crates/dpaa2-api/src/contract/fake.rs |
     'composed_create[(]|create_and_plug[(]|pool_create[(]|stamp_label[(]|assign_plugged[(]|After::' \
     '' > "$tmp/backend-acts"
 
-files crates/dpaa2-tools/src crates/dpaa2-mc/src/pool.rs crates/dpaa2-mc/src/populate.rs |
+files crates/dpaa2-tools/src |
   scan flow-acts \
     '[.](create_dpni|create_dpni_in|connect|dprc_connect|set_label|dprc_set_label|dprc_assign|dpbp_create|dpmcp_create|dpcon_create|dpio_create|create_dpseci_in|create_dpsw_in|create_dpdmux_in|connect_switch_port|connect_demux_port|dprc_create)[(]|Primitive::(Create|SetLabel|SetPlugged|Connect)([^A-Za-z]|$)' \
     '' > "$tmp/flow-acts"
